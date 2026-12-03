@@ -7,6 +7,7 @@ Each folder is a complete application with its own README. The examples install 
 | Example | What it shows |
 | --- | --- |
 | [`quickstart`](quickstart/) | A video call between two browser tabs: a token server in Node.js and one web page |
+| [`obs-broadcast`](obs-broadcast/) | Broadcast from OBS Studio over WHIP, and watch in the browser with a token that cannot publish |
 
 Documentation: https://purpleume.com/docs/
 
