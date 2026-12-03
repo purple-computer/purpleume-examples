@@ -35,7 +35,7 @@ You need Node.js 20.6 or later, OBS Studio 30 or later, and a purpleUMe account.
    npm run key
    ```
 
-6. Set up the encoder as below, then click **Start Streaming** in OBS. The page shows the broadcast.
+6. If **Settings > Stream** shows **Simulcast**, leave **Total Layers** at 1. Set up the encoder as below, then click **Start Streaming** in OBS. The page shows the broadcast.
 
 ## OBS encoder settings
 
@@ -80,7 +80,7 @@ B-frames matter most: with them, the picture stutters or jumps back in time in b
 | --- | --- |
 | OBS cannot connect | Run `npm run key` again: the token may have expired or been copied incompletely |
 | The page stays on "Waiting for the broadcast" | Check that OBS is streaming, and that both use the same API key project |
-| Sound but no video | Check the encoder settings above, starting with the profile |
+| Sound but no video | Set **Total Layers** under **Simulcast** to 1, then check the encoder settings above, starting with the profile |
 | The video stutters or jumps back | Set B-frames to 0 |
 | "Video paused: slow connection" | Lower the bitrate in OBS |
 
