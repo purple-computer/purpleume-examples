@@ -45,8 +45,8 @@ $('watch').onclick = async () => {
     room.on('trackSubscribed', ({ track }) => $('stage').append(track.attach()));
     room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
 
-    // OBS sends one quality. A viewer whose connection cannot carry it keeps
-    // the sound, and the video comes back when there is room for it.
+    // A viewer whose connection cannot carry the smallest quality OBS sends
+    // keeps the sound, and the video comes back when there is room for it.
     room.on('trackPaused', () => show('Video paused: slow connection'));
     room.on('trackResumed', update);
 

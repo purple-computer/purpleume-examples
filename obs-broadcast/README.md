@@ -35,7 +35,7 @@ You need Node.js 20.6 or later, OBS Studio 30 or later, and a purpleUMe account.
    npm run key
    ```
 
-6. If **Settings > Stream** shows **Simulcast**, leave **Total Layers** at 1. Set up the encoder as below, then click **Start Streaming** in OBS. The page shows the broadcast.
+6. Set up the encoder as below, then click **Start Streaming** in OBS. The page shows the broadcast.
 
 ## OBS encoder settings
 
@@ -55,6 +55,10 @@ Under **Settings > Output**, choose the output mode **Advanced** and open the **
 Use 1280x720 at 30 fps under **Settings > Video**, and 48 kHz under **Settings > Audio**.
 
 B-frames matter most: with them, the picture stutters or jumps back in time in browsers.
+
+### Several qualities at once
+
+Recent versions of OBS show **Simulcast** under **Settings > Stream**. Set **Total Layers** to 2 or 3 and OBS also sends smaller pictures. A viewer on a slower connection then gets one of those instead of a paused video. Three layers take about 3 Mbps of upload in total; four are not supported.
 
 ## How it works
 
@@ -80,8 +84,8 @@ B-frames matter most: with them, the picture stutters or jumps back in time in b
 | --- | --- |
 | OBS cannot connect | Run `npm run key` again: the token may have expired or been copied incompletely |
 | The page stays on "Waiting for the broadcast" | Check that OBS is streaming, and that both use the same API key project |
-| Sound but no video | Set **Total Layers** under **Simulcast** to 1, then check the encoder settings above, starting with the profile |
+| Sound but no video | Check that **Total Layers** under **Simulcast** is 3 or less, then check the encoder settings above, starting with the profile |
 | The video stutters or jumps back | Set B-frames to 0 |
-| "Video paused: slow connection" | Lower the bitrate in OBS |
+| "Video paused: slow connection" | Use 2 or 3 layers, or lower the bitrate in OBS |
 
 More: [WHIP](https://purpleume.com/docs/whip/), [browser SDK](https://purpleume.com/docs/web-sdk/), [server SDKs](https://purpleume.com/docs/server-sdks/).
