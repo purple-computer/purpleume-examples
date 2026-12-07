@@ -68,7 +68,7 @@ Recent versions of OBS show **Simulcast** under **Settings > Stream**. Set **Tot
 
 ## Before you use it in your application
 
-- `/token` gives a viewer token to anyone who asks, so this server listens on your computer only. In your application, check who may watch.
+- `/token` gives a viewer token to anyone who asks, so this server listens on your computer only, and `/token` also refuses requests that came through a tunnel or a proxy. Do not publish this server: anyone who could reach `/token` could watch your broadcast, on your bill. In your application, check who may watch.
 - Make one stream key per broadcast, valid for the event plus a margin. OBS needs a valid token each time it reconnects.
 - To cut a broadcast off, remove the participant on your server. With `ban: true`, the identity `studio` cannot rejoin this room until its current tokens expire, so use another identity to go live again sooner:
 

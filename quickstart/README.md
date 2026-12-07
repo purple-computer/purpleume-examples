@@ -37,7 +37,7 @@ You need Node.js 20.6 or later and a purpleUMe account.
 
 ## Before you use it in your application
 
-`/token` gives a token to anyone who asks, so this server listens on your computer only. In your application, check who is signed in and decide the room and the identity on the server.
+`/token` gives a token to anyone who asks, so this server listens on your computer only, and `/token` also refuses requests that came through a tunnel or a proxy. Do not publish this server: anyone who could reach `/token` could join your room under any name, on your bill. In your application, check who is signed in and decide the room and the identity on the server.
 
 Browsers allow the camera and microphone only on `https://` pages and on `localhost`.
 
