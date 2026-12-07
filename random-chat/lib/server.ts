@@ -1,4 +1,5 @@
 // Shared by the Route Handlers. Server-side only.
+import { createHmac } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { AccessToken, PurpleumeClient } from '@purpleume/server';
 import { Redis } from '@upstash/redis';
@@ -54,13 +55,18 @@ export function store(): Store {
 const COOKIE = 'random-chat-id';
 
 /**
- * The visitor's identity: a random id in a cookie, made on the first visit.
+ * The visitor's identity, made from a random id in a cookie on the first visit.
  * People are anonymous here, so this is all the server knows about them.
+ *
+ * The identity is not the cookie value itself: the other person in the call
+ * sees the identity, and with the cookie value they could act as this visitor
+ * (leave their match, report as them). The identity is an HMAC of the cookie
+ * value, so it cannot be turned back into the cookie.
  */
 export async function visitorId(create: boolean): Promise<string | null> {
   const jar = await cookies();
   const id = jar.get(COOKIE)?.value;
-  if (id && /^u-[0-9a-f-]{36}$/.test(id)) return id;
+  if (id && /^u-[0-9a-f-]{36}$/.test(id)) return identityOf(id);
   if (!create) return null;
   const fresh = `u-${crypto.randomUUID()}`;
   jar.set(COOKIE, fresh, {
@@ -69,7 +75,14 @@ export async function visitorId(create: boolean): Promise<string | null> {
     secure: process.env.NODE_ENV === 'production',
     maxAge: 30 * 24 * 3600,
   });
-  return fresh;
+  return identityOf(fresh);
+}
+
+/** The identity shown in the room for a cookie value. */
+export function identityOf(cookieValue: string): string {
+  const mac = createHmac('sha256', apiSecret()).update(`random-chat identity
+${cookieValue}`).digest('hex');
+  return `v-${mac.slice(0, 32)}`;
 }
 
 /**
