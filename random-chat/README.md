@@ -2,7 +2,7 @@
 
 Strangers are paired one to one for a video call, with text chat, a Next button and a Report button. purpleUMe checks every video and blurs or hides what it flags; this application removes whoever is flagged or reported and keeps them out of matching for a day.
 
-**The free allowance covers about 74 hours of these calls a month** (two people, video moderated for both), or about 148 hours in a billing period that starts before 2027-01-01, while the beta credit applies. See [pricing](https://purpleume.com/pricing/).
+**During the beta, the free allowance and the beta credit cover about 74 hours of these calls a month** (two people, video moderated for both); after the beta, the free allowance alone covers about 37 hours a month. See [pricing](https://purpleume.com/pricing/).
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fpurple-computer%2Fpurpleume-examples&root-directory=random-chat&project-name=random-chat&repository-name=random-chat&env=PURPLEUME_API_SECRET&envDescription=The%20secret%20of%20a%20purpleUMe%20API%20key%20(pum_sk_...)&envLink=https%3A%2F%2Fdashboard.purpleume.com%2F&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22upstash%22%2C%22productSlug%22%3A%22upstash-kv%22%2C%22protocol%22%3A%22storage%22%7D%5D)
 
