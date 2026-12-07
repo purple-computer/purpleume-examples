@@ -44,7 +44,7 @@ Two tabs of the same window share the cookie, so they are the same person, and t
 
 purpleUMe can tell your server when people join and leave, and when moderation flags a video.
 
-1. Deploy the application, or open a tunnel to port 3000. The address must be public and start with `https://`.
+1. Open a tunnel to port 3000 that forwards only the path `/api/webhooks/purpleume`, or deploy the application once your own sign-in replaces `lib/session.ts`. The address must be public and start with `https://`. Publishing this example as it is lets anyone who opens it sign in under any name and join your room, on your bill.
 2. In the dashboard, add a webhook endpoint with the address `https://<your host>/api/webhooks/purpleume`.
 3. Put its signing secret (`whsec_...`) in `.env.local` as `PURPLEUME_WEBHOOK_SECRET` and restart. The events appear in the server's log.
 
