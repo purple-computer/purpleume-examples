@@ -20,6 +20,8 @@ export async function POST() {
     identity: user.id,
     name: user.name,
     ttl: 600, // seconds to join; people already in the call stay connected
+    // Written out: a token without grants allows everything.
+    grants: { publish: true, subscribe: true, sources: ['camera', 'microphone'], message: false },
   });
   return Response.json({ token }, { headers: { 'cache-control': 'no-store' } });
 }

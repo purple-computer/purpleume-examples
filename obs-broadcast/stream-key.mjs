@@ -10,7 +10,7 @@ const token = accessToken.mint({
   // Checked each time OBS connects, never while it is live. Cover the whole
   // event plus a margin for reconnects. The maximum is 24 hours.
   ttl: HOURS * 3600,
-  grants: { publish: true, subscribe: false, sources: ['camera', 'microphone'] },
+  grants: { publish: true, subscribe: false, sources: ['camera', 'microphone'], message: false },
 });
 
 console.log(`In OBS, open Settings > Stream and enter:
