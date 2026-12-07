@@ -9,6 +9,7 @@ Each folder is a complete application with its own README. The examples install 
 | [`quickstart`](quickstart/) | A video call between two browser tabs: a token server in Node.js and one web page |
 | [`obs-broadcast`](obs-broadcast/) | Broadcast from OBS Studio over WHIP, and watch in the browser with a token that cannot publish |
 | [`nextjs`](nextjs/) | A video call in Next.js (App Router): a Client Component, a token Route Handler and a webhook receiver |
+| [`random-chat`](random-chat/) | Random video chat with moderation: matching, Next, Report and text chat, ready to deploy to Vercel |
 
 Documentation: https://purpleume.com/docs/
 
