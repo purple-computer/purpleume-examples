@@ -2,78 +2,82 @@
   "name": "recipe-kick-participant-node",
   "en": {
     "title": "How to remove a participant from a video room with Node.js",
-    "description": "Let a host remove someone from a purpleUMe room: the client asks your Node.js server, the server checks the host role and removes the participant via the REST API.",
-    "keywords": ["remove participant node.js webrtc", "kick user from video call node", "purpleume remove participant", "host remove participant express"],
-    "lede": "A host needs a way to take someone out of a call: a guest who joined the wrong meeting, a disruptive viewer. The remove action must run on your server, because only the server holds the API key. This recipe adds an Express route that checks the caller is the host of that room and then removes the participant through the purpleUMe REST API.",
+    "description": "Let a host remove someone from a purpleUMe room: the page asks a Node.js function, which checks the host of that room and calls participants.remove.",
+    "keywords": ["remove participant node.js webrtc", "kick user from video call node", "purpleume remove participant", "host remove participant vercel function"],
+    "lede": "A host needs a way to take someone out of a call: a guest who joined the wrong meeting, a disruptive viewer. The removal runs on your server, because only the server holds the API key secret. This recipe is a plain HTML call page and two small Node.js functions, deployable to Vercel or as a container on Railway: one signs tokens and marks hosts, the other checks that the caller is a host of that room before calling participants.remove.",
     "build": [
-      "A Remove option on each participant's menu, visible only to the room's host.",
-      "An Express route that checks the host role from your own data before acting.",
-      "The removed person sees a clear screen saying the host removed them, instead of a generic error.",
-      "Everyone else sees the person leave with the reason kicked, and the UI can say so.",
-      "An audit row with who removed whom, in which room and when."
+      "A Remove button on every other participant's tile, shown only to people who joined with the host passcode.",
+      "A token function that makes host-<uuid> or guest-<uuid> identities and hands back a seat: the identity with an HMAC of it and the room.",
+      "A remove function that answers 403 unless the seat belongs to a host of that room, and refuses to let hosts remove themselves.",
+      "The removed person sees that the host removed them and stays on the join form, because the SDK does not reconnect after a removal.",
+      "Everyone else sees the tile disappear on participantLeft with the reason kicked, and a short notice says the host removed that person.",
+      "A log line with who removed whom, in which room and when."
     ],
     "flow": [
-      { "from": "Host's browser", "to": "Your Node.js server", "label": "POST /rooms/:room/remove { identity }" },
-      { "from": "Your Node.js server", "to": "purpleUMe", "label": "participants remove" },
-      { "from": "purpleUMe", "to": "Removed person's browser", "label": "disconnected" },
-      { "from": "purpleUMe", "to": "Host's browser", "label": "participantLeft with reason kicked" }
+      { "from": "Host's browser", "to": "Your Node.js function", "label": "POST /api/remove { room, identity, seat }" },
+      { "from": "Your Node.js function", "to": "purpleUMe", "label": "participants.remove(room, identity)" },
+      { "from": "purpleUMe", "to": "Removed person's browser", "label": "disconnected, reason kicked" },
+      { "from": "purpleUMe", "to": "Host's browser", "label": "participantLeft, reason kicked" }
     ],
     "apis": [
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Take one identity out of a room; this is the call your route makes after the host check." },
-      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "Make the REST call from Node with the API key secret, which stays on the server." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Other clients read the reason kicked and show that the host removed this person." },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "The removed client shows a removed-by-host screen instead of trying to rejoin." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Confirm on your server that the person is gone and close your own attendance record." }
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "Disconnects one identity from a room; the remove function calls it after the host check." },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "PurpleumeClient makes the REST call with the API key secret, which stays in the function." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs the host and guest tokens locally, with the role in the token metadata." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Other pages read the reason kicked, remove the tile and say the host removed this person." },
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "The removed page gets the reason kicked and shows a removed-by-host message instead of rejoining." }
     ],
     "steps": [
-      "Store who hosts each room in your database when your app assigns the room name, and authenticate the host's requests with your normal session or JWT middleware.",
-      "Add POST /rooms/:room/remove: load the room, reject the request unless the caller is its host, and refuse to remove the host themself.",
-      "Call the participants remove endpoint through @purpleume/server with the room and identity, then write the audit row.",
-      "In the client, show Remove only to hosts, and call your route from it; do not wait for the response to update the list, the participantLeft event will do that.",
-      "On the removed person's side, handle disconnected by showing a removed screen and not calling Room.connect again.",
-      "Stop minting new tokens for that identity in that room for as long as you want them out, because a person with a valid token can join again; for a lasting block, use remove with ban instead."
+      "Write POST /api/token: check the room and display name, make host-<uuid> when the host passcode is right and guest-<uuid> otherwise, and sign a token for the camera and microphone with AccessToken.mint.",
+      "Return a seat with the token, an HMAC of the identity and the room made with the API key secret, and accept it back so the SDK's getToken gets the same identity when it reconnects.",
+      "Write POST /api/remove: verify the seat, answer 403 unless it is a host's seat for that room, and 400 when the identity is the host's own.",
+      "Call participants.remove(room, identity) through PurpleumeClient, turn not_found into 404 for someone who already left, and log who removed whom.",
+      "On the page, add a Remove button to each remote tile only for hosts, and leave the tile alone until participantLeft arrives, so every page updates from the same event.",
+      "Handle disconnected with the reason kicked on the removed side: show that the host removed them and do not call Room.connect again.",
+      "Serve the page and the same two functions from a small node:http server with GET /healthz, and build it with a Dockerfile for Railway."
     ],
     "notes": [
-      "Removing is not banning. Without ban the person can come back with a fresh token, and getToken during a reconnect would hand them one if your token route does not check. Keep a short removed list per room in Redis or your database and have the token route consult it.",
-      "Never let the browser call the REST API directly. The API key secret can do anything in the project; the browser only ever talks to your route, and your route decides who is allowed to remove whom."
+      "Removing is not banning. Without ban the person can join again at once with a token they still hold, and an open token route would hand them a new one. To keep someone out, remove with ban: true and check your own ban list in the token route.",
+      "The seat keeps the recipe free of a database: only the server can make one, a guest cannot claim to be a host, and a host seat of one room does nothing in another. In your app, store who hosts each room when you pick the room name, check it with your session, and take identities from your user ids."
     ]
   },
   "ja": {
     "title": "Node.jsでビデオのルームから参加者を外す方法",
-    "description": "ホストがpurpleUMeのルームから人を外せるようにします。クライアントはNode.jsのサーバーに頼み、サーバーがホストの役割を確かめてからREST APIで参加者を外します。",
-    "keywords": ["Node.js 参加者 退出させる", "ビデオ通話 キック 実装", "purpleUMe 参加者を外す", "Express ホスト 参加者削除"],
-    "lede": "ホストには、通話から人を外す手段が要ります。違う会議に入ってきたゲストや、場を乱す視聴者です。外す操作はサーバーで行います。APIキーを持っているのはサーバーだけだからです。このレシピでは、呼んだ人がそのルームのホストかを確かめてから、purpleUMeのREST APIで参加者を外すExpressのルートを足します。",
+    "description": "ホストがpurpleUMeのルームから人を外せるようにします。ページはNode.jsの関数に頼み、関数がそのルームのホストかを確かめてからparticipants.removeを呼びます。",
+    "keywords": ["Node.js 参加者 退出させる", "ビデオ通話 キック 実装", "purpleUMe 参加者を外す", "Vercel 関数 ホスト 参加者削除"],
+    "lede": "ホストには、通話から人を外す手段が要ります。違う会議に入ってきたゲストや、場を乱す視聴者です。外す操作はサーバーで行います。APIキーのシークレットを持っているのはサーバーだけだからです。このレシピは、HTMLだけの通話ページと、Vercelにも、RailwayのコンテナーにもそのままデプロイできるNode.jsの小さな関数2つでできています。1つはトークンを署名してホストを見分け、もう1つは呼んだ人がそのルームのホストかを確かめてからparticipants.removeを呼びます。",
     "build": [
-      "参加者ごとのメニューの「外す」。ルームのホストにだけ見えます。",
-      "動く前に自分のデータでホストの役割を確かめるExpressのルート。",
-      "外された人には、よくあるエラーではなく「ホストに外されました」という画面を出します。",
-      "他の参加者には理由kickedで退出が届き、画面でそう伝えられます。",
-      "誰が誰をどのルームでいつ外したかの記録。"
+      "ほかの参加者のタイルごとの「Remove」ボタン。ホストの合言葉で入った人にだけ出ます。",
+      "host-<uuid>かguest-<uuid>のIDを作り、seat（IDと、IDとルームのHMAC）を返すトークンの関数。",
+      "seatがそのルームのホストのものでなければ403で断り、ホストが自分を外すことも断る、外すための関数。",
+      "外された人には、ホストに外されたことを伝えて参加の画面に戻します。外された後、SDKは入り直しません。",
+      "ほかの参加者には理由kickedのparticipantLeftが届き、タイルが消え、ホストが外したことを短く表示します。",
+      "誰が誰をどのルームでいつ外したかのログ。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "自分のNode.jsサーバー", "label": "POST /rooms/:room/remove { identity }" },
-      { "from": "自分のNode.jsサーバー", "to": "purpleUMe", "label": "participants remove" },
-      { "from": "purpleUMe", "to": "外された人のブラウザー", "label": "disconnected" },
-      { "from": "purpleUMe", "to": "ホストのブラウザー", "label": "理由kickedのparticipantLeft" }
+      { "from": "ホストのブラウザー", "to": "自分のNode.jsの関数", "label": "POST /api/remove { room, identity, seat }" },
+      { "from": "自分のNode.jsの関数", "to": "purpleUMe", "label": "participants.remove(room, identity)" },
+      { "from": "purpleUMe", "to": "外された人のブラウザー", "label": "disconnected（理由kicked）" },
+      { "from": "purpleUMe", "to": "ホストのブラウザー", "label": "participantLeft（理由kicked）" }
     ],
     "apis": [
-      { "name": "participants remove", "doc": "/docs/api/", "use": "1人をルームから外します。ホストの確認の後にルートが呼ぶのはこれです。" },
-      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "サーバーに置いたAPIキーのシークレットで、NodeからREST APIを呼びます。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "他のクライアントは理由kickedを読み、ホストが外したことを表示します。" },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "外されたクライアントは入り直そうとせず、外されたことを伝える画面を出します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "サーバー側でも退出を確かめ、自分の出席の記録を閉じます。" }
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "1人のIDをルームから切断します。ホストを確かめた後に、外すための関数が呼びます。" },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "PurpleumeClientが、関数の中に置いたAPIキーのシークレットでREST APIを呼びます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ホストとゲストの接続トークンをローカルで署名し、役割をトークンのメタデータに入れます。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "ほかのページは理由kickedを読み、タイルを消して、ホストが外したことを表示します。" },
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "外されたページは理由kickedを受け取り、入り直さずに、ホストに外されたことを伝えます。" }
     ],
     "steps": [
-      "アプリがルーム名を決めるときに、誰がホストかをデータベースに残します。ホストからのリクエストは、普段のセッションやJWTのミドルウェアで認証します。",
-      "POST /rooms/:room/removeを足します。ルームを読み込み、呼んだ人がホストでなければ断り、ホスト自身を外すことも断ります。",
-      "@purpleume/serverで、ルームとIDを渡して参加者を外すエンドポイントを呼び、記録を書きます。",
-      "クライアントでは「外す」をホストにだけ出し、そこから自分のルートを呼びます。一覧の更新は返事を待たず、participantLeftのイベントに任せます。",
-      "外された人の側では、disconnectedで外されたことを伝える画面を出し、もう一度Room.connectは呼びません。",
-      "有効なトークンがあればまた入れるので、外しておきたい間はそのルームのそのIDにトークンを発行しないようにします。長く締め出すなら、ban付きで外すほうを使います。"
+      "POST /api/tokenを書きます。ルーム名と表示名を確かめ、ホストの合言葉が正しければhost-<uuid>、そうでなければguest-<uuid>を作り、AccessToken.mintでカメラとマイクだけの接続トークンを署名します。",
+      "トークンと一緒にseatを返します。APIキーのシークレットで作ったIDとルームのHMACです。これを受け付けて、SDKが再接続するときのgetTokenで同じIDのトークンを渡せるようにします。",
+      "POST /api/removeを書きます。seatを確かめ、そのルームのホストのseatでなければ403、外す相手がホスト自身なら400で断ります。",
+      "PurpleumeClientでparticipants.remove(room, identity)を呼びます。もう出ていた人のnot_foundは404にし、誰が誰を外したかをログに書きます。",
+      "ページでは、ホストのときだけほかの人のタイルに「Remove」を付けます。タイルはparticipantLeftが届くまで消さず、どのページも同じイベントで変わるようにします。",
+      "外された側では、理由kickedのdisconnectedで、ホストに外されたことを伝え、Room.connectをもう一度呼ばないようにします。",
+      "ページと同じ2つの関数を、GET /healthzを持つnode:httpの小さなサーバーからも出し、Railway向けにDockerfileでビルドします。"
     ],
     "notes": [
-      "外すことと締め出すことは別です。banを付けなければ、その人は新しいトークンで戻れますし、トークンのルートが確かめなければ再接続時のgetTokenでも渡ってしまいます。ルームごとに外した人の短い一覧をRedisやデータベースに置き、トークンのルートで見るようにします。",
-      "ブラウザーから直接REST APIを呼ばせてはいけません。APIキーのシークレットはプロジェクトで何でもできます。ブラウザーが話すのは自分のルートだけで、誰が誰を外せるかはルートが決めます。"
+      "外すことと締め出すことは別です。banを付けなければ、その人は手元に残ったトークンですぐに入り直せますし、誰にでも出すトークンのルートなら新しいトークンも渡ってしまいます。締め出すなら、ban: true付きで外し、トークンのルートで自分のban一覧を見ます。",
+      "seatのおかげで、このレシピにはデータベースが要りません。seatを作れるのはサーバーだけなので、ゲストがホストを名乗ることはできず、あるルームのホストのseatはほかのルームでは何もできません。実際のアプリでは、ルーム名を決めるときに誰がホストかを保存し、セッションで確かめ、IDには自分のユーザーIDを使います。"
     ]
   }
 }

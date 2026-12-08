@@ -2,80 +2,82 @@
   "name": "recipe-device-switch-vanilla",
   "en": {
     "title": "How to switch camera, microphone and speaker in a JavaScript video call",
-    "description": "Plain JavaScript device menus for a purpleUMe call: list cameras, microphones and speakers, switch mid-call and follow devices being plugged in.",
-    "keywords": ["webrtc switch camera javascript", "enumerateDevices video call", "setSinkId speaker select", "change microphone during call"],
-    "lede": "People join on the laptop microphone, then plug in a headset, or want the external webcam instead of the built-in one. This recipe adds three device menus to a call page written without a framework, swaps the published track when a choice changes, and routes incoming audio to the chosen speaker. It uses the purpleUMe Web SDK and standard browser media APIs.",
+    "description": "Let people pick another camera, microphone or speaker mid-call in plain JavaScript with purpleUMe, with menus that follow devices being plugged in and out.",
+    "keywords": ["switch camera webrtc javascript", "change microphone during call", "setSinkId speaker selection", "enumerateDevices video call", "device picker webrtc"],
+    "lede": "People join a call on the laptop camera and then want the external one, or put on a headset halfway through. This recipe adds three device menus to a single HTML page with the purpleUMe Web SDK: a switch republishes the camera or microphone from the chosen device, and the speaker choice is applied to the audio elements the SDK creates.",
     "build": [
-      "Three select elements filled from navigator.mediaDevices.enumerateDevices: video inputs, audio inputs and audio outputs.",
-      "Switching the camera mid-call: the current camera track stops and the camera is published again from the chosen device, so others see the new picture.",
-      "Switching the microphone the same way, keeping the mute state the person had before the switch.",
-      "Speaker choice applied to every audio and video element with setSinkId, including elements created later for people who join after the change.",
-      "Menus that refresh on devicesChanged, with a fallback to the default device when the selected one is unplugged.",
-      "The last choice saved in localStorage and offered first on the next visit."
+      "Camera, microphone and speaker menus filled from enumerateDevices after joining, when the browser has granted access and labels are filled in.",
+      "A camera switch mid-call: the old camera is unpublished and the new one published, and the others' pages attach the new track like any other.",
+      "A microphone picked while muted is only remembered, and published from the new device when the person unmutes.",
+      "The speaker choice applied with setSinkId to every remote audio element, including those created later for people who join after the change.",
+      "Menus that refresh on devicesChanged, and a fallback to the default device when the one in use is unplugged.",
+      "The last choice kept in localStorage and tried first on the next visit."
     ],
     "flow": [
-      { "from": "Call page (JavaScript)", "to": "Browser media APIs", "label": "enumerateDevices, getUserMedia with deviceId" },
-      { "from": "Call page (JavaScript)", "to": "purpleUMe", "label": "publish the camera from the new device" },
-      { "from": "purpleUMe", "to": "Call page (JavaScript)", "label": "devicesChanged" },
-      { "from": "Call page (JavaScript)", "to": "Browser media APIs", "label": "setSinkId on media elements" }
+      { "from": "Call page (JavaScript)", "to": "Your token function", "label": "room and name" },
+      { "from": "Your token function", "to": "Call page (JavaScript)", "label": "token for camera and microphone" },
+      { "from": "Call page (JavaScript)", "to": "purpleUMe", "label": "unpublish, then publish from the chosen device" },
+      { "from": "purpleUMe", "to": "Other participants", "label": "trackUnsubscribed, then trackSubscribed" }
     ],
     "apis": [
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the camera again after the person picks another one, so the other participants receive the new track." },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish the microphone from the chosen input when the person switches to a headset." },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Rebuild the three menus when a device is added or removed." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Attach remote tracks to media elements, and apply the chosen speaker to each element as it is created." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a click-to-play button if the browser blocks audio after the output device changed." }
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the camera again with the deviceId from the menu, after the old publication is gone." },
+      { "name": "localParticipant.unpublish", "doc": "/docs/web-sdk/", "use": "Remove the current camera or microphone publication first: a participant publishes one of each at a time." },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Rebuild the three menus when a camera, microphone or speaker is added or removed." },
+      { "name": "trackEnded", "doc": "/docs/web-sdk/", "use": "The device in use went away and the SDK unpublished it; publish the default device and tell the person." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Create the audio element for each remote microphone, and give it the chosen speaker with setSinkId as it is created." }
     ],
     "steps": [
-      "Join the room as in the quickstart with Room.connect and publish camera and microphone, so the browser has granted access and device labels are filled in.",
-      "Call enumerateDevices and fill three select elements by kind; labels are empty until access has been granted, which is why this comes after joining.",
-      "On a camera change, stop the current local camera track and publish the camera again from the selected deviceId; disable the menu until the publish settles.",
-      "Do the same for the microphone, and if it was muted before, mute the new track as well.",
-      "On a speaker change, call setSinkId on every element that track.attach created, and keep the id in a variable so elements created later get it too.",
-      "Listen for devicesChanged, refresh the menus, and if the selected device disappeared, switch to the default one and tell the person."
+      "Write the token function as in the quickstart: check the room and name, make the identity on the server, and allow the camera and the microphone.",
+      "Join with Room.connect and publish the camera and the microphone, trying the device ids saved last time and falling back to the default ones.",
+      "Call enumerateDevices and fill three select elements by kind, selecting the device each track uses from mediaStreamTrack.getSettings().",
+      "On a camera or microphone change, detach and unpublish the old publication, publish from the chosen deviceId, and disable the menu until it settles; if it fails, publish the default device.",
+      "If that source is muted, store the choice instead and publish from it when the person unmutes.",
+      "On a speaker change, call setSinkId on every remote audio element and keep the id for elements created later in trackSubscribed.",
+      "Listen for devicesChanged and trackEnded to refresh the menus and recover from an unplugged device."
     ],
     "notes": [
-      "setSinkId exists in Chromium browsers and recent Firefox, but not in Safari on iOS, where the system decides the output. Hide the speaker menu where the method is missing instead of showing a menu that does nothing.",
-      "Without a framework, the risk is stale references: the old track and its element. Keep the local tracks and the list of attached elements in one module-level object, and update it in one place when you switch."
+      "setSinkId exists in Chromium browsers and recent Firefox, but not in Safari on iOS, where the system decides the output. Hide the speaker menu where the method is missing instead of showing one that does nothing. Sound plays from the audio elements only, so that is where the speaker id goes.",
+      "Between the unpublish and the new publish, the others see no picture from you for a moment; keeping the tile in place hides most of it. Device ids are per site and can reset when site data is cleared, so treat a saved id as a hint and keep the fallback to the default device."
     ]
   },
   "ja": {
     "title": "JavaScriptのビデオ通話でカメラ・マイク・スピーカーを切り替える方法",
-    "description": "フレームワークなしのJavaScriptで、purpleUMeの通話中にカメラ・マイク・スピーカーを選んで切り替え、機器の抜き差しにも追従します。",
-    "keywords": ["WebRTC カメラ 切り替え JavaScript", "enumerateDevices ビデオ通話", "setSinkId スピーカー 選択", "通話中 マイク 変更"],
-    "lede": "ノートパソコンのマイクで入ったあとにヘッドセットをつないだり、内蔵カメラではなく外付けのWebカメラを使いたくなったりするのはよくあることです。このレシピでは、フレームワークを使わない通話ページに3つの機器メニューを付け、選び直したら送信中のトラックを入れ替え、届いた音声を選んだスピーカーから流します。purpleUMeのWeb SDKとブラウザー標準のメディアAPIを使います。",
+    "description": "フレームワークなしのJavaScriptとpurpleUMeで、通話中にカメラ、マイク、スピーカーを選び直せるようにし、機器の抜き差しにもメニューを追従させます。",
+    "keywords": ["WebRTC カメラ 切り替え JavaScript", "通話中 マイク 変更", "setSinkId スピーカー 選択", "enumerateDevices ビデオ通話", "デバイス 選択 WebRTC"],
+    "lede": "ノートPCのカメラで参加したあとで外付けのカメラに替えたい、途中でヘッドセットを着けたい、ということはよくあります。このレシピでは、purpleUMeのWeb SDKを使うHTML 1枚のページに3つの機器メニューを付けます。切り替えでは選んだ機器からカメラやマイクを送信（publish）し直し、スピーカーの選択はSDKが作る音声の要素に当てます。",
     "build": [
-      "navigator.mediaDevices.enumerateDevicesから作る3つのselect。映像入力、音声入力、音声出力です。",
-      "通話中のカメラの切り替え。今のカメラのトラックを止め、選んだ機器からカメラを送信（publish）し直すので、相手には新しい映像が届きます。",
-      "マイクも同じ方法で切り替えます。切り替える前のミュートの状態はそのまま残します。",
-      "選んだスピーカーはsetSinkIdですべてのaudio・video要素に当てます。切り替えのあとに入ってきた人の要素にも当てます。",
-      "devicesChangedでメニューを作り直し、選んでいた機器が抜かれたら既定の機器に戻します。",
-      "最後に選んだ機器をlocalStorageに残し、次に来たときに最初に出します。"
+      "参加後にenumerateDevicesで埋める、カメラ・マイク・スピーカーのメニュー。ブラウザーの許可が出て機器名がわかってから作ります。",
+      "通話中のカメラの切り替え。古いカメラの送信をやめて新しいカメラを送信し、相手のページはほかのトラックと同じように新しいトラックを表示します。",
+      "ミュート中に選んだマイクは覚えておくだけにして、ミュートを解除したときに新しい機器から送信します。",
+      "スピーカーの選択は、相手ごとの音声の要素すべてにsetSinkIdで当てます。あとから参加した人の要素にも当てます。",
+      "devicesChangedでメニューを作り直し、使っている機器が抜かれたら既定の機器に戻します。",
+      "最後の選択をlocalStorageに残し、次に開いたときに最初に試します。"
     ],
     "flow": [
-      { "from": "通話ページ（JavaScript）", "to": "ブラウザーのメディアAPI", "label": "enumerateDevices、deviceId付きのgetUserMedia" },
-      { "from": "通話ページ（JavaScript）", "to": "purpleUMe", "label": "新しい機器からカメラを送信" },
-      { "from": "purpleUMe", "to": "通話ページ（JavaScript）", "label": "devicesChanged" },
-      { "from": "通話ページ（JavaScript）", "to": "ブラウザーのメディアAPI", "label": "メディア要素にsetSinkId" }
+      { "from": "通話ページ（JavaScript）", "to": "トークンを出す関数", "label": "ルーム名と名前" },
+      { "from": "トークンを出す関数", "to": "通話ページ（JavaScript）", "label": "カメラとマイクの接続トークン" },
+      { "from": "通話ページ（JavaScript）", "to": "purpleUMe", "label": "送信をやめ、選んだ機器から送信" },
+      { "from": "purpleUMe", "to": "ほかの参加者", "label": "trackUnsubscribedのあとtrackSubscribed" }
     ],
     "apis": [
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "別のカメラが選ばれたらカメラを送信し直し、ほかの参加者に新しいトラックが届くようにします。" },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "ヘッドセットに切り替えたとき、選んだ入力からマイクを送信します。" },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "機器が増えたり減ったりしたら、3つのメニューを作り直します。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "相手のトラックをメディア要素につなぎ、要素を作るたびに選んだスピーカーを当てます。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "出力の機器を変えたあとにブラウザーが音声を止めたら、クリックで再生するボタンを出します。" }
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "古いトラックを外したあと、メニューで選んだdeviceIdでカメラを送信し直します。" },
+      { "name": "localParticipant.unpublish", "doc": "/docs/web-sdk/", "use": "先に今のカメラやマイクの送信をやめます。参加者が送信できるのはそれぞれ1本ずつです。" },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "カメラ、マイク、スピーカーが抜き差しされたら、3つのメニューを作り直します。" },
+      { "name": "trackEnded", "doc": "/docs/web-sdk/", "use": "使っていた機器がなくなり、SDKが送信をやめたことを知らせます。既定の機器から送信し直し、本人に伝えます。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "相手のマイクごとに音声の要素を作ります。作ったときに、選ばれているスピーカーをsetSinkIdで当てます。" }
     ],
     "steps": [
-      "クイックスタートと同じようにRoom.connectでルームに入り、カメラとマイクを送信します。これでブラウザーの許可が下り、機器の名前が読めるようになります。",
-      "enumerateDevicesを呼び、種類ごとに3つのselectを埋めます。許可の前は名前が空なので、この処理は参加のあとに置きます。",
-      "カメラが変わったら、今の自分のカメラのトラックを止め、選んだdeviceIdからカメラを送信し直します。送信が終わるまでメニューは操作できないようにします。",
-      "マイクも同じようにし、切り替え前にミュートしていたら新しいトラックもミュートにします。",
-      "スピーカーが変わったら、track.attachが作ったすべての要素でsetSinkIdを呼び、あとから作る要素にも当てられるようにIDを変数に残します。",
-      "devicesChangedを受けてメニューを更新し、選んでいた機器がなくなっていたら既定の機器に切り替えて、そのことを本人に伝えます。"
+      "クイックスタートと同じようにトークンを出す関数を書きます。ルーム名と名前を確かめ、参加者IDはサーバーで作り、カメラとマイクを許します。",
+      "Room.connectで参加し、前回保存した機器IDでカメラとマイクを送信します。うまくいかなければ既定の機器を使います。",
+      "enumerateDevicesを呼んで種類ごとに3つのselectを埋め、各トラックが使っている機器をmediaStreamTrack.getSettings()から選んでおきます。",
+      "カメラやマイクが選び直されたら、古いトラックを外して送信をやめ、選んだdeviceIdで送信します。終わるまでメニューは押せなくし、失敗したら既定の機器で送信します。",
+      "その機器がミュート中なら、選択だけを覚えておき、ミュートを解除したときにその機器から送信します。",
+      "スピーカーが選び直されたら、相手の音声の要素すべてにsetSinkIdを呼び、そのIDを覚えてtrackSubscribedで作る要素にも当てます。",
+      "devicesChangedとtrackEndedを受けて、メニューを作り直し、抜かれた機器から立ち直ります。"
     ],
     "notes": [
-      "setSinkIdはChromium系のブラウザーと最近のFirefoxにはありますが、iOSのSafariにはなく、出力先はシステムが決めます。メソッドがない環境では、何も起きないメニューを出さずにスピーカーのメニューを隠します。",
-      "フレームワークを使わない場合に起きやすいのは、古いトラックや古い要素への参照が残ることです。自分のトラックとつないだ要素の一覧はモジュールの1つのオブジェクトにまとめ、切り替えのときは1か所で更新します。"
+      "setSinkIdはChromium系のブラウザーと最近のFirefoxにありますが、iOSのSafariにはなく、出力先はOSが決めます。このメソッドがない環境では、何もしないメニューを出さずにスピーカーのメニューを隠します。音は音声の要素からだけ出るので、スピーカーのIDはそこに当てます。",
+      "送信をやめてから新しく送信するまでの一瞬、相手には自分の映像が映りません。枠をそのまま残しておけば、ほとんど目立ちません。機器IDはサイトごとに決まり、サイトのデータを消すと変わることがあります。保存したIDは手がかりとして扱い、既定の機器に戻す道を残しておきます。"
     ]
   }
 }

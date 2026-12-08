@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Switch camera, microphone and speaker</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls, .devices { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; max-width: 18rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled, select:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Switch camera, microphone and speaker</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div id="call" hidden>
+    <div class="devices">
+      <label>Camera <select id="camera-select"></select></label>
+      <label>Microphone <select id="mic-select"></select></label>
+      <label id="speaker-label">Speaker <select id="speaker-select"></select></label>
+    </div>
+    <div class="controls">
+      <button class="secondary" id="mute">Mute</button>
+      <button class="secondary" id="camera">Camera off</button>
+      <button class="secondary" id="play" hidden>Play sound</button>
+      <button id="leave">Leave</button>
+    </div>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    // Everything about devices in one place. The SDK allows one camera and
+    // one microphone publication at a time, so a switch is: unpublish, then
+    // publish again from the chosen device.
+    const KINDS = {
+      camera: { select: 'camera-select', kind: 'videoinput', store: 'device.camera', label: 'Camera' },
+      microphone: { select: 'mic-select', kind: 'audioinput', store: 'device.microphone', label: 'Microphone' },
+    };
+    const state = {
+      room: undefined,
+      seat: undefined,
+      // A device picked while that source was muted: used when it is unmuted,
+      // so nothing is sent from the new device while the person is muted.
+      pending: { camera: undefined, microphone: undefined },
+      speaker: localStorage.getItem('device.speaker') ?? '',
+      busy: false,
+    };
+    const canPickSpeaker = 'setSinkId' in HTMLMediaElement.prototype;
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat: state.seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      state.seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label, local = false) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        if (local) tile.dataset.local = '';
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // --- the menus ------------------------------------------------------------
+
+    /** The deviceId the browser is using for a source right now, if it is published. */
+    function currentDevice(source) {
+      const track = state.room?.localParticipant.getPublication(source)?.track?.mediaStreamTrack;
+      return track?.getSettings().deviceId ?? '';
+    }
+
+    /** Fill the three menus. Labels are empty until the page has camera and microphone access. */
+    async function fillMenus() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      for (const [source, k] of Object.entries(KINDS)) {
+        const want = state.pending[source] ?? currentDevice(source);
+        fill($(k.select), devices.filter((d) => d.kind === k.kind), want, k.label);
+      }
+      $('speaker-label').hidden = !canPickSpeaker;
+      if (canPickSpeaker) fill($('speaker-select'), devices.filter((d) => d.kind === 'audiooutput'), state.speaker, 'Speaker');
+      return devices;
+    }
+    function fill(select, list, selected, label) {
+      select.replaceChildren(...list.map((d, i) => new Option(d.label || `${label} ${i + 1}`, d.deviceId)));
+      if (list.some((d) => d.deviceId === selected)) select.value = selected;
+    }
+
+    // --- switching ------------------------------------------------------------
+
+    /** Publish a source from a device; `deviceId` '' means the browser's default. */
+    async function publishFrom(source, deviceId) {
+      const lp = state.room.localParticipant;
+      const pub = source === 'camera' ? await lp.publishCamera({ deviceId }) : await lp.publishMicrophone({ deviceId });
+      if (source === 'camera') tileFor(lp.identity, `${$('name').value} (you)`, true).prepend(pub.track.attach());
+      return pub;
+    }
+
+    /** Replace the published camera or microphone with one from another device. */
+    async function switchTo(source, deviceId) {
+      const lp = state.room.localParticipant;
+      const pub = lp.getPublication(source);
+      // Muted: remember the choice, publish from it on unmute.
+      if (pub?.muted) {
+        state.pending[source] = deviceId;
+        localStorage.setItem(KINDS[source].store, deviceId);
+        show(`${KINDS[source].label} changed. It is used when you turn it back on.`);
+        return;
+      }
+      state.busy = true;
+      $(KINDS[source].select).disabled = true;
+      try {
+        if (pub) {
+          pub.track.detach().forEach((el) => el.remove());
+          await lp.unpublish(pub);
+        }
+        try {
+          await publishFrom(source, deviceId);
+          localStorage.setItem(KINDS[source].store, deviceId);
+          show(`${KINDS[source].label} switched.`);
+        } catch (err) {
+          // The device is gone or busy: fall back to the default one.
+          await publishFrom(source, '');
+          show(`Could not use that ${source} (${err.code ?? err.message}); using the default one.`);
+        }
+      } catch (err) {
+        show(`${KINDS[source].label}: ${err instanceof PurpleumeError ? err.code : err.message}`);
+      } finally {
+        state.busy = false;
+        $(KINDS[source].select).disabled = false;
+        await fillMenus();
+      }
+    }
+
+    /** Mute or unmute; an unmute publishes from a device picked while muted. */
+    async function toggle(source) {
+      const lp = state.room.localParticipant;
+      const pub = lp.getPublication(source);
+      if (pub && !pub.muted) {
+        await lp.setMuted(source, true);
+      } else if (state.pending[source] !== undefined) {
+        const deviceId = state.pending[source];
+        state.pending[source] = undefined;
+        if (pub) {
+          pub.track.detach().forEach((el) => el.remove());
+          await lp.unpublish(pub);
+        }
+        await publishFrom(source, deviceId);
+      } else if (pub) {
+        await lp.setMuted(source, false);
+      }
+      const muted = lp.getPublication(source)?.muted ?? true;
+      if (source === 'microphone') $('mute').textContent = muted ? 'Unmute' : 'Mute';
+      else $('camera').textContent = muted ? 'Camera on' : 'Camera off';
+    }
+
+    /**
+     * Send every audio element to one speaker, and remember it for elements
+     * made later. Sound plays from the audio elements only: the SDK gives each
+     * remote microphone its own element, and video elements carry no sound.
+     */
+    async function useSpeaker(sinkId) {
+      state.speaker = sinkId;
+      localStorage.setItem('device.speaker', sinkId);
+      const elements = [...document.querySelectorAll('#grid audio')];
+      await Promise.all(elements.map((el) => el.setSinkId(sinkId).catch(() => {})));
+    }
+
+    // --- the call -------------------------------------------------------------
+
+    function reset(text) {
+      state.room = undefined;
+      state.seat = undefined;
+      state.pending = { camera: undefined, microphone: undefined };
+      $('grid').replaceChildren();
+      $('call').hidden = true;
+      $('play').hidden = true;
+      $('mute').textContent = 'Mute';
+      $('camera').textContent = 'Camera off';
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        const room = await Room.connect(await getToken(), { getToken });
+        state.room = room;
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          el.dataset.trackSid = track.sid; // a switch on the other side arrives as a new track
+          // Audio elements made after a speaker change get the same speaker.
+          if (track.kind === 'audio' && canPickSpeaker && state.speaker) el.setSinkId(state.speaker).catch(() => {});
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        // A device was plugged in or removed: refresh the menus.
+        room.on('devicesChanged', () => { if (!state.busy) fillMenus(); });
+        // The device in use went away: the SDK has unpublished it. Publish
+        // again from the default device and say so.
+        room.on('trackEnded', async ({ publication, reason }) => {
+          publication.track.detach().forEach((el) => el.remove());
+          show(`${KINDS[publication.source].label} stopped (${reason}). Switching to the default one.`);
+          await publishFrom(publication.source, '').catch((err) => show(`No ${publication.source} available: ${err.code ?? err.message}`));
+          await fillMenus();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('call').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        // Start with the devices chosen on the last visit, when they are still there.
+        for (const source of ['camera', 'microphone']) {
+          const saved = localStorage.getItem(KINDS[source].store) ?? '';
+          await publishFrom(source, saved).catch(() => publishFrom(source, ''));
+        }
+        // Now that the page has access, the menus have labels.
+        await fillMenus();
+        if (canPickSpeaker && state.speaker) await useSpeaker(state.speaker);
+      } catch (err) {
+        await state.room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('camera-select').onchange = (e) => switchTo('camera', e.target.value);
+    $('mic-select').onchange = (e) => switchTo('microphone', e.target.value);
+    $('speaker-select').onchange = (e) => useSpeaker(e.target.value);
+    $('mute').onclick = () => toggle('microphone');
+    $('camera').onclick = () => toggle('camera');
+    $('leave').onclick = () => state.room.disconnect();
+    $('play').onclick = async () => {
+      await state.room.resumePlayback();
+      $('play').hidden = state.room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

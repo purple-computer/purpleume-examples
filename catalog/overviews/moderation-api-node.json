@@ -1,83 +1,154 @@
 {
   "name": "moderation-api-node",
   "en": {
-    "title": "How to build a moderation review queue in Node.js with purpleUMe",
-    "description": "A Fastify review queue for flagged video: moderation.flagged webhooks pushed live to reviewers, incidents from the REST API, and remove, ban or dismiss actions.",
-    "keywords": ["video moderation review queue node", "purpleume moderation api", "fastify webhook moderation", "moderation incidents api", "live stream moderation dashboard"],
-    "lede": "When purpleUMe flags a video track, someone on your team should look at it and decide. This Node.js sample gives reviewers that place: a Fastify server receives moderation.flagged webhooks, pushes new flags to open reviewer pages over Server-Sent Events, lists past incidents from the moderation API, and turns a reviewer's decision into a remove, a ban or a note that the flag was a mistake.",
+    "title": "How to build a moderation API for staff tools with Node.js and Fastify",
+    "description": "A Fastify server that reads and changes purpleUMe moderation settings, lists incidents, and removes or bans participants for your staff's tools.",
+    "keywords": [
+      "purpleume moderation api node",
+      "fastify moderation settings",
+      "moderation incidents api node",
+      "remove ban participant node",
+      "video moderation backend"
+    ],
+    "lede": "Your staff need to change moderation settings, look up what was flagged and take someone out of a call, usually from a tool you already have: an internal dashboard, a chat bot, a script. This Node.js sample puts those three jobs behind one Fastify server that holds the API key secret, so the tools only ever carry a passcode.",
     "build": [
-      "A queue page that shows new flags within a second of the webhook, with the room, the identity, the category and the action that was already taken.",
-      "Claim buttons so two reviewers do not work on the same flag at once.",
-      "Decisions per flag: dismiss, remove from the room, or remove with ban and block the account in your own user table.",
-      "A history view built from GET /v1/moderation/incidents, filterable by room and category, for checking what happened overnight.",
-      "A banner when moderation.unavailable arrives and its removal on moderation.recovered, so reviewers know checks are paused.",
-      "A settings screen for admins that changes the action per category with PATCH /v1/moderation/settings and keeps the last saved values in your database."
+      "GET and PATCH /moderation/settings that pass the same JSON as the REST API, after checking every field against the categories, actions and ranges purpleUMe accepts.",
+      "GET /moderation/incidents with room, since, limit and cursor, returning one page newest first and the nextCursor for the next.",
+      "DELETE /rooms/:room/participants/:identity to remove someone, and the same with ?ban=true to keep that identity out of the room until its tokens expire.",
+      "A Fastify plugin whose onRequest hook checks the Bearer passcode with a constant-time comparison before any route calls purpleUMe.",
+      "One error handler that passes purpleUMe's status, code and request id through, and answers 500 with a clear message when the secret or the passcode is missing.",
+      "A /healthz route, a Dockerfile for Railway, and a Vercel deploy that runs the same server.js as a Fastify function."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Fastify server", "label": "moderation.flagged webhook" },
-      { "from": "Fastify server", "to": "Reviewer browser", "label": "Server-Sent Event: new flag" },
-      { "from": "Reviewer browser", "to": "Fastify server", "label": "decision: remove with ban" },
-      { "from": "Fastify server", "to": "purpleUMe", "label": "remove participant with ban" }
+      {
+        "from": "Staff tool",
+        "to": "Fastify server",
+        "label": "PATCH /moderation/settings with the passcode"
+      },
+      {
+        "from": "Fastify server",
+        "to": "purpleUMe",
+        "label": "moderation.updateSettings"
+      },
+      {
+        "from": "Staff tool",
+        "to": "Fastify server",
+        "label": "DELETE participant ?ban=true"
+      },
+      {
+        "from": "Fastify server",
+        "to": "purpleUMe",
+        "label": "participants.remove with ban"
+      }
     ],
     "apis": [
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Feed the live queue; verify the signature on the raw body and store the flag once per event id." },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Fill the history view and recover flags that arrived while the server was down." },
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "Change the action for sexual, violence or dangerous video from the admin screen." },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Tell reviewers when checks are paused and when they resume." },
-      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "Carry out a reviewer's decision to take someone out and keep them out." }
+      {
+        "name": "moderation.getSettings / updateSettings",
+        "doc": "/docs/moderation/",
+        "use": "Read the project's settings and change only the fields and categories the caller sent."
+      },
+      {
+        "name": "moderation.listIncidents",
+        "doc": "/docs/api/",
+        "use": "Return one page of incidents with the room, time and cursor filters of the query."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "Disconnect a participant, with ban: true when the identity must stay out of the room."
+      },
+      {
+        "name": "Node server SDK",
+        "doc": "/docs/server-sdks/",
+        "use": "PurpleumeClient with the API key secret, and ApiError for purpleUMe's refusals."
+      }
     ],
     "steps": [
-      "Create a Fastify app and register a content type parser for application/json that keeps the raw Buffer on the webhook route, so the signature can be checked against it.",
-      "Write POST /webhooks/purpleume: verify the signature, insert the event into your database keyed by event id, and reply 204; then publish the flag to an in-process event emitter.",
-      "Add GET /queue/stream that writes Server-Sent Events from that emitter to each reviewer, and a page that renders flags as they arrive.",
-      "Add claim and decision routes; a decision calls the participants endpoint to remove or remove with ban, updates your user table for account blocks, and records the reviewer.",
-      "Add the history view that calls GET /v1/moderation/incidents with the filters chosen on the page, and a startup task that compares recent incidents with stored flags to fill gaps.",
-      "Add the admin settings screen: it shows the values last saved in your database, sends PATCH /v1/moderation/settings when an admin saves, and stores who changed what.",
-      "Run one instance, or put the event emitter on Redis pub/sub when you run more, so every reviewer sees every flag."
+      "Create a Node.js project with fastify and @purpleume/server at exact versions, and make the PurpleumeClient lazily from PURPLEUME_API_SECRET so the server still starts and answers /healthz without it.",
+      "Write the checks first as plain functions: the Bearer passcode with timingSafeEqual on SHA-256 digests, the incident query, and the settings patch that refuses unknown fields and thresholds outside 0.5 to 0.99.",
+      "Register the staff routes inside one Fastify plugin and add an onRequest hook there, so /healthz stays outside and every other route is checked before its handler runs.",
+      "Write the four routes as async handlers that return the SDK's result, and a single setErrorHandler that maps ApiError to its status and code and a 5xx to 502.",
+      "Write an audit line for each settings change, remove and ban, and test the routes with app.inject and a stand-in client that records the calls.",
+      "Deploy with the Dockerfile to Railway, or with the Vercel button, and set PURPLEUME_API_SECRET and ADMIN_PASSCODE in the environment."
     ],
     "notes": [
-      "The action you configure, such as blur or block, has already happened by the time a reviewer sees the flag. The queue is for what comes next: whether the person stays. Keep reviewers' choices consistent with a short written policy per category.",
-      "Moderation covers video only and does not estimate age. If your community also has chat, reports about chat text are something your app collects and reviewers handle in the same queue as their own item type."
+      "A passcode shared by a team is a starting point. Before staff outside engineering use it, put the server behind your single sign-on or an identity-aware proxy, keep who did what in your database, and limit failed attempts.",
+      "A ban covers one room until the identity's tokens expire. Keeping a person out of your service is your token server's job: refuse to mint for them. Moderation looks at video only; reports about chat or behaviour come from your users and end in the same remove and ban."
     ]
   },
   "ja": {
-    "title": "Node.jsとpurpleUMeでモデレーションの確認キューを作る方法",
-    "description": "引っかかった映像を確認するキューをFastifyで作ります。moderation.flaggedのWebhookを担当者の画面にすぐ流し、REST APIの記録を見て、退出・ban・見送りを決めます。",
-    "keywords": ["映像 モデレーション 確認 Node.js", "purpleUMe モデレーション API", "Fastify Webhook モデレーション", "ライブ配信 モデレーション 管理画面"],
-    "lede": "purpleUMeが映像のトラックを検出したら、チームの誰かが見て判断する必要があります。このNode.jsのサンプルは、そのための場所を作ります。Fastifyのサーバーがmoderation.flaggedのWebhookを受け、開いている担当者のページにServer-Sent Eventsで新しい検出を流し、過去の記録をモデレーションのAPIから一覧し、担当者の判断を退出・ban・誤検出のメモに変えます。",
+    "title": "Node.jsとFastifyで担当者向けのモデレーションAPIを作る方法",
+    "description": "purpleUMeのモデレーション設定の読み書き、判定の一覧、参加者の退出とBANを、社内のツールから呼べるFastifyのサーバーにまとめます。",
+    "keywords": [
+      "purpleUMe モデレーション API Node.js",
+      "Fastify モデレーション 設定",
+      "モデレーション 判定 一覧 API",
+      "参加者 退出 BAN Node.js"
+    ],
+    "lede": "モデレーションの設定を変える、何が判定に引っかかったかを調べる、通話から人を外す。担当者はこれを、社内の管理画面やチャットのボット、スクリプトなど、すでにある道具から行いたいものです。このNode.jsのサンプルは、その3つの仕事を1つのFastifyのサーバーに集めます。APIキーのシークレットはサーバーだけが持ち、道具の側は合言葉だけを送ります。",
     "build": [
-      "Webhookから1秒以内に新しい検出が出るキューの画面。ルーム、ID、カテゴリー、すでに取られた動作を表示します。",
-      "担当の札を取るボタン。2人が同じ検出を同時に扱わないようにします。",
-      "検出ごとの判断。見送り、ルームから外す、ban付きで外して自分の利用者の表でもアカウントを止める、のどれかです。",
-      "GET /v1/moderation/incidentsから作る履歴の画面。ルームとカテゴリーで絞り込み、夜の間に何があったかを確かめます。",
-      "moderation.unavailableが来たら帯を出し、moderation.recoveredで消す表示。検査が止まっていることを担当者に伝えます。",
-      "カテゴリーごとの動作をPATCH /v1/moderation/settingsで変え、最後に保存した値を自分のデータベースに残す管理者の設定画面。"
+      "GET・PATCH /moderation/settings。REST APIと同じJSONを通し、カテゴリー・動作・値の範囲がpurpleUMeの受け付けるものかを先に確かめます。",
+      "GET /moderation/incidents。room・since・limit・cursorを受け、新しい順の1ページと、次のページのためのnextCursorを返します。",
+      "DELETE /rooms/:room/participants/:identityで退出させ、?ban=trueを付けると、そのidentityは持っているトークンが切れるまで同じルームに戻れません。",
+      "Fastifyのプラグインに付けたonRequestフックで、Bearerの合言葉を一定時間の比較で確かめてから、各ルートがpurpleUMeを呼びます。",
+      "エラーの処理は1か所です。purpleUMeのステータス・コード・リクエストIDをそのまま返し、シークレットや合言葉がないときは何が足りないかを書いた500を返します。",
+      "/healthzのルートとRailway向けのDockerfile、同じserver.jsをFastifyの関数として動かすVercelへのデプロイ。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Fastifyのサーバー", "label": "moderation.flaggedのWebhook" },
-      { "from": "Fastifyのサーバー", "to": "担当者のブラウザー", "label": "Server-Sent Event：新しい検出" },
-      { "from": "担当者のブラウザー", "to": "Fastifyのサーバー", "label": "判断：ban付きで外す" },
-      { "from": "Fastifyのサーバー", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+      {
+        "from": "担当者のツール",
+        "to": "Fastifyのサーバー",
+        "label": "合言葉付きでPATCH /moderation/settings"
+      },
+      {
+        "from": "Fastifyのサーバー",
+        "to": "purpleUMe",
+        "label": "moderation.updateSettings"
+      },
+      {
+        "from": "担当者のツール",
+        "to": "Fastifyのサーバー",
+        "label": "参加者をDELETE ?ban=true"
+      },
+      {
+        "from": "Fastifyのサーバー",
+        "to": "purpleUMe",
+        "label": "participants.remove（ban付き）"
+      }
     ],
     "apis": [
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "キューに流します。生の本文で署名を確かめ、イベントIDごとに一度だけ保存します。" },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "履歴の画面を作り、サーバーが止まっていた間の検出を取り戻します。" },
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "sexual・violence・dangerousの映像への動作を管理者の画面から変えます。" },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "検査が止まったことと、戻ったことを担当者に知らせます。" },
-      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "担当者の判断どおりに人を外し、戻れないようにします。" }
+      {
+        "name": "moderation.getSettings / updateSettings",
+        "doc": "/docs/moderation/",
+        "use": "プロジェクトの設定を読み、呼び出し側が送った項目とカテゴリーだけを書き換えます。"
+      },
+      {
+        "name": "moderation.listIncidents",
+        "doc": "/docs/api/",
+        "use": "クエリのルーム・時刻・カーソルで絞った判定を1ページ返します。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "参加者を切断します。そのidentityを戻したくないときはban: trueを付けます。"
+      },
+      {
+        "name": "Node server SDK",
+        "doc": "/docs/server-sdks/",
+        "use": "APIキーのシークレットで作るPurpleumeClientと、purpleUMeが断ったときのApiErrorを使います。"
+      }
     ],
     "steps": [
-      "Fastifyのアプリを作り、Webhookのルートではapplication/jsonのパーサーが生のBufferを残すようにします。署名はそれに対して確かめます。",
-      "POST /webhooks/purpleumeを書きます。署名を確かめ、イベントIDをキーにしてデータベースに入れ、204を返します。その後でプロセス内のイベントエミッターに検出を流します。",
-      "そのエミッターから担当者ごとにServer-Sent Eventsを書き出すGET /queue/streamと、届いた検出を順に表示するページを作ります。",
-      "担当の札と判断のルートを足します。判断は参加者のエンドポイントで退出かban付きの退出を行い、アカウントを止めるなら利用者の表も更新し、誰が判断したかを残します。",
-      "ページで選んだ条件でGET /v1/moderation/incidentsを呼ぶ履歴の画面と、起動時に最近の記録と保存済みの検出を突き合わせて抜けを埋める処理を足します。",
-      "管理者の設定画面を足します。データベースに最後に保存した値を表示し、保存されたらPATCH /v1/moderation/settingsを送り、誰が何を変えたかを記録します。",
-      "インスタンスは1つで動かします。複数にするなら、エミッターをRedisのpub/subに置き換え、全員がすべての検出を見られるようにします。"
+      "fastifyと@purpleume/serverを版を固定して入れたNode.jsのプロジェクトを作ります。PurpleumeClientはPURPLEUME_API_SECRETから最初に使うときに作り、シークレットがなくてもサーバーは起動して/healthzに答えるようにします。",
+      "確認の処理を先に、I/Oのない関数として書きます。SHA-256のダイジェストをtimingSafeEqualで比べる合言葉、判定の一覧のクエリ、知らない項目と0.5〜0.99の外のしきい値を断る設定の変更です。",
+      "担当者向けのルートを1つのFastifyのプラグインにまとめ、そこにonRequestフックを付けます。/healthzはその外に置き、ほかのルートはハンドラーが動く前に必ず確かめられます。",
+      "4つのルートをSDKの結果を返すasyncのハンドラーとして書き、setErrorHandlerを1つだけ置いて、ApiErrorはそのステータスとコードに、5xxは502に変えます。",
+      "設定の変更・退出・BANごとに記録の1行を書きます。テストはapp.injectと、呼ばれ方を記録する代わりのクライアントで行います。",
+      "DockerfileでRailwayに、またはVercelのボタンでデプロイし、PURPLEUME_API_SECRETとADMIN_PASSCODEを環境変数に入れます。"
     ],
     "notes": [
-      "ぼかしやブロックのように設定した動作は、担当者が検出を見る時点ですでに行われています。キューで決めるのはその後のこと、つまりその人を残すかどうかです。担当者の判断がぶれないよう、カテゴリーごとに短い方針を文章で決めておきます。",
-      "モデレーションが見るのは映像だけで、年齢は推定しません。コミュニティにチャットもあるなら、チャットの文章への通報はアプリが集め、別の種類の項目として同じキューで担当者が扱います。"
+      "チームで1つの合言葉を共有する作りは出発点です。開発者以外の担当者が使う前に、社内のシングルサインオンかアイデンティティ認識型のプロキシの後ろに置き、誰が何をしたかをデータベースに残し、失敗した試行の回数を制限してください。",
+      "BANが効くのは1つのルームで、そのidentityのトークンが切れるまでです。サービス全体から締め出すのはトークンを発行するサーバーの役目で、その人には発行しないようにします。モデレーションが見るのは映像だけです。チャットや振る舞いについての通報は利用者からアプリが受け、同じ退出とBANで対応します。"
     ]
   }
 }

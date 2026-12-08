@@ -1,83 +1,166 @@
 {
   "name": "events-catchup-go",
   "en": {
-    "title": "How to consume purpleUMe events with GET /v1/events in Go",
-    "description": "A Go worker that follows GET /v1/events with a saved cursor, for apps behind a firewall that cannot receive webhooks or that want a second path after outages.",
-    "keywords": ["purpleume events api go", "golang poll events api", "webhook alternative behind firewall", "go event consumer cursor", "missed webhooks go"],
-    "lede": "Some apps cannot accept inbound webhooks: an on-premises system behind a corporate firewall, or a service still in development on a laptop. Others receive webhooks and want a second path for the times they were down. This Go worker serves both cases. It reads GET /v1/events in a loop, saves its position after each batch, and hands each event to the same handler functions a webhook endpoint would call.",
+    "title": "How to recover missed purpleUMe events with GET /v1/events in Go",
+    "description": "A Go service that reads GET /v1/events from a saved position, follows the cursor page by page, and handles each event once beside your webhook receiver.",
+    "keywords": [
+      "purpleume events api go",
+      "missed webhooks go",
+      "get v1 events cursor",
+      "webhook catch up golang",
+      "event deduplication go"
+    ],
+    "lede": "Webhooks are retried for about a day, but events that occur while an endpoint is disabled are never delivered, and a receiver that is down for longer loses them. This Go service reads the project's events from GET /v1/events, which keeps them for 30 days, starting where it stopped, and hands each one to the same handler as the webhook route, once.",
     "build": [
-      "A long-running worker that polls GET /v1/events on an interval, faster when events are arriving and slower when it is quiet.",
-      "A cursor saved in a file or a database row after each batch, so a restart continues where the worker stopped.",
-      "A handler per event type behind one interface, shared with a webhook endpoint if you have one.",
-      "De-duplication by event id, so running the worker next to webhooks never processes an event twice.",
-      "Graceful shutdown on SIGTERM: finish the current batch, save the cursor, then exit.",
-      "Logs and a lag metric showing how far behind the newest event the worker is."
+      "A catch-up that asks GET /v1/events with since and limit, and follows nextCursor until the last page.",
+      "A saved position: the created time of the newest event read, started again with a look-back so that events stored a little late are not skipped.",
+      "A list of the event ids already handled, shared by the catch-up and the webhook route, so that nothing runs twice.",
+      "An optional POST /webhooks/purpleume with the SDK's WebhookHandler, which verifies the signature on the raw body.",
+      "A -once flag for cron and a long-running mode that catches up every POLL_INTERVAL, with /healthz and a /status page of counts.",
+      "Tests against a fake events API that pages two events at a time, including an event missed before one that came by webhook."
     ],
     "flow": [
-      { "from": "Go worker", "to": "purpleUMe", "label": "GET /v1/events after the saved cursor" },
-      { "from": "purpleUMe", "to": "Go worker", "label": "batch of events" },
-      { "from": "Go worker", "to": "Your database", "label": "handle each event, skip known ids" },
-      { "from": "Go worker", "to": "Your database", "label": "save cursor after the batch" }
+      {
+        "from": "purpleUMe",
+        "to": "Go service",
+        "label": "webhook delivery, when it gets through"
+      },
+      {
+        "from": "Go service",
+        "to": "purpleUMe",
+        "label": "GET /v1/events since the saved position"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Go service",
+        "label": "a page of events and nextCursor"
+      },
+      {
+        "from": "Go service",
+        "to": "Your database",
+        "label": "handle new ids, save the position"
+      }
     ],
     "apis": [
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "The worker's only source of events; read in batches after the stored position." },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "Client configured with the API key for the REST calls." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Event types the handlers turn into presence and attendance in your system." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Open and close the session records your app keeps per room." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Forward flags to staff even when the app cannot receive webhooks directly." }
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "Read the events of the last 30 days, oldest first, with since for the start and cursor for each next page."
+      },
+      {
+        "name": "Events.List",
+        "doc": "/docs/server-sdks/",
+        "use": "The Go SDK's call for one page; ListEventsParams carries Since, Cursor and Limit."
+      },
+      {
+        "name": "WebhookHandler",
+        "doc": "/docs/webhooks/",
+        "use": "Receive deliveries on the same service, verify the signature and hand each event to the shared handler."
+      },
+      {
+        "name": "participant.joined / participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Events the handler reads with ParticipantData to record who was in which room and why they left."
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Open and close your record of a room session; room.finished carries the usage."
+      }
     ],
     "steps": [
-      "Create a Go module with the Go server SDK and read the API key secret from the environment; the worker only needs outbound HTTPS.",
-      "Define type Handler interface { Handle(ctx context.Context, e Event) error } and a map from event type to handler; unknown types are logged and skipped.",
-      "Write the loop: load the cursor, call GET /v1/events with a context deadline, handle each event in order, then save the cursor in the same database transaction as the handlers' writes.",
-      "Insert each event id into a processed table before handling it and skip it if the insert finds a duplicate, so a webhook endpoint and the worker can run together.",
-      "Back off with a growing sleep when a batch is empty or the API returns a rate limit, and reset to the short interval when events arrive.",
-      "Use signal.NotifyContext for SIGTERM and SIGINT so the loop finishes its batch and saves the cursor before exiting.",
-      "Run one instance of the worker under systemd or as a single-replica deployment; more than one would read the same events and only waste requests."
+      "Create a module with the Go server SDK, read PURPLEUME_API_SECRET, and keep the position in a small state type: the created time of the newest event read and a map of handled ids.",
+      "Write the catch-up loop: List with Since and Limit, handle each event of the page in order, and ask again with the page's NextCursor until it is empty.",
+      "Start the next run at the saved created time minus a look-back, because since includes that second and an event can be stored a little after its created time; skip ids already in the map.",
+      "Call the handler through one function that checks and records the id under a mutex, and leave the id out when the handler fails, so that the next run tries it again.",
+      "Add the webhook route with purpleume.WebhookHandler and the same function, and let only the catch-up move the position, so that an event missed before a delivered one is still read.",
+      "Save the state with a temporary file and a rename after each run, forget ids older than the next start, and stop on SIGTERM with signal.NotifyContext.",
+      "Deploy one instance with the Dockerfile to Render or Railway, with a disk at /data or the state moved into your database."
     ],
     "notes": [
-      "Polling is not as immediate as a webhook: events reach you one interval later. For presence and reports that is fine; for actions that must happen within a second, such as removing someone after a moderation flag, receive webhooks where you can and keep this worker as the backstop.",
-      "Store the cursor with the data it describes. If the cursor lives in a file and the handlers write to a database, a crash between the two writes either repeats events, which de-duplication absorbs, or skips them, which nothing fixes."
+      "GET /v1/events has a cursor within one list, and nextCursor is null on the last page; the position between runs is the created time, as the webhooks docs describe. Keep the ids and the position in the same database transaction as your handler's writes, or a crash between the two can skip events.",
+      "Polling adds up to one interval of delay. Use webhooks for anything that must happen within a second, such as removing someone after a moderation flag, and keep the catch-up as the second path."
     ]
   },
   "ja": {
-    "title": "GoでGET /v1/eventsからpurpleUMeのイベントを読む方法",
-    "description": "保存した位置からGET /v1/eventsをたどるGoのワーカーです。Webhookを受けられないファイアウォール内のアプリや、停止の後の予備の経路に使います。",
-    "keywords": ["purpleUMe イベント API Go", "Go イベント ポーリング", "ファイアウォール内 Webhook 代わり", "Go Webhook 取りこぼし"],
-    "lede": "外からのWebhookを受けられないアプリがあります。社内のファイアウォールの内側にあるシステムや、まだノートPCで開発中のサービスです。Webhookを受けていても、止まっていた間の予備の経路が欲しいアプリもあります。このGoのワーカーはその両方に使えます。GET /v1/eventsをループで読み、まとまりごとに位置を保存し、各イベントをWebhookの受け口が呼ぶのと同じ処理の関数に渡します。",
+    "title": "GoでGET /v1/eventsからpurpleUMeの取りこぼしたイベントを取り戻す方法",
+    "description": "保存した位置からGET /v1/eventsを読み、カーソルでページを進め、Webhookの受け口と並べて各イベントを1回だけ処理するGoのサービスです。",
+    "keywords": [
+      "purpleUMe イベント API Go",
+      "Webhook 取りこぼし Go",
+      "GET /v1/events カーソル",
+      "Go イベント 重複 除外"
+    ],
+    "lede": "Webhookはおよそ1日再送されますが、エンドポイントが無効だった間のイベントは届かず、それより長く受け口が止まっていても失われます。このGoのサービスは、30日間保存されるGET /v1/eventsから、前に止まったところの続きを読み、Webhookのルートと同じ処理に各イベントを1回だけ渡します。",
     "build": [
-      "間隔を置いてGET /v1/eventsを読む常駐のワーカー。イベントが来ているときは短く、静かなときは長く待ちます。",
-      "まとまりごとにファイルかデータベースの行に保存する位置。再起動しても止まったところから続けます。",
-      "1つのインターフェースの後ろにある、イベントの種類ごとの処理。Webhookの受け口があれば共有します。",
-      "イベントIDでの重複除け。Webhookと並べて動かしても、同じイベントを二度処理しません。",
-      "SIGTERMでの穏やかな終了。今のまとまりを終え、位置を保存してから止まります。",
-      "ログと、最新のイベントからどれだけ遅れているかを示すメトリクス。"
+      "sinceとlimitでGET /v1/eventsを読み、最後のページまでnextCursorをたどる取り直しの処理。",
+      "保存する位置。読んだうちで最も新しいイベントのcreatedの時刻で、少し遅れて保存されたイベントを飛ばさないよう、少し前から読み直します。",
+      "処理済みのイベントIDの一覧。取り直しとWebhookのルートで共有し、同じイベントを2回処理しません。",
+      "必要なら使うPOST /webhooks/purpleume。SDKのWebhookHandlerが生の本文で署名を確かめます。",
+      "cron向けの-onceと、POLL_INTERVALごとに取り直す常駐の動き。/healthzと、件数だけを出す/statusもあります。",
+      "2件ずつページを返す偽のイベントAPIに対するテスト。Webhookで届いたイベントより前に取りこぼしたものも確かめます。"
     ],
     "flow": [
-      { "from": "Goのワーカー", "to": "purpleUMe", "label": "保存した位置より後をGET /v1/events" },
-      { "from": "purpleUMe", "to": "Goのワーカー", "label": "イベントのまとまり" },
-      { "from": "Goのワーカー", "to": "自分のデータベース", "label": "イベントを処理、既知のIDは飛ばす" },
-      { "from": "Goのワーカー", "to": "自分のデータベース", "label": "まとまりの後に位置を保存" }
+      {
+        "from": "purpleUMe",
+        "to": "Goのサービス",
+        "label": "Webhookの配信（届いたとき）"
+      },
+      {
+        "from": "Goのサービス",
+        "to": "purpleUMe",
+        "label": "保存した位置からGET /v1/events"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Goのサービス",
+        "label": "イベントの1ページとnextCursor"
+      },
+      {
+        "from": "Goのサービス",
+        "to": "自社のデータベース",
+        "label": "新しいIDを処理し、位置を保存"
+      }
     ],
     "apis": [
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "ワーカーの唯一のイベントの入手先です。保存した位置より後をまとまりで読みます。" },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "APIキーで作ったクライアントでRESTを呼びます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "処理の関数が、自分のシステムの在室や出席に変えるイベントです。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "アプリがルームごとに持つセッションの記録を開け閉めします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "アプリが直接Webhookを受けられなくても、検出を担当者に伝えます。" }
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "過去30日のイベントを古い順に読みます。始まりはsince、次のページはcursorで指定します。"
+      },
+      {
+        "name": "Events.List",
+        "doc": "/docs/server-sdks/",
+        "use": "Go SDKで1ページを読む呼び出しです。ListEventsParamsにSince・Cursor・Limitを入れます。"
+      },
+      {
+        "name": "WebhookHandler",
+        "doc": "/docs/webhooks/",
+        "use": "同じサービスで配信を受け、署名を確かめて、共通の処理に各イベントを渡します。"
+      },
+      {
+        "name": "participant.joined / participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "ParticipantDataで読み、誰がどのルームにいたか、なぜ退出したかを記録するイベントです。"
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "ルームのセッションの記録を開いて閉じます。room.finishedには利用量が付きます。"
+      }
     ],
     "steps": [
-      "GoのサーバーSDKでモジュールを作り、APIキーのシークレットを環境変数から読みます。ワーカーに要るのは外向きのHTTPSだけです。",
-      "type Handler interface { Handle(ctx context.Context, e Event) error }と、イベントの種類から処理への対応表を作ります。知らない種類はログに出して飛ばします。",
-      "ループを書きます。位置を読み、期限付きのcontextでGET /v1/eventsを呼び、イベントを順に処理し、処理の書き込みと同じデータベースのトランザクションで位置を保存します。",
-      "処理の前にイベントIDを処理済みの表に入れ、重複していたら飛ばします。これでWebhookの受け口とワーカーを一緒に動かせます。",
-      "まとまりが空のときやAPIがレート制限を返したときは待ち時間を延ばし、イベントが来たら短い間隔に戻します。",
-      "signal.NotifyContextでSIGTERMとSIGINTを受け、ループがまとまりを終えて位置を保存してから終わるようにします。",
-      "ワーカーはsystemdか、レプリカ1つのデプロイで1つだけ動かします。複数動かしても同じイベントを読むだけで、要求が無駄になります。"
+      "GoのサーバーSDKでモジュールを作り、PURPLEUME_API_SECRETを読みます。位置は小さな状態の型に持ちます。読んだうちで最も新しいcreatedの時刻と、処理済みのIDのマップです。",
+      "取り直しのループを書きます。SinceとLimitでListを呼び、ページのイベントを順に処理し、NextCursorが空になるまでその値で次を読みます。",
+      "次の回は、保存した時刻から少し戻ったところから始めます。sinceはその秒を含み、イベントはcreatedより少し遅れて保存されることがあるためです。マップにあるIDは飛ばします。",
+      "処理は、ミューテックスの中でIDを確かめて記録する1つの関数を通して呼びます。処理が失敗したらIDを記録せず、次の回にもう一度試します。",
+      "Webhookのルートをpurpleume.WebhookHandlerと同じ関数で加えます。位置を進めるのは取り直しだけにして、届いたイベントより前に取りこぼしたものも読めるようにします。",
+      "回ごとに一時ファイルとリネームで状態を保存し、次の始まりより古いIDは忘れます。SIGTERMではsignal.NotifyContextで止まります。",
+      "DockerfileでRenderかRailwayに1つだけデプロイし、/dataにディスクを付けるか、状態を自社のデータベースに移します。"
     ],
     "notes": [
-      "読みに行く方式はWebhookほどすぐではなく、イベントが届くのは1間隔ぶん後になります。在室やレポートならそれで足ります。モデレーションの検出の後に人を外すような、1秒以内に起きてほしい動作には、できるだけWebhookを受け、このワーカーは予備として残します。",
-      "位置は、それが指すデータと一緒に保存します。位置がファイルにあって処理の書き込みがデータベースにあると、2つの書き込みの間で落ちたとき、イベントを繰り返すか飛ばすかになります。繰り返しは重複除けで吸収できますが、飛ばしたものは何も直してくれません。"
+      "GET /v1/eventsのカーソルは1つの一覧の中で使うもので、最後のページではnextCursorがnullです。回をまたぐ位置は、Webhookのドキュメントにあるとおりcreatedの時刻です。IDと位置は、処理が書き込むのと同じデータベースのトランザクションで保存してください。別々だと、2つの書き込みの間で落ちたときにイベントを飛ばすことがあります。",
+      "読みに行く方式では、最大で1間隔ぶん遅れます。モデレーションの判定のあとに人を外すような、1秒以内に起きてほしいことにはWebhookを使い、取り直しは2本目の経路として残します。"
     ]
   }
 }

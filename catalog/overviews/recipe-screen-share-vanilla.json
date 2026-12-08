@@ -2,80 +2,80 @@
   "name": "recipe-screen-share-vanilla",
   "en": {
     "title": "How to share the screen in a JavaScript video call",
-    "description": "Add screen sharing to a plain JavaScript purpleUMe call: publishScreen, a presenter layout, stop handling and tokens that decide who may share.",
-    "keywords": ["webrtc screen share javascript", "getDisplayMedia video call", "screen sharing web app", "share screen in browser call"],
-    "lede": "Screen sharing turns a video call into a working session: one person shows a document, a design or a bug, and everyone else watches it large. This recipe adds a Share screen button to a framework-free call page using the purpleUMe Web SDK's publishScreen, switches the layout when a screen track arrives, and uses the token to decide who is allowed to share.",
+    "description": "Add a Share screen button to a plain JavaScript call page with purpleUMe, show the shared screen on a stage, and let only presenters share.",
+    "keywords": ["screen share javascript webrtc", "getDisplayMedia video call", "share screen button javascript", "presenter layout webrtc", "screen sharing permissions token"],
+    "lede": "Screen sharing turns a call into a presentation: one surface everyone reads, and a layout that gives it the room. This recipe adds it to a single HTML page with the purpleUMe Web SDK. Presenters are chosen by the token function, the shared screen fills a stage on everyone else's page, and the page returns to the grid when sharing ends, from your button or the browser's own bar.",
     "build": [
-      "A Share screen button that opens the browser's picker for a tab, a window or the whole screen.",
-      "A presenter layout: the shared screen fills the stage and camera tiles move into a strip.",
-      "Handling for the browser's own Stop sharing bar, so the button and layout return to normal when sharing ends there.",
-      "A notice when the picker is cancelled or the browser refuses, instead of an unhandled error.",
-      "Tokens that include the screen source only for people allowed to present.",
-      "A label on the stage showing whose screen it is, from the participant's identity."
+      "A Share screen button that opens the browser's picker for a tab, a window or the whole screen, shown only to presenters on desktop browsers.",
+      "A presenter layout: the shared screen fills the stage with the presenter's name, and camera tiles shrink into a strip.",
+      "A return to the grid when sharing stops, whether from the Stop sharing button or from the browser's own bar.",
+      "A short notice when the picker is cancelled, instead of an unhandled error.",
+      "Tokens that list the screen source only for people who typed the presenters' passcode, checked on the server.",
+      "A line next to the button saying that the shared screen carries no sound."
     ],
     "flow": [
-      { "from": "Presenter page", "to": "purpleUMe", "label": "publishScreen" },
-      { "from": "purpleUMe", "to": "Viewer page", "label": "trackPublished, trackSubscribed (screen)" },
-      { "from": "Presenter page", "to": "purpleUMe", "label": "stops the screen track" },
-      { "from": "purpleUMe", "to": "Viewer page", "label": "trackUnsubscribed, layout returns to grid" }
+      { "from": "Call page (JavaScript)", "to": "Your token function", "label": "room, name and passcode" },
+      { "from": "Your token function", "to": "Call page (JavaScript)", "label": "token, with screen for presenters" },
+      { "from": "Call page (JavaScript)", "to": "purpleUMe", "label": "publishScreen from the click" },
+      { "from": "purpleUMe", "to": "Call page (JavaScript)", "label": "trackSubscribed with source screen" }
     ],
     "apis": [
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Open the browser picker and publish the chosen surface as a screen track." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Detect a screen track by its source and attach it to the large stage element." },
-      { "name": "trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "Remove the stage and return to the grid when the presenter stops." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give presenters sources with camera, microphone and screen, and leave screen out for everyone else." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Viewers on slower links receive a lower layer of the shared screen instead of stalling." }
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Open the picker from the click handler and publish the chosen surface, tuned for sharp text with contentHint detail." },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Branch on track.source: a screen goes to the stage, a camera to a tile." },
+      { "name": "trackUnpublished", "doc": "/docs/web-sdk/", "use": "Fires for your own screen when sharing ends from the browser's bar, so the button and layout reset." },
+      { "name": "localParticipant.permissions", "doc": "/docs/web-sdk/", "use": "Show the button only when the token's sources include screen." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give presenters camera, microphone and screen, and everyone else camera and microphone only." }
     ],
     "steps": [
-      "Start from a working call page that joins with Room.connect and publishes camera and microphone.",
-      "Add the Share screen button; on click, call publishScreen inside the click handler, because browsers only open the picker from a user gesture.",
-      "Catch the error when the person cancels the picker and leave the button in its normal state; show a message for other errors using the PurpleumeError code.",
-      "When the shared track ends, whether by your Stop button or the browser's bar, reset the button and tell your layout code that sharing stopped.",
-      "On viewers, branch in trackSubscribed on the track's source: screen goes to the stage, camera goes to a tile; undo it on trackUnsubscribed.",
-      "On your token endpoint, include the screen source only for presenters, so a page edited by hand still cannot share."
+      "Write the token function: compare the passcode with the presenters' one in constant time, and mint a token whose sources include screen only for presenters; carry the role in the reconnect seat so it survives a reconnect.",
+      "Join with Room.connect, publish camera and microphone, and show the button when permissions.sources includes screen and the browser has getDisplayMedia.",
+      "In the button's click handler, call publishScreen directly, because browsers open the picker only from a user gesture; put your own screen on the stage when it resolves.",
+      "Catch device_permission_denied as a cancelled picker and leave the button as it was; report other codes from the PurpleumeError.",
+      "For Stop sharing, call unpublish with screen; listen to trackUnpublished for your own screen to reset the button when the browser's bar ends it.",
+      "On viewers, send screen tracks from trackSubscribed to the stage and add a presenting class to the page; remove both on trackUnsubscribed."
     ],
     "notes": [
-      "Screen share audio is not sent. If someone wants to play a video with sound, the sound reaches others only through their microphone, so tell presenters that in the UI next to the button.",
-      "Text on a shared screen needs resolution more than frame rate. Ask presenters to share a single window rather than a large monitor when possible; it keeps text legible for viewers who receive a lower layer. Mobile browsers generally cannot share the screen, so hide the button where getDisplayMedia is missing."
+      "Hiding the button is only for looks. The token decides: an attendee who edits the page and calls publishScreen gets forbidden, because the source is not in their grants. In a real app, take the role from your signed-in user instead of a shared passcode.",
+      "Screen share audio is not sent, so a presenter who plays a video is heard only through their microphone. Screen shares go out as a single encoding, and text needs resolution more than frame rate: ask presenters to share one window rather than a large monitor. Mobile browsers generally cannot share the screen, which is why the button checks for getDisplayMedia."
     ]
   },
   "ja": {
     "title": "JavaScriptのビデオ通話で画面を共有する方法",
-    "description": "フレームワークなしのJavaScriptのpurpleUMeの通話に画面共有を足します。publishScreen、発表者向けレイアウト、停止の扱い、共有できる人を決めるトークン。",
-    "keywords": ["WebRTC 画面共有 JavaScript", "getDisplayMedia ビデオ通話", "Webアプリ 画面共有", "ブラウザー 通話 画面共有"],
-    "lede": "画面共有があると、ビデオ通話は作業の場になります。1人が資料やデザインや不具合を見せ、ほかの人はそれを大きく見ます。このレシピでは、purpleUMeのWeb SDKのpublishScreenを使ってフレームワークなしの通話ページに「画面を共有」ボタンを付け、画面のトラックが届いたらレイアウトを切り替え、共有してよい人をトークンで決めます。",
+    "description": "フレームワークなしのJavaScriptとpurpleUMeで通話ページに画面共有のボタンを付け、共有画面をステージに大きく映し、共有できる人を発表者に限ります。",
+    "keywords": ["画面共有 JavaScript WebRTC", "getDisplayMedia ビデオ通話", "画面共有 ボタン", "発表者 レイアウト", "画面共有 権限 トークン"],
+    "lede": "画面共有を始めると、通話は発表の場になります。全員が読む画面が1つあり、レイアウトもそれを中心に変わります。このレシピでは、purpleUMeのWeb SDKを使うHTML 1枚のページにそれを足します。発表者はトークンを出す関数が決め、共有画面はほかの人のページでステージいっぱいに映ります。共有が終わると、ページのボタンからでもブラウザーのバーからでも、グリッドの表示に戻ります。",
     "build": [
-      "タブ・ウィンドウ・画面全体を選ぶブラウザーのピッカーを開く「画面を共有」ボタン。",
-      "発表者向けのレイアウト。共有された画面を大きく出し、カメラの枠は帯に並べます。",
-      "ブラウザー自身の「共有を停止」バーへの対応。そこで共有が終わったら、ボタンとレイアウトを元に戻します。",
-      "ピッカーが閉じられたり、ブラウザーが断ったりしたときの案内。処理されないエラーにはしません。",
-      "発表してよい人にだけscreenのsourceを含めるトークン。",
-      "参加者のIDから、誰の画面かを示すラベルを大きな画面に出します。"
+      "タブ、ウィンドウ、画面全体を選ぶブラウザーの画面を開く「Share screen」のボタン。デスクトップのブラウザーで、発表者にだけ出します。",
+      "発表者のレイアウト。共有画面は発表者の名前を付けてステージいっぱいに映し、カメラの枠は下の列に小さく並べます。",
+      "共有が止まったら、ページの停止ボタンからでもブラウザーのバーからでも、グリッドに戻ります。",
+      "選ぶ画面を閉じられたときは、エラーのままにせず短いお知らせを出します。",
+      "画面共有の権限は、発表者の合言葉を入れた人のトークンにだけ入れます。確かめるのはサーバーです。",
+      "ボタンの横に、共有画面には音が乗らないことを書いておきます。"
     ],
     "flow": [
-      { "from": "発表者のページ", "to": "purpleUMe", "label": "publishScreen" },
-      { "from": "purpleUMe", "to": "見る人のページ", "label": "trackPublished、trackSubscribed（screen）" },
-      { "from": "発表者のページ", "to": "purpleUMe", "label": "画面のトラックを止める" },
-      { "from": "purpleUMe", "to": "見る人のページ", "label": "trackUnsubscribed、グリッドに戻す" }
+      { "from": "通話ページ（JavaScript）", "to": "トークンを出す関数", "label": "ルーム名、名前、合言葉" },
+      { "from": "トークンを出す関数", "to": "通話ページ（JavaScript）", "label": "発表者には画面共有付きのトークン" },
+      { "from": "通話ページ（JavaScript）", "to": "purpleUMe", "label": "クリックの中でpublishScreen" },
+      { "from": "purpleUMe", "to": "通話ページ（JavaScript）", "label": "sourceがscreenのtrackSubscribed" }
     ],
     "apis": [
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ブラウザーのピッカーを開き、選ばれた画面を画面のトラックとして送信（publish）します。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "sourceで画面のトラックを見分け、大きな表示用の要素につなぎます。" },
-      { "name": "trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "発表者が止めたら大きな画面を外し、グリッドに戻します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "発表者にはcamera・microphone・screenのsourcesを、ほかの人にはscreenを除いたものを渡します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "回線の遅い人には共有画面の低い層が届き、止まらずに見られます。" }
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "クリックの処理の中で選ぶ画面を開き、選ばれた画面を送信（publish）します。contentHintはdetailにして文字をくっきりさせます。" },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "track.sourceで分けます。screenはステージへ、cameraは枠へ入れます。" },
+      { "name": "trackUnpublished", "doc": "/docs/web-sdk/", "use": "ブラウザーのバーで共有を止めたときに自分の画面について届くので、ボタンとレイアウトを元に戻します。" },
+      { "name": "localParticipant.permissions", "doc": "/docs/web-sdk/", "use": "トークンのsourcesにscreenがあるときだけボタンを出します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "発表者にはカメラ、マイク、画面を、ほかの人にはカメラとマイクだけを許します。" }
     ],
     "steps": [
-      "Room.connectで参加してカメラとマイクを送信する、動く通話ページから始めます。",
-      "「画面を共有」ボタンを足し、クリックの処理の中でpublishScreenを呼びます。ブラウザーは利用者の操作からしかピッカーを開かないためです。",
-      "ピッカーが閉じられたときのエラーを受けてボタンを元の状態のままにし、それ以外のエラーはPurpleumeErrorのcodeを使って案内します。",
-      "自分の停止ボタンでもブラウザーのバーでも、共有のトラックが終わったらボタンを戻し、レイアウトの処理に共有が止まったことを伝えます。",
-      "見る人の側では、trackSubscribedでトラックのsourceを見て、screenなら大きな表示へ、cameraなら枠へ振り分け、trackUnsubscribedで元に戻します。",
-      "トークンを作るエンドポイントでは、発表者にだけscreenのsourceを含めます。こうすれば、手で書き換えたページからも共有はできません。"
+      "トークンを出す関数を書きます。合言葉を発表者用のものと一定時間で比べ、発表者のトークンにだけscreenを入れます。再接続用のseatに役割も入れ、再接続しても変わらないようにします。",
+      "Room.connectで参加してカメラとマイクを送信し、permissions.sourcesにscreenがあってブラウザーにgetDisplayMediaがあるときだけボタンを出します。",
+      "ボタンのクリックの処理の中でpublishScreenを直接呼びます。ブラウザーはユーザーの操作からしか選ぶ画面を開かないためです。成功したら自分の画面をステージに出します。",
+      "device_permission_deniedは選ぶ画面を閉じられたものとして扱い、ボタンは元のままにします。ほかのエラーはPurpleumeErrorのcodeで伝えます。",
+      "停止のボタンではunpublishにscreenを渡します。ブラウザーのバーで止められたときに備えて、自分の画面のtrackUnpublishedでもボタンを戻します。",
+      "見る側では、trackSubscribedで届いたscreenのトラックをステージに出し、ページにpresentingのクラスを付けます。trackUnsubscribedで両方を外します。"
     ],
     "notes": [
-      "画面共有の音声は送られません。音の出る動画を流したい人がいても、ほかの人に音が届くのはその人のマイク経由だけです。ボタンの横にそのことを書いておきます。",
-      "共有画面の文字には、フレームレートより解像度が要ります。できれば大きなモニター全体ではなく1つのウィンドウを共有してもらうと、低い層を受け取る人にも文字が読めます。スマートフォンのブラウザーは一般に画面を共有できないので、getDisplayMediaがない環境ではボタンを隠します。"
+      "ボタンを隠すのは見た目のためだけです。決めるのはトークンで、ページを書き換えてpublishScreenを呼んだ参加者は、権限（grant）にscreenがないのでforbiddenになります。実際のアプリでは、共通の合言葉ではなくログインしている利用者から役割を決めます。",
+      "画面共有の音声は送られないので、動画を流す発表者の音はマイクを通してしか届きません。画面共有は1種類の画質で送られ、文字にはフレームレートより解像度が効きます。大きなモニター全体より、ウィンドウ1つを共有するよう発表者に勧めます。スマートフォンのブラウザーはたいてい画面を共有できないので、ボタンはgetDisplayMediaの有無を確かめてから出します。"
     ]
   }
 }

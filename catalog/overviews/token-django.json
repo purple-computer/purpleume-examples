@@ -3,75 +3,153 @@
   "en": {
     "title": "How to build a purpleUMe token endpoint with Django",
     "description": "A Django view that reads room membership from your models and mints a purpleUMe connection token with the Python server SDK for each signed-in user.",
-    "keywords": ["django webrtc token", "django video call api", "django jwt video room", "purpleume django"],
-    "lede": "In a Django project the users, the rooms they belong to and their roles are already in the database. This sample turns that into purpleUMe connection tokens: a view reads a Membership row, maps the role to grants, and signs a short-lived token with the Python server SDK that the client uses to join.",
+    "keywords": [
+      "django webrtc token",
+      "django video call api",
+      "django jwt video room",
+      "purpleume django"
+    ],
+    "lede": "In a Django project the users, the rooms they belong to and their roles are already in the database. This sample turns that into purpleUMe connection tokens: a view reads a Membership row, maps the role to grants, and signs a short-lived token with the Python server SDK that the room page uses to join.",
     "build": [
-      "A Room model with a unique purpleUMe room name and a Membership model linking a user to a room with a role (host, speaker, viewer).",
-      "A POST view at /api/rooms/<slug>/token/ that answers only authenticated users and returns 404 for rooms the user is not a member of.",
-      "A role-to-grants table in one module, so changing what viewers may do is a one-line change reviewed in a pull request.",
-      "A token with a few minutes of ttl, the user's primary key as identity, and maxResolution set per room.",
-      "Room membership managed in the Django admin, so staff can add a speaker before an event without a deploy."
+      "A Room model with a slug, the purpleUMe room name and a maximum resolution, and a Membership model linking a user to a room with a role: host, speaker or viewer.",
+      "A POST view at /api/rooms/<slug>/token/ that answers 401 to anonymous requests and 404 for rooms the user is not a member of, so room names do not leak.",
+      "A role-to-grants table in one module, written out in full for every role, so changing what viewers may do is a reviewed code change.",
+      "A ten-minute token with user-<primary key> as identity, so reconnects through getToken are always the same participant.",
+      "A post_delete signal that removes the person from the call through the REST API when their membership is deleted in the Django admin.",
+      "Django's own login views, CSRF protection on the token view, WhiteNoise for static files, and a Dockerfile, a Render Blueprint and Railway settings with GET /healthz."
     ],
     "flow": [
-      { "from": "Browser", "to": "Django view", "label": "POST /api/rooms/<slug>/token/ with session and CSRF token" },
-      { "from": "Django view", "to": "Browser", "label": "token for this member's role" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish if the role allows" }
+      {
+        "from": "Browser",
+        "to": "Django view",
+        "label": "POST /api/rooms/<slug>/token/ with the session cookie and CSRF token"
+      },
+      {
+        "from": "Django view",
+        "to": "Browser",
+        "label": "token with the role's grants and the room's maximum resolution"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect with the token and getToken"
+      },
+      {
+        "from": "Django view",
+        "to": "purpleUMe",
+        "label": "participants.remove when a membership is deleted"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token inside the view with the room name from the Room model and grants from the Membership role." },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Map host, speaker and viewer to publish, subscribe, sources and message." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the template's script with the token and a getToken function pointing back at the view." },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant from a live room when staff delete their Membership in the admin." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the token locally with room, identity, name, ttl, the role's Grants and max_resolution."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "Called from the post_delete signal after the transaction commits; a person who already left (not found) is ignored."
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "The room page passes it to Room.connect, so the SDK asks the view again when it reconnects with an expired token."
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "The rules for room names, identities and what each grant allows."
+      }
     ],
     "steps": [
-      "Add the purpleume package to requirements, and read the API key secret in settings.py from an environment variable (django-environ works) so it is never in the repository.",
-      "Create the Room and Membership models with a role field using TextChoices, run makemigrations and migrate, and register both in admin.py.",
-      "Write the token view as a function view with login_required and require_POST; fetch the Membership with get_object_or_404 filtered by request.user and the room slug.",
-      "Build the grants from the role, mint the token with AccessToken from the Python server SDK, and return a JsonResponse with the token and the room name.",
-      "Keep Django's CSRF protection on: the page reads the csrftoken cookie and sends it in the X-CSRFToken header with the fetch call. If a mobile app calls the view, add a separate endpoint authenticated by Django REST Framework tokens instead of turning CSRF off.",
-      "Connect a post_delete signal on Membership that calls the REST API to remove that identity from the live room, so taking someone out in the admin takes effect at once.",
-      "Deploy behind Gunicorn or Uvicorn, with the secret in the environment and the token URL served over HTTPS only."
+      "Add purpleume to requirements.txt at an exact version and read PURPLEUME_API_SECRET from the environment in settings.py.",
+      "Create the Room and Membership models and run the migration; register both in the admin so staff can add people to rooms.",
+      "Write ROLE_GRANTS with every grant written out per role: hosts with camera, microphone and screen, speakers with camera and microphone, viewers with publish false and no sources.",
+      "Write the token view: answer 401 when request.user is anonymous, look up the Membership by slug and user or answer 404, and mint with identity user-<pk>.",
+      "Keep CSRF on: the room page sends the csrftoken cookie in the X-CSRFToken header, and the view answers JSON with Cache-Control no-store.",
+      "Connect a post_delete receiver on Membership that calls participants.remove inside transaction.on_commit.",
+      "Deploy the Dockerfile; start.sh runs migrate and collectstatic before Gunicorn, and DJANGO_SECRET_KEY and PURPLEUME_API_SECRET come from the platform's variables."
     ],
     "notes": [
-      "Django's strength here is that permissions already live next to the data. Keep the role-to-grants mapping in the same app as the models and write a unit test per role that decodes the minted token's grants, so a model change cannot quietly give viewers the right to publish.",
-      "A token stays valid until its ttl ends even if the Membership is deleted, which is why the sample also removes the participant through the REST API. A short ttl and the getToken refresh mean the next reconnect is refused by your view."
+      "The token view is your access control, and the database is the source of truth: whatever the view signs, the client may do. Anything left out of grants is allowed, which is why every role lists publish, subscribe, sources and message.",
+      "A token is checked when someone joins. Deleting a membership does not end a call by itself, so the signal removes the participant at once, and the next getToken from that browser gets 404 from the view."
     ]
   },
   "ja": {
-    "title": "Djangoで接続トークンを発行するエンドポイントを作る方法",
-    "description": "Djangoのモデルからルームの所属と役割を読み、PythonのサーバーSDKでログイン中のユーザーにpurpleUMeの接続トークンを作るビューです。",
-    "keywords": ["Django WebRTC トークン", "Django ビデオ通話 API", "Django JWT ルーム", "purpleUMe Django"],
-    "lede": "Djangoのプロジェクトでは、ユーザー、所属するルーム、その役割がすでにデータベースにあります。このサンプルはそれをpurpleUMeの接続トークンに変えます。ビューがMembershipの行を読み、役割を権限（grant）に置き換え、PythonのサーバーSDKで期限の短いトークンに署名して返します。",
+    "title": "DjangoでpurpleUMeのトークンのエンドポイントを作る方法",
+    "description": "モデルのルームの所属を読み、サインインした利用者ごとにPythonのサーバーSDKで接続トークンを作るDjangoのビューです。",
+    "keywords": [
+      "Django トークン",
+      "Django ビデオ通話",
+      "Django JWT ルーム",
+      "purpleUMe Django"
+    ],
+    "lede": "Djangoのプロジェクトでは、利用者、所属するルーム、役割がすでにデータベースにあります。この例はそれを接続トークンに変えます。ビューがMembershipの行を読み、役割を権限に対応させ、PythonのサーバーSDKで短い有効期限のトークンに署名し、ルームのページがそれで参加します。",
     "build": [
-      "purpleUMeのルーム名を一意に持つRoomモデルと、ユーザーとルームを役割（host・speaker・viewer）付きで結ぶMembershipモデル。",
-      "/api/rooms/<slug>/token/ へのPOSTを受けるビュー。ログインしている人にだけ答え、所属していないルームには404を返します。",
-      "役割と権限の対応表を1つのモジュールにまとめます。視聴者にできることを変えるときは1行の変更をプルリクエストで確かめます。",
-      "ttlは数分、identityはユーザーの主キー、maxResolutionはルームごとに決めたトークン。",
-      "ルームの所属はDjangoの管理画面で扱います。イベントの前にスタッフが登壇者を足しても、デプロイは要りません。"
+      "slug・purpleUMeのルーム名・最大解像度を持つRoomのモデルと、利用者をルームに役割（host・speaker・viewer）付きで結ぶMembershipのモデル。",
+      "/api/rooms/<slug>/token/へのPOSTのビュー。未ログインには401、所属していないルームには404を返し、ルーム名が漏れないようにします。",
+      "役割と権限の対応表を1つのモジュールに置き、すべての役割で権限を全部書きます。視聴者にできることを変えるのはレビューを通るコードの変更です。",
+      "identityをuser-<主キー>にした10分のトークン。getTokenでの再接続でも同じ参加者になります。",
+      "Djangoの管理画面で所属を消すと、REST APIでその人を通話から外すpost_deleteのシグナル。",
+      "Django標準のログイン画面、トークンのビューのCSRF保護、静的ファイルのWhiteNoise、Dockerfile、RenderのBlueprint、Railwayの設定、GET /healthz。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Djangoのビュー", "label": "セッションとCSRFトークン付きで POST /api/rooms/<slug>/token/" },
-      { "from": "Djangoのビュー", "to": "ブラウザー", "label": "このメンバーの役割に合わせたトークン" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、役割が許せば送信" }
+      {
+        "from": "ブラウザー",
+        "to": "Djangoのビュー",
+        "label": "セッションのクッキーとCSRFトークンでPOST /api/rooms/<slug>/token/"
+      },
+      {
+        "from": "Djangoのビュー",
+        "to": "ブラウザー",
+        "label": "役割の権限とルームの最大解像度を入れたトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "トークンとgetTokenでRoom.connect"
+      },
+      {
+        "from": "Djangoのビュー",
+        "to": "purpleUMe",
+        "label": "所属を消したときのparticipants.remove"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ビューの中で、Roomモデルのルーム名とMembershipの役割から作った権限を入れて署名します。" },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "host・speaker・viewerを、publish・subscribe・sources・messageに対応させます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "テンプレートのスクリプトから、トークンと、このビューを呼ぶgetTokenを渡してルームに入ります。" },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "スタッフが管理画面でMembershipを消したとき、通話中のルームからその参加者を外します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ルーム・identity・表示名・ttl・役割のGrants・max_resolutionを入れて、手元でトークンに署名します。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "post_deleteのシグナルからトランザクションの確定後に呼びます。もう退出している人（not found）は無視します。"
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "ルームのページがRoom.connectに渡し、期限切れのトークンで再接続するときSDKがビューにもう一度聞きます。"
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "ルーム名、identity、各権限で許されることの決まりを確かめます。"
+      }
     ],
     "steps": [
-      "requirementsにpurpleumeのパッケージを足し、APIキーのシークレットはsettings.pyで環境変数から読みます（django-environが使えます）。リポジトリには入れません。",
-      "RoomとMembershipのモデルを作り、役割はTextChoicesのフィールドにします。makemigrationsとmigrateを流し、admin.pyに両方を登録します。",
-      "トークンのビューは、login_requiredとrequire_POSTを付けた関数ビューにします。request.userとルームのslugで絞り、get_object_or_404でMembershipを取ります。",
-      "役割から権限を組み、PythonのサーバーSDKのAccessTokenでトークンを作り、トークンとルーム名をJsonResponseで返します。",
-      "DjangoのCSRF対策は切りません。画面はcsrftokenのCookieを読み、fetchのX-CSRFTokenヘッダーに入れて送ります。モバイルアプリから呼ぶなら、CSRFを外すのではなく、Django REST Frameworkのトークン認証で別のエンドポイントを用意します。",
-      "Membershipのpost_deleteシグナルで、REST APIを呼んでそのidentityを通話中のルームから外します。管理画面で外した人がすぐに退出します。",
-      "GunicornかUvicornの後ろで公開し、シークレットは環境変数に置き、トークンのURLはHTTPSだけで配ります。"
+      "requirements.txtにpurpleumeを正確な版で入れ、settings.pyでPURPLEUME_API_SECRETを環境変数から読みます。",
+      "RoomとMembershipのモデルを作ってマイグレーションを流し、両方を管理画面に登録して、スタッフがルームに人を足せるようにします。",
+      "ROLE_GRANTSに役割ごとの権限を全部書きます。ホストはカメラ・マイク・画面、スピーカーはカメラ・マイク、視聴者はpublishをfalseにしてsourcesを空にします。",
+      "トークンのビューを書きます。request.userが未ログインなら401、slugと利用者でMembershipを探して無ければ404、あればidentityをuser-<主キー>にしてトークンを作ります。",
+      "CSRFは外しません。ルームのページがcsrftokenのクッキーをX-CSRFTokenヘッダーで送り、ビューはCache-Control: no-storeを付けたJSONで答えます。",
+      "Membershipにpost_deleteの受け手をつなぎ、transaction.on_commitの中でparticipants.removeを呼びます。",
+      "Dockerfileでデプロイします。start.shがGunicornの前にmigrateとcollectstaticを流し、DJANGO_SECRET_KEYとPURPLEUME_API_SECRETはサービスの環境変数から入れます。"
     ],
     "notes": [
-      "Djangoの良さは、権限がデータのすぐ横にあることです。役割と権限の対応はモデルと同じアプリに置き、役割ごとに、作ったトークンの権限を読み戻して確かめる単体テストを書きます。モデルを変えたせいで視聴者が送信できるようになる事故を防げます。",
-      "トークンはMembershipを消してもttlが切れるまで有効です。そのためこのサンプルはREST APIでも参加者を外します。ttlを短くしてgetTokenで取り直す作りにしておけば、次の再接続はあなたのビューが断ります。"
+      "トークンのビューがアクセス制御そのもので、正本はデータベースです。ビューが署名したことはクライアントにできます。権限に書かなかったものは許されるので、どの役割でもpublish・subscribe・sources・messageを全部書いています。",
+      "トークンは参加するときに確かめられます。所属を消しただけでは通話は終わらないので、シグナルで参加者をすぐに外し、そのブラウザーの次のgetTokenはビューから404を受け取ります。"
     ]
   }
 }
