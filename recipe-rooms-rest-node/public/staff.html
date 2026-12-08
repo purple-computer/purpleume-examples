@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open rooms</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form { display: flex; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .4rem .9rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.danger { background: #b3261e; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { padding: .45rem .6rem; border-bottom: 1px solid #e3e1f0; text-align: left; vertical-align: top; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    ul { margin: 0; padding-left: 1.1rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Open rooms</h1>
+
+  <form id="sign-in">
+    <label>Staff passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Show rooms</button>
+  </form>
+
+  <p id="status" role="status"></p>
+  <table id="table" hidden>
+    <thead><tr><th>Room</th><th>Started</th><th>People</th><th>Who is in it</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    // Kept in this tab only and sent with each request; never stored.
+    let passcode;
+    let timer;
+
+    async function api(path, init = {}) {
+      const res = await fetch(path, { ...init, headers: { ...init.headers, authorization: `Bearer ${passcode}` } });
+      const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { status: res.status });
+      return body;
+    }
+
+    const cell = (text) => { const td = document.createElement('td'); td.textContent = text; return td; };
+
+    // rooms list, then rooms get + participants list for each open room.
+    async function refresh() {
+      try {
+        const { rooms } = await api('/api/rooms');
+        const rows = await Promise.all(rooms.map(async (room) => {
+          const tr = document.createElement('tr');
+          tr.dataset.room = room.name;
+          const who = document.createElement('td');
+          const list = document.createElement('ul');
+          try {
+            const detail = await api(`/api/rooms?room=${encodeURIComponent(room.name)}`);
+            for (const p of detail.participants) {
+              const li = document.createElement('li');
+              li.textContent = `${p.name ?? p.identity} (${p.tracks.map((t) => `${t.source}${t.muted ? ' muted' : ''}`).join(', ') || 'no tracks'})`;
+              list.append(li);
+            }
+          } catch (err) {
+            if (err.status !== 404) throw err; // 404: it ended in between
+          }
+          who.append(list);
+          const close = document.createElement('button');
+          close.className = 'danger';
+          close.textContent = 'Close';
+          close.onclick = () => closeRoom(room.name, close);
+          const action = document.createElement('td');
+          action.append(close);
+          tr.append(cell(room.name), cell(new Date(room.createdAt).toLocaleTimeString()), cell(String(room.participantCount)), who, action);
+          return tr;
+        }));
+        $('rows').replaceChildren(...rows);
+        $('table').hidden = false;
+        show(rooms.length ? `${rooms.length} open, updated ${new Date().toLocaleTimeString()}` : 'No room is open. Join one from the call page.');
+      } catch (err) {
+        show(`Could not list the rooms: ${err.message}`);
+        if (err.status === 401) stop();
+      }
+    }
+
+    async function closeRoom(name, button) {
+      if (!confirm(`Close ${name}? Everyone in it is disconnected now.`)) return;
+      button.disabled = true;
+      try {
+        await api('/api/close', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room: name }) });
+        show(`Closed ${name}`);
+      } catch (err) {
+        show(`Could not close ${name}: ${err.message}`);
+      }
+      refresh();
+    }
+
+    function stop() {
+      clearInterval(timer);
+      passcode = undefined;
+      $('sign-in').hidden = false;
+      $('table').hidden = true;
+    }
+
+    $('sign-in').onsubmit = (event) => {
+      event.preventDefault();
+      passcode = $('passcode').value;
+      $('sign-in').hidden = true;
+      refresh();
+      timer = setInterval(refresh, 5000);
+    };
+  </script>
+</body>
+</html>

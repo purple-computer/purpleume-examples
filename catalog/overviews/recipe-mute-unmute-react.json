@@ -3,79 +3,93 @@
   "en": {
     "title": "How to build mute controls and muted indicators in React",
     "description": "React mute controls for purpleUMe: a control bar for your own tracks, muted badges on tiles, and host mute through a server route.",
-    "keywords": ["react mute unmute video call", "react muted indicator webrtc", "react control bar camera microphone", "host mute participant react"],
-    "lede": "In a React call UI, mute state shows up in at least three components: the control bar, your own tile and everyone else's tiles. This recipe keeps that state derived from SDK events with @purpleume/react, so every component reads the same truth, and adds a host mute that goes through your server and the purpleUMe REST API.",
+    "keywords": [
+      "react mute unmute video call",
+      "react muted indicator webrtc",
+      "react control bar camera microphone",
+      "host mute participant react"
+    ],
+    "lede": "In a React call UI, mute state shows up in at least three places: the control bar, your own tile and everyone else's tiles. This recipe reads that state from the hooks of @purpleume/react, so every component shows the same thing, and adds a host mute that goes through your server and the purpleUMe REST API.",
     "build": [
-      "A ControlBar component with microphone and camera toggles, and a tooltip that shows the shortcut.",
-      "A useParticipantMuted hook that returns audioMuted and videoMuted for any participant, updated from trackMuted.",
-      "Tiles that show a muted badge and swap the video for an avatar when the camera is muted.",
-      "A You are muted toast when the person starts talking with the microphone off, measured from the local audio level.",
-      "A host menu on each tile with Mute microphone, calling a server route that checks the role and mutes through the REST API.",
-      "A message to the muted participant, rendered as a banner in their control bar."
+      "A ControlBar component whose Mute and Stop video buttons follow the state of your own tracks, not the last click.",
+      "Tiles that show a Muted badge and swap the video for an avatar when someone mutes their camera.",
+      "A Host badge on the tile of whoever joined with the host passcode, read from the token's metadata.",
+      "A host menu on each tile with Mute microphone and Turn camera off, calling a server route that checks the caller's role and mutes through the REST API.",
+      "A Microphone muted by the host notice that replaces the muted person's button while the server holds the mute, and an Allow button for the host to lift it.",
+      "Vite for the page, with the token and mute routes as Vercel functions or a small Node server in a container for Render."
     ],
     "flow": [
-      { "from": "React components", "to": "purpleUMe", "label": "toggle the local microphone or camera" },
-      { "from": "purpleUMe", "to": "React components", "label": "trackMuted updates every tile" },
-      { "from": "React components", "to": "Server route", "label": "host mute request" },
-      { "from": "Server route", "to": "purpleUMe", "label": "REST: mute track and notify" }
+      { "from": "React components", "to": "purpleUMe", "label": "mute or unmute your own microphone or camera" },
+      { "from": "purpleUMe", "to": "React components", "label": "trackMuted: the hooks update every tile" },
+      { "from": "React components", "to": "Server route", "label": "host mute request with the host's seat" },
+      { "from": "Server route", "to": "purpleUMe", "label": "REST: mute the participant's track" },
+      { "from": "purpleUMe", "to": "React components", "label": "mutedByServer on the muted person's page" }
     ],
     "apis": [
-      { "name": "@purpleume/react hooks", "doc": "/docs/react-sdk/", "use": "Read the local participant and the participant list from context in the control bar and the tiles." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Drive the muted badge and the avatar swap from events instead of local click state." },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "Mute another participant's microphone from the server route when the caller is the host." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the muted participant a notice that the control bar turns into a banner." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Drop the participant's muted state when they leave, so a returning identity starts clean." }
+      { "name": "useMicrophone / useCamera", "doc": "/docs/react-sdk/", "use": "Mute and unmute your own tracks with toggle and setMuted, and read muted and mutedByServer for the button labels." },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "Draw one tile per participant; a participant whose track was muted comes back as a new object, so memo redraws only that tile." },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "The event behind the hooks: it fires on every client when someone mutes or unmutes a published track." },
+      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "Mute another participant's microphone or camera from the server route when the caller is the host, and lift it again." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign tokens with the camera and microphone sources and the role in the metadata." }
     ],
     "steps": [
-      "Wrap the call in the React SDK's room provider and publish camera and microphone on join.",
-      "Write useParticipantMuted(identity): subscribe to trackMuted in an effect, filter by participant and track kind, and return the two booleans; clean up the listener on unmount.",
-      "Build the ControlBar from the local participant's state, and let the buttons call mute or unmute on the local tracks; the icons follow the hook, not the click.",
-      "Add a local audio level check with an AnalyserNode on the microphone track and show the toast when the level stays high while muted.",
-      "Add a server route (Next.js route handler, Express or similar) for host mute that reads the session, checks the host role, mutes the track and sends the notice message.",
-      "Show the host menu only when the current user's session says host; never trust a role flag sent from the browser."
+      "Mount RoomProvider with a getToken that asks your token route, and publish the camera and microphone once the room is connected.",
+      "Build ControlBar from useMicrophone and useCamera: the microphone's toggle mutes and unmutes, and the camera's setMuted keeps it published while it sends nothing, so the others see trackMuted.",
+      "Build Tile from a ParticipantState: Muted when the microphone is muted or missing, an avatar when the camera is, and wrap it in memo.",
+      "In the token route, give whoever has the host passcode a seat: the identity and the role with an HMAC of both and the room, which only your server can make.",
+      "Add a mute route that reads the seat, refuses anyone who is not the host, and calls participants.mute with the source and muted true or false.",
+      "Show the host menu only to the host, and keep a list of what the host muted so the menu can offer Allow.",
+      "When mutedByServer is true, show a notice instead of the button: the person cannot unmute until the server lifts it."
     ],
     "notes": [
-      "Derive, do not duplicate. If each tile keeps its own muted flag in useState, a missed event leaves one tile wrong forever. A single hook fed by events, with React.memo on tiles, keeps re-renders to the tile that changed.",
-      "Muting someone from the server takes effect on their track, but they can unmute again from their own page. If your meeting needs a hard stop, mint their next token with publish limited, or remove them from the room."
+      "Derive, do not duplicate. If each tile keeps its own muted flag in useState, a missed event leaves one tile wrong for the rest of the call. The hooks of @purpleume/react already turn trackMuted into new participant objects, so the tiles only read them.",
+      "A mute from the server holds for that identity and source until the room closes, even if the person publishes again or rejoins, and only the server can lift it. That makes it a firm tool for a host: keep the Allow button within reach so a muted person can speak again."
     ]
   },
   "ja": {
     "title": "Reactでミュートの操作とミュート表示を作る方法",
     "description": "ReactでpurpleUMeの通話向けに、自分のトラックの操作バー、枠のミュート表示、サーバーのルート経由のホストによるミュートを作ります。",
-    "keywords": ["React ミュート ビデオ通話", "React ミュート 表示 WebRTC", "React 操作バー カメラ マイク", "ホスト ミュート React"],
-    "lede": "Reactの通話画面では、ミュートの状態が少なくとも3つのコンポーネントに出てきます。操作バー、自分の枠、ほかの人の枠です。このレシピでは、@purpleume/reactでSDKのイベントから状態を導き、どのコンポーネントも同じ事実を読むようにします。さらに、自社のサーバーとpurpleUMeのREST APIを通るホストのミュートを足します。",
+    "keywords": [
+      "React ミュート ビデオ通話",
+      "React ミュート 表示 WebRTC",
+      "React 操作バー カメラ マイク",
+      "ホスト ミュート React"
+    ],
+    "lede": "Reactの通話画面では、ミュートの状態が少なくとも3か所に出てきます。操作バー、自分の枠、ほかの人の枠です。このレシピでは、@purpleume/reactのフックから状態を読み、どのコンポーネントも同じ表示になるようにします。さらに、自社のサーバーとpurpleUMeのREST APIを通るホストのミュートを足します。",
     "build": [
-      "マイクとカメラの切り替えボタンと、ショートカットを出すツールチップを持つControlBarコンポーネント。",
-      "どの参加者についてもaudioMutedとvideoMutedを返し、trackMutedで更新されるuseParticipantMutedフック。",
-      "ミュートのバッジを出し、カメラがミュートされたら映像をアバターに替える枠。",
-      "マイクを切ったまま話し始めたら出す「ミュート中です」のトースト。自分の音量から判断します。",
-      "枠ごとのホスト用メニューの「マイクをミュート」。サーバーのルートが役割を確かめ、REST APIでミュートします。",
-      "ミュートされた本人へのメッセージ。操作バーに帯として表示します。"
+      "「ミュート」「ビデオ停止」のボタンが、最後のクリックではなく自分のトラックの状態に従うControlBarコンポーネント。",
+      "マイクがミュートなら「Muted」のバッジを出し、カメラがミュートなら映像をアバターに替える枠。",
+      "ホストの合言葉で入った人の枠に出す「Host」のバッジ。トークンのメタデータから読みます。",
+      "枠ごとのホスト用メニューの「マイクをミュート」「カメラを止める」。サーバーのルートが呼んだ人の役割を確かめ、REST APIでミュートします。",
+      "サーバーがミュートしている間、本人のボタンの代わりに出す「ホストがマイクをミュートしました」の表示と、ホストが解除する「許可」のボタン。",
+      "ページはVite、トークンとミュートのルートはVercelの関数、またはRender向けにコンテナで動く小さなNodeのサーバー。"
     ],
     "flow": [
-      { "from": "Reactのコンポーネント", "to": "purpleUMe", "label": "自分のマイクやカメラを切り替え" },
-      { "from": "purpleUMe", "to": "Reactのコンポーネント", "label": "trackMutedで全員の枠を更新" },
-      { "from": "Reactのコンポーネント", "to": "サーバーのルート", "label": "ホストのミュート依頼" },
-      { "from": "サーバーのルート", "to": "purpleUMe", "label": "REST: トラックをミュートして通知" }
+      { "from": "Reactのコンポーネント", "to": "purpleUMe", "label": "自分のマイクやカメラをミュート・解除" },
+      { "from": "purpleUMe", "to": "Reactのコンポーネント", "label": "trackMutedでフックが全員の枠を更新" },
+      { "from": "Reactのコンポーネント", "to": "サーバーのルート", "label": "ホストの席でミュートを依頼" },
+      { "from": "サーバーのルート", "to": "purpleUMe", "label": "REST: 参加者のトラックをミュート" },
+      { "from": "purpleUMe", "to": "Reactのコンポーネント", "label": "ミュートされた本人のページでmutedByServer" }
     ],
     "apis": [
-      { "name": "@purpleume/react hooks", "doc": "/docs/react-sdk/", "use": "操作バーと枠の中で、コンテキストから自分の参加者と参加者の一覧を読みます。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "ミュートのバッジとアバターへの切り替えを、クリックの状態ではなくイベントで動かします。" },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "呼んだ人がホストのとき、サーバーのルートからほかの参加者のマイクをミュートします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ミュートされた参加者にお知らせを送り、操作バーで帯として出します。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "退出した参加者のミュートの状態を消し、同じIDで戻ってきたときにまっさらから始めます。" }
+      { "name": "useMicrophone / useCamera", "doc": "/docs/react-sdk/", "use": "toggleとsetMutedで自分のトラックをミュート・解除し、ボタンの表示にはmutedとmutedByServerを読みます。" },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "参加者ごとに枠を描きます。トラックがミュートされた参加者だけ新しいオブジェクトになるので、memoで描き直すのはその枠だけです。" },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "フックの元になるイベントです。誰かが送信（publish）中のトラックをミュート・解除すると、全員のクライアントで起きます。" },
+      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "呼んだ人がホストのとき、サーバーのルートからほかの参加者のマイクやカメラをミュートし、また解除します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "cameraとmicrophoneのsourceを許し、役割をメタデータに入れた接続トークンを作ります。" }
     ],
     "steps": [
-      "通話をReact SDKのルームのプロバイダーで包み、参加のときにカメラとマイクを送信（publish）します。",
-      "useParticipantMuted(identity)を書きます。エフェクトでtrackMutedを購読し、参加者とトラックの種類で絞って2つの真偽値を返し、アンマウントで購読を外します。",
-      "自分の参加者の状態からControlBarを作ります。ボタンは自分のトラックのミュートと解除を呼び、アイコンはクリックではなくフックに従います。",
-      "マイクのトラックにAnalyserNodeをつないで自分の音量を測り、ミュート中に音量が高いままならトーストを出します。",
-      "ホストのミュート用にサーバーのルート（Next.jsのルートハンドラーやExpressなど）を足します。セッションを読んでホストか確かめ、トラックをミュートし、お知らせのメッセージを送ります。",
-      "ホスト用メニューは、今の利用者のセッションがホストのときだけ出します。ブラウザーから送られた役割のフラグは信じません。"
+      "トークンのルートに問い合わせるgetTokenを渡してRoomProviderをマウントし、ルームにつながったらカメラとマイクを一度だけ送信します。",
+      "useMicrophoneとuseCameraからControlBarを作ります。マイクのtoggleはミュートと解除、カメラのsetMutedは送信を続けたまま何も送らないので、ほかの人にはtrackMutedが届きます。",
+      "ParticipantStateからTileを作ります。マイクがミュートか未送信なら「Muted」、カメラがそうならアバターを出し、memoで包みます。",
+      "トークンのルートで、ホストの合言葉を持つ人に「席」を渡します。IDと役割に、それとルーム名のHMACを付けたもので、自社のサーバーにしか作れません。",
+      "ミュートのルートを足します。席を読んでホスト以外を断り、sourceとmuted（trueかfalse）を付けてparticipants.muteを呼びます。",
+      "ホスト用メニューはホストにだけ出し、ホストがミュートしたものを覚えておいて、メニューに「許可」を出します。",
+      "mutedByServerがtrueの間は、ボタンの代わりにお知らせを出します。サーバーが解除するまで本人は解除できません。"
     ],
     "notes": [
-      "状態は複製せずに導きます。枠ごとにuseStateでミュートのフラグを持つと、イベントを1つ取りこぼしただけでその枠はずっと間違ったままになります。イベントで動く1つのフックと、枠のReact.memoを組み合わせれば、描き直すのは変わった枠だけで済みます。",
-      "サーバーからのミュートは相手のトラックに効きますが、本人は自分のページからまた解除できます。会議で確実に止める必要があるなら、次のトークンをpublishを絞って作るか、ルームから外します。"
+      "状態は複製せずに導きます。枠ごとにuseStateでミュートのフラグを持つと、イベントを1つ取りこぼしただけで、その枠は通話の終わりまで間違ったままになります。@purpleume/reactのフックがtrackMutedを新しい参加者のオブジェクトに変えてくれるので、枠はそれを読むだけです。",
+      "サーバーからのミュートは、その人がまた送信しても入り直しても、ルームが閉じるまでそのIDとsourceに効き続け、解除できるのはサーバーだけです。ホストにとって確実な手段なので、ミュートされた人がまた話せるよう「許可」のボタンをすぐ押せる場所に置きます。"
     ]
   }
 }

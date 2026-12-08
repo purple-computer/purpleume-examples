@@ -2,80 +2,82 @@
   "name": "recipe-ban-participant-node",
   "en": {
     "title": "How to remove and ban a participant with Node.js",
-    "description": "Ban someone from a purpleUMe room from Node.js: remove with ban after a report or a moderation.flagged webhook, plus your own ban list for other rooms.",
-    "keywords": ["ban participant node.js video call", "webrtc ban user nodejs", "purpleume remove with ban", "moderation flagged auto ban node"],
-    "lede": "A ban is a removal that sticks. This recipe covers the two ways a ban starts in a community video app: a participant presses Report, or purpleUMe moderation flags someone's camera and sends a moderation.flagged webhook. In both cases a Fastify server removes the person with ban, and records the ban in its own table so the person cannot get a token for other rooms either.",
+    "description": "Ban someone from a purpleUMe room from Node.js: remove with ban: true for the room, plus your own ban list in Redis that the token route checks.",
+    "keywords": ["ban participant node.js video call", "webrtc ban user nodejs", "purpleume remove with ban", "video call ban list redis"],
+    "lede": "Removing someone only disconnects them; a ban has to keep them out when they come back. This recipe pairs the two bans that do that: purpleUMe's ban from participants.remove with ban: true, which refuses the identity in that room, and your own list in Upstash Redis, which refuses them a token for as long as you choose, in one room or in all of them. It runs as Node.js functions on Vercel, or as one small server in a container on Railway.",
     "build": [
-      "A Report button that sends the reported identity and a reason to your server.",
-      "A rule that bans at once on a moderation.flagged webhook for chosen categories, and queues other cases for staff.",
-      "Remove with ban for the room the person is in, so they cannot rejoin it.",
-      "A bans table with the user, the scope (one room or the whole app), the reason and an end date.",
-      "A token route that consults the bans table before minting for any room.",
-      "A staff page to list and lift bans."
+      "A Ban button on everyone else's tile for hosts, with the length in hours and a choice of this room or every room.",
+      "An identity that survives a return visit: a signed HttpOnly cookie with a random user id stands in for your sign-in.",
+      "A ban function that writes the ban to the list first and then calls participants.remove with ban: true.",
+      "A token route that looks up the room's ban and the every-room ban before signing, and answers 403 banned with the end time.",
+      "A list of the bans that apply to the room, with a Lift button, for hosts only.",
+      "Expired bans that stop counting and drop out of the list when it is read."
     ],
     "flow": [
-      { "from": "Browser", "to": "Your Node.js server", "label": "POST /report { room, identity, reason }" },
-      { "from": "purpleUMe", "to": "Your Node.js server", "label": "moderation.flagged webhook" },
-      { "from": "Your Node.js server", "to": "purpleUMe", "label": "participants remove with ban" },
-      { "from": "purpleUMe", "to": "Browser", "label": "participantLeft with reason" }
+      { "from": "Host's browser", "to": "Your Node.js function", "label": "POST /api/ban { room, identity, hours }" },
+      { "from": "Your Node.js function", "to": "purpleUMe", "label": "participants.remove with ban: true" },
+      { "from": "purpleUMe", "to": "Banned person's browser", "label": "disconnected, reason kicked" },
+      { "from": "Banned person's browser", "to": "Your Node.js function", "label": "POST /api/token: 403 banned" }
     ],
     "apis": [
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the person out of the room and keep them from joining it again." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Start an automatic ban when moderation flags a participant's video." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose which categories blur or block, so the ban rule only acts on what you consider serious." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint only after checking the user against your bans table." },
-      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "Make the remove call from Fastify with the API key secret kept on the server." }
+      { "name": "participants.remove with ban", "doc": "/docs/api/", "use": "Disconnects the person and refuses that identity in the room until the tokens issued for it have expired." },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "PurpleumeClient calls the REST API with the API key secret, which stays in the function." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs a token only after the ban list has been checked for this identity and room." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Other pages get the reason banned and remove the tile." },
+      { "name": "Disconnect reasons", "doc": "/docs/reconnection/", "use": "The banned page gets kicked and does not rejoin; ban lifetimes follow token lifetimes." }
     ],
     "steps": [
-      "Create a bans table (user id, scope, room or null, reason, source, ends at) and an index on user id, in Postgres or whatever your app uses.",
-      "Add POST /report in Fastify: authenticate the reporter, rate-limit reports per user, store the report, and if it is the third report on the same person in a room, ban them.",
-      "Register a raw-body content parser for the webhook route, verify the signature, skip event ids already stored, and on moderation.flagged in your chosen categories ban the flagged identity.",
-      "Write ban(user, room, scope, reason): call participants remove with ban for the room, insert the bans row, and log who or what caused it.",
-      "Change the token route: if an active ban matches the user and room (or the whole app), return 403 with a message the client can show.",
-      "Build the staff page that lists bans with their source and lets staff end one early."
+      "Give every visitor a stable identity: here an HttpOnly cookie holding a random id and its HMAC, in your app the signed-in user's id.",
+      "Keep the ban list in one Redis hash through Upstash's REST API, with the field room|identity (or *|identity for every room) and the end time, reason and author as the value.",
+      "In POST /api/token, read the room's field and the every-room field first, answer 403 banned while either is live, and otherwise sign the token with a ttl of a few minutes.",
+      "Mark hosts with a passcode and return a host key, an HMAC of the room and the host's identity, that the ban, list and lift functions require together with the cookie.",
+      "In POST /api/ban, check the host key, refuse a self-ban, write the ban to the list, then call participants.remove(room, identity, { ban: true }) and treat not_found as already gone.",
+      "Show the bans for the room with their end times, and let hosts lift one by deleting its field.",
+      "On the page, handle participantLeft (reason banned) by removing the tile, and on the banned side show the 403 message the token route returns."
     ],
     "notes": [
-      "The ban on the remove call is about the room it was made in. A user banned from your app should also be refused in other rooms, and that is what the bans table and the token check do; keep both in place.",
-      "Automatic bans on a flag act on video only, because moderation looks at video and does not judge audio or chat. Decide which categories ban at once and which wait for a person, and look at incidents before you widen the rule; a mistaken ban is a support ticket."
+      "The two bans differ. purpleUMe's covers the room the remove was made in, stops any token for that identity there, even one signed elsewhere, and ends by itself once the tokens issued for the identity have expired (a token lives at most 24 hours). Your list lasts as long as you choose and covers other rooms, but only stops your own token route. Lifting from the list does not shorten purpleUMe's ban.",
+      "The same ban function can be called from a staff page, from reports your app collects, or from a moderation.flagged webhook for the categories you choose. Moderation looks at video only; decide which flags ban at once and which wait for a person."
     ]
   },
   "ja": {
     "title": "Node.jsで参加者を外して締め出す方法",
-    "description": "Node.jsからpurpleUMeのルームの参加者を締め出します。通報やmoderation.flaggedのWebhookを受けてban付きで外し、他のルームのために自分のban一覧も持ちます。",
-    "keywords": ["Node.js 参加者 ban", "ビデオ通話 通報 締め出し", "purpleUMe ban付きで外す", "moderation.flagged 自動ban"],
-    "lede": "banは、効き目の残る「外す」です。このレシピでは、コミュニティのビデオアプリでbanが始まる2つの経路を扱います。参加者が通報を押す場合と、purpleUMeのモデレーションが誰かのカメラに引っかかってmoderation.flaggedのWebhookを送る場合です。どちらもFastifyのサーバーがその人をban付きで外し、自分のテーブルにも記録して、他のルームのトークンも取れないようにします。",
+    "description": "Node.jsからpurpleUMeのルームの参加者を締め出します。ban: true付きで外し、トークンのルートが見る自分のban一覧をRedisに持ちます。",
+    "keywords": ["Node.js 参加者 ban", "ビデオ通話 締め出し 実装", "purpleUMe ban付きで外す", "ban一覧 Redis"],
+    "lede": "外すだけでは切断されるだけです。締め出すには、戻ってきたときにも入れないようにする必要があります。このレシピは、そのための2つのbanを組み合わせます。participants.removeのban: trueによるpurpleUMeのbanはそのルームでそのIDを断り、Upstash Redisに置く自分の一覧は、決めた期間、1つのルームか全部のルームでトークンを出さないようにします。VercelのNode.jsの関数としても、Railwayのコンテナーの小さなサーバーとしても動きます。",
     "build": [
-      "通報された人のIDと理由をサーバーに送る通報ボタン。",
-      "moderation.flaggedのWebhookが選んだカテゴリーならすぐbanし、それ以外はスタッフの確認に回す規則。",
-      "その人がいるルームからban付きで外し、同じルームに戻れないようにします。",
-      "利用者・範囲（1つのルームかアプリ全体）・理由・終わる日を持つbanのテーブル。",
-      "どのルームでもトークンを作る前にbanのテーブルを見る、トークンのルート。",
-      "banの一覧と解除のためのスタッフ用ページ。"
+      "ホストに出る、ほかの人のタイルごとの「Ban」ボタン。期間（時間）と、このルームか全部のルームかを選べます。",
+      "戻ってきても変わらないID。ランダムなユーザーIDを入れた署名付きのHttpOnlyのクッキーが、サインインの代わりです。",
+      "banを先に一覧に書いてから、ban: true付きでparticipants.removeを呼ぶ関数。",
+      "署名の前に、そのルームのbanと全部のルームのbanを調べ、終わる時刻を付けて403 bannedで断るトークンのルート。",
+      "ホストだけが見られる、そのルームに効いているbanの一覧と「Lift」ボタン。",
+      "期限の切れたbanは数えず、一覧を読むときに消します。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "自分のNode.jsサーバー", "label": "POST /report { room, identity, reason }" },
-      { "from": "purpleUMe", "to": "自分のNode.jsサーバー", "label": "moderation.flaggedのWebhook" },
-      { "from": "自分のNode.jsサーバー", "to": "purpleUMe", "label": "ban付きでparticipants remove" },
-      { "from": "purpleUMe", "to": "ブラウザー", "label": "理由付きのparticipantLeft" }
+      { "from": "ホストのブラウザー", "to": "自分のNode.jsの関数", "label": "POST /api/ban { room, identity, hours }" },
+      { "from": "自分のNode.jsの関数", "to": "purpleUMe", "label": "ban: true付きのparticipants.remove" },
+      { "from": "purpleUMe", "to": "締め出された人のブラウザー", "label": "disconnected（理由kicked）" },
+      { "from": "締め出された人のブラウザー", "to": "自分のNode.jsの関数", "label": "POST /api/token: 403 banned" }
     ],
     "apis": [
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "その人をルームから外し、同じルームに入り直せないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "モデレーションが参加者の映像に引っかかったら、自動のbanを始めます。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "どのカテゴリーをぼかし、どれをブロックするかを選び、banの規則が重いと判断したものだけに働くようにします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "banのテーブルで利用者を確かめてからトークンを作ります。" },
-      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "サーバーに置いたAPIキーのシークレットで、Fastifyから外す呼び出しを行います。" }
+      { "name": "participants.remove with ban", "doc": "/docs/api/", "use": "切断し、そのIDに出したトークンが切れるまで、そのルームでそのIDを断ります。" },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "PurpleumeClientが、関数の中に置いたAPIキーのシークレットでREST APIを呼びます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "そのIDとルームのbanを調べた後でだけ、接続トークンを署名します。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "ほかのページには理由bannedが届き、タイルを消します。" },
+      { "name": "Disconnect reasons", "doc": "/docs/reconnection/", "use": "締め出されたページはkickedを受け取り、入り直しません。banの長さはトークンの期限で決まります。" }
     ],
     "steps": [
-      "Postgresなどアプリのデータベースに、banのテーブル（ユーザーID・範囲・ルームまたはnull・理由・きっかけ・終わる日時）とユーザーIDの索引を作ります。",
-      "FastifyにPOST /reportを足します。通報した人を認証し、1人あたりの通報の回数を制限し、通報を保存します。同じルームで同じ人への3件目の通報ならbanします。",
-      "Webhookのルートには本文を生のまま受けるパーサーを登録し、署名を確かめ、保存済みのイベントIDは飛ばします。選んだカテゴリーのmoderation.flaggedなら、引っかかったIDをbanします。",
-      "ban(user, room, scope, reason)を書きます。そのルームでban付きのparticipants removeを呼び、banの行を入れ、誰が（何が）きっかけかを記録します。",
-      "トークンのルートを変えます。利用者とルーム（またはアプリ全体）に有効なbanがあれば、クライアントが表示できる文言付きで403を返します。",
-      "きっかけ付きでbanを並べ、スタッフが早めに解除できるページを作ります。"
+      "訪問者ごとに変わらないIDを持たせます。ここではランダムなIDとそのHMACを入れたHttpOnlyのクッキー、実際のアプリではサインインしたユーザーのIDです。",
+      "ban一覧はUpstashのREST APIで1つのRedisのハッシュに置きます。フィールドはroom|identity（全部のルームなら*|identity）、値は終わる時刻・理由・誰がbanしたかです。",
+      "POST /api/tokenでは、まずそのルームのフィールドと全部のルームのフィールドを読み、どちらかが有効なら403 bannedで断ります。そうでなければ、有効期限が数分のトークンを署名します。",
+      "合言葉でホストを見分け、ホストキー（ルームとホストのIDのHMAC）を返します。ban・一覧・解除の関数は、クッキーと一緒にこのキーを求めます。",
+      "POST /api/banでは、ホストキーを確かめ、自分自身のbanを断り、一覧にbanを書いてから、participants.remove(room, identity, { ban: true })を呼びます。not_foundはもう出ていたものとして扱います。",
+      "そのルームのbanを終わる時刻と一緒に並べ、フィールドを消すことでホストが解除できるようにします。",
+      "ページでは、理由bannedのparticipantLeftでタイルを消し、締め出された側にはトークンのルートが返す403の内容を表示します。"
     ],
     "notes": [
-      "外す呼び出しに付けるbanは、それを行ったルームについてのものです。アプリから締め出した利用者は他のルームでも断る必要があり、それを受け持つのがbanのテーブルとトークンの確認です。両方を残しておきます。",
-      "引っかかったことによる自動のbanは映像だけが対象です。モデレーションが見るのは映像で、音声やチャットは判断しません。どのカテゴリーですぐbanし、どれを人の確認に回すかを決め、規則を広げる前にインシデントを見ておきます。間違ったbanはそのまま問い合わせになります。"
+      "2つのbanは別物です。purpleUMeのbanは外したルームだけに効き、ほかで署名したトークンも含めてそのIDのトークンを断り、そのIDに出したトークンが切れると自然に終わります（トークンの期限は最長24時間）。自分の一覧は好きな期間続き、ほかのルームにも効きますが、止められるのは自分のトークンのルートだけです。一覧から解除しても、purpleUMeのbanは短くなりません。",
+      "同じban関数は、スタッフの画面、アプリで受け付けた通報、選んだカテゴリーのmoderation.flaggedのWebhookからも呼べます。モデレーションが見るのは映像だけです。どのフラグですぐbanし、どれを人の判断に回すかを決めておきます。"
     ]
   }
 }

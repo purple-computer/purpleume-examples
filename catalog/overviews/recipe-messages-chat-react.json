@@ -2,82 +2,84 @@
   "name": "recipe-messages-chat-react",
   "en": {
     "title": "How to add text chat to a React video call",
-    "description": "A React chat panel for a purpleUMe call: RoomProvider with messages on, useRoomEvent for incoming lines, room.sendMessage for outgoing ones.",
-    "keywords": ["react video call chat", "react webrtc text chat", "purpleume react messages", "useRoomEvent message"],
-    "lede": "A chat drawer for a React call screen. RoomProvider opens the room with messages enabled, a ChatPanel component listens for message events with useRoomEvent and keeps the lines in a reducer, and the composer sends with the room's sendMessage on a chat topic.",
+    "description": "A React chat panel for a purpleUMe call: RoomProvider with messages on, the useMessages hook for lines in and out, and notices from your server.",
+    "keywords": ["react video call chat", "react webrtc text chat", "purpleume react messages", "useMessages hook chat"],
+    "lede": "A chat drawer for a React call screen. RoomProvider opens the room with messages on, a ChatPanel component reads and sends the lines of a chat topic with the useMessages hook of @purpleume/react, and your server can post notices into the same chat through the REST API.",
     "build": [
-      "A ChatPanel component in a drawer beside the video grid, with an unread badge on the toggle button when it is closed.",
-      "Incoming lines kept by useReducer, capped at a few hundred entries so long meetings do not grow memory without limit.",
-      "A composer that sends on Enter, keeps Shift+Enter for new lines, and disables itself while the message connection is not open.",
-      "Display names from the participant's identity, with a lookup into your own user list for full names and avatars.",
-      "System lines for messages your backend posts through the REST API, such as recording or agenda notices."
+      "A ChatPanel beside the video grid, with an unread count on the Chat button while the drawer is closed.",
+      "Lines from useMessages on the chat topic, capped at 300 so a long meeting does not grow memory without limit.",
+      "A composer that sends on Enter, keeps Shift+Enter for new lines, and stays disabled until the message connection is open.",
+      "Sender names from the participant list, with the identity kept for someone who has left.",
+      "A failed send that keeps the text in the box with the reason, so the person can try again.",
+      "Notices that your server posts through the REST API, shown as grey lines without a sender."
     ],
     "flow": [
-      { "from": "React app", "to": "Your API", "label": "getToken with the message grant" },
-      { "from": "React app", "to": "purpleUMe", "label": "RoomProvider options { messages: true }" },
-      { "from": "React app", "to": "purpleUMe", "label": "room.sendMessage(text, { topic: 'chat' })" },
-      { "from": "purpleUMe", "to": "React app", "label": "useRoomEvent('message') in ChatPanel" },
-      { "from": "Your API", "to": "purpleUMe", "label": "REST message for system notices" }
+      { "from": "React app", "to": "Your API", "label": "token with the message grant" },
+      { "from": "React app", "to": "purpleUMe", "label": "RoomProvider with messages: true" },
+      { "from": "React app", "to": "purpleUMe", "label": "send(text) on the chat topic" },
+      { "from": "purpleUMe", "to": "React app", "label": "the line arrives in useMessages('chat')" },
+      { "from": "Your API", "to": "purpleUMe", "label": "REST message for a notice" }
     ],
     "apis": [
       { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Pass options with messages: true so the provider opens the message connection with the room." },
-      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Subscribe ChatPanel to message and messagesState without wiring listeners in effects." },
-      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "Get the room object for sendMessage and the connection state for the composer." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the text with a chat topic, or to a single participant for a private line." },
-      { "name": "Server sendMessage", "doc": "/docs/server-sdks/", "use": "Node sendMessage posts notices from your API route into the room." }
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "Read the lines of the chat topic, send new ones, and know from canSend and state when the composer may be used." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "What useMessages calls to send: a payload of up to 4096 bytes on a topic, to everyone or to chosen identities." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with message: true in the grants for people who may write." },
+      { "name": "Server sendMessage", "doc": "/docs/server-sdks/", "use": "rooms.sendMessage of the Node SDK posts notices from your server into the room." }
     ],
     "steps": [
       "Mint tokens with message: true in the grants, and give RoomProvider an options prop of { messages: true }.",
-      "Create ChatPanel with useReducer for the lines and an unread counter that resets when the drawer opens.",
-      "Call useRoomEvent('message', e => ...) and dispatch only events whose topic is chat, storing payload, from.identity and sentAt.",
-      "Take room from useRoom and send in the composer's submit handler; show the line as pending until the promise resolves, and as failed if it rejects.",
-      "Track messagesState with useRoomEvent and disable the composer unless it is open.",
-      "Render text as React children (never dangerouslySetInnerHTML) and map identities to names with your user data.",
-      "Post system notices from your server with the Node SDK's sendMessage and render lines without from in a muted style."
+      "Create ChatPanel and call useMessages('chat', { limit: 300 }) in it; each line has payload, from and sentAt.",
+      "Show the sender's name from participant, or from the participant list, and You for your own lines.",
+      "Send in the composer's submit handler with send of the hook; clear the box when it resolves and show the reason when it rejects.",
+      "Disable the composer while canSend is false, and say whether the chat is still connecting or the token cannot send.",
+      "Count lines that arrive while the drawer is closed, and keep the panel mounted so its lines survive.",
+      "Post notices from your server with rooms.sendMessage and show lines without from as notices."
     ],
     "notes": [
-      "Put ChatPanel inside RoomProvider but outside any component that remounts with layout changes, or the reducer state resets and the chat appears empty. If you keep the lines in a context or a store such as Zustand, the drawer can mount and unmount freely.",
-      "Messages are delivered live to those connected; the room keeps no history. If late joiners should see earlier lines, store them in your backend and load them when the call page opens. purpleUMe moderation covers video only, so chat filtering is your component's job."
+      "The lines live in the state of the component that calls useMessages, and the hook starts empty when it mounts. Put ChatPanel inside RoomProvider but outside anything that remounts with layout changes, and hide the drawer instead of unmounting it.",
+      "Messages reach the people in the room with messages open; the room keeps no history. If people who join later should see earlier lines, store them in your backend and load them when the call page opens. purpleUMe moderation checks video, so chat filtering is your component's job."
     ]
   },
   "ja": {
     "title": "Reactのビデオ通話にテキストチャットを付ける方法",
-    "description": "messagesを有効にしたRoomProvider、届く発言のuseRoomEvent、送る発言のroom.sendMessageで、Reactの通話にチャットの欄を作ります。",
-    "keywords": ["React ビデオ通話 チャット", "React WebRTC テキストチャット", "purpleUMe React メッセージ", "useRoomEvent message"],
-    "lede": "Reactの通話画面に付けるチャットの引き出しです。RoomProviderはメッセージを有効にしてルームを開き、ChatPanelコンポーネントがuseRoomEventでmessageイベントを聞いて発言をreducerに持ち、入力欄はchatのトピックでルームのsendMessageを使って送ります。",
+    "description": "メッセージを有効にしたRoomProvider、送受信をまとめるuseMessagesフック、サーバーからのお知らせで、Reactの通話にチャットの欄を作ります。",
+    "keywords": ["React ビデオ通話 チャット", "React WebRTC テキストチャット", "purpleUMe React メッセージ", "useMessages フック チャット"],
+    "lede": "Reactの通話画面に付けるチャットの引き出しです。RoomProviderはメッセージを有効にしてルームを開き、ChatPanelコンポーネントは@purpleume/reactのuseMessagesフックでchatのトピックの発言を読んで送ります。自社のサーバーからは、REST APIで同じチャットにお知らせを流せます。",
     "build": [
-      "映像の横の引き出しに置くChatPanel。閉じているときは開くボタンに未読の数を出します。",
-      "useReducerで持つ発言。数百件で打ち切り、長い会議でもメモリーが増え続けないようにします。",
-      "Enterで送り、Shift+Enterで改行する入力欄。メッセージの接続が開いていないあいだは使えなくします。",
-      "参加者のidentityから出す表示名。自社の利用者一覧を引いて氏名とアイコンを出します。",
-      "録画の開始や議題の案内など、バックエンドがREST APIで流すシステムの行。"
+      "映像のグリッドの横に置くChatPanel。引き出しを閉じている間は「Chat」ボタンに未読の数を出します。",
+      "chatのトピックの発言をuseMessagesから読み、300件までにします。長い会議でもメモリーが増え続けません。",
+      "Enterで送り、Shift+Enterで改行する入力欄。メッセージの接続が開くまでは押せません。",
+      "参加者の一覧から引いた送り主の名前。退出した人はIDのまま残します。",
+      "送れなかったときは文を入力欄に残し、理由を出します。もう一度送れます。",
+      "自社のサーバーがREST APIで流すお知らせ。送り主のない灰色の行として出します。"
     ],
     "flow": [
-      { "from": "Reactアプリ", "to": "API", "label": "messageの権限付きでgetToken" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "RoomProviderのoptions { messages: true }" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "room.sendMessage(text, { topic: 'chat' })" },
-      { "from": "purpleUMe", "to": "Reactアプリ", "label": "ChatPanelのuseRoomEvent('message')" },
-      { "from": "API", "to": "purpleUMe", "label": "システムのお知らせをRESTで送る" }
+      { "from": "Reactのアプリ", "to": "自社のAPI", "label": "messageの権限付きのトークン" },
+      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "messages: trueのRoomProvider" },
+      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "chatのトピックでsend(text)" },
+      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "useMessages('chat')に発言が届く" },
+      { "from": "自社のAPI", "to": "purpleUMe", "label": "お知らせをRESTで送る" }
     ],
     "apis": [
-      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "optionsにmessages: trueを渡し、ルームと一緒にメッセージの接続を開きます。" },
-      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "エフェクトでリスナーをつながずに、ChatPanelでmessageとmessagesStateを受けます。" },
-      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "sendMessageのためのルームと、入力欄に使う接続の状態を取ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックで文字を送ります。1人に送ると個別の発言になります。" },
-      { "name": "Server sendMessage", "doc": "/docs/server-sdks/", "use": "NodeのsendMessageで、APIのルートからルームにお知らせを流します。" }
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "optionsにmessages: trueを渡し、ルームと一緒にメッセージの接続を開かせます。" },
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "chatのトピックの発言を読み、新しい発言を送り、canSendとstateで入力欄を使えるときを知ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "useMessagesが送るときに呼ぶものです。4096バイトまでの文を、トピックを付けて全員か指定したIDに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "書いてよい人には、権限（grant）にmessage: trueを入れた接続トークンを作ります。" },
+      { "name": "Server sendMessage", "doc": "/docs/server-sdks/", "use": "NodeのSDKのrooms.sendMessageで、自社のサーバーからルームにお知らせを流します。" }
     ],
     "steps": [
-      "grantsにmessage: trueを含めてトークンを作り、RoomProviderのoptionsに{ messages: true }を渡します。",
-      "発言のuseReducerと、引き出しを開くと0に戻る未読の数を持つChatPanelを作ります。",
-      "useRoomEvent('message', e => ...)を呼び、topicがchatのものだけをdispatchして、payload・from.identity・sentAtを持たせます。",
-      "useRoomからroomを取り、入力欄の送信で送ります。Promiseが解決するまでは送信中、失敗したら失敗と表示します。",
-      "useRoomEventでmessagesStateを追い、open以外では入力欄を使えなくします。",
-      "本文はReactの子要素として描き（dangerouslySetInnerHTMLは使いません）、identityは自社のデータで名前に変えます。",
-      "サーバーからNode SDKのsendMessageでお知らせを流し、fromのない行は控えめな見た目で描きます。"
+      "権限にmessage: trueを入れてトークンを作り、RoomProviderのoptionsに{ messages: true }を渡します。",
+      "ChatPanelを作り、中でuseMessages('chat', { limit: 300 })を呼びます。発言にはpayload・from・sentAtがあります。",
+      "送り主の名前はparticipantか参加者の一覧から出し、自分の発言は「You」とします。",
+      "入力欄の送信でフックのsendを呼びます。成功したら欄を空にし、失敗したら理由を出します。",
+      "canSendがfalseの間は入力欄を止め、接続中なのか、トークンが送れないのかを表示します。",
+      "引き出しを閉じている間に届いた発言を数え、パネルはマウントしたままにして発言を残します。",
+      "自社のサーバーからrooms.sendMessageでお知らせを流し、fromのない行はお知らせとして出します。"
     ],
     "notes": [
-      "ChatPanelはRoomProviderの中に置きつつ、レイアウトの変更で作り直されるコンポーネントの外に出します。そうしないとreducerの状態が消え、チャットが空に見えます。発言をContextやZustandのようなストアに持てば、引き出しは自由に付け外しできます。",
-      "メッセージはつながっている人にその場で届くだけで、ルームは履歴を持ちません。後から入った人にも前の発言を見せたいなら、バックエンドに保存して、通話のページを開いたときに読み込みます。purpleUMeのモデレーションは映像だけが対象なので、チャットの絞り込みはコンポーネントの仕事です。"
+      "発言はuseMessagesを呼ぶコンポーネントのstateにあり、フックはマウントしたときに空から始まります。ChatPanelはRoomProviderの中で、レイアウトの切り替えで作り直される部分の外に置き、引き出しを閉じるときはアンマウントせずに隠します。",
+      "メッセージが届くのは、そのときルームにいてメッセージを開いている人です。ルームは履歴を持ちません。あとから入った人にも前の発言を見せたいなら、自社のバックエンドに保存し、通話の画面を開いたときに読み込みます。purpleUMeのモデレーションが見るのは映像なので、チャットの絞り込みはコンポーネント側の仕事です。"
     ]
   }
 }

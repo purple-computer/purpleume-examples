@@ -4,21 +4,21 @@
     "title": "How to build a video call app with Remix (React Router)",
     "description": "A Remix (React Router) video call: the loader checks the session and mints the purpleUMe token, a resource route refreshes it, and React joins the room.",
     "keywords": ["remix video call", "react router webrtc", "remix loader token", "remix video chat app", "react router v7 video call"],
-    "lede": "A team tool where signed-in members open a room page and talk on camera. The route's loader decides whether the member may enter and hands the page a purpleUMe token, a resource route issues fresh tokens on reconnect, and the browser joins the room with the Web SDK.",
+    "lede": "A team tool where signed-in members open a room page and talk on camera. The route's loader decides whether the member may enter and hands the page a purpleUMe token, a resource route issues fresh tokens on reconnect, and the browser joins the room with the Web SDK. It is built with React Router 8 in framework mode, which is where Remix 2 continued.",
     "build": [
-      "A route such as app/routes/rooms.$roomId.tsx whose loader reads the session and returns a connection token for that room only.",
+      "A route, rooms/:roomId in app/routes.ts, whose loader reads the cookie session and returns a connection token for that room only.",
       "A resource route, app/routes/api.token.ts, with an action that mints a new token when the SDK asks for one during reconnection.",
-      "A call component that connects in an effect after hydration and shows each participant's video in a grid.",
-      "A lobby page whose form posts to an action that creates the room record in your database and redirects to the room page.",
+      "A call component that connects in an effect after hydration and shows each participant's video in a grid, with screen shares in tiles of their own.",
+      "A lobby page whose form posts to an action that signs the member in with a name and redirects to the room page.",
       "Camera, microphone and screen share buttons, and a Leave button that disconnects and navigates back to the lobby.",
-      "A participant list fed by participantJoined and participantLeft events."
+      "A participant list beside the grid, fed by participantJoined and participantLeft events."
     ],
     "flow": [
-      { "from": "Browser (React)", "to": "Remix server (loader and action)", "label": "GET /rooms/:roomId" },
-      { "from": "Remix server (loader and action)", "to": "Browser (React)", "label": "loader data with the token" },
+      { "from": "Browser (React)", "to": "React Router server (loader, action)", "label": "GET /rooms/:roomId" },
+      { "from": "React Router server (loader, action)", "to": "Browser (React)", "label": "loader data with the token" },
       { "from": "Browser (React)", "to": "purpleUMe", "label": "Room.connect, publish tracks" },
-      { "from": "Browser (React)", "to": "Remix server (loader and action)", "label": "POST /api/token on reconnect" },
-      { "from": "Remix server (loader and action)", "to": "Browser (React)", "label": "fresh token" }
+      { "from": "Browser (React)", "to": "React Router server (loader, action)", "label": "POST /api/token on reconnect" },
+      { "from": "React Router server (loader, action)", "to": "Browser (React)", "label": "fresh token" }
     ],
     "apis": [
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the loader and in the resource route's action, with the member's user ID as identity." },
@@ -28,38 +28,38 @@
       { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave the room in the effect cleanup, which also runs when React Router navigates away." }
     ],
     "steps": [
-      "Create a Remix or React Router v7 app in framework mode, install @purpleume/rtc and @purpleume/server, and put the token code in a file ending in .server.ts so it never reaches the browser bundle.",
-      "Write the room route's loader: read the session cookie, redirect to login if there is none, check that the member belongs to the room, and return the token with the room ID.",
+      "Create a React Router app in framework mode (create-react-router), install @purpleume/rtc and @purpleume/server, and put the session and token code in files ending in .server.ts so they never reach the browser bundle.",
+      "Write the room route's loader: read the cookie session, redirect to the lobby if there is none, check that the member may enter the room, and return the token with the room ID.",
       "Add the resource route app/routes/api.token.ts whose action repeats the same checks and returns only a token, for use by getToken.",
-      "Build the call component: read the token with useLoaderData, call Room.connect in useEffect, publish camera and microphone, and keep remote tracks in component state.",
-      "Return room.disconnect from the effect so a client-side navigation leaves the room, and make sure the effect depends on the room ID so moving between rooms reconnects.",
-      "Add the lobby form that posts to an action creating the room in your database, then redirects to the room route.",
-      "Deploy to a Node host or Vercel, and set the API key secret and the session secret as environment variables."
+      "Build the call component: take the token from loaderData, call Room.connect in useEffect, publish camera and microphone, and re-render on participant and track events.",
+      "Return room.disconnect from the effect so a client-side navigation leaves the room, and key the component by the room ID so moving between rooms reconnects.",
+      "Add the lobby form that posts to an action which stores the member in createCookieSessionStorage, then redirects to the room route.",
+      "Deploy to Vercel, or to Render as a Docker service running react-router-serve, and set the API key secret as an environment variable."
     ],
     "notes": [
-      "Loaders run again on revalidation, for example after any action on the page submits. If the call component reconnected every time the token in loader data changed, a chat form submit could drop the call. Use the loader's token only for the first connect and let getToken handle every later token, or set shouldRevalidate on the room route to skip revalidation.",
-      "The loader is also where permissions live: a member who may only watch gets a token with publish set to false, and the page hides the camera buttons when the grant is missing. Remix keeps the server and client code in the same route file, so keep the secret behind the .server.ts boundary and check the built client bundle once before deploying."
+      "Loaders run again on revalidation, for example after any action on the page submits. If the call component reconnected every time the token in loader data changed, a chat form submit could drop the call. Use the loader's token only for the first connect and let getToken handle every later token, and set shouldRevalidate on the room route to skip revalidation while the room stays the same.",
+      "The loader is also where permissions live: a member who may only watch gets a token with publish set to false, and the page hides the camera buttons when the grant is missing. Server and client code sit side by side in a route file, so keep the secret behind the .server.ts boundary and search the built client bundle for the secret's prefix once before deploying."
     ]
   },
   "ja": {
     "title": "Remix（React Router）でビデオ通話アプリを作る方法",
     "description": "Remix（React Router）でビデオ通話を作ります。loaderがセッションを確かめて接続トークンを渡し、再接続用のトークンはリソースルートが出します。",
     "keywords": ["Remix ビデオ通話", "React Router WebRTC", "Remix loader トークン", "チーム ビデオチャット 作り方"],
-    "lede": "ログインしたメンバーがルームのページを開き、カメラで話せるチーム向けのツールです。入室してよいかはルートのloaderが判断してpurpleUMeの接続トークンをページに渡し、再接続のときのトークンはリソースルートが発行します。ブラウザーはWeb SDKでルームに入ります。",
+    "lede": "ログインしたメンバーがルームのページを開き、カメラで話せるチーム向けのツールです。入室してよいかはルートのloaderが判断してpurpleUMeの接続トークンをページに渡し、再接続のときのトークンはリソースルートが発行します。ブラウザーはWeb SDKでルームに入ります。作りはRemix 2の後継にあたるReact Router 8のフレームワークモードです。",
     "build": [
-      "app/routes/rooms.$roomId.tsxのようなルート。loaderがセッションを読み、そのルームだけに入れる接続トークンを返します。",
+      "app/routes.tsのrooms/:roomIdのルート。loaderがCookieのセッションを読み、そのルームだけに入れる接続トークンを返します。",
       "リソースルートapp/routes/api.token.ts。再接続のときにSDKから求められたら、actionで新しいトークンを作ります。",
-      "ハイドレーションが終わってからeffectで接続し、参加者の映像をグリッドに並べる通話のコンポーネント。",
-      "ロビーのページ。フォームをactionに送ると、データベースにルームの記録を作ってルームのページへリダイレクトします。",
+      "ハイドレーションが終わってからeffectで接続し、参加者の映像をグリッドに並べ、画面共有は別のタイルに出す通話のコンポーネント。",
+      "ロビーのページ。フォームをactionに送ると、名前でログインさせてルームのページへリダイレクトします。",
       "カメラ・マイク・画面共有のボタンと、切断してロビーに戻る退出ボタン。",
-      "participantJoinedとparticipantLeftで更新する参加者の一覧。"
+      "participantJoinedとparticipantLeftで更新する、グリッドの横の参加者の一覧。"
     ],
     "flow": [
-      { "from": "ブラウザー（React）", "to": "Remixのサーバー（loader・action）", "label": "GET /rooms/:roomId" },
-      { "from": "Remixのサーバー（loader・action）", "to": "ブラウザー（React）", "label": "トークン入りのloaderのデータ" },
+      { "from": "ブラウザー（React）", "to": "React Routerのサーバー（loader・action）", "label": "GET /rooms/:roomId" },
+      { "from": "React Routerのサーバー（loader・action）", "to": "ブラウザー（React）", "label": "トークン入りのloaderのデータ" },
       { "from": "ブラウザー（React）", "to": "purpleUMe", "label": "Room.connect、トラックを送信" },
-      { "from": "ブラウザー（React）", "to": "Remixのサーバー（loader・action）", "label": "再接続時に POST /api/token" },
-      { "from": "Remixのサーバー（loader・action）", "to": "ブラウザー（React）", "label": "新しいトークン" }
+      { "from": "ブラウザー（React）", "to": "React Routerのサーバー（loader・action）", "label": "再接続時に POST /api/token" },
+      { "from": "React Routerのサーバー（loader・action）", "to": "ブラウザー（React）", "label": "新しいトークン" }
     ],
     "apis": [
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "loaderとリソースルートのactionでトークンを作ります。参加者のIDにはメンバーのユーザーIDを使います。" },
@@ -69,17 +69,17 @@
       { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "effectの後片付けでルームを出ます。React Routerで別の画面に移ったときもここが動きます。" }
     ],
     "steps": [
-      "RemixかReact Router v7のフレームワークモードでアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。トークンを作るコードは名前が.server.tsで終わるファイルに置き、ブラウザーのバンドルに入らないようにします。",
-      "ルームのルートのloaderを書きます。セッションのクッキーを読み、無ければログインへリダイレクトし、メンバーがそのルームに入れるかを確かめてから、ルームIDと一緒にトークンを返します。",
+      "React Routerのフレームワークモードでアプリを作り（create-react-router）、@purpleume/rtcと@purpleume/serverを入れます。セッションとトークンのコードは名前が.server.tsで終わるファイルに置き、ブラウザーのバンドルに入らないようにします。",
+      "ルームのルートのloaderを書きます。Cookieのセッションを読み、無ければロビーへリダイレクトし、メンバーがそのルームに入れるかを確かめてから、ルームIDと一緒にトークンを返します。",
       "リソースルートapp/routes/api.token.tsを足します。actionで同じ確認をしてトークンだけを返し、getTokenから使います。",
-      "通話のコンポーネントを作ります。useLoaderDataでトークンを読み、useEffectでRoom.connectし、カメラとマイクを送信して、相手のトラックをコンポーネントの状態に持ちます。",
-      "effectからroom.disconnectを返し、画面を移ったらルームを出るようにします。effectの依存にルームIDを入れ、別のルームへ移ったときはつなぎ直します。",
-      "ロビーのフォームを付けます。送信先のactionでデータベースにルームを作り、ルームのルートへリダイレクトします。",
-      "NodeのホスティングかVercelに公開し、APIキーのシークレットとセッションのシークレットを環境変数に入れます。"
+      "通話のコンポーネントを作ります。loaderDataからトークンを受け、useEffectでRoom.connectし、カメラとマイクを送信（publish）して、参加者とトラックのイベントで描き直します。",
+      "effectからroom.disconnectを返し、画面を移ったらルームを出るようにします。コンポーネントにルームIDのkeyを付け、別のルームへ移ったときはつなぎ直します。",
+      "ロビーのフォームを付けます。送信先のactionでメンバーをcreateCookieSessionStorageのセッションに入れ、ルームのルートへリダイレクトします。",
+      "Vercelに出すか、react-router-serveを動かすDockerのサービスとしてRenderに出し、APIキーのシークレットを環境変数に入れます。"
     ],
     "notes": [
-      "loaderは再検証のたびにもう一度実行されます。たとえば同じページのフォームからactionを送ったあとです。loaderのデータのトークンが変わるたびに通話をつなぎ直す作りだと、チャットのフォームを送っただけで通話が切れてしまいます。loaderのトークンは最初の接続だけに使い、その後はgetTokenに任せるか、ルームのルートにshouldRevalidateを書いて再検証を止めます。",
-      "権限もloaderで決めます。見るだけのメンバーにはpublishをfalseにしたトークンを渡し、権限が無いときはページ側でカメラのボタンを隠します。Remixではサーバーとクライアントのコードが同じルートファイルに並ぶので、シークレットは.server.tsの向こう側に置き、公開前に一度クライアントのバンドルを確かめます。"
+      "loaderは再検証のたびにもう一度実行されます。たとえば同じページのフォームからactionを送ったあとです。loaderのデータのトークンが変わるたびに通話をつなぎ直す作りだと、チャットのフォームを送っただけで通話が切れてしまいます。loaderのトークンは最初の接続だけに使ってその後はgetTokenに任せ、ルームのルートにはshouldRevalidateを書いて、同じルームの間は再検証を止めます。",
+      "権限もloaderで決めます。見るだけのメンバーにはpublishをfalseにしたトークンを渡し、権限が無いときはページ側でカメラのボタンを隠します。ルートファイルにはサーバーとクライアントのコードが並ぶので、シークレットは.server.tsの向こう側に置き、公開前に一度、ビルドしたクライアントのバンドルにシークレットの接頭辞が無いことを確かめます。"
     ]
   }
 }

@@ -2,80 +2,82 @@
   "name": "recipe-webhook-dedupe",
   "en": {
     "title": "How to process each purpleUMe webhook once in Node.js",
-    "description": "Verify purpleUMe webhook signatures on the raw body, then use the event id with a unique key in your database so a retried delivery never runs twice.",
-    "keywords": ["webhook idempotency node", "purpleume webhook signature", "deduplicate webhook event id", "express raw body webhook"],
-    "lede": "Webhooks can arrive more than once: a timeout on your side, a deploy in the middle of a request, or a network blip makes the sender try again. If participant.left adds a usage row or moderation.flagged bans a user, a duplicate does real harm. This recipe is a Node.js endpoint that verifies the signature, records the event id under a unique constraint, and only then does the work.",
+    "description": "Verify purpleUMe webhook signatures on the raw body, then claim the event id with one atomic Redis command so a retried delivery never runs twice.",
+    "keywords": ["webhook idempotency node", "purpleume webhook signature", "deduplicate webhook event id", "vercel function raw body webhook"],
+    "lede": "purpleUMe retries every delivery that did not get a 2xx within 10 seconds, and you can resend one by hand, so the same event can arrive more than once. The event keeps its id each time. This recipe is a webhook endpoint as a Node.js function for Vercel, or a small server in a container on Railway, that verifies the signature on the exact bytes it received and then claims the id in Upstash Redis before your code runs.",
     "build": [
-      "A webhook endpoint that reads the raw request body, because the signature is computed over the exact bytes.",
-      "Signature verification with the webhook secret before any JSON parsing or database work.",
-      "A processed_events table with the event id as the primary key; inserting a duplicate fails and the handler returns 200 without acting.",
-      "Handlers per event type: room.started, room.finished, participant.joined, participant.left, moderation.flagged and webhook.test.",
-      "Work done in the same database transaction as the event id insert, so a crash leaves neither or both.",
-      "A quick 2xx response, with slow work moved to a job queue that also carries the event id."
+      "An endpoint that reads the raw request body, because the signature is computed over the exact bytes that were sent.",
+      "Signature verification with the webhook secret before any JSON parsing or work, and 400 for anything that fails.",
+      "A claim on the event id with SET NX and a 60 second expiry, so of two copies arriving together only one runs the handler.",
+      "A done marker kept 30 days, the time a delivery can still be resent; later copies get 200 with duplicate.",
+      "A failed handler that releases the claim and answers 500, so the retry, with the same id, handles the event.",
+      "Handlers per event type that accept types they do not know."
     ],
     "flow": [
       { "from": "purpleUMe", "to": "Node.js endpoint", "label": "POST webhook (may repeat)" },
-      { "from": "Node.js endpoint", "to": "Database", "label": "insert event id, unique" },
-      { "from": "Database", "to": "Node.js endpoint", "label": "new or already seen" },
+      { "from": "Node.js endpoint", "to": "Redis", "label": "SET webhook-event:<id> NX EX 60" },
+      { "from": "Redis", "to": "Node.js endpoint", "label": "claimed, done or processing" },
       { "from": "Node.js endpoint", "to": "purpleUMe", "label": "200 either way" }
     ],
     "apis": [
-      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "Verify each delivery with the webhook secret over the raw body before trusting it." },
-      { "name": "Event id", "doc": "/docs/webhooks/", "use": "The key you de-duplicate on; the same event delivered twice carries the same id." },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send a test delivery from the dashboard to check signature handling and the de-duplication path." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fill in events your endpoint missed during an outage; the same event id check stops double processing." }
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "Checks the Purpleume-Signature header against the raw body and the 5 minute window, then parses the event." },
+      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "HMAC-SHA256 of the timestamp and the raw body; two v1 values while a secret rotation overlaps." },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "The same id on every retry and resend: the key the endpoint claims." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send one from the dashboard, then resend the delivery to see the duplicate skipped." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events an endpoint missed, through the same claim so delivered ones are skipped." }
     ],
     "steps": [
-      "In Express, mount the webhook route with express.raw({ type: 'application/json' }) before any JSON body parser, so req.body is a Buffer of the exact bytes.",
-      "Verify the signature with the webhook secret from the environment; on failure return 400 and stop.",
-      "Parse the JSON only after verification and read the event id and type.",
-      "Open a transaction, insert the id into processed_events, and catch the unique-violation error: if it fires, commit nothing and return 200.",
-      "Run the handler for the event type inside the same transaction, then commit and return 200.",
-      "For slow work, enqueue a job with the event id inside the transaction instead, and make the job check the id too.",
-      "Send webhook.test twice from the dashboard and confirm the second one is skipped."
+      "Read the body as bytes: await request.arrayBuffer() in the Vercel function, readRawBody in the node:http server, at most 1 MiB.",
+      "Call verifyWebhookRequest with the raw bytes, the request headers and the webhook secret from the environment; on WebhookSignatureError answer 400 and stop.",
+      "Claim the event id with SET webhook-event:<id> processing NX EX 60 through Upstash's REST API; if the key exists, answer 200 with duplicate or in_progress.",
+      "Run the handler for the event type, then set the key to done for 30 days and answer 200.",
+      "If the handler throws, delete the key and answer 500, so the next retry claims and handles it.",
+      "When the work writes to a database, insert the id into a processed_events table with a primary key in the same transaction as the work instead.",
+      "Send webhook.test from the dashboard, resend that delivery, and confirm the log says already handled."
     ],
     "notes": [
-      "The two common mistakes are parsing JSON before verifying, which breaks the signature check because re-serialised JSON is not the same bytes, and checking for the id with a SELECT before an INSERT, which lets two concurrent retries both pass. A unique key in the database is what makes it safe.",
-      "Return 2xx for duplicates too; an error makes the sender retry again. Keep processed ids for a period longer than the retry window, then delete old rows on a schedule."
+      "The two common mistakes are parsing JSON before verifying, which breaks the check because re-serialised JSON is other bytes, and looking the id up before writing it, which lets two concurrent copies both pass. One atomic SET NX, or a primary key in the database, is what makes it safe.",
+      "Answer 2xx for duplicates too; anything else, 4xx included, is retried. Deliveries are not ordered, so use created and the session ids rather than arrival order, and move work that takes more than a few seconds to a queue that checks the id as well."
     ]
   },
   "ja": {
     "title": "Node.jsでpurpleUMeのWebhookを1回だけ処理する方法",
-    "description": "Webhookの署名を生の本文で確かめ、イベントIDをデータベースの一意キーで記録して、再送された配信を二重に処理しないようにします。",
-    "keywords": ["Webhook 重複 排除", "purpleUMe Webhook 署名", "イベントID 冪等", "Express raw body"],
-    "lede": "Webhookは1回より多く届くことがあります。こちらのタイムアウト、リクエストの途中の配備、ネットワークの瞬断で送る側が送り直すからです。participant.leftで利用量の行を足したり、moderation.flaggedで利用者をbanしたりしていると、二重の処理は実害になります。このレシピは、署名を確かめ、イベントIDを一意の制約付きで記録してから処理するNode.jsのエンドポイントです。",
+    "description": "Webhookの署名を生の本文で確かめ、イベントIDをRedisの不可分な1命令で確保して、再送された配信を二重に処理しないようにします。",
+    "keywords": ["Webhook 重複 排除", "purpleUMe Webhook 署名", "イベントID 冪等", "Vercel 関数 raw body"],
+    "lede": "purpleUMeは、10秒以内に2xxを受け取れなかった配信をすべて再送しますし、手で再送することもできます。同じイベントが2回以上届くことがありますが、イベントIDは毎回同じです。このレシピは、VercelのNode.jsの関数として、またはRailwayのコンテナーの小さなサーバーとして動くWebhookのエンドポイントです。受け取ったそのままのバイト列で署名を確かめ、自分のコードを動かす前に、Upstash RedisでIDを確保します。",
     "build": [
-      "生のリクエストの本文を読むWebhookのエンドポイント。署名は正確なバイト列に対して計算されているからです。",
-      "JSONの解析やデータベースの処理より先に、Webhookのシークレットで行う署名の確認。",
-      "イベントIDを主キーにしたprocessed_eventsの表。重複を入れると失敗し、ハンドラーは何もせず200を返します。",
-      "種類ごとのハンドラー。room.started、room.finished、participant.joined、participant.left、moderation.flagged、webhook.testです。",
-      "イベントIDの登録と同じトランザクションで行う処理。途中で落ちても、両方とも残るか両方とも残らないかのどちらかです。",
-      "すぐに2xxを返し、時間のかかる処理はイベントIDを持たせてジョブのキューに回します。"
+      "署名は送られたそのままのバイト列で計算されるので、リクエストの生の本文を読むエンドポイント。",
+      "JSONを読む前、処理の前にWebhookのシークレットで署名を確かめ、通らないものは400で断ります。",
+      "SET NXと60秒の期限でイベントIDを確保し、同時に届いた2通のうち1通だけが処理を動かします。",
+      "配信を再送できる30日間、処理済みの印を残し、その後に届いたものにはduplicateで200を返します。",
+      "処理に失敗したら確保を外して500を返し、同じIDの再送で処理し直します。",
+      "イベントの種類ごとの処理と、知らない種類も受け付ける既定の分岐。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Node.jsのエンドポイント", "label": "Webhook を POST（再送あり）" },
-      { "from": "Node.jsのエンドポイント", "to": "データベース", "label": "イベントIDを一意で登録" },
-      { "from": "データベース", "to": "Node.jsのエンドポイント", "label": "新規か処理済みか" },
-      { "from": "Node.jsのエンドポイント", "to": "purpleUMe", "label": "どちらでも200" }
+      { "from": "purpleUMe", "to": "Node.jsのエンドポイント", "label": "POST Webhook（繰り返すことがある）" },
+      { "from": "Node.jsのエンドポイント", "to": "Redis", "label": "SET webhook-event:<id> NX EX 60" },
+      { "from": "Redis", "to": "Node.jsのエンドポイント", "label": "確保できた・処理済み・処理中" },
+      { "from": "Node.jsのエンドポイント", "to": "purpleUMe", "label": "どの場合も200" }
     ],
     "apis": [
-      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "信用する前に、Webhookのシークレットで生の本文に対して配信ごとに確かめます。" },
-      { "name": "Event id", "doc": "/docs/webhooks/", "use": "重複を除くキー。同じイベントが2回届けば同じIDが付いています。" },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "ダッシュボードから試しの配信を送り、署名の扱いと重複を除く流れを確かめます。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "止まっていた間に受け損ねたイベントを埋めます。同じイベントIDの確認で二重の処理は起きません。" }
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "Purpleume-Signatureのヘッダーを生の本文と5分の幅で確かめてから、イベントを読みます。" },
+      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "時刻と生の本文のHMAC-SHA256です。シークレットの切り替え中はv1が2つ付きます。" },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "再送でも手での再送でも同じIDです。エンドポイントが確保するキーです。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "ダッシュボードから送り、その配信を再送すると、重複が飛ばされるのを確かめられます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "エンドポイントが受け取り損ねたイベントを取り戻します。同じ確保を通すので、届いていたものは飛ばされます。" }
     ],
     "steps": [
-      "Expressでは、JSONの本文パーサーより前にexpress.raw({ type: 'application/json' })でWebhookのルートを付け、req.bodyを正確なバイト列のBufferにします。",
-      "環境変数のWebhookのシークレットで署名を確かめ、合わなければ400を返して止めます。",
-      "確かめた後でだけJSONを解析し、イベントIDと種類を読みます。",
-      "トランザクションを始め、IDをprocessed_eventsに入れ、一意制約の違反を捕まえます。違反なら何も確定せずに200を返します。",
-      "同じトランザクションの中で種類ごとのハンドラーを動かし、確定してから200を返します。",
-      "時間のかかる処理は、代わりにトランザクションの中でイベントID付きのジョブを積み、ジョブの側でもIDを確かめます。",
-      "ダッシュボードからwebhook.testを2回送り、2回目が飛ばされることを確かめます。"
+      "本文をバイト列で読みます。Vercelの関数ではawait request.arrayBuffer()、node:httpのサーバーではreadRawBodyで、上限は1MiBです。",
+      "生のバイト列、リクエストのヘッダー、環境変数のWebhookのシークレットでverifyWebhookRequestを呼びます。WebhookSignatureErrorなら400を返して止めます。",
+      "UpstashのREST APIで、SET webhook-event:<id> processing NX EX 60によりイベントIDを確保します。キーがもうあれば、duplicateかin_progressで200を返します。",
+      "イベントの種類に応じた処理を動かし、キーを30日間のdoneにして200を返します。",
+      "処理が例外を投げたら、キーを消して500を返します。次の再送が確保して処理します。",
+      "処理がデータベースに書くなら、代わりに主キー付きのprocessed_eventsの表へ、処理と同じトランザクションでIDを入れます。",
+      "ダッシュボードからwebhook.testを送ってその配信を再送し、ログに処理済みと出ることを確かめます。"
     ],
     "notes": [
-      "よくある間違いは2つです。確かめる前にJSONを解析すること（作り直したJSONは同じバイト列ではないので署名が合わなくなります）と、INSERTの前にSELECTでIDを探すこと（同時に来た再送が両方とも通ります）。安全にしているのはデータベースの一意キーです。",
-      "重複にも2xxを返します。エラーを返すと送る側はまた送り直します。処理済みのIDは再送の期間より長く残し、古い行は定期的に消します。"
+      "よくある間違いは2つです。確かめる前にJSONとして読むこと（読み直したJSONは別のバイト列なので署名が合いません）と、書き込む前にIDを調べること（同時に届いた2通が両方とも通ってしまいます）。安全にするのは、不可分な1回のSET NXか、データベースの主キーです。",
+      "重複にも2xxを返します。それ以外は4xxも含めて再送されます。配信は順番どおりではないので、届いた順ではなくcreatedとセッションのIDを使い、数秒以上かかる処理は、IDを確かめるキューに回します。"
     ]
   }
 }

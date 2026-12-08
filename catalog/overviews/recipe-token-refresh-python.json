@@ -2,80 +2,172 @@
   "name": "recipe-token-refresh-python",
   "en": {
     "title": "How to mint and refresh short-lived tokens in Python",
-    "description": "A FastAPI endpoint that mints short-lived purpleUMe tokens with the Python server SDK, depends on your auth, and answers getToken refreshes.",
-    "keywords": ["python webrtc token", "purpleume python AccessToken", "fastapi video call token", "django jwt refresh webrtc"],
-    "lede": "Your Python backend decides who may enter which room. This recipe builds a token route in FastAPI that checks the user through a dependency, mints a token with a ttl of a few minutes using the purpleUMe Python server SDK, and serves both the first join and every refresh the client SDK requests when it reconnects.",
+    "description": "A FastAPI token route for signed-in members that mints tokens of a few minutes, and a page that fetches the next one before the current one expires.",
+    "keywords": [
+      "refresh webrtc token python",
+      "short lived access token fastapi",
+      "purpleume gettoken refresh",
+      "jwt video call token expiry"
+    ],
+    "lede": "Your Python backend decides who may enter which room, and short tokens let that decision take effect soon after it changes. This recipe builds a FastAPI token route that checks the session and the membership, mints a token of a few minutes with the purpleUMe Python SDK, and a page that asks for the next token before the current one runs out and hands it to the Web SDK through getToken.",
     "build": [
-      "A FastAPI router with POST /token that takes the room name in a Pydantic model.",
-      "A Depends(current_user) dependency that rejects anonymous calls, and a membership check in your database.",
-      "Tokens minted with AccessToken(api_secret).mint(room=..., identity=..., ttl=..., grants=...), with grants chosen from the user's role.",
-      "A response model that returns the token and its ttl, so clients can log when they refreshed.",
-      "The same route reused by the client's getToken, plus an admin action that removes a participant through the REST API when access is revoked."
+      "POST /api/token taking the room in a Pydantic model, behind a current_user dependency that reads the session cookie.",
+      "A membership check that answers 403 for any room but the user's, and grants chosen on the server.",
+      "Tokens from AccessToken.mint with ttl=300, the user's identity every time, and Cache-Control no-store.",
+      "A page timer that fetches the next token when three quarters of the ttl have passed, and retries while your server is unreachable.",
+      "A getToken that returns the token fetched ahead, so a reconnect after expiry does not wait for your server.",
+      "Leaving the room when a refresh answers 401 or 403, so access ends within one ttl after sign-out."
     ],
     "flow": [
-      { "from": "Client app", "to": "FastAPI", "label": "POST /token with the session cookie" },
-      { "from": "FastAPI", "to": "Your database", "label": "is the user a member of this room?" },
-      { "from": "FastAPI", "to": "Client app", "label": "token with ttl=300" },
-      { "from": "Client app", "to": "purpleUMe", "label": "join; getToken posts /token again on reconnect" }
+      {
+        "from": "Browser page",
+        "to": "FastAPI",
+        "label": "POST /api/token with the session cookie"
+      },
+      {
+        "from": "FastAPI",
+        "to": "Browser page",
+        "label": "token with ttl 300"
+      },
+      {
+        "from": "Browser page",
+        "to": "purpleUMe",
+        "label": "Room.connect(token, { getToken })"
+      },
+      {
+        "from": "Browser page",
+        "to": "FastAPI",
+        "label": "at 3/4 of the ttl: the next token"
+      },
+      {
+        "from": "Browser page",
+        "to": "purpleUMe",
+        "label": "reconnect with the token from getToken"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Keyword arguments room, identity, ttl, grants and name; signs locally with the API key secret." },
-      { "name": "Grants", "doc": "/docs/concepts/", "use": "Pass publish=False for viewers and message=True where the room uses chat or raised hands." },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "Client option that calls this route again for a fresh token during reconnection." },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "Remove a participant immediately on revocation; a token in use is not recalled." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on joins you missed, to audit which identities used the tokens you minted." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs locally with room, identity, name, ttl and grants; no network call."
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/server-sdks/",
+        "use": "publish, subscribe and sources chosen from the member's role; publish=False for viewers."
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/web-sdk/",
+        "use": "The Web SDK calls it to reconnect after the first token has expired and after a server restart."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "What the SDK does when the connection drops, and when it needs a new token."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "Removes a member at once on revocation, instead of waiting for the next refresh."
+      }
     ],
     "steps": [
-      "pip install purpleume and set the API key secret in the environment; create the AccessToken once at module import or in a lifespan handler.",
-      "Define a TokenRequest Pydantic model with room, and a POST /token route that depends on current_user.",
-      "Query the membership and role (SQLAlchemy, Django ORM or whatever you use) and raise HTTPException(403) when the user is not in the room.",
-      "Mint with identity=str(user.id), name=user.display_name, ttl=300 and Grants built from the role.",
-      "Return the token with a no-store cache header, and log user, room and ttl.",
-      "In the client, pass getToken that posts to /token with credentials included, so refreshes reuse the session.",
-      "Add an admin endpoint that removes a participant via the REST API when a membership is deleted."
+      "Install purpleume and FastAPI, read the API key secret from the environment, and create the AccessToken once.",
+      "Write current_user as a dependency over your session; here a signed HttpOnly, SameSite=Strict cookie from a mock sign-in.",
+      "Add POST /api/token: check that the room is the user's, mint with identity, name, ttl=300 and grants, and return the token and its ttl with no-store.",
+      "On the page, join with Room.connect(token, { getToken }) and set a timer for three quarters of the ttl that fetches and keeps the next token.",
+      "Make getToken return the kept token while it has more than a few seconds left, and fetch a new one otherwise.",
+      "When a refresh answers 401 or 403, disconnect from the room and tell the user their access ended."
     ],
     "notes": [
-      "mint is a synchronous, local operation, so calling it inside an async def route does not block on the network. The same code works in Django or Flask views; only the auth dependency changes. The ttl must stay between 60 and 86400 seconds.",
-      "An expired token does not disconnect someone already in the room; it only stops a new join or rejoin. Combine short ttls with the remove call when a user loses access, and keep identity tied to your user id so reconnects keep the same participant."
+      "mint is local, so it does not block an async route on the network, and the ttl must stay between 60 and 86400 seconds. Keep the identity tied to your user id: a token for another room or identity ends the call instead of refreshing it.",
+      "An expired token does not disconnect someone who is already in the room; it only stops a new join or reconnect. Leaving on a refused refresh covers pages that run your code, and participants.remove covers the rest at once."
     ]
   },
   "ja": {
-    "title": "Pythonで短い期限のトークンを作り、更新する方法",
-    "description": "PythonのサーバーSDKで短い期限の接続トークンを作り、認証の依存関係で守り、getTokenの更新にも応えるFastAPIのエンドポイントを作ります。",
-    "keywords": ["Python WebRTC トークン", "purpleUMe Python AccessToken", "FastAPI ビデオ通話", "Django トークン 更新"],
-    "lede": "誰がどのルームに入れるかを決めるのはPythonのバックエンドです。このレシピはFastAPIでトークンのルートを作ります。依存関係で利用者を確かめ、purpleUMeのPythonサーバーSDKでttlが数分のトークンを作り、最初の入室にも、クライアントのSDKが再接続のときに求める更新にも応えます。",
+    "title": "Pythonで短い期限の接続トークンを発行・更新する方法",
+    "description": "サインインしたメンバーに数分の接続トークンを出すFastAPIのルートと、期限が切れる前に次のトークンを取り直すページです。",
+    "keywords": [
+      "WebRTC トークン 更新 Python",
+      "短命 接続トークン FastAPI",
+      "purpleUMe getToken 更新",
+      "ビデオ通話 JWT 期限"
+    ],
+    "lede": "誰がどのルームに入れるかを決めるのはPythonのバックエンドで、期限の短い接続トークンなら、その判断が変わったときに早く効きます。このレシピでは、セッションとメンバーかどうかを確かめ、purpleUMeのPython SDKで数分の接続トークンを作るFastAPIのルートと、いまのトークンが切れる前に次を取りに行き、getTokenでWeb SDKに渡すページを作ります。",
     "build": [
-      "ルーム名をPydanticのモデルで受けるPOST /tokenを持つFastAPIのルーター。",
-      "匿名の呼び出しを断るDepends(current_user)の依存関係と、データベースでのメンバーの確認。",
-      "AccessToken(api_secret).mint(room=..., identity=..., ttl=..., grants=...)で作るトークン。権限（grant）は利用者の役割から選びます。",
-      "トークンとttlを返すレスポンスモデル。クライアントがいつ更新したかをログに残せます。",
-      "クライアントのgetTokenでも使う同じルートと、権限を取り消したときにREST APIで参加者を外す管理用の操作。"
+      "ルーム名をPydanticのモデルで受けるPOST /api/token。セッションのクッキーを読むcurrent_userの依存関係の後ろに置きます。",
+      "本人のルーム以外には403を返すメンバーの確認と、サーバー側で決める権限（grant）。",
+      "AccessToken.mintでttl=300、毎回同じ本人のidentity、Cache-Control no-storeの接続トークン。",
+      "ttlの4分の3が過ぎたら次のトークンを取りに行き、サーバーに届かないあいだはやり直すページのタイマー。",
+      "先に取っておいたトークンを返すgetToken。期限切れのあとの再接続がサーバーを待ちません。",
+      "更新が401・403になったらルームを出る処理。サインアウトのあと、1回のttlのうちにアクセスが終わります。"
     ],
     "flow": [
-      { "from": "クライアント", "to": "FastAPI", "label": "セッションのCookie付きでPOST /token" },
-      { "from": "FastAPI", "to": "データベース", "label": "このルームのメンバーか" },
-      { "from": "FastAPI", "to": "クライアント", "label": "ttl=300のトークン" },
-      { "from": "クライアント", "to": "purpleUMe", "label": "入室。再接続ではgetTokenがもう一度/tokenへ" }
+      {
+        "from": "ブラウザーのページ",
+        "to": "FastAPI",
+        "label": "セッションのクッキー付きでPOST /api/token"
+      },
+      {
+        "from": "FastAPI",
+        "to": "ブラウザーのページ",
+        "label": "ttl 300の接続トークン"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "purpleUMe",
+        "label": "Room.connect(token, { getToken })"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "FastAPI",
+        "label": "ttlの4分の3で次のトークン"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "purpleUMe",
+        "label": "getTokenのトークンで再接続"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "room・identity・ttl・grants・nameをキーワード引数で渡し、APIキーのシークレットで手元で署名します。" },
-      { "name": "Grants", "doc": "/docs/concepts/", "use": "視聴者はpublish=False、チャットや挙手を使うルームではmessage=Trueにします。" },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "再接続の中で新しいトークンを求めて、このルートをもう一度呼ぶクライアントのオプションです。" },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "取り消したらすぐに参加者を外します。使用中のトークンは回収されません。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "取りこぼした入室を後から取り、作ったトークンをどのidentityが使ったかを確かめます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "room・identity・name・ttl・grantsを手元で署名します。ネットワークは使いません。"
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/server-sdks/",
+        "use": "送信（publish）・受信（subscribe）・sourcesをメンバーの役割から決めます。視聴だけの人はpublish=Falseです。"
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/web-sdk/",
+        "use": "最初のトークンが切れたあとの再接続と、サーバーの再起動のあとにWeb SDKが呼びます。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "接続が切れたときにSDKが何をし、いつ新しいトークンを求めるかです。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "取り消しのとき、次の更新を待たずにすぐメンバーを外します。"
+      }
     ],
     "steps": [
-      "pip install purpleumeで入れ、APIキーのシークレットを環境変数に置きます。AccessTokenはモジュールの読み込み時かlifespanで1回だけ作ります。",
-      "roomを持つTokenRequestのPydanticモデルと、current_userに依存するPOST /tokenのルートを書きます。",
-      "メンバーと役割を調べ（SQLAlchemyでもDjangoのORMでも）、ルームにいなければHTTPException(403)を上げます。",
-      "identity=str(user.id)、name=user.display_name、ttl=300、役割から作ったGrantsでトークンを作ります。",
-      "キャッシュさせないヘッダーを付けてトークンを返し、利用者・ルーム・ttlをログに残します。",
-      "クライアントでは、認証情報を付けて/tokenに送るgetTokenを渡し、更新でも同じセッションを使います。",
-      "メンバーが削除されたらREST APIで参加者を外す、管理用のエンドポイントを足します。"
+      "purpleumeとFastAPIを入れ、APIキーのシークレットを環境変数から読み、AccessTokenを1つ作ります。",
+      "自分のセッションの上にcurrent_userの依存関係を書きます。ここでは仮のサインインが出す、署名付きのHttpOnly・SameSite=Strictのクッキーです。",
+      "POST /api/tokenを足します。ルームが本人のものか確かめ、identity・name・ttl=300・grantsで作り、トークンとttlをno-storeで返します。",
+      "ページではRoom.connect(token, { getToken })で入り、ttlの4分の3でタイマーを掛けて、次のトークンを取って持っておきます。",
+      "getTokenは、持っているトークンの残りが数秒より長ければそれを返し、短ければ新しく取ります。",
+      "更新が401・403になったら、ルームから切断し、アクセスが終わったことを伝えます。"
     ],
     "notes": [
-      "mintは同期の手元の処理なので、async defのルートの中で呼んでもネットワーク待ちで止まりません。同じコードはDjangoやFlaskのビューでも動き、変わるのは認証の部分だけです。ttlは60〜86400秒の範囲にします。",
-      "期限の切れたトークンは、すでにルームにいる人を切断しません。止まるのは新しい入室と入り直しだけです。利用者が権限を失ったときは、短いttlと参加者を外す呼び出しを組み合わせます。identityは自社の利用者IDに結び付け、再接続しても同じ参加者のままにします。"
+      "mintは手元の処理なので、asyncのルートでもネットワーク待ちになりません。ttlは60〜86400秒です。identityは自分のユーザーIDに結び付けておきます。別のルームやidentityのトークンを返すと、更新ではなく通話が終わります。",
+      "期限が切れた接続トークンは、すでにルームにいる人を切断しません。止まるのは新しい参加と再接続だけです。更新を断られたら出る処理は自分のコードが動くページに効き、それ以外にはparticipants.removeがすぐに効きます。"
     ]
   }
 }

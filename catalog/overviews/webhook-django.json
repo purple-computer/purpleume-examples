@@ -1,87 +1,83 @@
 {
   "name": "webhook-django",
   "en": {
-    "title": "How to handle purpleUMe webhooks in Django",
-    "description": "A Django view for purpleUMe webhooks: verify the signature on request.body, store event ids under a unique constraint, return 2xx and hand the work to Celery.",
-    "keywords": ["django webhook signature", "django csrf_exempt webhook", "purpleume webhooks python", "celery webhook django", "django webhook idempotency"],
-    "lede": "Every change in a purpleUMe room can reach your Django project as a signed webhook: room.started, participant.joined, track.published, moderation.flagged and the rest. This sample receives them in one plain view, verifies the signature on request.body before anything is parsed, records each event id once in the database, and hands the real work to Celery so the response goes back within milliseconds.",
+    "title": "How to receive purpleUMe webhooks in Django",
+    "description": "A Django 6 view that verifies purpleUMe webhooks with the Python SDK and stores the event id and its effects in one transaction, browsable in the Django admin.",
+    "keywords": ["django webhook signature", "purpleume webhooks python", "django csrf_exempt webhook", "django webhook idempotency"],
+    "lede": "This Django project receives purpleUMe webhooks without a task queue. The view hands `request.body` and the headers to `verify_webhook_request` from the Python SDK, then one database transaction stores the event id and updates the room sessions, attendance and moderation flags. A repeated delivery hits the unique event id and is skipped; the tables are visible in the Django admin.",
     "build": [
-      "A csrf_exempt view restricted to POST that reads request.body as bytes and verifies the signature with the webhook secret.",
-      "A WebhookEvent model with the event id as a unique field; inserting a duplicate raises IntegrityError and the view answers 2xx without processing.",
-      "A Celery task per event type, called with transaction.on_commit so the task never runs before the event row is saved.",
-      "Handlers that keep a Session model per room from room.started and room.finished and an Attendance model from participant events.",
-      "Moderation flags listed in the Django admin, so staff can open a flagged room and decide what to do.",
-      "A management command that pulls missed events from GET /v1/events and sends them through the same insert and task."
+      "A csrf_exempt view for POST /webhooks/purpleume that answers 400 when the signature is missing, changed or older than five minutes.",
+      "A record_event function that inserts the event id in a savepoint and does the work in the same transaction.atomic block, so a failure rolls both back and purpleUMe delivers again.",
+      "Models for WebhookEvent, RoomSession, Attendance and ModerationFlag, each keyed by the sid or incident id that purpleUMe sends.",
+      "isinstance checks on the SDK's typed event data, so event types added later are stored and left alone.",
+      "Admin pages for all four models, for support staff who want to see who attended a room.",
+      "A management command purpleume_catch_up that pages through GET /v1/events after an outage."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Django view", "label": "signed POST: participant.left" },
-      { "from": "Django view", "to": "PostgreSQL and Celery", "label": "insert event id, task on commit" },
-      { "from": "Django view", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "PostgreSQL and Celery", "to": "purpleUMe", "label": "manage.py catch-up: GET /v1/events" }
+      { "from": "purpleUMe", "to": "Django view", "label": "signed POST with the event" },
+      { "from": "Django view", "to": "Database", "label": "event id + attendance in one transaction" },
+      { "from": "Django view", "to": "purpleUMe", "label": "200, or 400 for a bad signature" },
+      { "from": "Database", "to": "purpleUMe", "label": "GET /v1/events (purpleume_catch_up)" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Check the signature against request.body with the webhook secret; reject anything that does not match." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Open and close a Session row per room for reporting in the admin." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write Attendance rows with join and leave times." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Save the flag so it shows in the Django admin for review." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch events that were missed while the site was down." },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Check the whole path from the dashboard before real rooms send events." }
+      { "name": "verify_webhook_request", "doc": "/docs/server-sdks/", "use": "Checks the Purpleume-Signature header against the raw body and returns a typed Event." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "One Attendance row per participant sid, with join and leave times and the reason." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "One RoomSession row per room sid, with participant minutes at the end." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "A ModerationFlag row per incident with category, action and score." },
+      { "name": "client.events.list_all", "doc": "/docs/api/", "use": "Fetches missed events, oldest first, for the catch-up command." }
     ],
     "steps": [
-      "Put the webhook secret and the API key secret in environment variables and read them in settings.py with os.environ, never in the repository.",
-      "Write the view with @csrf_exempt and @require_POST, and read request.body before touching request.POST or json.loads, since the signature is over the exact bytes.",
-      "Compute the signature as described on the webhooks page with hmac and hashlib from the standard library, compare with hmac.compare_digest, and return HttpResponse(status=401) on a mismatch.",
-      "Create a WebhookEvent model with event_id = models.CharField(unique=True) plus type and payload; inside transaction.atomic, create the row and catch IntegrityError to detect a repeat.",
-      "Call transaction.on_commit to queue the Celery task for the event type, and return a 200 with an empty body right away.",
-      "Write the tasks to be safe if they run twice, using update_or_create keyed by room and identity, and register the models in admin.py with list filters by room and type.",
-      "Add a management command, python manage.py purpleume_catch_up, that pages GET /v1/events after the last stored event and inserts them the same way; run it from cron or Celery beat.",
-      "Deploy behind gunicorn, send webhook.test from the dashboard, and watch the event appear in the admin."
+      "Install Django, gunicorn and purpleume with pinned versions, and read PURPLEUME_WEBHOOK_SECRET in settings.py from the environment.",
+      "Write the view with csrf_exempt and require_POST, pass request.body unchanged to verify_webhook_request, and return 400 on WebhookSignatureError.",
+      "Define the models with unique sids and run makemigrations; WebhookEvent.event_id is unique, which is what skips repeats.",
+      "In record_event, create the WebhookEvent inside a nested atomic block, catch IntegrityError as a duplicate, and update the other models in the outer block.",
+      "Register the models in admin.py with list filters on event type, leave reason and moderation category, and a reviewed flag for moderators.",
+      "Add the purpleume_catch_up command, which starts 24 hours before the newest stored event and calls the same record_event.",
+      "Deploy with gunicorn, run migrate at start, and keep the SQLite file on a persistent disk, or point DATABASES at PostgreSQL."
     ],
     "notes": [
-      "Django's database constraint does the de-duplication here instead of a cache: two workers receiving the same retry at the same moment cannot both insert the row, so only one task is queued. The table also gives you a history to search when someone asks why a room was closed.",
-      "Keep the view short. Anything slow, such as calling the REST API to remove a participant after a moderation flag, belongs in the Celery task, so the delivery is acknowledged quickly and not retried because of a timeout. If you run Django with ASGI, the same view works as a sync view; there is no need to make it async."
+      "Doing the work inside the request is fine while it is a few database writes. Once it calls other services, move it to a task queue and keep only the insert of the event id in the view.",
+      "SQLite runs with transaction_mode IMMEDIATE so that two deliveries at once wait for each other instead of failing. With several gunicorn machines, use PostgreSQL."
     ]
   },
   "ja": {
     "title": "DjangoでpurpleUMeのWebhookを受け取る方法",
-    "description": "DjangoのビューでpurpleUMeのWebhookを受けます。request.bodyで署名を確かめ、イベントIDを一意制約で一度だけ記録し、2xxを返してCeleryに処理を渡します。",
-    "keywords": ["Django Webhook 署名検証", "Django csrf_exempt Webhook", "purpleUMe Webhook Python", "Celery Webhook"],
-    "lede": "purpleUMeのルームで起きた変化は、署名付きのWebhookとしてDjangoのプロジェクトに届きます。room.started、participant.joined、track.published、moderation.flaggedなどです。このサンプルは普通のビュー1つで受け、何かを解析する前にrequest.bodyで署名を確かめ、イベントIDをデータベースに一度だけ記録し、重い処理はCeleryに任せて、数ミリ秒で応答を返します。",
+    "description": "Django 6のビューで、PythonのSDKを使ってpurpleUMeのWebhookを検証し、イベントIDと反映先を1つのトランザクションで保存します。Djangoの管理画面で見られます。",
+    "keywords": ["Django Webhook 署名", "purpleUMe Webhook Python", "Django csrf_exempt Webhook", "Django Webhook 重複排除"],
+    "lede": "このDjangoのプロジェクトは、タスクキューを使わずにpurpleUMeのWebhookを受け取ります。ビューは`request.body`とヘッダーをPythonのSDKの`verify_webhook_request`に渡し、1つのトランザクションでイベントIDを保存して、ルームのセッション、出席、モデレーションの検出を更新します。同じ配送の繰り返しはイベントIDの一意制約で飛ばされ、表はDjangoの管理画面で見られます。",
     "build": [
-      "POSTだけを受けるcsrf_exemptのビュー。request.bodyをバイト列のまま読み、Webhookのシークレットで署名を確かめます。",
-      "イベントIDを一意の項目にしたWebhookEventモデル。同じIDを入れるとIntegrityErrorになり、ビューは処理せずに2xxを返します。",
-      "イベントの種類ごとのCeleryのタスク。transaction.on_commitで呼ぶので、イベントの行が保存される前にタスクが動くことはありません。",
-      "room.startedとroom.finishedからルームごとのSessionモデルを、参加者のイベントからAttendanceモデルを作る処理。",
-      "モデレーションの検出をDjangoの管理画面に一覧で出し、担当者が該当のルームを開いて対応を決められるようにします。",
-      "取りこぼしたイベントをGET /v1/eventsから取り、同じ登録とタスクに流す管理コマンド。"
+      "POST /webhooks/purpleumeを受けるcsrf_exemptのビュー。署名が無い・書き換えられた・5分より古いときは400を返します。",
+      "record_event関数。イベントIDをセーブポイントの中で入れ、処理を同じtransaction.atomicの中で行います。失敗すれば両方が戻り、purpleUMeがもう一度届けます。",
+      "WebhookEvent、RoomSession、Attendance、ModerationFlagのモデル。どれもpurpleUMeが送るsidかincidentのIDをキーにします。",
+      "SDKの型付きのイベントデータにisinstanceで分けるので、後から増えた種類のイベントは保存だけされます。",
+      "4つのモデルすべての管理画面。サポートの担当者が、誰がルームにいたかを確かめられます。",
+      "止まっていた間の抜けをGET /v1/eventsでたどる管理コマンドpurpleume_catch_up。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "署名付きPOST：participant.left" },
-      { "from": "Djangoのビュー", "to": "PostgreSQLとCelery", "label": "イベントIDを登録、コミット後にタスク" },
-      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "PostgreSQLとCelery", "to": "purpleUMe", "label": "manage.pyで取り直し：GET /v1/events" }
+      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "署名付きのPOSTでイベント" },
+      { "from": "Djangoのビュー", "to": "データベース", "label": "イベントIDと出席を1トランザクションで" },
+      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "200、署名が不正なら400" },
+      { "from": "データベース", "to": "purpleUMe", "label": "GET /v1/events（purpleume_catch_up）" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "request.bodyとWebhookのシークレットで署名を確かめ、合わないものは受け付けません。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームごとにSessionの行を開け閉めし、管理画面での集計に使います。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "入室と退室の時刻をAttendanceの行に書きます。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "検出を保存し、Djangoの管理画面で確認できるようにします。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サイトが止まっていた間のイベントを取り戻します。" },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "本物のルームのイベントが来る前に、ダッシュボードから経路全体を確かめます。" }
+      { "name": "verify_webhook_request", "doc": "/docs/server-sdks/", "use": "Purpleume-Signatureヘッダーを生の本文と照らし合わせ、型付きのEventを返します。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "参加者のsidごとに1行のAttendanceを作り、入室と退出の時刻、理由を入れます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームのsidごとに1行のRoomSessionを作り、終了時に参加者の延べ分数を入れます。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "incidentごとに1行のModerationFlagを作り、カテゴリー、アクション、スコアを入れます。" },
+      { "name": "client.events.list_all", "doc": "/docs/api/", "use": "取りこぼしたイベントを古い順に取り寄せ、追いつきのコマンドで使います。" }
     ],
     "steps": [
-      "WebhookのシークレットとAPIキーのシークレットは環境変数に置き、settings.pyでos.environから読みます。リポジトリには入れません。",
-      "@csrf_exemptと@require_POSTを付けたビューを書き、request.POSTやjson.loadsより先にrequest.bodyを読みます。署名は届いたバイト列そのものに対して付いているからです。",
-      "標準ライブラリのhmacとhashlibでWebhookのページのとおりに署名を計算し、hmac.compare_digestで比べます。合わなければHttpResponse(status=401)を返します。",
-      "event_id = models.CharField(unique=True)と種類・本文を持つWebhookEventモデルを作り、transaction.atomicの中で行を作ります。IntegrityErrorを拾えば再送とわかります。",
-      "transaction.on_commitでイベントの種類に合ったCeleryのタスクを予約し、本文の空の200をすぐ返します。",
-      "タスクはルームと参加者をキーにしたupdate_or_createで、二度動いても大丈夫なように書きます。admin.pyにモデルを登録し、ルームと種類で絞り込めるようにします。",
-      "python manage.py purpleume_catch_upという管理コマンドを作り、最後に保存したイベントより後をGET /v1/eventsでたどって同じように登録します。cronかCelery beatで動かします。",
-      "gunicornの後ろで公開し、ダッシュボードからwebhook.testを送って、管理画面にイベントが出ることを確かめます。"
+      "Django、gunicorn、purpleumeを版を固定して入れ、settings.pyでPURPLEUME_WEBHOOK_SECRETを環境変数から読みます。",
+      "ビューにcsrf_exemptとrequire_POSTを付け、request.bodyをそのままverify_webhook_requestに渡します。WebhookSignatureErrorなら400を返します。",
+      "sidを一意にしたモデルを定義してmakemigrationsを実行します。WebhookEvent.event_idの一意制約が、繰り返しを飛ばす仕組みそのものです。",
+      "record_eventでは、内側のatomicの中でWebhookEventを作り、IntegrityErrorは重複として扱います。ほかのモデルは外側のブロックで更新します。",
+      "admin.pyでモデルを登録し、イベントの種類、退出の理由、モデレーションのカテゴリーで絞り込めるようにします。モデレーター向けに確認済みの印も付けます。",
+      "purpleume_catch_upコマンドを足します。保存済みで最も新しいイベントの24時間前から始め、同じrecord_eventを呼びます。",
+      "gunicornで配備し、起動時にmigrateを実行します。SQLiteのファイルは永続ディスクに置くか、DATABASESをPostgreSQLに向けます。"
     ],
     "notes": [
-      "ここでは重複除けをキャッシュではなくデータベースの制約で行います。同じ再送を2つのワーカーが同時に受けても、行を入れられるのは片方だけなので、タスクも1つしか予約されません。表がそのまま履歴になるので、なぜルームが閉じられたのかを後から調べるのにも使えます。",
-      "ビューは短く保ちます。モデレーションの検出を受けてREST APIで参加者を外すような時間のかかる処理はCeleryのタスクに置き、配信にはすぐ応答して、タイムアウトによる再送を起こさないようにします。DjangoをASGIで動かしていても、このビューは同期のままで動きます。asyncにする必要はありません。"
+      "数回のデータベースの書き込みなら、要求の中で処理しても問題ありません。ほかのサービスを呼ぶようになったら処理をタスクキューへ移し、ビューにはイベントIDの保存だけを残します。",
+      "SQLiteはtransaction_modeをIMMEDIATEにして、同時に届いた2つの配送が失敗せずに順番を待つようにしています。gunicornのマシンを複数にするならPostgreSQLを使います。"
     ]
   }
 }

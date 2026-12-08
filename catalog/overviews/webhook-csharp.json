@@ -1,83 +1,81 @@
 {
   "name": "webhook-csharp",
   "en": {
-    "title": "How to handle purpleUMe webhooks in C# with ASP.NET Core",
-    "description": "An ASP.NET Core minimal API endpoint that verifies purpleUMe webhooks on the raw body, de-duplicates by event id and hands work to a Channel and BackgroundService.",
-    "keywords": ["asp.net core webhook receiver", "c# webhook signature verify", "purpleume webhooks c#", "backgroundservice webhook queue"],
-    "lede": "This ASP.NET Core sample receives purpleUMe webhooks in a minimal API endpoint and acts on two of them. A moderation.flagged event leads to the flagged participant being removed with a ban, and usage.free_tier_threshold sends a note to the account owner. The endpoint verifies the signature on the raw body, drops repeated event ids, and returns 202 while a hosted background service does the work.",
+    "title": "How to receive purpleUMe webhooks in ASP.NET Core (C#)",
+    "description": "An ASP.NET Core minimal API on .NET 8 that checks the HMAC signature by hand, stores each event id once in SQLite and handles it in a background worker.",
+    "keywords": ["purpleume webhook c#", "asp.net core webhook signature", "hmac sha256 webhook .net", "webhook idempotency sqlite"],
+    "lede": "There is no purpleUMe server SDK for .NET, so this receiver verifies the `Purpleume-Signature` header itself with `HMACSHA256` and a constant-time comparison. Accepted events go into SQLite under their event id before the response is sent, and a hosted background worker acts on them, so a slow action never makes purpleUMe wait or retry.",
     "build": [
-      "MapPost(\"/webhooks/purpleume\") that reads HttpRequest.Body into a byte array itself, with no model binding before verification.",
-      "A signature check with the webhook secret from IOptions, rejecting with 401 when it fails.",
-      "De-duplication through an EF Core table with a unique index on the event id, so repeats from retries are acknowledged and skipped.",
-      "A bounded Channel<WebhookEvent> written by the endpoint and read by a BackgroundService, so the endpoint answers 202 at once.",
-      "moderation.flagged handled by calling the REST API to remove the participant with ban through a typed HttpClient; usage.free_tier_threshold handled by an email to the owner.",
-      "On startup, the background service calls GET /v1/events to replay anything missed while the app was stopped."
+      "A minimal API route POST /webhooks/purpleume that reads the raw body (up to 1 MiB) before any JSON parsing and refuses a missing, changed or expired signature with 400.",
+      "A signature check that accepts any of several v1 values, for the time you rotate the signing secret, and allows five minutes of clock difference.",
+      "An SQLite table keyed by event id: INSERT ... ON CONFLICT DO NOTHING tells a new event (202) from a repeated delivery (200).",
+      "A BackgroundService reading a bounded Channel, which logs room and participant events and, at start-up, queues again the events stored but not yet handled.",
+      "On moderation.flagged, an optional call to the REST API that removes the flagged participant with ban, when an API key is configured.",
+      "A Dockerfile on the ASP.NET 8 runtime image as a non-root user, with /healthz and settings for Render and Railway."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "ASP.NET Core endpoint", "label": "signed POST: moderation.flagged" },
-      { "from": "ASP.NET Core endpoint", "to": "BackgroundService", "label": "verified event into the Channel" },
-      { "from": "ASP.NET Core endpoint", "to": "purpleUMe", "label": "202 Accepted" },
-      { "from": "BackgroundService", "to": "purpleUMe", "label": "remove participant with ban" }
+      { "from": "purpleUMe", "to": "ASP.NET Core endpoint", "label": "signed POST with the event" },
+      { "from": "ASP.NET Core endpoint", "to": "SQLite", "label": "insert the event id once" },
+      { "from": "ASP.NET Core endpoint", "to": "purpleUMe", "label": "202, or 200 for a repeat" },
+      { "from": "ASP.NET Core endpoint", "to": "purpleUMe", "label": "remove and ban (moderation.flagged)" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the raw body bytes with the webhook secret before deserializing with System.Text.Json." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Know which participant and track were flagged so the worker can act." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the flagged participant out of the room and keep them from rejoining." },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "Tell the account owner that usage is approaching the free allowance." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Replay events from the last stored id when the service starts." }
+      { "name": "Webhook signature (Purpleume-Signature)", "doc": "/docs/webhooks/", "use": "HMAC-SHA256 of the timestamp and the raw body, compared with CryptographicOperations.FixedTimeEquals." },
+      { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "room.started, room.finished, participant.joined, participant.left, moderation.flagged and usage.free_tier_threshold are logged or acted on; other types are stored." },
+      { "name": "DELETE /v1/rooms/{room}/participants/{identity}?ban=true", "doc": "/docs/api/", "use": "Takes a flagged participant out of the room so they cannot rejoin with their current tokens." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Explains the categories and actions that arrive in moderation.flagged." }
     ],
     "steps": [
-      "Bind a WebhookOptions class to configuration with the webhook secret and the API key secret, supplied by environment variables or a key store in production.",
-      "In the endpoint, copy Request.Body into a MemoryStream to get the bytes, verify the signature as the webhooks page describes, and return Results.Unauthorized on a mismatch.",
-      "Deserialize the bytes with JsonSerializer into a WebhookEvent record, then insert the event id through EF Core; catch the unique-index violation and return 202 for repeats.",
-      "Write the event to a bounded Channel created with Channel.CreateBounded and registered as a singleton; return Results.Accepted.",
-      "Implement a BackgroundService that reads the Channel with ReadAllAsync and dispatches by event type; the moderation handler calls the remove-with-ban endpoint through a typed client.",
-      "In StartAsync of the same service, page through GET /v1/events from the last stored id before reading the Channel.",
-      "Send webhook.test from the dashboard and watch the logs; then trigger a test flag in a development room to see the ban path end to end."
+      "Create a webhook endpoint in the dashboard and keep its signing secret (whsec_...) in the PURPLEUME_WEBHOOK_SECRET environment variable.",
+      "Map POST /webhooks/purpleume in Program.cs and read Request.Body into a byte array yourself, with a size limit, so the bytes you sign are the bytes that were sent.",
+      "Parse t and every v1 from the header, compute HMACSHA256 over the timestamp, a dot and the body, compare in constant time, and refuse anything older than 300 seconds with 400.",
+      "Open SQLite with Microsoft.Data.Sqlite, insert the event id with ON CONFLICT DO NOTHING, and answer 200 without handling when the row already existed.",
+      "Write the new event to a bounded Channel and answer 202; a BackgroundService reads it, does the work, and marks the row handled.",
+      "At start-up, queue again the rows that were stored but not handled, so a restart in the middle of work loses nothing.",
+      "Run the xunit tests with WebApplicationFactory, then deploy the Docker image with a persistent disk for the SQLite file."
     ],
     "notes": [
-      "A Channel is in memory: if the process stops with items in it, those events are gone from the queue but still recorded as received. Mark an event done only after the handler finishes, and let the startup replay from GET /v1/events pick up anything not marked done.",
-      "Removing someone automatically on a flag is a product decision. For a random video chat it usually fits; for a paid meeting it may be better to notify a host first. Moderation looks at video only, so audio and chat reports still need their own path in your app."
+      "Keep the endpoint fast: purpleUMe retries for about 24 hours when it gets no 2xx in time. Anything that calls other services belongs in the worker, not in the request.",
+      "SQLite on a disk fits one instance. With several instances, use your database for the event ids, and give a single process the job of handling them. To fill a gap after a long outage, page through GET /v1/events with an HttpClient."
     ]
   },
   "ja": {
-    "title": "C#のASP.NET CoreでpurpleUMeのWebhookを受ける方法",
-    "description": "purpleUMeのWebhookを生の本文で確かめ、イベントIDで重複を除き、ChannelとBackgroundServiceに処理を渡すASP.NET CoreのMinimal APIのエンドポイントです。",
-    "keywords": ["ASP.NET Core Webhook 受信", "C# Webhook 署名 検証", "purpleUMe Webhook C#", "BackgroundService Webhook キュー"],
-    "lede": "このASP.NET Coreのサンプルは、Minimal APIのエンドポイントでpurpleUMeのWebhookを受け、2つのイベントに対応します。moderation.flaggedが来たら検知された参加者をban付きで外し、usage.free_tier_thresholdが来たらアカウントの持ち主に知らせます。エンドポイントは生の本文で署名を確かめ、繰り返されたイベントIDを捨て、202を返します。実際の処理は常駐のバックグラウンドサービスが行います。",
+    "title": "ASP.NET Core（C#）でpurpleUMeのWebhookを受け取る方法",
+    "description": ".NET 8のASP.NET Coreのminimal APIで、HMACの署名を自前で検証し、イベントIDごとに1回だけSQLiteへ保存して、バックグラウンドの処理で扱います。",
+    "keywords": ["purpleUMe Webhook C#", "ASP.NET Core Webhook 署名", ".NET HMAC-SHA256 検証", "Webhook 重複排除 SQLite"],
+    "lede": "purpleUMeのサーバーSDKには.NET版がないため、この受信側は`Purpleume-Signature`ヘッダーを`HMACSHA256`と定数時間の比較で自分で検証します。受け付けたイベントは応答を返す前にイベントIDでSQLiteへ保存し、処理はホストされたバックグラウンドのワーカーに任せます。時間のかかる処理があっても、purpleUMeを待たせたり再送させたりしません。",
     "build": [
-      "MapPost(\"/webhooks/purpleume\")。HttpRequest.Bodyを自分でバイト配列に読み、確かめる前にモデルバインドはしません。",
-      "IOptionsから読むWebhookのシークレットで署名を確かめ、合わなければ401で断ります。",
-      "イベントIDに一意インデックスを張ったEF Coreの表で重複を除きます。再送による繰り返しは受け取ったと返して飛ばします。",
-      "エンドポイントが書き込み、BackgroundServiceが読む上限付きのChannel<WebhookEvent>。エンドポイントはすぐに202を返せます。",
-      "moderation.flaggedは、型付きHttpClientでREST APIを呼び、参加者をban付きで外して処理します。usage.free_tier_thresholdは持ち主へのメールで処理します。",
-      "起動時にバックグラウンドサービスがGET /v1/eventsを呼び、アプリが止まっていた間の分をやり直します。"
+      "minimal APIのPOST /webhooks/purpleume。JSONとして読む前に生の本文（1MiBまで）を読み、署名が無い・書き換えられた・古すぎる要求は400で断ります。",
+      "署名の検証は、署名用シークレットを切り替える間のために複数のv1値のどれでも受け入れ、時計のずれは5分まで許します。",
+      "イベントIDを主キーにしたSQLiteの表。INSERT ... ON CONFLICT DO NOTHINGで、新しいイベント（202）と同じ配送の繰り返し（200）を見分けます。",
+      "上限付きのChannelを読むBackgroundService。ルームと参加者のイベントをログに出し、起動時には保存済みで未処理のイベントをもう一度並べます。",
+      "moderation.flaggedのときは、APIキーが設定されていれば、REST APIでその参加者をban付きで退出させます。",
+      "ASP.NET 8のランタイムのイメージに一般ユーザーで載せるDockerfile。/healthzと、RenderとRailwayの設定も付きます。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "ASP.NET Coreのエンドポイント", "label": "署名付きPOST: moderation.flagged" },
-      { "from": "ASP.NET Coreのエンドポイント", "to": "BackgroundService", "label": "確かめたイベントをChannelへ" },
-      { "from": "ASP.NET Coreのエンドポイント", "to": "purpleUMe", "label": "202 Accepted" },
-      { "from": "BackgroundService", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+      { "from": "purpleUMe", "to": "ASP.NET Coreのエンドポイント", "label": "署名付きのPOSTでイベント" },
+      { "from": "ASP.NET Coreのエンドポイント", "to": "SQLite", "label": "イベントIDを1回だけ保存" },
+      { "from": "ASP.NET Coreのエンドポイント", "to": "purpleUMe", "label": "202、繰り返しなら200" },
+      { "from": "ASP.NET Coreのエンドポイント", "to": "purpleUMe", "label": "ban付きで退出（moderation.flagged）" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "System.Text.Jsonでデシリアライズする前に、本文のバイト列とWebhookのシークレットで署名を確かめます。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "どの参加者のどのトラックが検知されたかを知り、ワーカーが対応できるようにします。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "検知された参加者をルームから外し、入り直せないようにします。" },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "利用量が無料枠に近づいたことをアカウントの持ち主に伝えます。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サービスの起動時に、保存した最後のIDからイベントをやり直します。" }
+      { "name": "Webhook signature (Purpleume-Signature)", "doc": "/docs/webhooks/", "use": "タイムスタンプと生の本文のHMAC-SHA256を、CryptographicOperations.FixedTimeEqualsで比べます。" },
+      { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "room.started、room.finished、participant.joined、participant.left、moderation.flagged、usage.free_tier_thresholdをログに出すか処理し、ほかの種類は保存だけします。" },
+      { "name": "DELETE /v1/rooms/{room}/participants/{identity}?ban=true", "doc": "/docs/api/", "use": "検出された参加者をルームから外し、手元の接続トークンでは戻れないようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "moderation.flaggedで届くカテゴリーとアクションの意味を確かめます。" }
     ],
     "steps": [
-      "WebhookのシークレットとAPIキーのシークレットを持つWebhookOptionsのクラスを設定に結び付けます。値は環境変数か、本番ではキーストアから渡します。",
-      "エンドポイントではRequest.BodyをMemoryStreamに写してバイト列を取り、Webhookのページのとおりに署名を確かめ、合わなければResults.Unauthorizedを返します。",
-      "JsonSerializerでバイト列をWebhookEventのrecordにし、EF CoreでイベントIDを挿入します。一意インデックスの違反を捕まえ、繰り返しには202を返します。",
-      "Channel.CreateBoundedで作ってシングルトンに登録した上限付きのChannelにイベントを書き、Results.Acceptedを返します。",
-      "ReadAllAsyncでChannelを読み、イベントの種類で振り分けるBackgroundServiceを書きます。モデレーションの処理は、型付きクライアントでban付きの削除を呼びます。",
-      "同じサービスのStartAsyncで、Channelを読む前に、保存した最後のIDからGET /v1/eventsをページ送りで読みます。",
-      "ダッシュボードからwebhook.testを送ってログを見ます。そのあと開発用のルームで試験の検知を起こし、banまでの流れを通しで確かめます。"
+      "ダッシュボードでWebhookのエンドポイントを作り、署名用シークレット（whsec_...）を環境変数PURPLEUME_WEBHOOK_SECRETに入れます。",
+      "Program.csでPOST /webhooks/purpleumeを登録し、Request.Bodyを大きさの上限付きで自分でバイト列に読みます。署名するバイトと送られたバイトを同じにするためです。",
+      "ヘッダーからtとすべてのv1を取り出し、タイムスタンプ・ドット・本文のHMACSHA256を計算して定数時間で比べます。300秒より古いものは400で断ります。",
+      "Microsoft.Data.SqliteでSQLiteを開き、イベントIDをON CONFLICT DO NOTHINGで入れます。行がすでにあれば、処理せずに200を返します。",
+      "新しいイベントは上限付きのChannelに書いて202を返します。BackgroundServiceがそれを読んで処理し、行を処理済みにします。",
+      "起動時に、保存済みで未処理の行をもう一度並べます。処理の途中で再起動しても、取りこぼしません。",
+      "WebApplicationFactoryを使ったxunitのテストを通し、SQLiteのファイル用に永続ディスクを付けてDockerのイメージを配備します。"
     ],
     "notes": [
-      "Channelはメモリーの中にあります。中に項目を残したままプロセスが止まると、そのイベントは受信済みとして記録されたままキューから消えます。処理が終わってから完了の印を付け、印のないものは起動時のGET /v1/eventsのやり直しで拾うようにします。",
-      "検知で自動的に外すかどうかは製品としての判断です。ランダムビデオチャットなら合うことが多く、有料の会議ならまずホストに知らせるほうがよい場合もあります。モデレーションが見るのは映像だけなので、音声やチャットへの通報はアプリの中に別の経路が要ります。"
+      "エンドポイントは速く返します。時間内に2xxが返らないと、purpleUMeは約24時間再送を続けます。ほかのサービスを呼ぶ処理は、要求の中ではなくワーカーに置きます。",
+      "ディスク上のSQLiteはインスタンス1台向けです。複数台にするなら、イベントIDは自社のデータベースに置き、処理は1つのプロセスに任せます。長く止まった後の抜けは、HttpClientでGET /v1/eventsを順にたどって埋めます。"
     ]
   }
 }

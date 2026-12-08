@@ -1,81 +1,165 @@
 {
   "name": "file-to-room",
   "en": {
-    "title": "How to play a video file into a room with FFmpeg over WHIP",
-    "description": "Publish an MP4 or other video file into a purpleUMe room as a live participant with FFmpeg's WHIP muxer, for watch parties, looping intros and test rooms.",
-    "keywords": ["play video file into webrtc room", "ffmpeg whip file", "watch party webrtc", "pre-recorded video live room", "ffmpeg mp4 to webrtc"],
-    "lede": "Sometimes a room needs a video that is not a camera: a pre-recorded talk premiered with the speaker answering questions, an intro loop before a show, or a test feed for load trials. FFmpeg reads the file at its normal speed, re-encodes it to H.264 Constrained Baseline and Opus, and publishes it into the room with its whip muxer.",
+    "title": "How to play a video file into a purpleUMe room with FFmpeg",
+    "description": "A Node worker that streams a video file into a purpleUMe room with FFmpeg's WHIP output, with a host panel, viewer tokens and room messages for the state.",
+    "keywords": [
+      "ffmpeg whip",
+      "stream video file to webrtc room",
+      "watch party server playout",
+      "purpleume whip ffmpeg"
+    ],
+    "lede": "Some calls need a video everyone watches at the same moment: a recorded talk before the live Q&A, an intro clip, a test pattern while you set up. This sample plays a file from a media folder into a room with FFmpeg's whip muxer, so the file is one more participant, and viewers watch it in the browser with the Web SDK.",
     "build": [
-      "A playout worker that starts FFmpeg for a given file and room, and reports when the file ends.",
-      "The file published as a participant named after the content, for example premiere-video, next to real people.",
-      "A host control panel with Start, Stop and Restart from the beginning.",
-      "A looping mode for intro or holding videos, and a one-shot mode for premieres.",
-      "A message into the room when playback starts and ends, so pages can show a now-playing label.",
-      "A source library in object storage, downloaded to the worker before playout."
+      "A host panel behind a bearer passcode that lists the media folder and starts, loops or stops a file or a test pattern in a room.",
+      "An FFmpeg command that scales to at most 720p, encodes H.264 baseline without B-frames and Opus, and sends it to the WHIP endpoint with a publish-only token for the identity playout.",
+      "State in the room: a message on the playout topic when the file starts and ends, which the viewer page shows as \"Now playing\".",
+      "Clean exits: stop sends SIGINT so FFmpeg ends its WHIP session with DELETE, and a failed FFmpeg is taken out of the room with participants.remove.",
+      "A viewer page with a passcode and a watch-only token, and a seat value so getToken keeps the same identity on reconnect.",
+      "A Dockerfile that builds FFmpeg 8.1.4 from source with OpenSSL, x264 and Opus and checks that the whip muxer is there, plus Railway and Render settings."
     ],
     "flow": [
-      { "from": "Host's browser", "to": "Playout worker", "label": "start file F in room R" },
-      { "from": "Playout worker", "to": "purpleUMe", "label": "FFmpeg WHIP: H.264 and Opus" },
-      { "from": "Playout worker", "to": "purpleUMe", "label": "message: now playing, ended" },
-      { "from": "purpleUMe", "to": "Host's browser", "label": "video track and messages" }
+      {
+        "from": "Host panel",
+        "to": "Playout server",
+        "label": "POST /api/playout/start with a file and a room"
+      },
+      {
+        "from": "Playout server",
+        "to": "purpleUMe",
+        "label": "FFmpeg -f whip with a publish-only token"
+      },
+      {
+        "from": "Playout server",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage on the playout topic"
+      },
+      {
+        "from": "Viewer",
+        "to": "purpleUMe",
+        "label": "Room.connect with a watch-only token"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the file's video and audio into the room from FFmpeg 8's whip muxer." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the playout token with identity premiere-video, publish on, subscribe off, and a ttl longer than the file." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "From the worker, tell pages that playback started, paused or ended on a playout topic." },
-      { "name": "message", "doc": "/docs/messages/", "use": "The viewer pages listen on the playout topic and switch their layout to the video while it runs." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Take the playout participant out if a stuck FFmpeg process keeps a frozen frame in the room." }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "The endpoint FFmpeg posts its offer to, with the token in the Authorization header."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the playout token (publish camera and microphone only) and the viewers' tokens (publish false)."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Posts the playing and ended states on the playout topic; the viewer accepts them only from the server."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "Takes the playout participant out when FFmpeg fails, so no frozen picture stays."
+      },
+      {
+        "name": "Web SDK",
+        "doc": "/docs/web-sdk/",
+        "use": "The viewer page subscribes to the playout participant's tracks."
+      }
     ],
     "steps": [
-      "Prepare the file: check its codecs and length with ffprobe, and decide whether to keep its resolution or scale it to 720p.",
-      "Write the playout worker in the language of your server: on a start request it downloads the file, mints a token for the room, and spawns FFmpeg.",
-      "Use FFmpeg's -re flag so the file is read in real time, add -stream_loop -1 for looping mode, encode video with libx264 baseline profile and a keyframe every two seconds, and audio with libopus at 48 kHz.",
-      "Send the output with the whip muxer to the WHIP endpoint with the playout token, as shown in the WHIP docs.",
-      "When FFmpeg starts and exits, post a message on the playout topic through the REST API; on an error exit, remove the playout participant.",
-      "Build the host panel with Start, Stop and Restart that call the worker, and have viewer pages enlarge the playout tile while the now-playing message is active."
+      "Get an FFmpeg 8.1 or later with the whip muxer (built with --enable-openssl); the Dockerfile builds one, and ffmpeg -muxers shows whether yours has it.",
+      "Mint a token for identity playout with publish true, subscribe false and sources camera and microphone, with a ttl that covers the file's length.",
+      "Run FFmpeg with -re, scale to 720p, libx264 baseline with -bf 0, libopus at 48 kHz, -f whip -pkt_size 1200 and -authorization with the token.",
+      "Watch FFmpeg: when it runs for a few seconds, post playing on the playout topic; when it exits, post ended, and remove the participant if it failed.",
+      "Stop with SIGINT and wait for exit, so FFmpeg sends DELETE to the WHIP resource; fall back to SIGKILL after 5 seconds.",
+      "Give viewers a watch-only token from POST /api/viewer-token and show the playout participant's video on the page.",
+      "Deploy the Dockerfile to Railway or Render with a volume for the media folder, one instance, and enough CPU for the number of rooms that play at once."
     ],
     "notes": [
-      "Real-time playout means the file is encoded live, so the worker needs enough CPU for one encode per running room. Re-encoding a file once in advance to the exact output settings does not remove the live encode, but it does make the encode cheaper and the result predictable; keep a library of prepared files.",
-      "Everyone sees the video at the same moment, but pausing for one viewer is not possible, since it is a live track. For synchronized watching of content you do not have rights to stream, use each viewer's own player and sync its position with messages instead of publishing the file."
+      "FFmpeg's whip muxer connects to the first ICE candidate in the server's answer and does not use TURN. When that candidate is TCP or an address family the host cannot reach, the session does not come up, so the worker starts FFmpeg again, up to five times.",
+      "Use FFmpeg 8.1 or later: 8.0.x makes its DTLS certificate with a negative serial number about half the time, and the media servers refuse it. Each playout is a live x264 encode of about one CPU core at 720p."
     ]
   },
   "ja": {
-    "title": "FFmpegとWHIPで動画ファイルをルームに流す方法",
-    "description": "FFmpegのWHIPマルチプレクサで、MP4などの動画ファイルをpurpleUMeのルームに参加者として流します。同時視聴、ループのオープニング、試験用のルームに使えます。",
-    "keywords": ["動画ファイル WebRTC 配信", "FFmpeg WHIP ファイル", "同時視聴 WebRTC", "録画 プレミア配信"],
-    "lede": "ルームにカメラ以外の映像が必要なときがあります。収録済みの講演を流しながら講演者が質問に答えるプレミア、番組前のオープニングのループ、負荷試験用の映像などです。FFmpegがファイルを通常の速さで読み、H.264 Constrained BaselineとOpusに変換して、whipマルチプレクサでルームに送ります。",
+    "title": "FFmpegで動画ファイルをpurpleUMeのルームに流す方法",
+    "description": "FFmpegのWHIPの出力で動画ファイルをルームに流すNodeのサーバーです。ホスト用の操作画面、視聴者のトークン、状態を伝えるルームのメッセージを備えます。",
+    "keywords": [
+      "FFmpeg WHIP",
+      "動画ファイル WebRTC 配信",
+      "同時視聴 サーバー",
+      "purpleUMe WHIP FFmpeg"
+    ],
+    "lede": "通話には、全員が同じ瞬間に見る動画が要る場面があります。ライブの質疑の前の録画した講演、冒頭の映像、準備の間に流すテストパターンです。この例はメディアのフォルダーのファイルをFFmpegのwhipの出力でルームに流します。ファイルは参加者の1人になり、視聴者はWeb SDKでブラウザーから見ます。",
     "build": [
-      "指定されたファイルとルームでFFmpegを起動し、ファイルが終わったら知らせる再生用のワーカー。",
-      "ファイルは中身に合わせてpremiere-videoのような名前の参加者として、実際の人と並んで送られます。",
-      "開始・停止・最初から再生のボタンがあるホスト用の操作パネル。",
-      "オープニングや待ち時間の映像のためのループ再生と、プレミア用の1回再生。",
-      "再生の開始と終了をルームにメッセージで送り、ページに再生中の表示を出します。",
-      "オブジェクトストレージに置いた素材の置き場。再生前にワーカーへダウンロードします。"
+      "合言葉（Bearer）で守るホスト用の操作画面。メディアのフォルダーの一覧を出し、ファイルかテストパターンをルームで再生・繰り返し・停止します。",
+      "720p以下に縮め、B-frameなしのH.264 baselineとOpusにエンコードし、identityがplayoutの送信専用のトークンでWHIPのエンドポイントに送るFFmpegのコマンド。",
+      "ルームの中の状態。再生の開始と終了でplayoutのトピックにメッセージを送り、視聴者のページが「Now playing」として出します。",
+      "きれいな終わり方。停止はSIGINTを送ってFFmpegにDELETEでWHIPのセッションを終えさせ、失敗したFFmpegはparticipants.removeでルームから外します。",
+      "合言葉と視聴専用のトークンの視聴者のページ。seatの値で、getTokenでの再接続でも同じidentityになります。",
+      "OpenSSL・x264・Opus付きでFFmpeg 8.1.4をソースから作り、whipの出力があることを確かめるDockerfileと、Railway・Renderの設定。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "再生用ワーカー", "label": "ルームRでファイルFを開始" },
-      { "from": "再生用ワーカー", "to": "purpleUMe", "label": "FFmpegのWHIPでH.264とOpus" },
-      { "from": "再生用ワーカー", "to": "purpleUMe", "label": "メッセージ：再生中・終了" },
-      { "from": "purpleUMe", "to": "ホストのブラウザー", "label": "映像のトラックとメッセージ" }
+      {
+        "from": "ホストの画面",
+        "to": "再生サーバー",
+        "label": "ファイルとルームを指定してPOST /api/playout/start"
+      },
+      {
+        "from": "再生サーバー",
+        "to": "purpleUMe",
+        "label": "送信専用のトークンでFFmpeg -f whip"
+      },
+      {
+        "from": "再生サーバー",
+        "to": "purpleUMe",
+        "label": "playoutのトピックにrooms.sendMessage"
+      },
+      {
+        "from": "視聴者",
+        "to": "purpleUMe",
+        "label": "視聴専用のトークンでRoom.connect"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpeg 8のwhipマルチプレクサで、ファイルの映像と音声をルームに送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "再生用のトークンは、identityをpremiere-video、送信あり・受信なし、ttlをファイルより長くして作ります。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "ワーカーから、再生の開始・一時停止・終了をplayoutのトピックでページに知らせます。" },
-      { "name": "message", "doc": "/docs/messages/", "use": "視聴者のページはplayoutのトピックを聞き、再生中は映像を大きく出すレイアウトに切り替えます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "FFmpegが固まって止まった画面がルームに残ったら、再生用の参加者を外します。" }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "FFmpegがオファーを送る先です。トークンはAuthorizationヘッダーに入れます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "再生用のトークン（カメラとマイクの送信だけ）と視聴者のトークン（publishはfalse）に署名します。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "playoutのトピックに再生中と終了の状態を送ります。視聴者はサーバーから来たものだけを受け付けます。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "FFmpegが失敗したとき再生の参加者を外し、止まった映像が残らないようにします。"
+      },
+      {
+        "name": "Web SDK",
+        "doc": "/docs/web-sdk/",
+        "use": "視聴者のページが再生の参加者のトラックを受信します。"
+      }
     ],
     "steps": [
-      "ファイルを用意します。ffprobeでコーデックと長さを確かめ、解像度をそのままにするか720pに縮めるかを決めます。",
-      "サーバーと同じ言語で再生用のワーカーを書きます。開始の依頼が来たらファイルをダウンロードし、ルームのトークンを作ってFFmpegを起動します。",
-      "FFmpegの-reでファイルを実時間で読み、ループ再生では-stream_loop -1を付けます。映像はlibx264のbaselineプロファイルで2秒ごとのキーフレーム、音声はlibopusの48kHzにします。",
-      "WHIPのドキュメントのとおり、whipマルチプレクサで再生用トークンを付けてWHIPのエンドポイントに送ります。",
-      "FFmpegの開始と終了のときに、REST APIでplayoutのトピックにメッセージを送ります。異常終了なら再生用の参加者を外します。",
-      "ワーカーを呼ぶ開始・停止・最初からのボタンでホストのパネルを作り、視聴者のページは再生中のメッセージの間だけ再生用のタイルを大きくします。"
+      "whipの出力を持つFFmpeg 8.1以降（--enable-openssl付き）を用意します。Dockerfileが作り、手元のものはffmpeg -muxersで確かめられます。",
+      "identityをplayoutにし、publishはtrue、subscribeはfalse、sourcesはカメラとマイク、ttlはファイルの長さが収まる値でトークンを作ります。",
+      "FFmpegを-re、720pへの縮小、-bf 0のlibx264 baseline、48kHzのlibopus、-f whip -pkt_size 1200、トークンを入れた-authorizationで動かします。",
+      "FFmpegを見張ります。数秒動いたらplayoutのトピックにplayingを送り、終わったらendedを送り、失敗なら参加者を外します。",
+      "停止はSIGINTを送って終わるのを待ちます。FFmpegがWHIPのリソースにDELETEを送ります。5秒で終わらなければSIGKILLです。",
+      "視聴者にはPOST /api/viewer-tokenで視聴専用のトークンを渡し、ページで再生の参加者の映像を出します。",
+      "DockerfileをRailwayかRenderにデプロイします。メディアのフォルダーはボリュームにし、インスタンスは1つ、同時に流すルームの数に足りるCPUにします。"
     ],
     "notes": [
-      "実時間で流すということは、その場でエンコードするということです。ワーカーには動いているルームの数だけエンコードできるCPUが必要です。出力と同じ設定に前もって変換しておいてもその場のエンコードはなくなりませんが、軽くなり結果も読みやすくなります。変換済みの素材をそろえておきます。",
-      "全員が同じ瞬間に同じ映像を見ますが、ライブのトラックなので1人だけ一時停止することはできません。配信する権利のない作品を一緒に見るなら、ファイルを流すのではなく、各自のプレーヤーで再生して位置をメッセージで合わせます。"
+      "FFmpegのwhipの出力はサーバーの応答の最初のICE候補にだけつなぎ、TURNは使いません。その候補がTCPか、そのホストから届かないアドレスの種類だとセッションができないので、サーバーはFFmpegを5回まで起動し直します。",
+      "FFmpegは8.1以降を使ってください。8.0.xはDTLSの証明書のシリアル番号が半分ほどの割合で負になり、メディアサーバーが断ります。再生1本は720pで約1コア分のx264のライブエンコードです。"
     ]
   }
 }

@@ -2,78 +2,78 @@
   "name": "recipe-active-speaker-vanilla",
   "en": {
     "title": "How to highlight who is speaking in JavaScript",
-    "description": "Measure each participant's audio level in the browser with the Web Audio API, mark the active speaker's tile and move them to the main stage, in plain JavaScript.",
-    "keywords": ["active speaker detection webrtc", "javascript who is speaking", "web audio analyser video call", "speaking indicator javascript"],
-    "lede": "In a meeting grid, people look for the person who is talking. This page measures the level of every audio track it plays with the Web Audio API, draws a ring around the speaker's tile and brings the main speaker to the large stage. purpleUMe delivers the tracks; the level detection runs in each viewer's browser.",
+    "description": "Put a ring on the tile of whoever is talking and move the main speaker to the front, in plain JavaScript with purpleUMe and the Web Audio API.",
+    "keywords": ["active speaker detection javascript", "highlight speaking participant webrtc", "audio level meter web audio", "dominant speaker video call", "talking while muted warning"],
+    "lede": "In a call with more than two people, the first question is who is talking. This recipe answers it on a single HTML page: each browser measures the audio tracks the purpleUMe Web SDK delivers with the Web Audio API, rings the tile of whoever speaks, and moves the main speaker to the front only after they have led for a second.",
     "build": [
-      "A ring around a tile while that participant is speaking, fading out half a second after they stop.",
-      "A stage tile that follows the main speaker, with a hold time so it does not flick between two people talking over each other.",
-      "Your own tile lights up too, measured from your microphone, so you can see the room hears you.",
-      "A hint when you speak while muted, from the same local measurement.",
-      "Muted participants are skipped, so background noise from a muted track can never light them up."
+      "A green ring around a tile while that participant is speaking, fading out half a second after they stop.",
+      "A main speaker moved to the front of the grid and named above it, with a one-second hold so two people talking over each other do not make it flicker.",
+      "Your own tile lights up too, measured from your microphone.",
+      "A You are muted line when you talk while muted, measured from a clone of your microphone track.",
+      "Muted participants never count, so noise from a muted track cannot light them up."
     ],
     "flow": [
-      { "from": "Speaker's browser", "to": "purpleUMe", "label": "publishMicrophone and publishCamera" },
-      { "from": "purpleUMe", "to": "Viewer's browser", "label": "trackSubscribed for each audio track" },
-      { "from": "Viewer's browser", "to": "Viewer's browser", "label": "Web Audio level per track, pick the speaker" },
-      { "from": "purpleUMe", "to": "Viewer's browser", "label": "trackMuted, participantLeft" }
+      { "from": "Call page (JavaScript)", "to": "Your token function", "label": "room and name" },
+      { "from": "Your token function", "to": "Call page (JavaScript)", "label": "token for camera and microphone" },
+      { "from": "purpleUMe", "to": "Call page (JavaScript)", "label": "trackSubscribed for each microphone" },
+      { "from": "purpleUMe", "to": "Call page (JavaScript)", "label": "trackMuted when someone mutes" }
     ],
     "apis": [
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "When an audio track arrives, attach it and connect its element to an AnalyserNode for that participant." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Play the audio in an element that also feeds the level meter." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Stop counting a muted participant as a possible speaker." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Disconnect the analyser and remove the participant from the speaker ranking." },
-      { "name": "localParticipant.publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish your own microphone and measure the same track locally for your own ring and the muted hint." }
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "When an audio track arrives, attach it for playback and feed its mediaStreamTrack to an AnalyserNode for that participant." },
+      { "name": "track.mediaStreamTrack", "doc": "/docs/web-sdk/", "use": "The browser track the analyser reads; for your own microphone a clone, which keeps sound while the published track is muted." },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Keeps publication.muted current, so a muted participant is skipped as a possible speaker." },
+      { "name": "trackRestarted", "doc": "/docs/web-sdk/", "use": "Your microphone was captured again after the page was in the background; measure the new capture." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Disconnect the analyser and clear the ring and the main speaker if it was them." }
     ],
     "steps": [
-      "Create one AudioContext for the page, after the first click so the browser allows it to run.",
-      "On trackSubscribed for an audio track, call track.attach() to get the audio element, pass it to createMediaElementSource, and connect the source to an AnalyserNode and then to the destination so it is still heard.",
-      "Every animation frame, read each analyser's time-domain data, compute the RMS level, and smooth it with a short moving average per participant.",
-      "Mark a participant as speaking when their smoothed level stays above a threshold for about 150 ms, and as quiet after 500 ms below it.",
-      "Choose the stage speaker as the loudest speaking participant, and only switch to another after they have led for about a second.",
-      "Skip muted tracks using trackMuted, clean up analysers on trackUnsubscribed and participantLeft, and toggle CSS classes rather than re-rendering tiles."
+      "Write the token function as in the quickstart, allowing the camera and the microphone, and create one AudioContext inside the Join click so the browser lets it run.",
+      "On trackSubscribed for an audio track, attach it as usual and connect createMediaStreamSource of its mediaStreamTrack to an AnalyserNode, then through a silent gain to the destination.",
+      "After publishing your microphone, measure a clone of its track, so muting the published track does not silence your own meter.",
+      "Every 50 ms, read each analyser's time-domain data, compute the RMS level and smooth it with a short moving average.",
+      "Mark someone as speaking after 150 ms above the threshold and as quiet after 500 ms below it, skipping anyone whose microphone publication is muted, and toggle a data attribute that CSS turns into the ring.",
+      "Choose the main speaker as the loudest speaking participant, switch only after they have led for a second, and clean up analysers on trackUnsubscribed and participantLeft."
     ],
     "notes": [
-      "This runs entirely in each viewer's browser, so every viewer reaches the same result from the same audio without any server work. The cost is one analyser per remote audio track; for a few dozen participants that is small, but a webinar with hundreds of speakers would want speakers marked by the host instead.",
-      "Tune the threshold on real microphones: laptop fans and keyboards produce steady low levels, which is why a hold time and smoothing matter more than the exact number. Background audio is not filtered by purpleUMe, so noisy rooms may need a higher threshold."
+      "This runs entirely in each viewer's browser, so every viewer reaches the same result from the same audio without server work. The cost is one analyser per remote microphone; for a few dozen people that is small, while a webinar with hundreds of speakers would want speakers marked by the host instead.",
+      "Tune the threshold on real microphones: laptop fans and keyboards produce steady low levels, which is why the hold times and smoothing matter more than the exact number. Browsers slow timers in background tabs, so rings update less often there; nothing else depends on the timer."
     ]
   },
   "ja": {
-    "title": "JavaScriptで話している人を目立たせる方法",
-    "description": "ブラウザーでWeb Audio APIを使って参加者ごとの音量を測り、話している人のタイルに印を付けてメインの枠に出します。素のJavaScriptで作ります。",
-    "keywords": ["アクティブスピーカー WebRTC", "JavaScript 話者 表示", "Web Audio 音量 ビデオ会議", "話している人 ハイライト"],
-    "lede": "会議のグリッドでは、話している人を探して目が動きます。このページは再生しているすべての音声トラックの音量をWeb Audio APIで測り、話している人のタイルを枠で囲み、主な話者を大きな枠に出します。トラックを届けるのはpurpleUMeで、音量の判定は視聴者それぞれのブラウザーで行います。",
+    "title": "JavaScriptで話している人を強調表示する方法",
+    "description": "フレームワークなしのJavaScriptとpurpleUMe、Web Audio APIで、話している人の枠を光らせ、主に話している人を先頭に出します。",
+    "keywords": ["アクティブスピーカー 検出 JavaScript", "話者 強調 WebRTC", "音量 メーター Web Audio", "主な話者 ビデオ通話", "ミュート中 発話 警告"],
+    "lede": "3人以上の通話でまず知りたいのは、今誰が話しているかです。このレシピではHTML 1枚のページでそれに答えます。それぞれのブラウザーが、purpleUMeのWeb SDKが届ける音声のトラックをWeb Audio APIで測り、話している人の枠を光らせます。主に話している人は、1秒続けて一番大きかったときだけ先頭に移します。",
     "build": [
-      "話している間はタイルの周りに枠を出し、話し終えて0.5秒たったら消します。",
-      "主な話者を追う大きな枠。2人が同時に話してもちらつかないよう、切り替えに待ち時間を設けます。",
-      "自分のマイクからも測り、自分のタイルも光らせて、声が届いていることがわかるようにします。",
-      "同じ測定から、ミュートのまま話していると知らせます。",
-      "ミュート中の参加者は対象から外し、雑音で光ることがないようにします。"
+      "話している間は枠に緑の輪を付け、話し終えて0.5秒たつと消えます。",
+      "主に話している人をグリッドの先頭に出し、上に名前を表示します。1秒待ってから切り替えるので、2人が同時に話しても表示がちらつきません。",
+      "自分の枠も、自分のマイクを測って光ります。",
+      "ミュート中に話すと「You are muted」と出します。自分のマイクのトラックを複製して測るので、ミュート中でも声を拾えます。",
+      "ミュートしている参加者は数えないので、ミュート中のトラックの雑音で光ることはありません。"
     ],
     "flow": [
-      { "from": "話す人のブラウザー", "to": "purpleUMe", "label": "publishMicrophoneとpublishCamera" },
-      { "from": "purpleUMe", "to": "視聴者のブラウザー", "label": "音声トラックごとのtrackSubscribed" },
-      { "from": "視聴者のブラウザー", "to": "視聴者のブラウザー", "label": "Web Audioでトラックごとに音量を測り話者を決める" },
-      { "from": "purpleUMe", "to": "視聴者のブラウザー", "label": "trackMuted、participantLeft" }
+      { "from": "通話ページ（JavaScript）", "to": "トークンを出す関数", "label": "ルーム名と名前" },
+      { "from": "トークンを出す関数", "to": "通話ページ（JavaScript）", "label": "カメラとマイクの接続トークン" },
+      { "from": "purpleUMe", "to": "通話ページ（JavaScript）", "label": "マイクごとのtrackSubscribed" },
+      { "from": "purpleUMe", "to": "通話ページ（JavaScript）", "label": "誰かがミュートしたらtrackMuted" }
     ],
     "apis": [
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "音声トラックが届いたらつなぎ、その要素を参加者ごとのAnalyserNodeに通します。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "音量の測定にも使う要素で音声を再生します。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "ミュートした参加者を話者の候補から外します。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "アナライザーを外し、話者の順位からその人を除きます。" },
-      { "name": "localParticipant.publishMicrophone", "doc": "/docs/web-sdk/", "use": "自分のマイクを送信し、同じトラックを手元でも測って自分の枠とミュートの注意に使います。" }
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "音声のトラックが届いたら、再生用に表示し、そのmediaStreamTrackを参加者ごとのAnalyserNodeにつなぎます。" },
+      { "name": "track.mediaStreamTrack", "doc": "/docs/web-sdk/", "use": "アナライザーが読むブラウザーのトラックです。自分のマイクは複製を使い、送信（publish）中のトラックをミュートしても音を拾えるようにします。" },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "publication.mutedを最新に保ち、ミュートしている参加者を話者の候補から外します。" },
+      { "name": "trackRestarted", "doc": "/docs/web-sdk/", "use": "ページがバックグラウンドから戻ってマイクが取り直されたら、新しいトラックを測ります。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "アナライザーを外し、その人の輪と、主な話者だった場合はその表示を消します。" }
     ],
     "steps": [
-      "ページにAudioContextを1つ作ります。ブラウザーが動かしてくれるよう、最初のクリックのあとに作ります。",
-      "音声トラックのtrackSubscribedでtrack.attach()を呼んでaudio要素を受け取り、createMediaElementSourceに渡します。音が聞こえるよう、AnalyserNodeを通してから出力先につなぎます。",
-      "毎フレーム、各アナライザーの波形データを読んでRMSの音量を出し、参加者ごとに短い移動平均でならします。",
-      "ならした音量が約150ミリ秒しきい値を超えたら話している、500ミリ秒下回ったら静か、と判定します。",
-      "大きな枠には話している中で一番大きな人を出し、別の人が約1秒先頭にいたときだけ切り替えます。",
-      "trackMutedでミュートのトラックを外し、trackUnsubscribedとparticipantLeftでアナライザーを片付けます。タイルは描き直さず、CSSのクラスを付け外しします。"
+      "クイックスタートと同じようにカメラとマイクを許すトークンを出す関数を書き、AudioContextは参加のクリックの中で1つだけ作ります。ブラウザーが動かしてくれるようにするためです。",
+      "音声のトラックのtrackSubscribedでは、いつもどおり表示してから、そのmediaStreamTrackのcreateMediaStreamSourceをAnalyserNodeにつなぎ、音量0のGainNodeを通して出力につなぎます。",
+      "自分のマイクを送信したら、そのトラックの複製を測ります。送信中のトラックをミュートしても、自分のメーターは止まりません。",
+      "50ミリ秒ごとに各アナライザーの波形を読み、RMSの音量を計算して、短い移動平均でならします。",
+      "しきい値を150ミリ秒超えたら話している、500ミリ秒下回ったら静か、とします。マイクがミュートの人は外し、CSSが輪を描くdata属性を切り替えます。",
+      "話している人のうち一番大きい人を主な話者の候補にし、1秒続けて先頭だったときだけ切り替えます。trackUnsubscribedとparticipantLeftでアナライザーを片付けます。"
     ],
     "notes": [
-      "判定はすべて視聴者のブラウザーで行うので、サーバーの処理なしに、どの視聴者も同じ音声から同じ結果を出します。負担は相手の音声トラック1本につきアナライザー1つです。数十人なら小さいものですが、話す人が数百人いるウェビナーなら、ホストが話者を指定するほうが向いています。",
-      "しきい値は実際のマイクで合わせます。ノートパソコンのファンやキーボードは低い音を出し続けるので、正確な数値よりも、待ち時間とならしのほうが効きます。purpleUMeは背景の音を取り除かないので、騒がしい場所ではしきい値を上げる必要があるかもしれません。"
+      "すべて見る人のブラウザーの中で動くので、サーバーの処理なしに、同じ音から全員が同じ結果を得ます。かかるのは相手のマイクごとに1つのアナライザーです。数十人なら小さな負担ですが、話す人が何百人もいるウェビナーなら、ホストが話者を指定する作りのほうが向いています。",
+      "しきい値は実際のマイクで合わせます。ノートPCのファンやキーボードは小さな音を出し続けるので、細かな値より、待ち時間とならしのほうが効きます。ブラウザーはバックグラウンドのタブのタイマーを遅くするので、そこでは輪の更新が遅くなりますが、ほかに影響はありません。"
     ]
   }
 }

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Who is speaking</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #speaker-line { min-height: 1.5em; font-weight: 600; }
+    #muted-hint { color: #b3261e; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; outline: 4px solid transparent; outline-offset: -4px; transition: outline-color .5s; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    /* A ring while speaking; it fades out with the transition above. */
+    .tile[data-speaking="true"] { outline-color: #2fb36b; transition: outline-color .1s; }
+    /* The main speaker is first in the grid. */
+    .tile[data-main] { order: -1; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Who is speaking</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute">Mute</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <p id="speaker-line" aria-live="polite"></p>
+  <p id="muted-hint" hidden>You are muted. Unmute to be heard.</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    // --- tuning ---------------------------------------------------------------
+    const TICK_MS = 50;          // how often levels are read
+    const THRESHOLD = 0.02;      // RMS level (0-1) that counts as voice; raise it for noisy rooms
+    const START_MS = 150;        // above the threshold this long: speaking
+    const STOP_MS = 500;         // below it this long: quiet again
+    const MAIN_HOLD_MS = 1000;   // a new main speaker must lead this long before the main tile moves
+
+    let room;
+    let seat;
+    let audio; // one AudioContext for the page, made in the Join click so the browser lets it run
+    let timer;
+    // One meter per participant (identity), local included.
+    const meters = new Map();
+    const main = { identity: undefined, candidate: undefined, since: 0 };
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label, local = false) {
+      let tile = document.querySelector(`#grid .tile[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.dataset.speaking = 'false';
+        if (local) tile.dataset.local = '';
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // --- measuring ------------------------------------------------------------
+
+    /**
+     * Start measuring one participant's microphone. The analyser reads the
+     * MediaStreamTrack directly, so the audio element the SDK attached keeps
+     * playing it as before.
+     */
+    function meter(participant, mediaStreamTrack) {
+      unmeter(participant.identity);
+      const source = audio.createMediaStreamSource(new MediaStream([mediaStreamTrack]));
+      const analyser = audio.createAnalyser();
+      analyser.fftSize = 512;
+      // Through a silent gain to the output: some browsers only run nodes
+      // that lead to the destination.
+      const silent = audio.createGain();
+      silent.gain.value = 0;
+      source.connect(analyser).connect(silent).connect(audio.destination);
+      meters.set(participant.identity, {
+        participant, source, analyser, silent, mediaStreamTrack,
+        data: new Float32Array(analyser.fftSize),
+        level: 0, speaking: false, changedAt: performance.now(), aboveSince: 0, belowSince: 0,
+      });
+    }
+    function unmeter(identity) {
+      const m = meters.get(identity);
+      if (!m) return;
+      m.source.disconnect();
+      m.silent.disconnect();
+      // The local meter reads a clone of the microphone; stop it with the meter.
+      if (m.participant.isLocal) m.mediaStreamTrack.stop();
+      meters.delete(identity);
+      const tile = document.querySelector(`#grid .tile[data-identity="${CSS.escape(identity)}"]`);
+      if (tile) tile.dataset.speaking = 'false';
+    }
+
+    /** Is this participant's microphone muted? Muted people never count as speaking. */
+    const micMuted = (participant) => participant.getPublication('microphone')?.muted ?? true;
+
+    function tick() {
+      const now = performance.now();
+      let loudest;
+      for (const m of meters.values()) {
+        m.analyser.getFloatTimeDomainData(m.data);
+        let sum = 0;
+        for (const v of m.data) sum += v * v;
+        // A short moving average, so one loud click does not light a tile.
+        m.level = m.level * 0.6 + Math.sqrt(sum / m.data.length) * 0.4;
+        const above = m.level > THRESHOLD;
+        if (above) { m.belowSince = 0; m.aboveSince ||= now; } else { m.aboveSince = 0; m.belowSince ||= now; }
+
+        const muted = micMuted(m.participant);
+        let speaking = m.speaking;
+        if (muted) speaking = false;
+        else if (!m.speaking && above && now - m.aboveSince >= START_MS) speaking = true;
+        else if (m.speaking && !above && now - m.belowSince >= STOP_MS) speaking = false;
+        if (speaking !== m.speaking) {
+          m.speaking = speaking;
+          tileFor(m.participant.identity, '').dataset.speaking = String(speaking);
+        }
+        if (speaking && (!loudest || m.level > loudest.level)) loudest = m;
+
+        // You talk while muted: the local meter reads a clone of the
+        // microphone, which keeps sound while the published track is muted.
+        if (m.participant.isLocal) $('muted-hint').hidden = !(muted && above && now - m.aboveSince >= START_MS);
+      }
+      chooseMain(loudest?.participant, now);
+    }
+
+    /** The main speaker changes only after the new one has led for MAIN_HOLD_MS. */
+    function chooseMain(leader, now) {
+      const id = leader?.identity;
+      if (id === undefined || id === main.identity) { main.candidate = undefined; return; }
+      if (main.candidate !== id) { main.candidate = id; main.since = now; return; }
+      if (now - main.since < MAIN_HOLD_MS) return;
+      document.querySelector('[data-main]')?.removeAttribute('data-main');
+      tileFor(id, '').dataset.main = '';
+      main.identity = id;
+      main.candidate = undefined;
+      $('speaker-line').textContent = `Speaking: ${leader.isLocal ? 'you' : leader.name ?? leader.identity}`;
+      $('speaker-line').dataset.speaker = id;
+    }
+
+    // --- the call -------------------------------------------------------------
+
+    function reset(text) {
+      clearInterval(timer);
+      for (const id of [...meters.keys()]) unmeter(id);
+      room = undefined;
+      seat = undefined;
+      main.identity = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('muted-hint').hidden = true;
+      $('speaker-line').textContent = '';
+      $('mute').textContent = 'Mute';
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      // Made inside the click, so it starts running rather than suspended.
+      audio ??= new AudioContext();
+      audio.resume();
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') return tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          el.hidden = true;
+          $('grid').append(el);
+          tileFor(participant.identity, participant.name ?? participant.identity);
+          meter(participant, track.mediaStreamTrack);
+        });
+        room.on('trackUnsubscribed', ({ participant, track }) => {
+          if (track.kind === 'audio') unmeter(participant.identity);
+          track.detach().forEach((el) => el.remove());
+        });
+        room.on('participantLeft', ({ participant }) => {
+          unmeter(participant.identity);
+          if (main.identity === participant.identity) { main.identity = undefined; $('speaker-line').textContent = ''; }
+          document.querySelector(`#grid .tile[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        // Your microphone was captured again (after the page was in the
+        // background): measure the new capture.
+        room.on('trackRestarted', ({ participant, publication }) => {
+          if (publication.source === 'microphone') meter(participant, publication.track.mediaStreamTrack.clone());
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        const lp = room.localParticipant;
+        const camera = await lp.publishCamera();
+        tileFor(lp.identity, `${$('name').value} (you)`, true).prepend(camera.track.attach());
+        const mic = await lp.publishMicrophone();
+        // Your own ring is measured from a clone of your microphone: muting
+        // silences the published track, and the clone still hears you.
+        meter(lp, mic.track.mediaStreamTrack.clone());
+        timer = setInterval(tick, TICK_MS);
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Mute';
+      await room.localParticipant.setMuted('microphone', muted);
+      $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    };
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

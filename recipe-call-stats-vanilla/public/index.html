@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call stats panel</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    kbd { padding: 0 .3rem; border: 1px solid #c9c6da; border-radius: 4px; font-size: .8rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    .hint { font-size: .85rem; color: #6a6780; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    /* The stats panel: fixed in a corner, built only when opened. */
+    #stats { position: fixed; right: 1rem; bottom: 1rem; width: 340px; padding: .75rem; background: #1d1b2e; color: #e9e7f5; border-radius: 8px; font: 13px/1.4 ui-monospace, monospace; box-shadow: 0 4px 16px rgb(0 0 0 / .3); }
+    #stats table { width: 100%; border-collapse: collapse; }
+    #stats td { padding: .1rem 0; }
+    #stats td:last-child { text-align: right; }
+    #stats tr.bad td { color: #ff8a80; }
+    #stats canvas { width: 100%; height: 40px; display: block; margin: .4rem 0; background: #2b2840; border-radius: 4px; }
+    #stats .row { display: flex; gap: .4rem; justify-content: space-between; align-items: center; }
+    #stats button { padding: .25rem .6rem; font-size: 12px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Call stats panel</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute">Mute</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+    <span class="hint">Stats: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>, or open the page with <code>?debug=1</code></span>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat;
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label, local = false) {
+      let tile = document.querySelector(`#grid .tile[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        if (local) tile.dataset.local = '';
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // --- the stats panel ------------------------------------------------------
+
+    const POLL_MS = 1000;
+    const KEEP = 120;            // samples kept: two minutes at one a second
+    const LOSS_BAD = 0.03;       // more than 3 % packet loss
+    const RTT_BAD_MS = 300;      // round trip above 300 ms
+    const stats = {
+      panel: undefined,
+      timer: undefined,
+      samples: [],               // { t, rttMs, packetLoss, bitrateUp, bitrateDown, connectionType }
+      quality: 'good',           // latest connectionQuality of your own connection
+      badSince: undefined,       // when loss or round trip went over the thresholds
+    };
+
+    const kbps = (bps) => `${Math.round(bps / 1000)} kbit/s`;
+    const pct = (x) => (x === null ? '-' : `${(x * 100).toFixed(1)} %`);
+    const ms = (x) => (x === null ? '-' : `${Math.round(x)} ms`);
+
+    /** Build the panel's DOM. Nothing of it exists until someone opens it. */
+    function openPanel() {
+      if (stats.panel || !room) return;
+      const panel = document.createElement('section');
+      panel.id = 'stats';
+      panel.setAttribute('aria-label', 'Connection stats');
+      panel.innerHTML = `
+        <div class="row"><strong>Connection</strong><button type="button" data-close>Close</button></div>
+        <table>
+          <tr data-k="rtt"><td>Round trip</td><td></td></tr>
+          <tr data-k="loss"><td>Packet loss</td><td></td></tr>
+          <tr data-k="up"><td>Sending</td><td></td></tr>
+          <tr data-k="down"><td>Receiving</td><td></td></tr>
+          <tr data-k="type"><td>Path</td><td></td></tr>
+          <tr data-k="node"><td>Node</td><td></td></tr>
+          <tr data-k="quality"><td>SDK quality</td><td></td></tr>
+          <tr data-k="camera"><td>Your camera</td><td></td></tr>
+          <tr data-k="video"><td>Video received</td><td></td></tr>
+        </table>
+        <canvas width="320" height="40" aria-label="Round trip over the last two minutes"></canvas>
+        <div class="row"><span data-note></span><button type="button" data-copy>Copy report</button></div>`;
+      panel.querySelector('[data-close]').onclick = closePanel;
+      panel.querySelector('[data-copy]').onclick = copyReport;
+      document.body.append(panel);
+      stats.panel = panel;
+      poll();
+      stats.timer = setInterval(poll, POLL_MS);
+    }
+
+    /** Stop polling and remove the panel: closed, it costs nothing. */
+    function closePanel() {
+      clearInterval(stats.timer);
+      stats.timer = undefined;
+      stats.panel?.remove();
+      stats.panel = undefined;
+    }
+
+    async function poll() {
+      if (!room || room.state !== 'connected') return; // getStats needs a connected room
+      let s;
+      try {
+        s = await room.getStats();
+      } catch {
+        return;
+      }
+      // The SDK already turns the browser's counters into rates; keep a window of them.
+      stats.samples.push({ t: s.timestamp, rttMs: s.rttMs, packetLoss: s.packetLoss, bitrateUp: s.bitrateUp, bitrateDown: s.bitrateDown, connectionType: s.connectionType });
+      if (stats.samples.length > KEEP) stats.samples.shift();
+      const bad = (s.packetLoss ?? 0) > LOSS_BAD || (s.rttMs ?? 0) > RTT_BAD_MS;
+      if (bad) stats.badSince ??= s.timestamp;
+      else stats.badSince = undefined;
+      render(s);
+    }
+
+    function render(s) {
+      const p = stats.panel;
+      if (!p) return;
+      const set = (k, text, isBad = false) => {
+        const row = p.querySelector(`[data-k="${k}"]`);
+        row.lastElementChild.textContent = text;
+        row.classList.toggle('bad', isBad);
+      };
+      set('rtt', ms(s.rttMs), (s.rttMs ?? 0) > RTT_BAD_MS);
+      set('loss', pct(s.packetLoss), (s.packetLoss ?? 0) > LOSS_BAD);
+      set('up', kbps(s.bitrateUp));
+      set('down', kbps(s.bitrateDown));
+      set('type', s.connectionType ?? '-', s.connectionType === 'relay');
+      const info = room.connectionInfo;
+      set('node', `${info.via}${info.edgeId ? ` ${info.edgeId}` : info.coreId ? ` ${info.coreId}` : ''}`);
+      set('quality', stats.quality, stats.quality === 'poor' || stats.quality === 'lost');
+      // What the camera captures, from the browser track.
+      const cam = room.localParticipant.getPublication('camera')?.track?.mediaStreamTrack.getSettings();
+      set('camera', cam ? `${cam.width}x${cam.height} @ ${Math.round(cam.frameRate ?? 0)} fps` : '-');
+      // What arrives, from the video elements: the layer the server forwards.
+      const sizes = [...document.querySelectorAll('#grid .tile:not([data-local]) video')].map((v) => `${v.videoWidth}x${v.videoHeight}`);
+      set('video', sizes.join(', ') || '-');
+      p.querySelector('[data-note]').textContent = stats.badSince
+        ? `Poor since ${new Date(stats.badSince).toLocaleTimeString()}`
+        : '';
+      sparkline(p.querySelector('canvas'), stats.samples.map((x) => x.rttMs));
+    }
+
+    function sparkline(canvas, values) {
+      const ctx = canvas.getContext('2d');
+      const { width: w, height: h } = canvas;
+      ctx.clearRect(0, 0, w, h);
+      const known = values.filter((v) => v !== null);
+      if (known.length < 2) return;
+      const max = Math.max(RTT_BAD_MS, ...known);
+      ctx.strokeStyle = '#8f88ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      values.forEach((v, i) => {
+        if (v === null) return;
+        const x = (i / (KEEP - 1)) * w;
+        const y = h - (v / max) * (h - 4) - 2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    /** JSON for a support ticket: numbers, the browser and the room. No media, no names. */
+    async function copyReport() {
+      const report = {
+        room: room?.name,
+        roomSid: room?.sid,
+        connection: room?.connectionInfo,
+        userAgent: navigator.userAgent,
+        takenAt: new Date().toISOString(),
+        quality: stats.quality,
+        samples: stats.samples,
+      };
+      const text = JSON.stringify(report, null, 2);
+      try {
+        await navigator.clipboard.writeText(text);
+        stats.panel.querySelector('[data-note]').textContent = 'Report copied';
+      } catch {
+        stats.panel.querySelector('[data-note]').textContent = 'Copy failed: the browser blocked the clipboard';
+      }
+      return text;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'D' || e.key === 'd')) {
+        e.preventDefault();
+        if (stats.panel) closePanel(); else openPanel();
+      }
+    });
+
+    // --- the call -------------------------------------------------------------
+
+    function reset(text) {
+      closePanel();
+      stats.samples = [];
+      stats.badSince = undefined;
+      room = undefined;
+      seat = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('mute').textContent = 'Mute';
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`#grid .tile[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        // The SDK's own summary of your connection, shown next to the raw numbers.
+        room.on('connectionQuality', ({ participant, quality }) => {
+          if (participant.isLocal) stats.quality = quality;
+        });
+        // After a reconnect the counters start again; old rates would mislead.
+        room.on('reconnected', () => { stats.samples = []; stats.badSince = undefined; show(`In room ${$('room').value}`); });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`, true).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+        if (new URLSearchParams(location.search).get('debug') === '1') openPanel();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Mute';
+      await room.localParticipant.setMuted('microphone', muted);
+      $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    };
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>
