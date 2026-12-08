@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RoomAudio, RoomProvider } from '@purpleume/react';
+import { PurpleumeError } from '@purpleume/rtc';
 
 import { Call } from './Call';
 import { describe } from './describe';
@@ -30,9 +31,13 @@ export function App() {
             setJoined(false);
             setStatus(describe(err));
           }}
-          onDisconnected={(reason) => {
+          onDisconnected={(reason, error) => {
             setJoined(false);
-            setStatus(`Left the room: ${reason}`);
+            setStatus(
+              error instanceof PurpleumeError && error.reason === 'spending_limit'
+                ? 'The room was closed: the account reached its monthly spending limit'
+                : `Left the room: ${reason}`,
+            );
           }}
         >
           <Call identity={identity} />
