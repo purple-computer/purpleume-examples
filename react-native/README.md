@@ -59,7 +59,8 @@ The emulator's camera shows a virtual scene. The iOS Simulator has no camera: yo
 2. On Android the app asks for the camera and microphone permissions with `PermissionsAndroid`; on iOS the system asks the first time the camera starts.
 3. `Room.connect(token)` joins the room named in the token, then the app publishes the camera and the microphone. The room starts when the first person joins and ends when the last one leaves. The room API is the one of the [browser SDK](https://purpleume.com/docs/web-sdk/).
 4. The app re-renders after the room's events and reads `room.remoteParticipants`, with one `<VideoView>` per camera. Received audio plays by itself.
-5. **Mute** and **Camera off** call `setMuted`: the track stays published and sends nothing, and the others see it as muted. **Leave** calls `room.disconnect()`.
+5. **Mute** and **Camera off** call `setMuted`: the track stays published and sends nothing, and the others see it as muted. The server can mute your track too, for example a host through the REST API: the app then says so, and unmuting fails with `PurpleumeError` `forbidden` until the server lifts its mute (`mutedByServer`). **Leave** calls `room.disconnect()`.
+6. When the room ends, the app shows why. A room closed because the account reached its monthly spending limit ends with the reason `spending_limit`.
 
 ## Before you use it in your application
 

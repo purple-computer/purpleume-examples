@@ -24,6 +24,12 @@ async function getToken(): Promise<string> {
 
 const describe = (err: unknown) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err));
 
+// Why the room ended, in words. `error.reason` is the server's finer reason.
+function leftMessage(reason: string, error?: PurpleumeError): string {
+  if (error?.reason === 'spending_limit') return 'The call ended: the account reached its monthly spending limit.';
+  return `Left the room: ${reason}`;
+}
+
 export default function App() {
   const [room, setRoom] = useState<Room>();
   const [status, setStatus] = useState('');
@@ -68,10 +74,10 @@ export default function App() {
     }
     joined.on('reconnecting', () => setStatus('Reconnecting...'));
     joined.on('reconnected', () => setStatus(`Joined as ${identity}`));
-    joined.on('disconnected', ({ reason }) => {
+    joined.on('disconnected', ({ reason, error }) => {
       roomRef.current = undefined;
       setRoom(undefined);
-      setStatus(`Left the room: ${reason}`);
+      setStatus(leftMessage(reason, error));
     });
     setRoom(joined);
     setBusy(false);
@@ -97,7 +103,7 @@ export default function App() {
       <SafeAreaView style={styles.fill}>
         <Text style={styles.title}>{room ? room.name : 'Video call'}</Text>
         {room ? (
-          <Call room={room} />
+          <Call room={room} onError={setStatus} />
         ) : (
           <View style={styles.center}>
             <Button title="Join" onPress={join} disabled={busy} primary />
@@ -110,7 +116,7 @@ export default function App() {
 }
 
 /** Everyone's camera, yours first, and the buttons. */
-function Call({ room }: { room: Room }) {
+function Call({ room, onError }: { room: Room; onError: (message: string) => void }) {
   const me = room.localParticipant;
   const tiles: { key: string; label: string; track: Track | undefined }[] = [
     { key: 'me', label: 'You', track: me.getPublication('camera')?.track },
@@ -120,16 +126,24 @@ function Call({ room }: { room: Room }) {
   }
 
   // A muted track stays published and sends nothing; the others see it as muted.
+  // The server can mute your track too (a host, through the REST API). Only the
+  // server can lift that mute: unmuting fails with `forbidden` meanwhile.
   const muteButton = (source: TrackSource, on: string, off: string) => {
     const pub = me.getPublication(source);
-    return (
-      <Button
-        title={pub?.muted ? off : on}
-        disabled={!pub}
-        onPress={() => void me.setMuted(source, !pub?.muted).catch(() => {})}
-      />
-    );
+    const toggle = async () => {
+      try {
+        await me.setMuted(source, !pub?.mutedByPublisher);
+      } catch (err) {
+        onError(
+          err instanceof PurpleumeError && err.code === 'forbidden'
+            ? `The server muted your ${source}. Only the server can unmute it.`
+            : describe(err),
+        );
+      }
+    };
+    return <Button title={pub?.mutedByPublisher ? off : on} disabled={!pub} onPress={() => void toggle()} />;
   };
+  const serverMuted = (['microphone', 'camera'] as const).filter((s) => me.getPublication(s)?.mutedByServer);
 
   return (
     <View style={styles.fill}>
@@ -141,6 +155,9 @@ function Call({ room }: { room: Room }) {
           </View>
         ))}
       </View>
+      {serverMuted.length > 0 && (
+        <Text style={styles.status}>The server muted your {serverMuted.join(' and ')}.</Text>
+      )}
       <View style={styles.buttons}>
         {muteButton('microphone', 'Mute', 'Unmute')}
         {muteButton('camera', 'Camera off', 'Camera on')}
