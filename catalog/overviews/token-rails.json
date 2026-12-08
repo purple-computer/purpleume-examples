@@ -1,0 +1,81 @@
+{
+  "name": "token-rails",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Ruby on Rails",
+    "description": "A Rails controller and service object that issue purpleUMe tokens via POST /v1/tokens or local Ed25519 signing, and a Stimulus controller that joins the room.",
+    "keywords": ["rails webrtc token", "rails video call", "ruby on rails jwt ed25519", "stimulus video room"],
+    "lede": "A Rails app usually has Devise for sign-in, policies for who may see what, and Hotwire on the page. This sample fits purpleUMe into those pieces: a TokensController asks a policy whether the user may enter the room, a service object issues the connection token without an SDK, and a Stimulus controller joins the room.",
+    "build": [
+      "POST /rooms/:room_id/token handled by TokensController, behind authenticate_user! from Devise.",
+      "A Pundit policy, RoomPolicy#join?, that decides entry, and a role method that decides whether the user publishes or only watches.",
+      "A PurpleumeToken service object with one public call method; inside, either POST /v1/tokens or local Ed25519 signing, chosen by configuration.",
+      "The API key secret stored in Rails credentials per environment, read once at boot.",
+      "A Stimulus controller on the room page that fetches the token, calls Room.connect, attaches tracks to video targets and disconnects on disconnect().",
+      "Request specs that check a viewer's token has publish false and that strangers get 403."
+    ],
+    "flow": [
+      { "from": "Stimulus controller", "to": "Rails app", "label": "POST /rooms/:id/token with CSRF meta token" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens from the service object" },
+      { "from": "Rails app", "to": "Stimulus controller", "label": "token and room name as JSON" },
+      { "from": "Stimulus controller", "to": "purpleUMe", "label": "Room.connect, publish per role" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Issue a token for the room, identity, ttl and grants from the service object, with the API key as Bearer." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "The alternative inside the same service object: sign the Ed25519 JWT with the jwt gem." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller, passing getToken that calls the same Rails route." },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant from a live room when an admin revokes access in your app." }
+    ],
+    "steps": [
+      "Add the secret with bin/rails credentials:edit under a purpleume key for each environment, and add the ed25519 and jwt gems only if you plan to sign locally.",
+      "Write app/services/purpleume_token.rb taking a user, a room and a role; it builds the grants and returns the token, raising a named error if the REST call fails.",
+      "For the REST path, use Net::HTTP or Faraday with short timeouts and the Bearer header; for the local path, derive the key as the concepts page explains and encode with EdDSA.",
+      "Add the route and TokensController#create: find the room, call authorize with Pundit, call the service, and render json; rescue the service error into a 502.",
+      "Generate a Stimulus controller with a video container target; in connect(), read the CSRF token from the meta tag, post to the route, and call Room.connect with getToken; in disconnect(), call room.disconnect so Turbo navigation does not leave a call open.",
+      "Write request specs for a host, a viewer and a non-member, decoding the returned token in the local-signing mode to assert the grants.",
+      "Deploy with your usual Rails setup and the master key in the host's environment."
+    ],
+    "notes": [
+      "Turbo keeps the page alive across navigations, so a call that is not ended in the Stimulus disconnect callback keeps the camera on after the user clicks away. Tie the room's lifetime to the controller, not to window unload.",
+      "For a mobile app talking to the same backend, expose the token route under an API namespace with token authentication instead of the session cookie; the service object stays the same. Keep grants explicit per role, since anything omitted from grants is allowed."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsで接続トークンを発行するエンドポイントを作る方法",
+    "description": "Railsのコントローラーとサービスオブジェクトで、POST /v1/tokensか手元のEd25519署名で接続トークンを出し、Stimulusのコントローラーでルームに入ります。",
+    "keywords": ["Rails WebRTC トークン", "Rails ビデオ通話", "Ruby on Rails JWT", "Stimulus ビデオ通話"],
+    "lede": "Railsのアプリには、サインインのDevise、見てよい範囲を決めるポリシー、画面のHotwireがたいていそろっています。このサンプルはpurpleUMeをその部品にはめ込みます。TokensControllerがポリシーにルームへ入れるかを尋ね、サービスオブジェクトがSDKなしで接続トークンを出し、Stimulusのコントローラーがルームに入ります。",
+    "build": [
+      "POST /rooms/:room_id/token をTokensControllerで受けます。前にはDeviseのauthenticate_user!を置きます。",
+      "PunditのRoomPolicy#join?で入室を判断し、役割のメソッドで送信（publish）するか見るだけかを決めます。",
+      "公開メソッドがcallだけのPurpleumeTokenサービスオブジェクト。中身はPOST /v1/tokensか手元のEd25519署名で、設定で切り替えます。",
+      "APIキーのシークレットは環境ごとにRailsのcredentialsへ入れ、起動時に1回だけ読みます。",
+      "ルームの画面のStimulusのコントローラー。トークンを取り、Room.connectを呼び、トラックをvideoのターゲットにつなぎ、disconnect()で切断します。",
+      "視聴者のトークンがpublish falseであること、所属していない人が403になることを確かめるリクエストスペック。"
+    ],
+    "flow": [
+      { "from": "Stimulusのコントローラー", "to": "Railsのアプリ", "label": "CSRFのmetaトークン付きで POST /rooms/:id/token" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "サービスオブジェクトから POST /v1/tokens" },
+      { "from": "Railsのアプリ", "to": "Stimulusのコントローラー", "label": "トークンとルーム名のJSON" },
+      { "from": "Stimulusのコントローラー", "to": "purpleUMe", "label": "Room.connect、役割に応じて送信" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "サービスオブジェクトから、APIキーをBearerにして、ルーム・identity・ttl・権限のトークンを出します。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "同じサービスオブジェクトのもう一つの方法です。jwtのgemでEd25519のJWTに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーからルームに入ります。getTokenには同じRailsのルートを呼ぶ関数を渡します。" },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "アプリで管理者が権限を取り消したとき、通話中のルームからその参加者を外します。" }
+    ],
+    "steps": [
+      "bin/rails credentials:editで、環境ごとにpurpleumeのキーの下へシークレットを入れます。手元で署名するつもりなら、ed25519とjwtのgemを足します。",
+      "app/services/purpleume_token.rbを書きます。ユーザー・ルーム・役割を受け取って権限（grant）を組み、トークンを返します。RESTの呼び出しが失敗したら名前の付いたエラーを上げます。",
+      "RESTの方法ではNet::HTTPかFaradayを使い、タイムアウトを短くしてBearerのヘッダーを付けます。手元の方法では、コンセプトのページのとおりに鍵を導き、EdDSAでエンコードします。",
+      "ルートとTokensController#createを足します。ルームを探し、Punditでauthorizeし、サービスを呼んでrender jsonします。サービスのエラーはrescueして502にします。",
+      "videoのコンテナーをターゲットに持つStimulusのコントローラーを作ります。connect()でmetaタグからCSRFトークンを読み、ルートにPOSTし、getToken付きでRoom.connectを呼びます。disconnect()ではroom.disconnectを呼び、Turboで画面を移っても通話が残らないようにします。",
+      "ホスト・視聴者・所属していない人のリクエストスペックを書きます。手元で署名する設定では、返ったトークンを読み戻して権限を確かめます。",
+      "いつものRailsの手順で公開し、マスターキーはホストの環境変数に置きます。"
+    ],
+    "notes": [
+      "Turboは画面を移ってもページを生かしたままにするので、Stimulusのdisconnectで通話を終えないと、別の画面に移ったあともカメラが点いたままになります。ルームの寿命はwindowのunloadではなくコントローラーに結び付けます。",
+      "同じバックエンドをモバイルアプリからも使うなら、セッションのCookieではなくトークン認証のAPI用の名前空間にトークンのルートを出します。サービスオブジェクトはそのまま使えます。grantsで省いた項目は許可扱いになるので、役割ごとに権限を明示してください。"
+    ]
+  }
+}

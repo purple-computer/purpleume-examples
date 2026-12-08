@@ -1,0 +1,85 @@
+{
+  "name": "dating-call-django",
+  "en": {
+    "title": "How to add video calls to a Django dating site",
+    "description": "Video calls between matches on a Django site with purpleUMe: Python SDK tokens in views, ringing over Django Channels, a webhook view and reports with bans.",
+    "keywords": ["django video call", "django dating site video chat", "django channels incoming call", "python webrtc video call", "django purpleume"],
+    "lede": "Members who matched can call each other on video from their message thread. Django views check the match and mint tokens with the purpleUMe Python server SDK, Django Channels rings the other member over a WebSocket, and the call template joins the room with the Web SDK.",
+    "build": [
+      "A Call button in the message thread, posted to a view that only accepts mutual matches.",
+      "An incoming call dialog delivered over a WebSocket consumer to the other member's open pages.",
+      "A call template with the remote video, self view, mute, camera and end, and a timer.",
+      "A Call model per call with its room name and status, visible to staff in the Django admin.",
+      "Report and block from the call, with the other member removed with ban and the report listed in the admin.",
+      "Moderation of both cameras, handled by a webhook view that records flags."
+    ],
+    "flow": [
+      { "from": "Browser (Django template)", "to": "Django", "label": "POST /calls/start/" },
+      { "from": "Django", "to": "Browser (Django template)", "label": "Channels: incoming call to the callee" },
+      { "from": "Browser (Django template)", "to": "Django", "label": "accept: token from the Python SDK" },
+      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Django", "label": "moderation.flagged and participant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the accept view with the Python server SDK, for the call's room and the signed-in member." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call template's module script; getToken fetches a fresh token from a Django view." },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "Tell both members from the server that a call ended because of a report." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove the reported member from the room and keep them out." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Verify the signature on request.body in a csrf_exempt view and store each event id once." }
+    ],
+    "steps": [
+      "Install the purpleUMe Python SDK with pip, read the API key secret from the environment in settings.py, and add channels with a Redis channel layer.",
+      "Create a Call model (caller, callee, room, status, created_at) and register it with the admin alongside a Report model.",
+      "Write a CallConsumer that adds each signed-in member to a group named after their user id; the start view checks the match and sends an incoming call event to the callee's group.",
+      "Write the accept view: mark the call active and return a JSON token minted with the Python SDK; decline and timeout notify the caller's group.",
+      "Build the call template with a module script that imports @purpleume/rtc, connects with the token, attaches the remote video and disconnects on pagehide.",
+      "Add a csrf_exempt webhook view that verifies the signature on the raw request.body, skips event ids it has seen, and records moderation.flagged against the sender.",
+      "Add a report view that removes the other member with ban, sends an end message to the room from the server, and creates a Report row."
+    ],
+    "notes": [
+      "Run the project under an ASGI server (Daphne or Uvicorn) so the same deployment serves the views and the Channels consumers. Token minting is a plain synchronous view; only the ringing needs the WebSocket.",
+      "The Django admin is a ready-made place for staff to review reports and flags, and the ban itself is one REST call. Moderation looks at video only and does not estimate age, so profile verification and the rules for reports belong to your site."
+    ]
+  },
+  "ja": {
+    "title": "Djangoのマッチングサイトにビデオ通話を付ける方法",
+    "description": "DjangoのサイトにpurpleUMeでマッチ相手とのビデオ通話を付けます。ビューでPythonのSDKを使ってトークンを作り、Django Channelsで呼び出し、通報とbanも扱います。",
+    "keywords": ["Django ビデオ通話", "マッチングサイト ビデオ通話 Python", "Django Channels 着信", "Python WebRTC"],
+    "lede": "マッチした会員は、メッセージのスレッドから相手にビデオ通話をかけられます。Djangoのビューがマッチを確かめてpurpleUMeのPythonのサーバーSDKで接続トークンを作り、Django ChannelsがWebSocketで相手を呼び出し、通話のテンプレートがWeb SDKでルームに入ります。",
+    "build": [
+      "メッセージのスレッドにある通話ボタン。送り先のビューは、お互いにマッチした会員だけを受け付けます。",
+      "WebSocketのコンシューマーから相手の開いているページに届く着信のダイアログ。",
+      "相手の映像、自分の映像、ミュート、カメラ、終了、通話時間のある通話のテンプレート。",
+      "通話ごとのCallモデル。ルーム名と状態を持ち、スタッフはDjangoの管理画面で見られます。",
+      "通話からの通報とブロック。相手をban付きで外し、通報は管理画面に並びます。",
+      "両方のカメラにモデレーションをかけ、検知はWebhookのビューで記録します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Django", "label": "POST /calls/start/" },
+      { "from": "Django", "to": "ブラウザー（Djangoのテンプレート）", "label": "Channelsで受ける側に着信" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Django", "label": "応答し、PythonのSDKでトークン" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Django", "label": "moderation.flaggedとparticipant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "応答のビューでPythonのサーバーSDKを使い、通話のルームとログイン中の会員のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話のテンプレートのモジュールのスクリプトから入ります。getTokenはDjangoのビューから新しいトークンを取ります。" },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "通報で通話が終わったことを、サーバーから2人に伝えます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された会員をルームから外し、戻れないようにします。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "csrf_exemptのビューでrequest.bodyの署名を確かめ、イベントIDごとに1回だけ保存します。" }
+    ],
+    "steps": [
+      "pipでpurpleUMeのPython SDKを入れ、settings.pyでAPIキーのシークレットを環境変数から読みます。channelsも入れ、チャンネルレイヤーにはRedisを使います。",
+      "Callモデル（かける側、受ける側、ルーム、状態、作成日時）を作り、Reportモデルと一緒に管理画面に登録します。",
+      "CallConsumerを書き、ログイン中の会員を利用者IDの名前のグループに入れます。発信のビューはマッチを確かめ、受ける側のグループに着信のイベントを送ります。",
+      "応答のビューを書きます。通話を通話中にし、PythonのSDKで作ったトークンをJSONで返します。拒否と時間切れでは、かける側のグループに知らせます。",
+      "通話のテンプレートを作ります。モジュールのスクリプトで@purpleume/rtcを読み込み、トークンで接続し、相手の映像をつなぎ、pagehideで切断します。",
+      "csrf_exemptのWebhookのビューを足します。生のrequest.bodyで署名を確かめ、見たことのあるイベントIDは飛ばし、moderation.flaggedを送った人に記録します。",
+      "通報のビューを足します。相手をban付きで外し、サーバーからルームに終了のメッセージを送り、Reportの行を作ります。"
+    ],
+    "notes": [
+      "プロジェクトはASGIのサーバー（DaphneかUvicorn）で動かし、ビューとChannelsのコンシューマーを1つのデプロイで出します。トークンの発行は普通の同期のビューで足り、WebSocketが要るのは呼び出しだけです。",
+      "Djangoの管理画面は、スタッフが通報と検知を確かめる場所としてそのまま使えます。ban自体はREST APIを1回呼ぶだけです。モデレーションは映像だけを見て、年齢は推定しないので、プロフィールの確認と通報のルールはサイト側で決めます。"
+    ]
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "strapi",
+  "en": {
+    "title": "How to manage video rooms and schedules in Strapi with Node.js",
+    "description": "Editors schedule live sessions as Strapi content; a Strapi plugin names and closes purpleUMe rooms from lifecycle hooks and mints tokens for the front end.",
+    "keywords": ["strapi video rooms", "strapi plugin webrtc", "headless cms live sessions", "strapi lifecycle hooks video", "schedule live sessions cms"],
+    "lede": "Your content team already works in Strapi, so live sessions become one more content type: a title, a time, speakers and an access level. A small Strapi plugin gives each session a room name when it is published, exposes a token route your front end calls, and closes the purpleUMe room when the session ends. The room itself starts when the first speaker or viewer joins with a token.",
+    "build": [
+      "A Live Session collection type with title, start and end time, speakers (relation to users), access (public or members) and a read-only room name field.",
+      "Lifecycle hooks: publishing a session fills the room name from the session id; unpublishing or deleting closes the room if anyone is still in it.",
+      "A plugin route GET /purpleume/token/:sessionId that checks the session window and the user's access with Strapi's users and permissions plugin.",
+      "Speakers get publish grants; everyone else joins with publish false.",
+      "Attendance and duration written back to the session from room.finished and participant.joined webhooks.",
+      "An admin panel field showing whether the room is live right now, read from the REST API."
+    ],
+    "flow": [
+      { "from": "Front end", "to": "Strapi", "label": "GET /purpleume/token/:sessionId" },
+      { "from": "Front end", "to": "purpleUMe", "label": "Room.connect with the token" },
+      { "from": "Strapi", "to": "purpleUMe", "label": "cron or unpublish: close the room" },
+      { "from": "purpleUMe", "to": "Strapi", "label": "room.finished webhook" }
+    ],
+    "apis": [
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Mark the session entry as live when the first person joins its room." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the room when a session is unpublished, deleted or past its end time." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint speaker or audience tokens in the plugin's controller based on the session's speakers relation." },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "Show whether each session's room is live in the admin panel." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Store the actual duration and attendance count on the session entry." }
+    ],
+    "steps": [
+      "Create the Live Session content type in the Content-Type Builder, with room name marked as not editable in the admin.",
+      "Generate a local plugin with the Strapi CLI and add @purpleume/server; put the API key secret in the plugin config read from environment variables.",
+      "Write a service in the plugin that wraps rooms list and close, and register lifecycle subscribers on the Live Session model that fill the room name on publish and call close on unpublish or delete.",
+      "Add the token controller and route: load the session, check the time window and access, and mint a token whose identity is the Strapi user id.",
+      "Add a webhook route with a custom middleware that keeps the raw body, verify the signature, and update the session entry once per event id.",
+      "Build the front end (Next.js, Nuxt or plain pages) that lists sessions from the Strapi REST or GraphQL API and joins with @purpleume/rtc.",
+      "Add a cron task in Strapi that closes rooms whose sessions passed their end time."
+    ],
+    "notes": [
+      "Strapi parses request bodies by default, which breaks signature checks; give the webhook route its own middleware that reads the raw body, or mount it before the body parser. Keep the plugin routes for tokens behind Strapi's authentication so the public role cannot mint speaker tokens.",
+      "Lifecycle hooks fire on drafts too in some setups, so check the published state before filling the room name, and make the name deterministic from the session id so a repeated hook writes the same value."
+    ]
+  },
+  "ja": {
+    "title": "Strapiでビデオ通話のルームと予定を管理する方法（Node.js）",
+    "description": "編集者がStrapiのコンテンツとしてライブを予定します。Strapiのプラグインがライフサイクルのフックでルーム名を決めてルームを閉じ、フロントエンドに接続トークンを出します。",
+    "keywords": ["Strapi ビデオ通話", "Strapi プラグイン WebRTC", "ヘッドレスCMS ライブ配信", "Strapi ライフサイクル"],
+    "lede": "コンテンツの担当者はもうStrapiで作業しているので、ライブのセッションをコンテンツタイプの1つにします。タイトル、時刻、登壇者、公開範囲を持たせます。小さなStrapiのプラグインが、セッションの公開でルーム名を決め、フロントエンドが呼ぶトークンのルートを出し、終わったらpurpleUMeのルームを閉じます。ルームそのものは、最初の登壇者か視聴者がトークンで入ったときに始まります。",
+    "build": [
+      "Live Sessionのコレクションタイプ。タイトル、開始と終了の時刻、登壇者（利用者へのリレーション）、公開範囲（誰でも・会員）、読み取り専用のルーム名を持ちます。",
+      "ライフサイクルのフック。セッションを公開するとセッションIDからルーム名を埋め、非公開か削除のときにまだ人がいればルームを閉じます。",
+      "プラグインのルート GET /purpleume/token/:sessionId。StrapiのUsers & Permissionsのプラグインで、セッションの時間と利用者の公開範囲を確かめます。",
+      "登壇者には送信（publish）の権限を付け、ほかの人はpublishをfalseにして入ります。",
+      "room.finishedとparticipant.joinedのWebhookで、出席と長さをセッションに書き戻します。",
+      "管理画面の欄に、いまルームが進行中かをREST APIから読んで出します。"
+    ],
+    "flow": [
+      { "from": "フロントエンド", "to": "Strapi", "label": "GET /purpleume/token/:sessionId" },
+      { "from": "フロントエンド", "to": "purpleUMe", "label": "トークンでRoom.connect" },
+      { "from": "Strapi", "to": "purpleUMe", "label": "cronか非公開でルームを閉じる" },
+      { "from": "purpleUMe", "to": "Strapi", "label": "room.finishedのWebhook" }
+    ],
+    "apis": [
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "最初の人がルームに入ったら、セッションのエントリーを進行中にします。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "セッションが非公開や削除になったとき、または終了時刻を過ぎたときにルームを閉じます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "プラグインのコントローラーで、セッションの登壇者のリレーションをもとに登壇者用か聞く人用のトークンを作ります。" },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "管理画面に、各セッションのルームが進行中かを出します。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "実際の長さと出席の人数をセッションのエントリーに保存します。" }
+    ],
+    "steps": [
+      "Content-Type BuilderでLive Sessionのコンテンツタイプを作り、ルーム名は管理画面で編集できないようにします。",
+      "Strapi CLIでローカルのプラグインを作って@purpleume/serverを入れ、APIキーのシークレットは環境変数から読むプラグインの設定に置きます。",
+      "プラグインにルームの一覧とクローズをまとめたサービスを書き、Live Sessionのモデルにライフサイクルのサブスクライバーを登録します。公開でルーム名を埋め、非公開か削除でクローズを呼びます。",
+      "トークンのコントローラーとルートを足します。セッションを読み、時間と公開範囲を確かめ、Strapiの利用者IDをidentityにしてトークンを作ります。",
+      "生の本文を残す専用のミドルウェアでWebhookのルートを足し、署名を確かめ、イベントIDごとに1回だけセッションのエントリーを更新します。",
+      "Next.jsやNuxt、普通のページでフロントエンドを作り、StrapiのRESTかGraphQLのAPIでセッションを一覧し、@purpleume/rtcで入ります。",
+      "Strapiのcronのタスクで、終了時刻を過ぎたセッションのルームを閉じます。"
+    ],
+    "notes": [
+      "Strapiは既定でリクエストの本文をパースするので、そのままでは署名の確認が通りません。Webhookのルートには生の本文を読む専用のミドルウェアを付けるか、本文のパーサーより前に置きます。トークンのプラグインのルートはStrapiの認証の後ろに置き、Publicのロールから登壇者のトークンが作れないようにします。",
+      "設定によっては下書きでもライフサイクルのフックが動くので、ルーム名を埋める前に公開状態を確かめます。ルーム名はセッションIDから決まる形にし、フックが2回動いても同じ値になるようにします。"
+    ]
+  }
+}

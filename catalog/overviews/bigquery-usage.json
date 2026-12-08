@@ -1,0 +1,79 @@
+{
+  "name": "bigquery-usage",
+  "en": {
+    "title": "How to export purpleUMe usage to BigQuery with Node.js",
+    "description": "A scheduled Node.js job pulls usage and room events from the purpleUMe REST API and loads them into BigQuery tables for cost and product reporting.",
+    "keywords": ["purpleume usage bigquery", "export video usage to bigquery", "node.js bigquery load job", "video minutes reporting", "webhooks to bigquery"],
+    "lede": "Finance wants minutes per customer, product wants rooms per day, and both already live in BigQuery. A Node.js job reads usage from the purpleUMe REST API on a schedule and loads it into a partitioned table, while a webhook receiver streams room and participant events into a second table you can join with your own customer data.",
+    "build": [
+      "A daily usage table partitioned by date, with one row per day and usage type as the API reports it.",
+      "An events table filled from room.started, room.finished, participant.joined and participant.left webhooks, keyed by event id.",
+      "A catch-up step that calls GET /v1/events for any period the webhook receiver missed, such as during a deploy.",
+      "A mapping from room names and identities to your customer ids, so queries can group usage by customer.",
+      "Views for minutes per customer per month and rooms per day, ready for Looker Studio."
+    ],
+    "flow": [
+      { "from": "Node.js job", "to": "purpleUMe", "label": "GET usage for yesterday" },
+      { "from": "purpleUMe", "to": "Node.js job", "label": "webhooks: room and participant events" },
+      { "from": "Node.js job", "to": "BigQuery", "label": "load usage, insert events" },
+      { "from": "Node.js job", "to": "purpleUMe", "label": "GET /v1/events to fill gaps" }
+    ],
+    "apis": [
+      { "name": "usage", "doc": "/docs/api/", "use": "Read the previous day's usage once a day and load it as one partition." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch events from the last stored cursor so the events table has no holes." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Store each leave with its reason and time for session length queries." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close each room's row for rooms-per-day and duration views." },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "Record when the project crosses the free allowance threshold, next to the usage rows." }
+    ],
+    "steps": [
+      "Create a BigQuery dataset with a usage table partitioned by day and an events table clustered by room, and a service account with data editor rights on the dataset.",
+      "Write the daily job in Node.js with @google-cloud/bigquery: call the usage endpoint with the API key, shape the rows, and load them with a write disposition that replaces that day's partition.",
+      "Write the webhook receiver: verify the signature on the raw body, insert the event with its event id as insertId, and store the latest event cursor.",
+      "Add the catch-up step to the daily job: call GET /v1/events from the stored cursor and insert anything not already present.",
+      "Load your customer mapping (room prefix or identity to customer id) as a small table and write the reporting views.",
+      "Schedule the job with Cloud Scheduler and Cloud Run jobs, or cron on any server, and alert when it fails."
+    ],
+    "notes": [
+      "Replacing the day's partition makes the daily job safe to run twice; the events side relies on the event id for de-duplication instead. Store the cursor only after rows are committed so a crash means a re-read, not a gap.",
+      "Name rooms so they carry your customer key, for example a prefix per customer, and use your own user ids as identities. That makes the join to customers a plain table lookup instead of a guess."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでpurpleUMeの利用量をBigQueryに書き出す方法",
+    "description": "決まった時刻に動くNode.jsのジョブが、REST APIから利用量とルームのイベントを取り、費用と製品の集計のためにBigQueryの表へ読み込みます。",
+    "keywords": ["purpleUMe 利用量 BigQuery", "ビデオ通話 利用時間 集計", "Node.js BigQuery 読み込み", "Webhook BigQuery"],
+    "lede": "経理は顧客ごとの分数を、製品の担当は1日のルーム数を知りたく、どちらもBigQueryで集計しています。Node.jsのジョブが決まった時刻にpurpleUMeのREST APIから利用量を読んでパーティション分けした表に入れ、Webhookの受け口がルームと参加者のイベントを別の表へ流し込みます。自社の顧客のデータとつなげて見られます。",
+    "build": [
+      "日付でパーティション分けした日ごとの利用量の表。APIが返す日と利用の種類ごとに1行です。",
+      "room.started・room.finished・participant.joined・participant.leftのWebhookで埋める、イベントIDをキーにしたイベントの表。",
+      "デプロイ中など、Webhookの受け口が受け損ねた期間をGET /v1/eventsで取り戻す手順。",
+      "ルーム名とidentityを自社の顧客IDに対応させる表。顧客ごとに利用量をまとめられます。",
+      "顧客ごと月ごとの分数と、1日のルーム数のビュー。Looker Studioからそのまま使えます。"
+    ],
+    "flow": [
+      { "from": "Node.jsのジョブ", "to": "purpleUMe", "label": "前日の利用量をGET" },
+      { "from": "purpleUMe", "to": "Node.jsのジョブ", "label": "Webhook：ルームと参加者のイベント" },
+      { "from": "Node.jsのジョブ", "to": "BigQuery", "label": "利用量を読み込み、イベントを挿入" },
+      { "from": "Node.jsのジョブ", "to": "purpleUMe", "label": "GET /v1/eventsで欠けを埋める" }
+    ],
+    "apis": [
+      { "name": "usage", "doc": "/docs/api/", "use": "1日1回、前日の利用量を読み、1つのパーティションとして読み込みます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "最後に保存したカーソルからイベントを取り、イベントの表に穴が開かないようにします。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "退出を理由と時刻付きで保存し、セッションの長さの集計に使います。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームごとの行を締め、1日のルーム数と長さのビューに使います。" },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "プロジェクトが無料枠のしきい値を超えた時点を、利用量の行の横に記録します。" }
+    ],
+    "steps": [
+      "BigQueryにデータセットを作り、日ごとにパーティション分けした利用量の表と、ルームでクラスタ化したイベントの表を置きます。データセットに書き込めるサービスアカウントも作ります。",
+      "@google-cloud/bigqueryでNode.jsの日次のジョブを書きます。APIキーで利用量のエンドポイントを呼び、行の形に整え、その日のパーティションを置き換える書き込みの設定で読み込みます。",
+      "Webhookの受け口を書きます。生の本文で署名を確かめ、イベントIDをinsertIdにして挿入し、最新のイベントのカーソルを保存します。",
+      "日次のジョブに取り戻しの手順を足します。保存したカーソルからGET /v1/eventsを呼び、まだ無いものを挿入します。",
+      "顧客の対応表（ルームの接頭辞かidentityから顧客ID）を小さな表として読み込み、集計のビューを書きます。",
+      "Cloud SchedulerとCloud Runのジョブ、またはどこかのサーバーのcronでジョブを動かし、失敗したら知らせが来るようにします。"
+    ],
+    "notes": [
+      "その日のパーティションを置き換えるので、日次のジョブは2回動いても問題ありません。イベントの側はイベントIDで重複を除きます。カーソルは行の書き込みが確定してから保存し、途中で落ちても読み直しになるだけで、欠けが出ないようにします。",
+      "ルーム名に顧客を表すキー（顧客ごとの接頭辞など）を入れ、identityには自社の利用者IDを使います。顧客とのつなぎ合わせが推測ではなく、表を引くだけになります。"
+    ]
+  }
+}

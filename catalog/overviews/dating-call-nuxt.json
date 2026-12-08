@@ -1,0 +1,85 @@
+{
+  "name": "dating-call-nuxt",
+  "en": {
+    "title": "How to add video calls to a Nuxt dating app",
+    "description": "Video calls between matches in a Nuxt app with purpleUMe: Nitro server routes and a Nitro WebSocket for ringing, a call page, report with ban and moderation.",
+    "keywords": ["nuxt video call", "nuxt dating app video chat", "vue video call between matches", "nitro websocket incoming call", "nuxt webrtc"],
+    "lede": "Two matched users can call each other from their chat and meet on video in the browser. Nuxt keeps it in one project: Nitro server routes check the match and mint tokens with the purpleUMe Node SDK, a Nitro WebSocket handler rings the other user, and a Vue page joins the room with the Web SDK.",
+    "build": [
+      "A Call button in the chat page for mutual matches only.",
+      "An incoming call toast that appears on whatever page the other user has open, from a WebSocket the layout keeps open.",
+      "A /call/[id] page with the remote video, self view, controls and a call timer.",
+      "Room messages for in-call signals such as the hang-up reason, once both are connected.",
+      "Report, which removes the other user with ban, blocks the pair and ends the call.",
+      "Moderation of both cameras, with flagged video blurred for the viewer and flags stored from the webhook."
+    ],
+    "flow": [
+      { "from": "Browser (Nuxt app)", "to": "Nuxt server (Nitro)", "label": "POST /api/calls" },
+      { "from": "Nuxt server (Nitro)", "to": "Browser (Nuxt app)", "label": "WebSocket: incoming call" },
+      { "from": "Browser (Nuxt app)", "to": "Nuxt server (Nitro)", "label": "accept: token" },
+      { "from": "Browser (Nuxt app)", "to": "purpleUMe", "label": "Room.connect on /call/[id]" },
+      { "from": "purpleUMe", "to": "Nuxt server (Nitro)", "label": "moderation.flagged webhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in server/api/calls/[id]/accept.post.ts for the call's room and one user." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a useCall composable on the call page and leave when the route changes." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send in-call signals between the two users on a call topic." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported user and keep them out of the room." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Read the raw body with readRawBody, verify it, and store the flag once per event id." }
+    ],
+    "steps": [
+      "Add @purpleume/rtc and @purpleume/server to the Nuxt app and set the API key secret and webhook secret in private runtimeConfig.",
+      "Turn on Nitro's experimental WebSocket support and write server/routes/_ws.ts: on open, link the peer to the signed-in user; keep a map of user id to peers.",
+      "Write server/api/calls/index.post.ts to check the match and blocks, store the call, and send an incoming call event to the callee's peers.",
+      "Write accept and decline routes; accept mints a token with the Node server SDK, decline sends the outcome to the caller's peers.",
+      "In app.vue or the default layout, open the WebSocket on the client, show the incoming call toast, and navigateTo the call page on Accept.",
+      "Build pages/call/[id].vue with a useCall composable that connects, attaches the remote video and disconnects in onBeforeUnmount.",
+      "Add server/api/webhooks.post.ts for moderation.flagged and server/api/calls/[id]/report.post.ts that removes the other user with ban."
+    ],
+    "notes": [
+      "The WebSocket peer map lives in the Nitro process, so it only works on a long-running Node server; on serverless presets, move ringing to a hosted pub/sub or push service and keep the server routes for tokens and webhooks. Pick the deployment before writing the ringing code.",
+      "Keep the incoming call listener in the layout so it survives page navigation, and the room connection in the call page so leaving the page ends the call. Moderation checks video only and does not estimate age."
+    ]
+  },
+  "ja": {
+    "title": "Nuxtのマッチングアプリにビデオ通話を付ける方法",
+    "description": "NuxtのアプリにpurpleUMeでマッチ相手とのビデオ通話を付けます。NitroのサーバーのルートとWebSocketで呼び出し、通話のページ、ban付きの通報、モデレーションまで。",
+    "keywords": ["Nuxt ビデオ通話", "マッチングアプリ ビデオ通話 Vue", "Nitro WebSocket 着信", "Nuxt WebRTC"],
+    "lede": "マッチした2人がチャットから発信し、ブラウザーのビデオ通話で会えます。Nuxtなら1つのプロジェクトにまとまります。Nitroのサーバーのルートがマッチを確かめてpurpleUMeのNodeのSDKで接続トークンを作り、NitroのWebSocketのハンドラーが相手を呼び出し、VueのページがWeb SDKでルームに入ります。",
+    "build": [
+      "チャットのページの通話ボタン。お互いにマッチした相手だけに出します。",
+      "相手がどのページを開いていても出る着信のトースト。レイアウトが開いておくWebSocketから届きます。",
+      "/call/[id]のページ。相手の映像、自分の映像、操作ボタン、通話時間。",
+      "2人がつながった後の通話中の合図（終了の理由など）はルームのメッセージで送ります。",
+      "通報。相手をban付きで外し、2人の間をブロックし、通話を終えます。",
+      "両方のカメラにモデレーションをかけ、引っかかった映像は見る側でぼかし、Webhookから検知を保存します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Nuxtのアプリ）", "to": "Nuxtのサーバー（Nitro）", "label": "POST /api/calls" },
+      { "from": "Nuxtのサーバー（Nitro）", "to": "ブラウザー（Nuxtのアプリ）", "label": "WebSocketで着信" },
+      { "from": "ブラウザー（Nuxtのアプリ）", "to": "Nuxtのサーバー（Nitro）", "label": "応答してトークン" },
+      { "from": "ブラウザー（Nuxtのアプリ）", "to": "purpleUMe", "label": "/call/[id]でRoom.connect" },
+      { "from": "purpleUMe", "to": "Nuxtのサーバー（Nitro）", "label": "moderation.flaggedのWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/calls/[id]/accept.post.tsで、通話のルームと1人分のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話のページのuseCallのコンポーザブルから入り、ルートが変わったら出ます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "callのトピックで、2人の間の通話中の合図を送ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された相手を外し、ルームに戻れないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "readRawBodyで生の本文を読んで確かめ、イベントIDごとに1回だけ検知を保存します。" }
+    ],
+    "steps": [
+      "Nuxtのアプリに@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットとWebhookのシークレットを非公開のruntimeConfigに置きます。",
+      "NitroのWebSocketの機能（experimental）を有効にし、server/routes/_ws.tsを書きます。接続が開いたらログイン中の利用者と結び付け、利用者IDから接続への対応表を持ちます。",
+      "server/api/calls/index.post.tsでマッチとブロックを確かめ、通話を保存し、受ける側の接続に着信のイベントを送ります。",
+      "応答と拒否のルートを書きます。応答ではNodeのサーバーSDKでトークンを作り、拒否では結果をかける側の接続に送ります。",
+      "app.vueかdefaultのレイアウトで、クライアント側でWebSocketを開いて着信のトーストを出し、応答したらnavigateToで通話のページに移ります。",
+      "pages/call/[id].vueにuseCallのコンポーザブルを作ります。接続して相手の映像をつなぎ、onBeforeUnmountで切断します。",
+      "moderation.flagged用のserver/api/webhooks.post.tsと、相手をban付きで外すserver/api/calls/[id]/report.post.tsを足します。"
+    ],
+    "notes": [
+      "WebSocketの接続の対応表はNitroのプロセスの中にあるので、動き続けるNodeのサーバーでしか使えません。サーバーレスのプリセットで出すなら、呼び出しは外部のpub/subかプッシュのサービスに移し、サーバーのルートはトークンとWebhookに使います。呼び出しのコードを書く前に公開先を決めておきます。",
+      "着信を待ち受ける処理はレイアウトに置いて画面の移動でも残し、ルームの接続は通話のページに置いて、ページを離れたら通話が終わるようにします。モデレーションは映像だけを見て、年齢は推定しません。"
+    ]
+  }
+}

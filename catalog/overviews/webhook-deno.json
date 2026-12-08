@@ -1,0 +1,83 @@
+{
+  "name": "webhook-deno",
+  "en": {
+    "title": "How to handle purpleUMe webhooks with Deno",
+    "description": "A Deno.serve receiver for purpleUMe webhooks that verifies the raw body, de-duplicates with an atomic Deno KV check and processes events through kv.enqueue.",
+    "keywords": ["deno webhook receiver", "deno kv webhook idempotency", "purpleume webhooks deno", "deno deploy webhook"],
+    "lede": "Deno KV gives a webhook receiver the two things it needs without another service: an atomic write to record each event id once, and a queue to do the work after replying. This sample uses both to handle purpleUMe webhooks, keeping a live participant count per room and posting a message to your team chat when a room starts.",
+    "build": [
+      "A Deno.serve handler for POST /webhooks/purpleume that reads the body with request.arrayBuffer and verifies the signature with the webhook secret.",
+      "An atomic KV operation that checks the event id key has no versionstamp and sets it in one commit; a failed check means a repeat.",
+      "kv.enqueue in the same atomic operation, so recording the event and queueing its work happen together.",
+      "A kv.listenQueue handler that updates a participant count per room on participant.joined and participant.left.",
+      "room.started posts a short message to your team chat's incoming webhook URL from the queue handler.",
+      "Runs locally with narrow permissions and on Deno Deploy, where KV and queues are available without setup."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Deno handler", "label": "signed POST: room.started" },
+      { "from": "Deno handler", "to": "Deno KV", "label": "atomic: check id, set id, enqueue" },
+      { "from": "Deno handler", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Deno KV", "to": "Deno handler", "label": "listenQueue delivers the event to process" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the exact bytes from request.arrayBuffer with the webhook secret before decoding JSON." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Adjust a per-room count in KV that a status page can read." },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Tell your team a room has opened, for support or sales calls." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch missed events from a Deno.cron job if a delivery window was lost." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Check the deployed URL and the signature code from the dashboard." }
+    ],
+    "steps": [
+      "Write main.ts with Deno.serve, read the webhook secret and API key secret with Deno.env.get, and open KV with Deno.openKv.",
+      "In the handler, accept only POST on the webhook path, read the body as an ArrayBuffer, and verify the signature as the webhooks page describes; return 401 on a mismatch.",
+      "Decode the bytes with TextDecoder and JSON.parse, then run kv.atomic().check on the event id key with a null versionstamp, set the key with an expireIn of a few days, enqueue the event, and commit.",
+      "If the commit reports ok false, the id was seen before; return 200 anyway so purpleUMe stops retrying.",
+      "Register kv.listenQueue with a function that switches on the event type: sum participant counts with KV's atomic sum, and fetch your team chat webhook for room.started.",
+      "Add a Deno.cron job that reads GET /v1/events since the last stored id and runs the same atomic step for each event.",
+      "Run with --allow-net limited to your listen port, the purpleUMe API host and the team chat host, then deploy to Deno Deploy and point the dashboard webhook at it."
+    ],
+    "notes": [
+      "Read the body as bytes, not with request.json, and verify before decoding. request.text also works if you sign over the same UTF-8 string, but bytes remove any doubt about decoding.",
+      "Queue messages can be delivered more than once, just like webhooks. Make the queue handler safe to repeat: the participant count is the one place to be careful, so store the set of identities per room and derive the count from it if exact numbers matter."
+    ]
+  },
+  "ja": {
+    "title": "DenoでpurpleUMeのWebhookを受ける方法",
+    "description": "生の本文で署名を確かめ、Deno KVのアトミックな確認で重複を除き、kv.enqueueでイベントを処理するDeno.serveのWebhookの受け口です。",
+    "keywords": ["Deno Webhook 受信", "Deno KV Webhook 冪等", "purpleUMe Webhook Deno", "Deno Deploy Webhook"],
+    "lede": "Deno KVがあれば、Webhookの受け口に要る2つのものがほかのサービスなしにそろいます。各イベントIDを1回だけ記録するアトミックな書き込みと、返事のあとに処理をするためのキューです。このサンプルは両方を使ってpurpleUMeのWebhookを扱い、ルームごとの参加者の数を保ち、ルームが始まったらチームのチャットに知らせます。",
+    "build": [
+      "POST /webhooks/purpleumeを受けるDeno.serveのハンドラー。request.arrayBufferで本文を読み、Webhookのシークレットで署名を確かめます。",
+      "イベントIDのキーにversionstampがないことを確かめ、同じコミットでセットするKVのアトミックな操作。確認に失敗したら繰り返しです。",
+      "同じアトミックな操作の中でkv.enqueueします。イベントの記録と処理の登録が一緒に起きます。",
+      "participant.joinedとparticipant.leftで、ルームごとの参加者の数を更新するkv.listenQueueのハンドラー。",
+      "room.startedでは、キューのハンドラーからチームのチャットの受信用WebhookのURLへ短いメッセージを送ります。",
+      "手元では狭い権限で、Deno DeployではKVとキューを準備なしに使って動かします。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Denoのハンドラー", "label": "署名付きPOST: room.started" },
+      { "from": "Denoのハンドラー", "to": "Deno KV", "label": "アトミックにID確認・ID保存・enqueue" },
+      { "from": "Denoのハンドラー", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Deno KV", "to": "Denoのハンドラー", "label": "listenQueueが処理するイベントを渡す" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "JSONに直す前に、request.arrayBufferで得たバイト列とWebhookのシークレットで署名を確かめます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "状態のページが読める、ルームごとの数をKVで増減させます。" },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "サポートや商談の通話のために、ルームが開いたことをチームに伝えます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "配信を取りこぼした時間があれば、Deno.cronのジョブから取り直します。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "公開したURLと署名の処理を、ダッシュボードから確かめます。" }
+    ],
+    "steps": [
+      "Deno.serveでmain.tsを書き、WebhookのシークレットとAPIキーのシークレットをDeno.env.getで読み、Deno.openKvでKVを開きます。",
+      "ハンドラーでは、WebhookのパスへのPOSTだけを受け、本文をArrayBufferで読み、Webhookのページのとおりに署名を確かめます。合わなければ401を返します。",
+      "TextDecoderとJSON.parseでバイト列を読み、kv.atomic()でイベントIDのキーをversionstampがnullであることでcheckし、数日のexpireIn付きでキーをsetし、イベントをenqueueしてcommitします。",
+      "commitの結果がok falseなら、そのIDはすでに見たものです。purpleUMeが再送をやめるように、それでも200を返します。",
+      "イベントの種類で振り分ける関数をkv.listenQueueに登録します。参加者の数はKVのアトミックなsumで足し引きし、room.startedではチームのチャットのWebhookをfetchします。",
+      "保存した最後のIDからGET /v1/eventsを読み、イベントごとに同じアトミックな手順を流すDeno.cronのジョブを足します。",
+      "--allow-netを待ち受けのポート、purpleUMeのAPIのホスト、チームのチャットのホストに絞って動かし、Deno Deployに公開して、ダッシュボードのWebhookの宛先をそこにします。"
+    ],
+    "notes": [
+      "本文はrequest.jsonではなくバイト列で読み、デコードする前に確かめます。同じUTF-8の文字列に対して署名を確かめるならrequest.textでも動きますが、バイト列ならデコードの疑いが残りません。",
+      "キューのメッセージも、Webhookと同じく2回以上届くことがあります。キューのハンドラーは繰り返しても安全に書きます。気を付けるのは参加者の数で、正確な数が要るなら、ルームごとにidentityの集合を保存し、数はそこから出します。"
+    ]
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "moderation-alerts",
+  "en": {
+    "title": "How to send video moderation alerts to Slack or Discord with Node.js",
+    "description": "A small Node.js service that turns purpleUMe moderation.flagged webhooks into Slack or Discord messages your on-call staff can act on.",
+    "keywords": ["moderation webhook slack", "discord moderation alerts", "node webhook video moderation", "moderation.flagged webhook"],
+    "lede": "Your moderators already live in Slack or Discord, so that is where flagged video should show up. This Node.js service receives purpleUMe moderation webhooks, checks them, and posts a short message to a channel with the room, the identity, the category and the action that was taken, plus a link into your own admin page.",
+    "build": [
+      "One HTTP endpoint that accepts moderation.flagged, moderation.unavailable and moderation.recovered webhooks.",
+      "Signature checking on the raw request body and de-duplication on the event id, so retries never post twice.",
+      "A Slack incoming-webhook message or a Discord webhook message per flag, formatted for each tool.",
+      "Routing rules: violence and dangerous to one channel, sexual to a restricted channel, and a quiet summary for the notify action.",
+      "A separate alert when moderation becomes unavailable and when it recovers, so staff know when video was not being checked.",
+      "Rate limiting per room, so a single noisy room becomes one message with a count instead of a flood."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.js alert service", "label": "moderation.flagged webhook" },
+      { "from": "Node.js alert service", "to": "purpleUMe", "label": "GET /v1/events after a restart" },
+      { "from": "Node.js alert service", "to": "Slack or Discord", "label": "post to the channel" },
+      { "from": "Slack or Discord", "to": "Node.js alert service", "label": "rate-limit reply (429)" }
+    ],
+    "apis": [
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "The event this service exists for: one per flagged video track, carrying the room, identity, category and action." },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Post a warning when video is not being checked and a follow-up when checking resumes." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send a test from the dashboard to confirm the endpoint, the secret and the channel before a real flag arrives." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch the events delivered while the service was restarting and post the ones not yet seen." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Explains the categories and actions the message text reports." }
+    ],
+    "steps": [
+      "Start a Node.js project with a plain HTTP server or Express; register the route with a raw body parser so the signature can be checked on the exact bytes received.",
+      "Verify the webhook signature with the webhook secret, return 401 on failure, and return 200 quickly before posting so purpleUMe does not retry a slow request.",
+      "Store seen event ids in Redis or a small database table with an expiry, and drop any id already present.",
+      "Write two formatters: Slack Block Kit for Slack, an embed for Discord. Include room, identity, category, action, time and a link to your admin page, and leave out anything you would not want copied into chat history.",
+      "Add the routing table by category and the per-room rate limit, and handle 429 from Slack or Discord by waiting and retrying.",
+      "On startup, call GET /v1/events for the period since the last stored event and process anything missing.",
+      "Deploy behind HTTPS, add the URL in the dashboard's webhook settings, and press the test button to see a webhook.test message arrive."
+    ],
+    "notes": [
+      "Node.js is a good fit here because the service never touches media: it only receives HTTP and sends HTTP. It can run as one small process, a container, or a serverless function, as long as the seen-id store is shared between instances.",
+      "The message is a pointer, not the place to decide. Keep the decision (remove, ban, ignore) in your admin page, where it is logged, and keep channel membership small: the sexual channel in particular should be visible only to the people who review it. Moderation flags video only; reports about chat or audio have to come from your users."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsで映像モデレーションの通知をSlackやDiscordに送る方法",
+    "description": "purpleUMeのmoderation.flaggedのWebhookを受けて、当番のスタッフが動けるメッセージにしてSlackやDiscordに送る、小さなNode.jsのサービスです。",
+    "keywords": ["モデレーション Slack 通知", "Discord 通知 Webhook", "Node.js Webhook 受信", "moderation.flagged"],
+    "lede": "モデレーションの担当者が普段いるのがSlackやDiscordなら、引っかかった映像の知らせもそこに出すのが早道です。このNode.jsのサービスはpurpleUMeのモデレーションのWebhookを受けて確かめ、ルーム・identity・カテゴリー・とられた動作と、自分の管理画面へのリンクを短くまとめてチャンネルに投稿します。",
+    "build": [
+      "moderation.flagged・moderation.unavailable・moderation.recoveredのWebhookを受けるHTTPの受け口1つ。",
+      "生の本文での署名の確認と、イベントIDでの重複の除去。再送されても二重に投稿しません。",
+      "判定1件ごとのSlackのIncoming WebhookまたはDiscordのWebhookへの投稿。書式はそれぞれに合わせます。",
+      "振り分けのルール。violenceとdangerousはあるチャンネルへ、sexualは見られる人を絞ったチャンネルへ、notifyの動作は控えめなまとめにします。",
+      "モデレーションが使えなくなったときと戻ったときの別の知らせ。映像が見られていなかった時間がスタッフに分かります。",
+      "ルームごとの送信の間引き。騒がしいルームが1つあっても、件数付きの1通にまとめます。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.jsの通知サービス", "label": "moderation.flagged のWebhook" },
+      { "from": "Node.jsの通知サービス", "to": "purpleUMe", "label": "再起動後に GET /v1/events" },
+      { "from": "Node.jsの通知サービス", "to": "SlackまたはDiscord", "label": "チャンネルに投稿" },
+      { "from": "SlackまたはDiscord", "to": "Node.jsの通知サービス", "label": "送りすぎの応答（429）" }
+    ],
+    "apis": [
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "このサービスの主役のイベントです。引っかかった映像のトラックごとに、ルーム・identity・カテゴリー・動作が届きます。" },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "映像が確かめられていない間は注意を、再開したらその知らせを投稿します。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "本物の判定が来る前に、ダッシュボードからテストを送って受け口・シークレット・チャンネルを確かめます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サービスの再起動中に届いたイベントを取り、まだ見ていないものを投稿します。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "メッセージに書くカテゴリーと動作の意味はここで確かめます。" }
+    ],
+    "steps": [
+      "Node.jsのプロジェクトを作り、素のHTTPサーバーかExpressで受け口を用意します。署名を受け取ったバイト列のまま確かめられるよう、このルートは生の本文で受けます。",
+      "WebhookのシークレットでWebhookの署名を確かめ、合わなければ401を返します。投稿の前に200を早めに返し、遅い応答で再送されないようにします。",
+      "見たイベントIDをRedisか小さな表に期限付きで記録し、すでにあるIDは捨てます。",
+      "書式を2つ書きます。SlackはBlock Kit、Discordはembedです。ルーム・identity・カテゴリー・動作・時刻と管理画面へのリンクを入れ、チャットの履歴に残したくない情報は入れません。",
+      "カテゴリーごとの振り分けとルームごとの間引きを足し、SlackやDiscordから429が返ったら待ってから送り直します。",
+      "起動時に、最後に記録したイベント以降の分をGET /v1/eventsで取り、抜けているものを処理します。",
+      "HTTPSの後ろに配備し、ダッシュボードのWebhookの設定にURLを入れ、テストのボタンでwebhook.testのメッセージが届くのを確かめます。"
+    ],
+    "notes": [
+      "このサービスはメディアに一切触れず、HTTPを受けてHTTPを送るだけなので、Node.jsで十分です。小さなプロセス1つでも、コンテナでも、サーバーレスの関数でも動きます。ただし複数のインスタンスで動かすなら、見たIDの記録は共有の保存先に置きます。",
+      "メッセージは知らせであって、判断する場所ではありません。外す・ban・見送りの判断は記録の残る管理画面で行い、チャンネルの参加者は少人数にします。特にsexualのチャンネルは確認する担当者だけが見られるようにします。モデレーションが見るのは映像だけで、チャットや音声についての通報は利用者から集めます。"
+    ]
+  }
+}

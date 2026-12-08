@@ -1,0 +1,81 @@
+{
+  "name": "recipe-call-stats-python-rtc",
+  "en": {
+    "title": "How to read call stats from a Python participant",
+    "description": "A Python program joins a purpleUMe room with purpleume[rtc], reads round-trip time and byte counters from room.stats(), and logs bitrates per interval.",
+    "keywords": ["python webrtc stats", "python call quality rtt", "asyncio webrtc bitrate", "purpleume python rtc"],
+    "lede": "A Python participant, such as a voice agent or a transcriber, that keeps an eye on its own connection. It asks the purpleUMe Python SDK for a connection summary on an asyncio loop, turns the byte counters into bitrates, and logs round-trip time so you can tell a slow model from a slow network.",
+    "build": [
+      "An asyncio program that joins a room with purpleume[rtc] and does its main work, for example listening to audio for an agent.",
+      "A background task that calls room.stats() every five seconds and logs round-trip time in milliseconds, send and receive bitrates and whether the connection is relayed.",
+      "Bitrates computed from bytes_sent and bytes_received between two samples, divided by the elapsed time.",
+      "A warning when round-trip time passes a threshold, so agent response delays can be matched against network delays in the logs.",
+      "A JSON log format that your log pipeline can graph by room."
+    ],
+    "flow": [
+      { "from": "Python program", "to": "Your token code", "label": "mint a token with the Python server SDK" },
+      { "from": "Python program", "to": "purpleUMe", "label": "await connect(token)" },
+      { "from": "purpleUMe", "to": "Python program", "label": "tracks and events" },
+      { "from": "Python program", "to": "Python program", "label": "asyncio task: await room.stats()" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the program's own token with the Python server SDK." },
+      { "name": "connect", "doc": "/docs/join-from-server/", "use": "Join the room as a participant from asyncio and get the Room object." },
+      { "name": "room.stats()", "doc": "/docs/join-from-server/", "use": "Return ConnectionStats with relayed, round_trip_time in seconds, bytes_sent and bytes_received, or None without a connection." },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "Mark the gap in the log and reset the byte counters after a reconnect." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "If the program also writes captions, log stats next to the transcript timing to compare delays." }
+    ],
+    "steps": [
+      "Install purpleume[rtc] in a virtual environment and keep the API key secret in an environment variable.",
+      "Mint a token for the room and identity with the server SDK, then await connect(token, on_event=...) inside asyncio.run.",
+      "Create a task with asyncio.create_task that loops: await room.stats(), skip if it is None, and await asyncio.sleep(5).",
+      "Store the previous ConnectionStats and the monotonic time; compute bits per second as eight times the byte difference divided by the elapsed seconds.",
+      "Multiply round_trip_time by 1000 for milliseconds and log it with relayed, the bitrates and the room name as one JSON line.",
+      "In the on_event handler, reset the stored sample on Reconnected and log the reconnect attempt on Reconnecting.",
+      "Cancel the stats task before leaving the room on shutdown."
+    ],
+    "notes": [
+      "The Python summary carries round-trip time and byte counters but no packet loss figure; derive bitrates yourself and use round-trip time and relayed as the network signal. Run the sampling as its own task so a long model call in your agent does not delay it, and keep the interval at a few seconds.",
+      "relayed true means media flows through a TURN server, which you will often see when the program runs behind a strict corporate firewall. A program that only watches stats still counts toward the room's participant limit, so fold this task into the agent or transcriber you already run."
+    ]
+  },
+  "ja": {
+    "title": "Pythonの参加者から通話の統計を読む方法",
+    "description": "Pythonのプログラムがpurpleume[rtc]でルームに入り、room.stats()の往復時間とバイト数から区間ごとのビットレートを求めてログに書きます。",
+    "keywords": ["Python WebRTC 統計", "Python 通話品質", "asyncio ビットレート", "purpleUMe Python rtc"],
+    "lede": "音声エージェントや文字起こしのように、ルームに入るPythonの参加者が自分の接続を見張るレシピです。asyncioのループでpurpleUMeのPython SDKに接続の要約を問い合わせ、バイト数のカウンターからビットレートを出し、往復時間をログに残します。応答が遅いときに、モデルが遅いのかネットワークが遅いのかを見分けられます。",
+    "build": [
+      "purpleume[rtc]でルームに入り、本来の仕事（たとえばエージェントとして音声を聞く）をするasyncioのプログラム。",
+      "5秒ごとにroom.stats()を呼ぶ裏のタスク。往復時間（ミリ秒）、送受信のビットレート、TURN経由かどうかをログに書きます。",
+      "2回の取得のあいだのbytes_sentとbytes_receivedの差を経過時間で割って出すビットレート。",
+      "往復時間がしきい値を超えたときの警告。エージェントの応答の遅れとネットワークの遅れをログで突き合わせられます。",
+      "ログの集計基盤がルームごとにグラフにできるJSON形式のログ。"
+    ],
+    "flow": [
+      { "from": "Pythonのプログラム", "to": "トークン作成のコード", "label": "PythonのサーバーSDKでトークンを作る" },
+      { "from": "Pythonのプログラム", "to": "purpleUMe", "label": "await connect(token)" },
+      { "from": "purpleUMe", "to": "Pythonのプログラム", "label": "トラックとイベント" },
+      { "from": "Pythonのプログラム", "to": "Pythonのプログラム", "label": "asyncioのタスクでawait room.stats()" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PythonのサーバーSDKでプログラム自身の接続トークンを作ります。" },
+      { "name": "connect", "doc": "/docs/join-from-server/", "use": "asyncioから参加者としてルームに入り、Roomのオブジェクトを受け取ります。" },
+      { "name": "room.stats()", "doc": "/docs/join-from-server/", "use": "relayed、round_trip_time（秒）、bytes_sent、bytes_receivedを持つConnectionStatsを返します。接続がなければNoneです。" },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "ログに空白の印を付け、再接続の後はバイト数のカウンターを数え直します。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "字幕も書くプログラムなら、文字起こしのタイミングと統計を並べて遅れを比べます。" }
+    ],
+    "steps": [
+      "仮想環境にpurpleume[rtc]を入れ、APIキーのシークレットは環境変数に置きます。",
+      "サーバーSDKでルームとidentityのトークンを作り、asyncio.runの中でawait connect(token, on_event=...)を呼びます。",
+      "asyncio.create_taskでループのタスクを作ります。await room.stats()を呼び、Noneなら飛ばし、await asyncio.sleep(5)で待ちます。",
+      "前回のConnectionStatsと単調増加の時刻を持っておき、バイト数の差の8倍を経過秒数で割ってbit/sにします。",
+      "round_trip_timeを1000倍してミリ秒にし、relayed、ビットレート、ルーム名と一緒に1行のJSONとしてログに書きます。",
+      "on_eventのハンドラーで、Reconnectedなら保存した値を消し、Reconnectingなら再接続の試行をログに残します。",
+      "終了するときは、ルームを出る前に統計のタスクをキャンセルします。"
+    ],
+    "notes": [
+      "Pythonの要約には往復時間とバイト数のカウンターがありますが、パケットロスの値はありません。ビットレートは自分で求め、ネットワークの目安には往復時間とrelayedを使います。取得は独立したタスクで回し、エージェントの長いモデル呼び出しに引きずられないようにします。間隔は数秒で十分です。",
+      "relayedがtrueならTURNサーバーを通っており、厳しい社内ファイアウォールの内側で動かすとよく見かけます。統計を見るだけのプログラムでもルームの参加者の上限に数えられるので、すでに動かしているエージェントや文字起こしのプログラムにこのタスクを組み込みます。"
+    ]
+  }
+}

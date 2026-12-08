@@ -1,0 +1,83 @@
+{
+  "name": "deno-fresh",
+  "en": {
+    "title": "How to build a video call app with Deno Fresh",
+    "description": "A Deno Fresh video call: routes render on the server, one island joins the purpleUMe room, and a route handler gets tokens from the REST API.",
+    "keywords": ["deno fresh video call", "deno webrtc", "fresh islands video chat", "deno deploy video call"],
+    "lede": "Fresh renders every page on the server and sends JavaScript only for islands, so the call is the one interactive part of the app. The island joins the room with the Web SDK, and a Fresh route handler asks the purpleUMe REST API for a token, since Deno has no server SDK of its own.",
+    "build": [
+      "Server-rendered routes for the home page and routes/room/[name].tsx, with no client JavaScript except the call.",
+      "A CallRoom island (Preact) that connects, publishes the camera and microphone, and shows participant tiles.",
+      "A handler in routes/api/token.ts that calls POST /v1/tokens with the API key and returns the token.",
+      "Middleware in routes/_middleware.ts that reads a session cookie and puts the user on the request context.",
+      "A webhook handler that verifies signatures and records participant.joined and participant.left for an attendance list.",
+      "Deployment to Deno Deploy with the API key and webhook secret as environment variables."
+    ],
+    "flow": [
+      { "from": "Browser (Fresh island)", "to": "Fresh route handler", "label": "POST /api/token" },
+      { "from": "Fresh route handler", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
+      { "from": "Fresh route handler", "to": "Browser (Fresh island)", "label": "connection token" },
+      { "from": "Browser (Fresh island)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Fresh route handler", "label": "participant.joined and participant.left webhooks" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request a token from the Fresh handler with fetch; Deno is not one of the server SDK runtimes." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the island after hydration, with getToken posting to the token handler." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep an attendance list per room in Deno KV." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events missed while a deployment was rolling out." }
+    ],
+    "steps": [
+      "Create a Fresh project with the init command from the Fresh docs, and add @purpleume/rtc through an npm: specifier in deno.json.",
+      "Write routes/_middleware.ts to read the session cookie and attach the user to ctx.state, and redirect signed-out visitors away from /room routes.",
+      "Write routes/api/token.ts with a POST handler: read ctx.state.user, call POST /v1/tokens with Deno.env.get for the API key, and return the token as JSON.",
+      "Write routes/room/[name].tsx to render the page shell on the server and include the CallRoom island with the room name as a prop.",
+      "Write islands/CallRoom.tsx: in useEffect fetch the token, Room.connect, publish, attach tracks to video elements, and disconnect in the cleanup.",
+      "Add routes/api/webhooks.ts: read await req.text(), verify the signature with Web Crypto, skip event ids already stored in Deno KV, and record attendance.",
+      "Deploy to Deno Deploy, set the secrets in the project settings, and point the webhook at the deployed URL."
+    ],
+    "notes": [
+      "Only islands ship to the browser, and their props must be serialisable, so pass the room name to CallRoom and let the island fetch its own token. A token rendered into the HTML would be cached by any CDN in front of the page; asking from the island keeps every token per request.",
+      "Deno Deploy runs many isolates, so in-memory state does not survive between requests. Deno KV is the natural store for webhook de-duplication and attendance here, and GET /v1/events fills gaps if a webhook delivery failed during a deploy."
+    ]
+  },
+  "ja": {
+    "title": "Deno Freshでビデオ通話アプリを作る方法",
+    "description": "Deno Freshでビデオ通話を作ります。ルートはサーバーで描画し、1つのアイランドがルームに入り、トークンはルートのハンドラーがREST APIから受け取ります。",
+    "keywords": ["Deno Fresh ビデオ通話", "Deno WebRTC", "Fresh アイランド 通話", "Deno Deploy ビデオチャット"],
+    "lede": "Freshはすべてのページをサーバーで描画し、JavaScriptを送るのはアイランドだけなので、通話がアプリで唯一の動く部分になります。アイランドはWeb SDKでルームに入り、Deno向けのサーバーSDKは無いので、FreshのルートのハンドラーがpurpleUMeのREST APIにトークンを頼みます。",
+    "build": [
+      "トップページとroutes/room/[name].tsxをサーバーで描画するルート。通話以外にクライアントのJavaScriptはありません。",
+      "接続し、カメラとマイクを送信して参加者のタイルを出すCallRoomのアイランド（Preact）。",
+      "APIキーでPOST /v1/tokensを呼び、トークンを返すroutes/api/token.tsのハンドラー。",
+      "セッションのクッキーを読み、リクエストのコンテキストにユーザーを載せるroutes/_middleware.tsのミドルウェア。",
+      "署名を確かめ、participant.joinedとparticipant.leftを出席の一覧に記録するWebhookのハンドラー。",
+      "APIキーとWebhookのシークレットを環境変数にして、Deno Deployに公開します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Freshのアイランド）", "to": "Freshのルートのハンドラー", "label": "POST /api/token" },
+      { "from": "Freshのルートのハンドラー", "to": "purpleUMe", "label": "APIキーで POST /v1/tokens" },
+      { "from": "Freshのルートのハンドラー", "to": "ブラウザー（Freshのアイランド）", "label": "接続トークン" },
+      { "from": "ブラウザー（Freshのアイランド）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Freshのルートのハンドラー", "label": "participant.joined と participant.left のWebhook" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "DenoはサーバーSDKの対象ではないので、Freshのハンドラーからfetchでトークンを求めます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ハイドレーションのあと、アイランドからルームに入ります。getTokenはトークンのハンドラーにPOSTします。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームごとの出席の一覧をDeno KVに持ちます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイの切り替え中に受け損ねたイベントを取り戻します。" }
+    ],
+    "steps": [
+      "Freshのドキュメントにある初期化のコマンドでプロジェクトを作り、deno.jsonのnpm:指定子で@purpleume/rtcを入れます。",
+      "routes/_middleware.tsを書き、セッションのクッキーを読んでctx.stateにユーザーを載せます。ログインしていない人は/roomのルートから外します。",
+      "routes/api/token.tsにPOSTのハンドラーを書きます。ctx.state.userを読み、Deno.env.getで取ったAPIキーでPOST /v1/tokensを呼び、トークンをJSONで返します。",
+      "routes/room/[name].tsxを書き、ページの外枠をサーバーで描画して、ルーム名をpropsにしたCallRoomのアイランドを置きます。",
+      "islands/CallRoom.tsxを書きます。useEffectでトークンを取得してRoom.connectし、送信して、トラックをvideo要素につなぎ、後片付けで切断します。",
+      "routes/api/webhooks.tsを足します。await req.text()で読み、Web Cryptoで署名を確かめ、Deno KVに保存済みのイベントIDは飛ばして、出席を記録します。",
+      "Deno Deployに公開し、プロジェクトの設定にシークレットを入れて、Webhookの宛先を公開先のURLにします。"
+    ],
+    "notes": [
+      "ブラウザーに送られるのはアイランドだけで、そのpropsはシリアライズできる値でなければなりません。CallRoomにはルーム名だけを渡し、トークンはアイランドが自分で取りに行きます。トークンをHTMLに描画すると、ページの前にあるCDNにキャッシュされるおそれがあります。アイランドから求めれば、トークンは毎回リクエストごとになります。",
+      "Deno Deployは多数のisolateで動くので、メモリーの状態はリクエストの間で残りません。Webhookの重複の除去と出席の記録にはDeno KVが向いています。デプロイ中にWebhookの配信が失敗しても、GET /v1/eventsで抜けを埋められます。"
+    ]
+  }
+}

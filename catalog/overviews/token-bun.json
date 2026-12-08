@@ -1,0 +1,79 @@
+{
+  "name": "token-bun",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Bun",
+    "description": "A Bun.serve app that keeps users in bun:sqlite, bundles the join page from an HTML import, and issues purpleUMe tokens via POST /v1/tokens or Ed25519 signing.",
+    "keywords": ["bun webrtc token", "bun.serve video call", "bun sqlite video chat", "bun ed25519 jwt"],
+    "lede": "Bun ships an HTTP server, a SQLite driver, a bundler and a test runner in one binary, so a complete purpleUMe token service fits in a few files. This sample stores users and room memberships in bun:sqlite, bundles the browser page with the Web SDK, and issues connection tokens without a server SDK, through POST /v1/tokens or local Ed25519 signing.",
+    "build": [
+      "Bun.serve with a routes table: GET / serves an HTML import that Bun bundles together with @purpleume/rtc, and POST /api/token issues tokens.",
+      "A bun:sqlite database with users, rooms and memberships, using prepared statements created once at startup.",
+      "Token issuing in one function: fetch to POST /v1/tokens, or crypto.subtle signing with an Ed25519 key imported at startup.",
+      "Tests with bun test that call the route through fetch against a server on a random port and check viewer and host grants.",
+      "A single executable produced with bun build --compile, so the server runs on a host with no runtime installed."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Bun server", "label": "POST /api/token with the session cookie" },
+      { "from": "Bun server", "to": "purpleUMe", "label": "POST /v1/tokens (REST mode)" },
+      { "from": "Bun server", "to": "Browser", "label": "token and room name" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect with the token" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Issue the token with fetch, the Bearer API key and the grants chosen from the SQLite membership row." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT in-process with Web Crypto when you want no outbound call per token." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the bundled page, passing getToken that posts to /api/token." },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Store a role per membership and turn it into publish, subscribe, sources and message." }
+    ],
+    "steps": [
+      "Run bun init, add @purpleume/rtc for the page, and put the API key secret in .env for development; Bun loads it into Bun.env, and production sets it in the real environment.",
+      "Create the schema with bun:sqlite and prepare the queries for session lookup and membership at startup.",
+      "Write index.html that imports a client script; the script calls Room.connect and attaches tracks. Import the HTML in server.ts and use it as the GET / route so Bun bundles it.",
+      "Write the POST /api/token route: read the session cookie, look up the membership, build grants, and call the issuing function; return Response.json or a 403.",
+      "Implement the issuing function with fetch and a timeout for REST mode, or with crypto.subtle and the derived Ed25519 key for local mode, per the concepts page.",
+      "Add bun test cases for host, viewer and non-member, starting the server with port 0 inside the test.",
+      "Compile with bun build --compile for the target platform and run the binary under your process manager with the secret in its environment."
+    ],
+    "notes": [
+      "Bun reads .env files on its own, which is convenient while developing and a risk when deploying: make sure the deployed directory has no .env with a real secret in it, and rely on the platform's environment instead.",
+      "SQLite here suits one server process. If you run several Bun processes behind a load balancer, move sessions and memberships to a shared database; the token function does not change, since it only needs a user, a room and a role."
+    ]
+  },
+  "ja": {
+    "title": "Bunで接続トークンを発行するエンドポイントを作る方法",
+    "description": "ユーザーをbun:sqliteに置き、参加用ページをHTML importで束ね、POST /v1/tokensかEd25519の署名でpurpleUMeのトークンを出すBun.serveのアプリです。",
+    "keywords": ["Bun WebRTC トークン", "Bun.serve ビデオ通話", "Bun SQLite ビデオチャット", "Bun Ed25519 JWT"],
+    "lede": "BunはHTTPサーバー、SQLiteのドライバー、バンドラー、テストランナーを1つのバイナリに持っているので、purpleUMeのトークンのサービス一式が数ファイルに収まります。このサンプルは、ユーザーとルームの所属をbun:sqliteに置き、Web SDK入りのブラウザーのページを束ね、サーバーSDKなしで接続トークンを出します。方法はPOST /v1/tokensか、手元のEd25519の署名です。",
+    "build": [
+      "routesの表を持つBun.serve。GET /はBunが@purpleume/rtcごと束ねるHTML importを配り、POST /api/tokenがトークンを出します。",
+      "ユーザー・ルーム・所属を入れたbun:sqliteのデータベース。プリペアドステートメントは起動時に1回だけ作ります。",
+      "トークンを出す処理は1つの関数にまとめます。fetchでPOST /v1/tokensを呼ぶか、起動時に取り込んだEd25519の鍵でcrypto.subtleの署名をします。",
+      "bun testの試験。ランダムなポートで立てたサーバーにfetchでルートを呼び、視聴者とホストの権限を確かめます。",
+      "bun build --compileで作る単体の実行ファイル。ランタイムを入れていないホストでもサーバーが動きます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Bunのサーバー", "label": "セッションのCookie付きで POST /api/token" },
+      { "from": "Bunのサーバー", "to": "purpleUMe", "label": "POST /v1/tokens（RESTの方法）" },
+      { "from": "Bunのサーバー", "to": "ブラウザー", "label": "トークンとルーム名" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "トークンでRoom.connect" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "fetchとBearerのAPIキーで、SQLiteの所属の行から選んだ権限のトークンを出します。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "トークンごとに外へ呼び出したくないときは、Web CryptoでプロセスのなかでEd25519のJWTに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "束ねたページからルームに入ります。getTokenは /api/token にPOSTする関数です。" },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "所属ごとに役割を保存し、publish・subscribe・sources・messageに置き換えます。" }
+    ],
+    "steps": [
+      "bun initを実行し、ページ用に@purpleume/rtcを入れます。開発中のAPIキーのシークレットは.envに置けばBunがBun.envに読み込みます。本番では実際の環境変数に入れます。",
+      "bun:sqliteでスキーマを作り、セッションの検索と所属の検索のクエリーを起動時に準備します。",
+      "クライアントのスクリプトを読み込むindex.htmlを書きます。スクリプトはRoom.connectを呼んでトラックをつなぎます。server.tsでそのHTMLをimportし、GET /のルートに使えば、Bunが束ねてくれます。",
+      "POST /api/tokenのルートを書きます。セッションのCookieを読み、所属を探し、権限（grant）を組み、トークンを出す関数を呼びます。Response.jsonか403を返します。",
+      "トークンを出す関数は、RESTの方法ならタイムアウト付きのfetch、手元の方法ならコンセプトのページのとおりに導いたEd25519の鍵とcrypto.subtleで書きます。",
+      "ホスト・視聴者・所属していない人のbun testを足します。テストの中でポート0を指定してサーバーを立てます。",
+      "対象のプラットフォーム向けにbun build --compileで作り、プロセス管理の下で、シークレットを環境変数に入れて実行します。"
+    ],
+    "notes": [
+      "Bunは.envのファイルを自分で読みます。開発中は便利ですが、公開のときは危険にもなります。公開したディレクトリに本物のシークレットを書いた.envが残っていないことを確かめ、実行基盤の環境変数を使ってください。",
+      "ここでのSQLiteは、サーバーのプロセスが1つの場合に向いています。ロードバランサーの後ろでBunのプロセスを複数動かすなら、セッションと所属を共有のデータベースに移します。トークンの関数はユーザー・ルーム・役割しか使わないので、変える必要はありません。"
+    ]
+  }
+}

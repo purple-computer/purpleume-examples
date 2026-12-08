@@ -1,0 +1,79 @@
+{
+  "name": "token-elixir-phoenix",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Elixir and Phoenix",
+    "description": "A Phoenix controller that issues purpleUMe connection tokens with Req and POST /v1/tokens or Erlang's :crypto Ed25519, and a LiveView hook that joins the room.",
+    "keywords": ["phoenix webrtc token", "elixir video call", "liveview video call hook", "elixir ed25519 jwt"],
+    "lede": "Phoenix apps often render the whole page with LiveView, but media still has to run in the browser. This sample splits the work: a Phoenix controller decides access and returns a purpleUMe connection token, and a LiveView JavaScript hook joins the room with the Web SDK. With no Elixir server SDK, the token comes from POST /v1/tokens through Req or from Erlang's :crypto signing with Ed25519.",
+    "build": [
+      "A TokenController in the browser pipeline, so it shares the session and CSRF protection of the rest of the app.",
+      "A Purpleume.Tokens context module with issue/3 taking a user, a room and a role, returning {:ok, token} or {:error, reason}.",
+      "REST mode with Req and a receive timeout, or local mode with :crypto.sign(:eddsa, :none, message, [key, :ed25519]).",
+      "A LiveView page with a phx-hook=\"Call\" element; the hook's mounted callback fetches the token and connects, destroyed disconnects.",
+      "The secret read in config/runtime.exs with System.fetch_env!, so a release refuses to boot without it."
+    ],
+    "flow": [
+      { "from": "LiveView hook", "to": "Phoenix app", "label": "POST /rooms/:id/token with session and CSRF token" },
+      { "from": "Phoenix app", "to": "purpleUMe", "label": "Req POST /v1/tokens (REST mode)" },
+      { "from": "Phoenix app", "to": "LiveView hook", "label": "json token" },
+      { "from": "LiveView hook", "to": "purpleUMe", "label": "Room.connect, attach tracks" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Req.post with the Bearer API key and the grants the context module built." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT with Erlang's :crypto after deriving the key from the pum_sk_ secret." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join inside the LiveView hook, with getToken posting to the controller again on reconnect." },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant when your app revokes their membership, from the same context module." }
+    ],
+    "steps": [
+      "Add req to mix.exs, read the secret in config/runtime.exs with System.fetch_env!, and put it in the Purpleume application config.",
+      "Write the Purpleume.Tokens context: build the grants map from the role, and call either the REST function or the local signer depending on config.",
+      "For REST mode, call Req.post with auth set to the bearer secret, json set to the body and a receive_timeout; match on the status and return tagged tuples.",
+      "For local mode, derive the key as the concepts page describes, encode header and claims with Jason and Base.url_encode64 without padding, and sign with :crypto.sign using :eddsa and :ed25519.",
+      "Add the route and TokenController.create: load the membership with your Repo, call the context, and render json; send 403 or 502 with put_status on errors.",
+      "Write the Call hook in assets/js: in mounted, read the CSRF token from the meta tag, post to the route, and call Room.connect with getToken; in destroyed, call room.disconnect. Register it in the LiveSocket hooks.",
+      "Build with mix release and run it with the secret in the environment of the release."
+    ],
+    "notes": [
+      "LiveView re-renders the DOM around the hook, so mark the video container with phx-update=\"ignore\"; otherwise a server render can remove the video elements the SDK attached. Keep call state (muted, connected) in the hook and push only what the server needs with pushEvent.",
+      "If issuing tokens through REST, the call happens in the request process and holds nothing else up; BEAM processes are cheap. Still pass a timeout to Req, so a slow upstream answer surfaces as a clear 502 in the hook rather than a long spinner."
+    ]
+  },
+  "ja": {
+    "title": "ElixirのPhoenixで接続トークンを発行するエンドポイントを作る方法",
+    "description": "ReqでPOST /v1/tokensを呼ぶか、Erlangの:cryptoのEd25519で署名して接続トークンを出すPhoenixのコントローラーと、ルームに入るLiveViewのフックです。",
+    "keywords": ["Phoenix WebRTC トークン", "Elixir ビデオ通話", "LiveView ビデオ通話 フック", "Elixir Ed25519 JWT"],
+    "lede": "PhoenixのアプリはLiveViewで画面全体を描くことが多いのですが、映像と音声はブラウザーで動かすしかありません。このサンプルは仕事を分けます。Phoenixのコントローラーが入室を判断してpurpleUMeの接続トークンを返し、LiveViewのJavaScriptのフックがWeb SDKでルームに入ります。ElixirのサーバーSDKはないので、トークンはReqでPOST /v1/tokensから受け取るか、Erlangの:cryptoでEd25519の署名をして作ります。",
+    "build": [
+      "browserのパイプラインに置くTokenController。アプリのほかの部分とセッションとCSRF対策を共有します。",
+      "Purpleume.Tokensのコンテキストモジュール。issue/3がユーザー・ルーム・役割を受け取り、{:ok, token}か{:error, reason}を返します。",
+      "RESTの方法は受信のタイムアウト付きのReq、手元の方法は:crypto.sign(:eddsa, :none, message, [key, :ed25519])です。",
+      "phx-hook=\"Call\"の要素を持つLiveViewの画面。フックのmountedでトークンを取って接続し、destroyedで切断します。",
+      "シークレットはconfig/runtime.exsでSystem.fetch_env!を使って読みます。シークレットがなければリリースは起動しません。"
+    ],
+    "flow": [
+      { "from": "LiveViewのフック", "to": "Phoenixのアプリ", "label": "セッションとCSRFトークン付きで POST /rooms/:id/token" },
+      { "from": "Phoenixのアプリ", "to": "purpleUMe", "label": "Reqで POST /v1/tokens（RESTの方法）" },
+      { "from": "Phoenixのアプリ", "to": "LiveViewのフック", "label": "トークンのJSON" },
+      { "from": "LiveViewのフック", "to": "purpleUMe", "label": "Room.connect、トラックをつなぐ" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "BearerのAPIキーと、コンテキストモジュールが組んだ権限を付けてReq.postを呼びます。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "pum_sk_のシークレットから鍵を導き、Erlangの:cryptoでEd25519のJWTに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "LiveViewのフックの中でルームに入ります。再接続ではgetTokenがもう一度コントローラーにPOSTします。" },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "アプリが所属を取り消したとき、同じコンテキストモジュールから参加者を外します。" }
+    ],
+    "steps": [
+      "mix.exsにreqを足し、config/runtime.exsでSystem.fetch_env!を使ってシークレットを読み、Purpleumeのアプリケーション設定に入れます。",
+      "Purpleume.Tokensのコンテキストを書きます。役割から権限（grant）のmapを組み、設定に応じてRESTの関数か手元の署名を呼びます。",
+      "RESTの方法では、authにBearerのシークレット、jsonに本文、receive_timeoutを指定してReq.postを呼び、ステータスでパターンマッチしてタグ付きのタプルを返します。",
+      "手元の方法では、コンセプトのページのとおりに鍵を導き、JasonとパディングなしのBase.url_encode64でヘッダーとクレームを作り、:eddsaと:ed25519を指定した:crypto.signで署名します。",
+      "ルートとTokenController.createを足します。Repoで所属を読み、コンテキストを呼んでjsonで返します。エラーのときはput_statusで403か502にします。",
+      "assets/jsにCallのフックを書きます。mountedではmetaタグからCSRFトークンを読み、ルートにPOSTし、getToken付きでRoom.connectを呼びます。destroyedではroom.disconnectを呼びます。フックはLiveSocketのhooksに登録します。",
+      "mix releaseでビルドし、リリースの環境変数にシークレットを入れて動かします。"
+    ],
+    "notes": [
+      "LiveViewはフックの周りのDOMを描き直すので、videoのコンテナーにはphx-update=\"ignore\"を付けます。付けないと、サーバーからの描画でSDKがつないだvideo要素が消えることがあります。通話の状態（ミュート・接続中）はフックの中に持ち、サーバーに要るものだけをpushEventで送ります。",
+      "RESTでトークンを出す場合、呼び出しはリクエストのプロセスの中で行われ、ほかを止めません。BEAMのプロセスは軽いからです。それでもReqにはタイムアウトを渡し、相手の応答が遅いときに、フックで長く回り続けるのではなく、はっきりした502として見えるようにします。"
+    ]
+  }
+}

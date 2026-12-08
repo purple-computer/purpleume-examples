@@ -1,0 +1,83 @@
+{
+  "name": "astro",
+  "en": {
+    "title": "How to add a video call island to an Astro site",
+    "description": "Put a video call on one page of an Astro site: a client-only island joins the room, and an Astro API endpoint mints the purpleUMe token.",
+    "keywords": ["astro video call", "astro webrtc island", "astro api endpoint token", "video chat astro site", "astro islands webrtc"],
+    "lede": "Most of an Astro site stays static HTML, and only the call page ships JavaScript. A client-only island runs the Web SDK in the browser, and an on-demand API endpoint in the same project mints a purpleUMe connection token for whoever opens the call.",
+    "build": [
+      "A static marketing or docs site where one route, such as /call/[room], holds the call.",
+      "A call island rendered with client:only, so nothing WebRTC-related runs during the build or on the server.",
+      "An API endpoint at src/pages/api/token.ts that is rendered on demand and returns a token for one room and one identity.",
+      "A grid of participant videos, with mute buttons for the local camera and microphone and a Leave button.",
+      "A join form outside the island, so the room name and display name come from plain HTML before any script loads.",
+      "Automatic reconnection: the island hands getToken to the SDK, which calls the endpoint again for a fresh token."
+    ],
+    "flow": [
+      { "from": "Browser (Astro island)", "to": "Astro API endpoint", "label": "POST /api/token with room and name" },
+      { "from": "Astro API endpoint", "to": "Browser (Astro island)", "label": "connection token" },
+      { "from": "Browser (Astro island)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Browser (Astro island)", "label": "trackSubscribed for each remote track" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token in the API endpoint for the room in the URL, with publish and subscribe grants." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the island once it mounts, passing getToken so reconnects fetch a new token from the endpoint." },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "Send the local camera and microphone after the visitor presses Join." },
+      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "Add a video tile when a remote track arrives and remove it when its owner leaves." },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Show a small banner in the island while the SDK restores the connection." }
+    ],
+    "steps": [
+      "Create an Astro project, add an adapter (Node, Vercel or Netlify) so the site can render some routes on demand, and install @purpleume/rtc and @purpleume/server.",
+      "Store the API key secret in an environment variable without the PUBLIC_ prefix and read it through import.meta.env only inside server code, so Vite never puts it in a client bundle.",
+      "Write src/pages/api/token.ts with export const prerender = false and a POST handler that checks the room name, chooses an identity and returns the minted token as JSON.",
+      "Create the call component in the UI framework you already use in Astro (React, Svelte, Vue or a plain script) and render it on src/pages/call/[room].astro with client:only.",
+      "Inside the island, fetch the token, call Room.connect with getToken, publish camera and microphone, and attach subscribed tracks to video elements.",
+      "Disconnect when the visitor presses Leave and on pagehide, and turn off view transitions for the call route so navigating away tears the room down instead of keeping it alive.",
+      "Deploy with the adapter, set the API key secret in the host's environment settings, and keep the rest of the site prerendered."
+    ],
+    "notes": [
+      "Astro builds pages to HTML by default, so the token endpoint must opt out of prerendering and the project needs an adapter. Without that the endpoint would be evaluated once at build time and serve the same stale token to everyone. Pick client:only rather than client:load for the island: the SDK needs browser APIs such as getUserMedia, and server-rendering the component would fail or produce markup that is thrown away.",
+      "If the site uses view transitions, a navigation does not unload the page, and a room left connected keeps sending video. Either mark the call page to reload on navigation or call room.disconnect in the island's cleanup. Decide also who may open a room: the endpoint is the place to check a session cookie or an invite code before minting."
+    ]
+  },
+  "ja": {
+    "title": "Astroのサイトにビデオ通話のアイランドを置く方法",
+    "description": "Astroのサイトの1ページにビデオ通話を置きます。ブラウザー専用のアイランドがルームに入り、接続トークンはAstroのAPIエンドポイントが発行します。",
+    "keywords": ["Astro ビデオ通話", "Astro アイランド WebRTC", "Astro APIエンドポイント", "静的サイト ビデオチャット"],
+    "lede": "Astroのサイトの大部分は静的なHTMLのままにして、JavaScriptを送るのは通話のページだけにします。ブラウザーでだけ動くアイランドがWeb SDKを使い、同じプロジェクトにあるオンデマンドのAPIエンドポイントが、通話を開いた人にpurpleUMeの接続トークンを渡します。",
+    "build": [
+      "紹介ページやドキュメントは静的なまま、/call/[room]のような1つのルートだけで通話をします。",
+      "通話のアイランドはclient:onlyで描画し、ビルド中やサーバー側ではWebRTCに関わる処理を一切動かしません。",
+      "src/pages/api/token.tsのAPIエンドポイントをリクエストごとに実行し、1つのルームと1人の参加者のためのトークンを返します。",
+      "参加者の映像を並べたグリッドと、自分のカメラ・マイクのミュート、退出のボタンを付けます。",
+      "ルーム名と表示名を入れるフォームはアイランドの外の素のHTMLに置き、スクリプトが読み込まれる前から入力できるようにします。",
+      "再接続はSDKに任せます。アイランドがgetTokenを渡しておくと、SDKがエンドポイントを呼んで新しいトークンを受け取ります。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Astroのアイランド）", "to": "AstroのAPIエンドポイント", "label": "ルーム名と名前を付けて POST /api/token" },
+      { "from": "AstroのAPIエンドポイント", "to": "ブラウザー（Astroのアイランド）", "label": "接続トークン" },
+      { "from": "ブラウザー（Astroのアイランド）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "ブラウザー（Astroのアイランド）", "label": "相手のトラックごとに trackSubscribed" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "APIエンドポイントで、URLにあるルーム用の短い期限のトークンを作ります。送信（publish）と受信（subscribe）の権限（grant）を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "アイランドがマウントされたらルームに入ります。getTokenを渡し、再接続のときはエンドポイントからトークンを取り直します。" },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "参加ボタンが押されてから、自分のカメラとマイクを送ります。" },
+      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "相手のトラックが届いたら映像のタイルを足し、その人が出たらタイルを消します。" },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "SDKが接続を戻している間、アイランドに小さなお知らせを出します。" }
+    ],
+    "steps": [
+      "Astroのプロジェクトを作り、一部のルートをリクエストごとに描画できるようにアダプター（Node、Vercel、Netlifyなど）を入れます。@purpleume/rtcと@purpleume/serverも追加します。",
+      "APIキーのシークレットはPUBLIC_の付かない環境変数に置き、import.meta.envで読むのはサーバー側のコードだけにします。こうするとViteがクライアントのバンドルに含めません。",
+      "src/pages/api/token.tsにexport const prerender = falseを書き、POSTのハンドラーでルーム名を確かめ、参加者のIDを決めて、発行したトークンをJSONで返します。",
+      "通話のコンポーネントは、Astroで使っているUIフレームワーク（React、Svelte、Vue、または素のスクリプト）で作り、src/pages/call/[room].astroにclient:onlyで置きます。",
+      "アイランドの中でトークンを取得し、getToken付きでRoom.connectし、カメラとマイクを送信して、受信したトラックをvideo要素につなぎます。",
+      "退出ボタンとpagehideで切断します。通話のルートではビュー遷移を使わず、ページを離れたらルームも閉じるようにします。",
+      "アダプターで公開し、ホスティング先の環境変数にAPIキーのシークレットを入れます。ほかのページは事前描画のままにします。"
+    ],
+    "notes": [
+      "Astroは標準ではページをビルド時にHTMLにするので、トークンのエンドポイントは事前描画から外し、アダプターを入れる必要があります。外し忘れるとビルドのときに1回だけ実行され、全員に同じ古いトークンを返してしまいます。アイランドにはclient:loadではなくclient:onlyを使います。SDKはgetUserMediaなどブラウザーのAPIを使うため、サーバーで描画しようとすると失敗するか、捨てられるだけのマークアップになります。",
+      "ビュー遷移を使っているサイトでは、画面を移ってもページが破棄されず、つないだままのルームが映像を送り続けます。通話のページだけは遷移のたびに読み込み直すか、アイランドの後片付けでroom.disconnectを呼びます。誰がルームを開けるかも決めておきます。セッションのクッキーや招待コードを確かめる場所は、トークンを発行するエンドポイントです。"
+    ]
+  }
+}

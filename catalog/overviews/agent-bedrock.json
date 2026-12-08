@@ -1,0 +1,85 @@
+{
+  "name": "agent-bedrock",
+  "en": {
+    "title": "How to build a voice agent with Amazon Bedrock",
+    "description": "A Python voice agent in a purpleUMe room whose replies come from a model on Amazon Bedrock through ConverseStream, running on AWS with an IAM role.",
+    "keywords": ["amazon bedrock voice agent", "bedrock converse stream python", "aws voice assistant webrtc", "bedrock voice bot", "boto3 bedrock realtime voice"],
+    "lede": "An insurance company already on AWS wants a voice assistant that helps policyholders start a claim from the website. The replies come from a model on Amazon Bedrock, called with the Converse API from a Python participant that runs in the company's AWS account; the participant joins the purpleUMe room, listens to the caller and speaks Bedrock's answers.",
+    "build": [
+      "A 'start a claim' call on the policyholder portal, available after sign-in.",
+      "A Python agent on ECS or EC2 that calls Bedrock's ConverseStream with an IAM role, so no model key is stored.",
+      "A model chosen by model id or inference profile, changeable in configuration without code changes.",
+      "Tools for look_up_policy and open_claim declared in the Converse tool configuration and run against your claims system.",
+      "A claim summary sent to the page as a message for the caller to confirm before it is filed.",
+      "Captions of the call, stored with the claim."
+    ],
+    "flow": [
+      { "from": "Policyholder's browser", "to": "purpleUMe", "label": "microphone" },
+      { "from": "purpleUMe", "to": "Python agent on AWS", "label": "caller audio" },
+      { "from": "Python agent on AWS", "to": "Amazon Bedrock", "label": "ConverseStream with tools" },
+      { "from": "Amazon Bedrock", "to": "Python agent on AWS", "label": "text deltas and tool use" },
+      { "from": "Python agent on AWS", "to": "purpleUMe", "label": "spoken reply and claim summary message" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens from your portal backend for signed-in policyholders and for the agent." },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the caller and publish the agent's voice from inside your AWS account." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "Send the claim summary on a claim topic and receive the caller's confirm button." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption the call and keep the lines for the claim record." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Save a partly completed claim as a draft when the caller drops." }
+    ],
+    "steps": [
+      "Enable access to the model you want in the Bedrock console for your region, and note its model id or the inference profile to use.",
+      "Create an IAM role for the agent's ECS task or EC2 instance that allows bedrock:InvokeModelWithResponseStream on that model only.",
+      "Store your purpleUMe API key secret in Secrets Manager and read it at start-up.",
+      "Write the agent with purpleume[rtc]: join, subscribe to the caller's microphone, and transcribe with the speech-to-text service you chose.",
+      "Call converse_stream with boto3, passing the system prompt, the messages and the tool configuration; speak contentBlockDelta text at sentence ends, and on a toolUse block run the tool and send a toolResult in the next request.",
+      "Before filing, send the claim summary as a message and wait for the confirm message from the page.",
+      "Watch Bedrock throttling errors, retry with backoff, and request higher quotas before launch if you expect many calls at once."
+    ],
+    "notes": [
+      "The Converse API gives one request shape across Bedrock models, so you can try several models by changing the model id. Tool use and streaming support still differ by model; check both before choosing.",
+      "Bedrock answers from the AWS region you call, while the call audio goes through purpleUMe in Fremont, California. Choose a nearby region such as us-west-2 for the agent and Bedrock to keep each turn short. Bedrock Guardrails can be attached to the requests if you need content rules on the model's answers."
+    ]
+  },
+  "ja": {
+    "title": "Amazon Bedrockで音声エージェントを作る方法",
+    "description": "Amazon Bedrockのモデルから、ConverseStreamで返事を得るPythonの音声エージェントです。IAMロールでAWSの中から動かします。",
+    "keywords": ["Amazon Bedrock 音声エージェント", "Bedrock ConverseStream Python", "AWS 音声アシスタント", "boto3 Bedrock 音声"],
+    "lede": "すでにAWSを使っている保険会社が、契約者がサイトから保険金の請求を始められる音声アシスタントを作ります。返事はAmazon Bedrockのモデルが作り、会社のAWSアカウントで動くPythonの参加者がConverse APIで呼びます。その参加者がpurpleUMeのルームに入り、相手の声を聞いてBedrockの答えを話します。",
+    "build": [
+      "サインイン後に使える、契約者ポータルの「請求を始める」通話。",
+      "IAMロールでBedrockのConverseStreamを呼ぶ、ECSかEC2のPythonのエージェント。モデルのキーは保存しません。",
+      "モデルIDか推論プロファイルで選ぶモデル。コードを変えずに設定で切り替えられます。",
+      "Converseのツール設定で宣言するlook_up_policyとopen_claimのツール。請求のシステムに対して実行します。",
+      "請求の要約をメッセージで画面に送り、提出の前に契約者に確かめてもらいます。",
+      "通話の字幕。請求と一緒に保存します。"
+    ],
+    "flow": [
+      { "from": "契約者のブラウザー", "to": "purpleUMe", "label": "マイク" },
+      { "from": "purpleUMe", "to": "AWS上のPythonのエージェント", "label": "相手の音声" },
+      { "from": "AWS上のPythonのエージェント", "to": "Amazon Bedrock", "label": "ツール付きのConverseStream" },
+      { "from": "Amazon Bedrock", "to": "AWS上のPythonのエージェント", "label": "文字の差分とツールの使用" },
+      { "from": "AWS上のPythonのエージェント", "to": "purpleUMe", "label": "声の返事と請求の要約のメッセージ" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ポータルのバックエンドで、サインインした契約者とエージェントのトークンを作ります。" },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "自社のAWSアカウントの中から、相手の声を聞いてエージェントの声を送信します。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "claimのトピックで請求の要約を送り、契約者の確認ボタンを受け取ります。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "通話を字幕にし、その行を請求の記録に残します。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "契約者が途中で切れたら、途中までの請求を下書きとして保存します。" }
+    ],
+    "steps": [
+      "使うリージョンのBedrockのコンソールで目的のモデルへのアクセスを有効にし、モデルIDか使う推論プロファイルを控えます。",
+      "エージェントのECSタスクかEC2インスタンス用に、そのモデルに対するbedrock:InvokeModelWithResponseStreamだけを許すIAMロールを作ります。",
+      "purpleUMeのAPIキーのシークレットはSecrets Managerに置き、起動時に読みます。",
+      "purpleume[rtc]でエージェントを書きます。入室して相手のマイクを受信（subscribe）し、選んだ音声認識で文字にします。",
+      "boto3でconverse_streamを呼び、システムプロンプト、メッセージ、ツール設定を渡します。contentBlockDeltaの文字は文の終わりで話し、toolUseのブロックが来たらツールを実行して次のリクエストでtoolResultを送ります。",
+      "提出の前に請求の要約をメッセージで送り、画面からの確認のメッセージを待ちます。",
+      "Bedrockのスロットリングのエラーを見て間隔を空けてやり直し、同時の通話が多くなりそうなら公開前にクォータの引き上げを申請します。"
+    ],
+    "notes": [
+      "Converse APIはBedrockのモデルの間でリクエストの形がそろっているので、モデルIDを変えるだけで複数のモデルを試せます。ただしツールの使用とストリーミングの対応はモデルによって違うので、選ぶ前に両方を確かめます。",
+      "Bedrockは呼んだAWSのリージョンで答え、通話の音声はカリフォルニア州フリーモントのpurpleUMeを通ります。エージェントとBedrockにはus-west-2のような近いリージョンを選び、1ターンを短く保ちます。モデルの答えに内容の決まりが要るなら、リクエストにBedrock Guardrailsを付けられます。"
+    ]
+  }
+}

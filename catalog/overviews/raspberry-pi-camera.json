@@ -1,0 +1,83 @@
+{
+  "name": "raspberry-pi-camera",
+  "en": {
+    "title": "How to stream a Raspberry Pi camera into a video room with WHIP",
+    "description": "Send a Raspberry Pi camera module into a purpleUMe room with GStreamer whipsink, run it as a systemd service, and watch it in any browser.",
+    "keywords": ["raspberry pi webrtc camera", "raspberry pi gstreamer whip", "pi camera stream to browser", "libcamera whipsink", "raspberry pi live video"],
+    "lede": "A Raspberry Pi with a camera module becomes a participant in a purpleUMe room. GStreamer reads the camera through libcamera, encodes H.264 Constrained Baseline and publishes with whipsink; a browser page on any phone or laptop shows the feed through the Web SDK.",
+    "build": [
+      "A GStreamer pipeline on the Pi: libcamerasrc, an H.264 encoder at the constrained baseline profile, and whipsink.",
+      "Optional sound from a USB microphone, encoded to Opus in the same pipeline.",
+      "A systemd unit that starts the stream at boot and restarts it after a network drop.",
+      "A provisioning step that gives each Pi its own device secret, used to fetch a token from your server.",
+      "A viewer page that signs people in and shows the Pi's camera with a subscribe-only token.",
+      "A health view that lists which Pis are in their rooms, from participant.joined and participant.left webhooks."
+    ],
+    "flow": [
+      { "from": "Raspberry Pi (GStreamer)", "to": "Your server", "label": "device secret: get a token" },
+      { "from": "Raspberry Pi (GStreamer)", "to": "purpleUMe", "label": "whipsink: H.264 and Opus" },
+      { "from": "Browser viewer", "to": "purpleUMe", "label": "Room.connect, subscribe" },
+      { "from": "purpleUMe", "to": "Your server", "label": "participant.joined / left webhooks" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the Pi's camera with GStreamer's whipsink element into the device's room." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per device with a ttl matching how often the Pi restarts its pipeline, and subscribe-only tokens for viewers." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Show the camera in the viewer page and react to the device leaving." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Track which devices are online for the health view and alert when one drops off." },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "Check which device rooms are running when the health view loads." }
+    ],
+    "steps": [
+      "Install Raspberry Pi OS with libcamera, GStreamer and the Rust plugins that provide whipsink; check the camera with a test pipeline into a fakesink.",
+      "Build the pipeline: libcamerasrc at 1280x720 and 30 fps, the Pi 4's hardware encoder v4l2h264enc (or x264enc on a Pi 5, which has no H.264 encoder) with caps forcing the constrained-baseline profile and a keyframe every second.",
+      "Add a server route that takes a device id and secret, mints a token for that device's room with the camera and microphone sources, and returns it.",
+      "Write a small start script for the Pi that fetches the token, then runs gst-launch with whipsink pointed at the WHIP endpoint and the token, as the WHIP docs describe.",
+      "Wrap the script in a systemd unit with Restart=always and a short delay, so a lost network or expired token leads to a fresh token and a new stream.",
+      "Build the viewer page with @purpleume/rtc and a subscribe-only token minted after sign-in.",
+      "Add the webhook endpoint that records device presence, and a page that lists devices with their last seen time."
+    ],
+    "notes": [
+      "The Pi 4 encodes H.264 in hardware and handles 720p at 30 fps with room to spare; the Pi 5 dropped the hardware encoder, so x264enc with the ultrafast preset carries the load and 720p is a sensible ceiling. Watch the Pi's temperature in an enclosure; throttling shows up as dropped frames, not as an error.",
+      "A device in the field holds a secret, so treat each Pi as something that can be stolen: one secret per device, revocable from your server, and a token that only lets it publish into its own room."
+    ]
+  },
+  "ja": {
+    "title": "WHIPでRaspberry Piのカメラをビデオのルームに送る方法",
+    "description": "GStreamerのwhipsinkでRaspberry PiのカメラモジュールをpurpleUMeのルームに送り、systemdで常時動かして、ブラウザーから見られるようにします。",
+    "keywords": ["Raspberry Pi WebRTC カメラ", "Raspberry Pi GStreamer WHIP", "ラズパイ カメラ ブラウザー 配信", "libcamera whipsink"],
+    "lede": "カメラモジュールを付けたRaspberry Piが、purpleUMeのルームの参加者になります。GStreamerがlibcameraでカメラを読み、H.264 Constrained Baselineにエンコードしてwhipsinkで送ります。スマートフォンやノートPCのブラウザーでは、Web SDKを使ったページで映像を見られます。",
+    "build": [
+      "Pi上のGStreamerのパイプライン。libcamerasrc、constrained baselineのH.264エンコーダー、whipsinkの順につなぎます。",
+      "USBマイクがあれば、同じパイプラインで音声をOpusにして送ります。",
+      "起動時に配信を始め、ネットワークが切れたら再起動するsystemdのユニット。",
+      "Piごとに端末のシークレットを配り、それでサーバーからトークンを取る初期設定の手順。",
+      "ログインした人に受信専用のトークンでPiのカメラを見せるページ。",
+      "participant.joinedとparticipant.leftのWebhookから、どのPiがルームにいるかを出す状態の画面。"
+    ],
+    "flow": [
+      { "from": "Raspberry Pi（GStreamer）", "to": "自分のサーバー", "label": "端末のシークレットでトークンを取る" },
+      { "from": "Raspberry Pi（GStreamer）", "to": "purpleUMe", "label": "whipsinkでH.264とOpus" },
+      { "from": "ブラウザー（見る人）", "to": "purpleUMe", "label": "Room.connectして受信" },
+      { "from": "purpleUMe", "to": "自分のサーバー", "label": "participant.joined / leftのWebhook" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "GStreamerのwhipsinkで、Piのカメラを端末のルームに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "端末ごとに、パイプラインを起動し直す間隔に合わせたttlのトークンを作ります。見る人には受信専用のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "見る人のページでカメラを表示し、端末が抜けたら表示を変えます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "状態の画面のために稼働中の端末を記録し、落ちたら知らせます。" },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "状態の画面を開いたときに、どの端末のルームが動いているかを確かめます。" }
+    ],
+    "steps": [
+      "Raspberry Pi OSにlibcamera、GStreamer、whipsinkの入ったRustのプラグインを入れ、fakesinkへのテスト用パイプラインでカメラを確かめます。",
+      "パイプラインを組みます。libcamerasrcを1280x720・30fpsにし、Pi 4ならハードウェアエンコーダーのv4l2h264enc（H.264エンコーダーのないPi 5ならx264enc）で、capsでconstrained-baselineのプロファイルと1秒ごとのキーフレームを指定します。",
+      "サーバーにルートを足します。端末IDとシークレットを受け取り、その端末のルームにcameraとmicrophoneのソースで入れるトークンを作って返します。",
+      "Piに小さな起動スクリプトを書きます。トークンを取ってから、WHIPのドキュメントのとおりwhipsinkをWHIPのエンドポイントとトークンに向けてgst-launchを動かします。",
+      "スクリプトをRestart=alwaysと短い待ち時間のsystemdのユニットで包みます。ネットワークが切れたりトークンが切れたりしても、新しいトークンで配信し直します。",
+      "@purpleume/rtcで見る人のページを作り、ログイン後に受信専用のトークンを作ります。",
+      "端末の在室を記録するWebhookの受け口と、最後に見えた時刻つきで端末を一覧するページを足します。"
+    ],
+    "notes": [
+      "Pi 4はH.264をハードウェアでエンコードでき、720p・30fpsなら余裕があります。Pi 5はハードウェアエンコーダーがなくなったので、x264encのultrafastで負荷を受け、720pを上限と考えます。ケースに入れたらPiの温度を見ておきます。熱で速度が落ちると、エラーではなくコマ落ちとして現れます。",
+      "外に置く端末はシークレットを持つので、盗まれうるものとして扱います。端末ごとに別のシークレットにしてサーバーから無効にできるようにし、トークンは自分のルームに送ることだけを許します。"
+    ]
+  }
+}

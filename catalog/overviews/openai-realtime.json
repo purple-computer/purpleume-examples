@@ -1,0 +1,83 @@
+{
+  "name": "openai-realtime",
+  "en": {
+    "title": "How to bring the OpenAI Realtime API into a purpleUMe call",
+    "description": "A Python program joins a purpleUMe room as a participant, streams a caller's audio to the OpenAI Realtime API and publishes the spoken reply back into the call.",
+    "keywords": ["openai realtime api webrtc room", "ai voice agent video call", "python voice agent openai", "purpleume ai participant", "realtime api bridge python"],
+    "lede": "A voice assistant feels natural when it takes part in the call like any other participant. This sample runs a Python program that joins a purpleUMe room with purpleume[rtc], forwards what people say to the OpenAI Realtime API over a WebSocket, and publishes the model's spoken answer as its own audio track. People in the browser or the mobile app need no extra code to hear it; they only see one more participant.",
+    "build": [
+      "An Add assistant button in your app that asks your server to start the agent for that room.",
+      "A Python agent that joins with its own identity, subscribes to the participants' microphone tracks and publishes one audio track for its voice.",
+      "Audio bridged both ways: PCM from the room is resampled and sent to the Realtime session; audio deltas from the session are played into the agent's track.",
+      "Interruption: when a person starts speaking while the agent talks, the agent stops its playback and cancels the response in progress.",
+      "Agent state sent as room messages (listening, thinking, speaking) so the app can animate the assistant's tile.",
+      "Captions of both sides sent with send_transcript, shown under the video by the app."
+    ],
+    "flow": [
+      { "from": "Your server", "to": "Python agent", "label": "start agent for room, with its token" },
+      { "from": "Python agent", "to": "purpleUMe", "label": "join, subscribe microphones, publish voice" },
+      { "from": "Python agent", "to": "OpenAI Realtime API", "label": "audio in over WebSocket" },
+      { "from": "OpenAI Realtime API", "to": "Python agent", "label": "audio deltas and transcripts" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "Join the room from Python, receive participants' audio and publish the agent's voice track." },
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Mint the agent's token on your server with sources limited to microphone and the message grant." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send what the user said and what the agent answered as captions." },
+      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Publish the agent's state on a topic and let the app react to it." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "On your server, notice when the last human has left and stop that room's agent, so it does not keep a session open." }
+    ],
+    "steps": [
+      "On your server, add a route the app calls for Add assistant; it mints a token for an identity such as agent-<room> with publish allowed for the microphone source only, and starts the agent process or puts a job on a queue.",
+      "Write the agent with purpleume[rtc] and asyncio: connect to the room, and for each subscribed microphone track read audio frames as they arrive.",
+      "Open a WebSocket to the OpenAI Realtime API with your OpenAI key, configure the session's voice, instructions and turn detection, and stream resampled PCM into it.",
+      "Write the audio deltas the session returns into the agent's published audio track at the rate the SDK expects, buffering a few frames to avoid gaps.",
+      "When the session reports that the user started speaking, flush the playback buffer and cancel the current response, so people can talk over the agent.",
+      "Send listening, thinking and speaking states as messages on an agent topic, and send both sides' text with send_transcript.",
+      "When the participant.left webhook shows that no humans remain, tell the agent to leave the room and close the WebSocket; run agents in a worker pool so each room's agent has its own process."
+    ],
+    "notes": [
+      "If several people speak, the simplest design mixes their audio into one stream for the model; a design that tracks who is speaking needs one session per speaker or speaker labels in your prompt. Start with one-to-one calls, where turn-taking is clear.",
+      "Two keys are involved: the purpleUMe API key stays on your server to mint the agent's token, and the OpenAI key stays with the agent. The browser never sees either. Keep the agent in the same region as the room where you can, since every hop adds delay to each turn."
+    ]
+  },
+  "ja": {
+    "title": "OpenAI Realtime APIをpurpleUMeの通話に入れる方法",
+    "description": "Pythonのプログラムが参加者としてルームに入り、話した声をOpenAI Realtime APIに送り、話し言葉の返事を通話に戻します。",
+    "keywords": ["OpenAI Realtime API 通話", "AI 音声エージェント ビデオ通話", "Python 音声エージェント", "purpleUMe AI 参加者"],
+    "lede": "音声のアシスタントは、通話のもう1人の参加者として入ると自然に感じられます。このサンプルでは、Pythonのプログラムがpurpleume[rtc]でルームに入り、人が話したことをWebSocketでOpenAI Realtime APIに渡し、モデルの話す答えを自分の音声のトラックとして送信します。ブラウザーやモバイルのアプリの側では追加のコードはいらず、参加者が1人増えたように見えるだけです。",
+    "build": [
+      "そのルームにエージェントを呼ぶよう、サーバーに頼むアシスタント追加のボタン。",
+      "自分のIDで入り、参加者のマイクのトラックを受信（subscribe）し、声のための音声トラックを1つ送信（publish）するPythonのエージェント。",
+      "双方向の音声の橋渡し。ルームのPCMをリサンプルしてRealtimeのセッションへ送り、セッションから届く音声をエージェントのトラックで流します。",
+      "割り込み。エージェントが話している途中で人が話し始めたら、再生を止め、進行中の応答を取り消します。",
+      "ルームのメッセージで送るエージェントの状態（聞いている・考えている・話している）。アプリはそれでアシスタントのタイルを動かします。",
+      "send_transcriptで送る双方の字幕。アプリが映像の下に表示します。"
+    ],
+    "flow": [
+      { "from": "自分のサーバー", "to": "Pythonのエージェント", "label": "ルームとトークンを渡して起動" },
+      { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "入室、マイクを受信、声を送信" },
+      { "from": "Pythonのエージェント", "to": "OpenAI Realtime API", "label": "WebSocketで音声を送る" },
+      { "from": "OpenAI Realtime API", "to": "Pythonのエージェント", "label": "音声の断片と文字起こし" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "Pythonからルームに入り、参加者の音声を受け取り、エージェントの声のトラックを送信します。" },
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "サーバーでエージェントのトークンを作ります。sourcesはmicrophoneだけにし、messageの権限（grant）を付けます。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "利用者が話したことと、エージェントの答えを字幕として送ります。" },
+      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "エージェントの状態をトピックで送り、アプリがそれに反応します。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "サーバーで最後の人の退出に気づいたら、そのルームのエージェントを止め、セッションを開いたままにしないようにします。" }
+    ],
+    "steps": [
+      "サーバーに、アプリがアシスタント追加のときに呼ぶルートを足します。agent-<room>のようなIDで、送信はmicrophoneのsourceだけを許すトークンを作り、エージェントのプロセスを起こすか、キューにジョブを入れます。",
+      "purpleume[rtc]とasyncioでエージェントを書きます。ルームにつなぎ、受信したマイクのトラックごとに、届いた音声のフレームを読みます。",
+      "OpenAIのキーでOpenAI Realtime APIへのWebSocketを開き、セッションの声、指示、発話の区切りの検出を設定して、リサンプルしたPCMを流し込みます。",
+      "セッションが返す音声の断片を、SDKが求める速さでエージェントの音声トラックに書きます。途切れないよう、数フレーム分をためておきます。",
+      "利用者が話し始めたとセッションが知らせてきたら、再生のバッファーを捨てて今の応答を取り消します。これで人がエージェントの話に割り込めます。",
+      "聞いている・考えている・話しているの状態をagentのトピックのメッセージで送り、双方の文章をsend_transcriptで送ります。",
+      "participant.leftのWebhookで人の参加者がいなくなったとわかったら、エージェントにルームを出てWebSocketを閉じさせます。エージェントはワーカーのプールで動かし、ルームごとに1つのプロセスにします。"
+    ],
+    "notes": [
+      "複数の人が話す場合、いちばん単純なのは全員の音声を1本にまとめてモデルに渡す形です。誰が話しているかを区別したいなら、話す人ごとにセッションを分けるか、プロンプトに話者の名前を入れる工夫が要ります。まずは話す順番のはっきりした1対1の通話から始めます。",
+      "鍵は2つあります。purpleUMeのAPIキーはエージェントのトークンを作るためにサーバーに置き、OpenAIのキーはエージェントの側に置きます。ブラウザーはどちらも見ません。1回のやり取りごとに経路の分だけ遅れが増えるので、エージェントはできるだけルームに近い地域で動かします。"
+    ]
+  }
+}

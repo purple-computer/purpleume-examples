@@ -1,0 +1,83 @@
+{
+  "name": "nextjs-pages-router",
+  "en": {
+    "title": "How to build a video call with the Next.js Pages Router",
+    "description": "A video call in a Next.js Pages Router app: pages/api routes mint tokens and receive webhooks, and a client-only component joins the purpleUMe room.",
+    "keywords": ["nextjs pages router video call", "next.js api route token", "pages router webrtc", "next.js video chat getServerSideProps"],
+    "lede": "For an existing Next.js app that still uses the pages directory. A dynamic page under pages/room/[id].tsx checks access in getServerSideProps, an API route under pages/api mints the purpleUMe token, and the call component loads only in the browser.",
+    "build": [
+      "A room page at pages/room/[id].tsx that redirects signed-out visitors from getServerSideProps.",
+      "An API route at pages/api/token.ts that returns a token for the room in the request body.",
+      "A call component loaded with next/dynamic and ssr set to false, so the SDK never runs during server rendering.",
+      "A webhook route at pages/api/webhooks/purpleume.ts that records when rooms start and finish.",
+      "A grid of video tiles with mute, screen share and leave controls.",
+      "A room history page that lists past calls from the webhook records."
+    ],
+    "flow": [
+      { "from": "Browser (Next.js page)", "to": "Next.js API routes", "label": "POST /api/token" },
+      { "from": "Next.js API routes", "to": "Browser (Next.js page)", "label": "connection token" },
+      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "Room.connect, publish tracks" },
+      { "from": "purpleUMe", "to": "Next.js API routes", "label": "room.started and room.finished webhooks" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint in pages/api/token.ts after reading the session, with the user ID as identity." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the dynamically imported component, with getToken posting to the API route." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Write a row per call with start and end times for the history page." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the toolbar on desktop browsers." },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "Let the meeting owner end the call for everyone from an API route." }
+    ],
+    "steps": [
+      "Install @purpleume/rtc and @purpleume/server in the Next.js app, and set the API key secret in .env.local without the NEXT_PUBLIC_ prefix.",
+      "Write pages/api/token.ts: accept POST only, read the session (NextAuth or your own cookie), check the room, mint and return the token.",
+      "Create pages/room/[id].tsx with getServerSideProps that redirects to login when there is no session and passes the room ID as a prop.",
+      "Create components/Call.tsx and import it with dynamic(() => import(...), { ssr: false }); inside, connect in useEffect and disconnect in its cleanup.",
+      "Write pages/api/webhooks/purpleume.ts with export const config = { api: { bodyParser: false } }, read the raw body from the request stream, verify the signature and store the event once per id.",
+      "Add an End for everyone button that calls an API route, which closes the room through the REST API after checking the caller is the owner.",
+      "Deploy to Vercel or a Node host, set both secrets, and register the webhook URL in the dashboard."
+    ],
+    "notes": [
+      "The Pages Router parses JSON bodies for API routes by default, which breaks webhook signature checks because the signature is computed on the exact raw bytes. Turning bodyParser off for that one route is the fix; leave it on for the token route. The page component is also rendered on the server for the first request, so anything touching the SDK has to sit behind the dynamic import.",
+      "Next.js client-side navigation with next/link keeps the page alive, so the effect cleanup is what leaves the room when someone clicks away. If you move to the App Router later, the token route becomes a route handler and the dynamic import becomes a client component; the SDK code itself does not change."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsのPages Routerでビデオ通話を作る方法",
+    "description": "Next.jsのPages Routerでビデオ通話を作ります。pages/apiのルートがトークンの発行とWebhookの受信を受け持ち、ブラウザー専用のコンポーネントがルームに入ります。",
+    "keywords": ["Next.js Pages Router ビデオ通話", "Next.js APIルート トークン", "getServerSideProps 通話", "Next.js WebRTC"],
+    "lede": "pagesディレクトリをまだ使っている既存のNext.jsアプリ向けです。pages/room/[id].tsxの動的ページがgetServerSidePropsで入れるかを確かめ、pages/apiのAPIルートがpurpleUMeの接続トークンを発行し、通話のコンポーネントはブラウザーでだけ読み込みます。",
+    "build": [
+      "pages/room/[id].tsxのルームのページ。ログインしていない人はgetServerSidePropsでリダイレクトします。",
+      "リクエスト本文にあるルームのトークンを返すpages/api/token.tsのAPIルート。",
+      "next/dynamicでssrをfalseにして読み込む通話のコンポーネント。サーバーでの描画中にSDKは動きません。",
+      "ルームの開始と終了を記録するpages/api/webhooks/purpleume.tsのWebhookのルート。",
+      "ミュート・画面共有・退出の操作が付いた映像のタイルのグリッド。",
+      "Webhookの記録から過去の通話を並べる履歴のページ。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのAPIルート", "label": "POST /api/token" },
+      { "from": "Next.jsのAPIルート", "to": "ブラウザー（Next.jsのページ）", "label": "接続トークン" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "Room.connect、トラックを送信" },
+      { "from": "purpleUMe", "to": "Next.jsのAPIルート", "label": "room.started と room.finished のWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "pages/api/token.tsでセッションを読んでからトークンを作ります。参加者のIDはユーザーIDです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "動的importしたコンポーネントからルームに入ります。getTokenはAPIルートにPOSTします。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "通話ごとに開始と終了の時刻を1行記録し、履歴のページで使います。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "パソコンのブラウザーで、ツールバーから画面を共有します。" },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "会議の主催者がAPIルートを通して、全員の通話を終わらせます。" }
+    ],
+    "steps": [
+      "Next.jsのアプリに@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはNEXT_PUBLIC_を付けずに.env.localに置きます。",
+      "pages/api/token.tsを書きます。POSTだけを受け、セッション（NextAuthや自前のクッキー）を読み、ルームを確かめてからトークンを作って返します。",
+      "pages/room/[id].tsxを作り、getServerSidePropsでセッションが無ければログインへリダイレクトし、ルームIDをpropsで渡します。",
+      "components/Call.tsxを作り、dynamic(() => import(...), { ssr: false })で読み込みます。中ではuseEffectで接続し、その後片付けで切断します。",
+      "pages/api/webhooks/purpleume.tsにexport const config = { api: { bodyParser: false } }を書き、リクエストのストリームから生の本文を読んで署名を確かめ、イベントIDごとに1回だけ保存します。",
+      "「全員の通話を終える」ボタンを付けます。呼ばれたAPIルートは主催者かを確かめてから、REST APIでルームを閉じます。",
+      "VercelかNodeのホスティングに公開し、2つのシークレットを設定して、ダッシュボードにWebhookのURLを登録します。"
+    ],
+    "notes": [
+      "Pages RouterのAPIルートは、標準でJSONの本文を解析してしまいます。署名は受け取った生のバイト列に対して計算されているので、これではWebhookの署名の確認が通りません。そのルートだけbodyParserを切れば直ります。トークンのルートは解析を有効のままにします。また、最初のリクエストではページのコンポーネントもサーバーで描画されるので、SDKに触れる部分はすべて動的importの向こうに置きます。",
+      "next/linkによるクライアント側の画面遷移ではページが破棄されないので、別の画面へ移ったときにルームを出すのはeffectの後片付けです。あとでApp Routerに移るときは、トークンのルートがRoute Handlerに、動的importがクライアントコンポーネントに変わるだけで、SDKを使うコード自体はそのままです。"
+    ]
+  }
+}

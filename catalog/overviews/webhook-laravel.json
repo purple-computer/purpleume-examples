@@ -1,0 +1,87 @@
+{
+  "name": "webhook-laravel",
+  "en": {
+    "title": "How to handle purpleUMe webhooks in Laravel",
+    "description": "A Laravel controller for purpleUMe webhooks: verify the signature on the raw body, skip repeated event ids with the cache, answer 2xx and process on a queue.",
+    "keywords": ["laravel webhook signature", "laravel webhook controller", "purpleume webhooks php", "laravel queue webhook", "laravel csrf webhook"],
+    "lede": "purpleUMe reports what happens in your rooms with signed webhooks: rooms starting and finishing, participants joining and leaving, published tracks, moderation flags and the free tier threshold. This Laravel sample receives them in a single-action controller, checks the signature against the bytes as they arrived, drops repeats by event id, and returns 2xx before a queued job does the work.",
+    "build": [
+      "A POST route in routes/api.php, outside the web middleware group, so CSRF protection and session cookies never touch the request.",
+      "A middleware that reads $request->getContent() and verifies the signature with the webhook secret before the controller runs.",
+      "De-duplication with Cache::add on the event id with an expiry, so a retried delivery returns 2xx and is not processed twice.",
+      "A queued job per event type: participant.joined and participant.left update an attendance table, room.finished closes the session row.",
+      "A moderation.flagged handler that stores the incident and notifies staff through a Laravel notification.",
+      "An Artisan command that fetches missed events with GET /v1/events and dispatches the same jobs."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Laravel route and middleware", "label": "signed POST: room.finished" },
+      { "from": "Laravel route and middleware", "to": "Queue worker", "label": "Cache::add event id, dispatch job" },
+      { "from": "Laravel route and middleware", "to": "purpleUMe", "label": "204 No Content" },
+      { "from": "Queue worker", "to": "purpleUMe", "label": "GET /v1/events after downtime" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify every delivery against the raw request body and the webhook secret before reading any field." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep an attendance table per room in Eloquent." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the session as ended and compute its length in the app." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Store the flag and alert the staff who review incidents." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events the endpoint missed during a deploy or outage." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send a test delivery from the dashboard to check the URL, the secret and the queue." }
+    ],
+    "steps": [
+      "Add PURPLEUME_WEBHOOK_SECRET and PURPLEUME_API_KEY to .env and expose them through config/services.php, so the code reads config() and the values can be cached.",
+      "Register the route in routes/api.php so it skips the VerifyCsrfToken middleware; if you put it in web.php instead, add the path to the CSRF exceptions.",
+      "Write a VerifyPurpleumeSignature middleware that takes $request->getContent(), computes the signature as the webhooks page describes, compares it in constant time with hash_equals, and aborts with 401 on a mismatch.",
+      "In an invokable controller, decode the JSON, call Cache::add with the event id and a few days of expiry, and return 204 at once if the key already existed.",
+      "Dispatch a job by event type onto a queue backed by Redis or the database, then return 204; the controller itself does no database writes.",
+      "Make each job idempotent with updateOrCreate keyed by room and identity, because the cache key filters most repeats but not all of them.",
+      "Write a purpleume:catch-up Artisan command that pages through GET /v1/events from the last event you processed and dispatches the same jobs; schedule it in the console kernel.",
+      "Send webhook.test from the dashboard, watch the job run in Horizon or the queue log, and only then point production rooms at the URL."
+    ],
+    "notes": [
+      "Laravel parses JSON bodies into the request input, which tempts you to verify $request->all() re-encoded. That fails, because re-encoding changes spacing and key order. Always verify getContent(), the exact string received, and only then decode it.",
+      "Retries and parallel workers mean events can be handled out of order: a participant.left can be processed before a late participant.joined. Store the event time on each row and let the newer event win, instead of trusting the order jobs finish in. Run php artisan queue:work under a process manager so a crashed worker does not leave events waiting."
+    ]
+  },
+  "ja": {
+    "title": "LaravelでpurpleUMeのWebhookを受け取る方法",
+    "description": "LaravelのコントローラーでpurpleUMeのWebhookを受けます。生の本文で署名を確かめ、イベントIDの重複はキャッシュで除き、すぐ2xxを返してキューで処理します。",
+    "keywords": ["Laravel Webhook 署名検証", "Laravel Webhook 受信", "purpleUMe Webhook PHP", "Laravel キュー Webhook"],
+    "lede": "purpleUMeはルームで起きたことを署名付きのWebhookで知らせます。ルームの開始と終了、参加者の入退室、トラックの送信、モデレーションの検出、無料枠のしきい値です。このLaravelのサンプルは1つのアクションだけを持つコントローラーで受け、届いたままのバイト列で署名を確かめ、同じイベントIDの再送を捨て、実際の処理はキューのジョブに任せて先に2xxを返します。",
+    "build": [
+      "routes/api.phpのPOSTのルート。webのミドルウェアグループの外に置くので、CSRFの保護やセッションのCookieがリクエストに触れません。",
+      "$request->getContent()を読み、コントローラーより前にWebhookのシークレットで署名を確かめるミドルウェア。",
+      "イベントIDをキーにしたCache::addでの重複除け。期限付きなので、再送は2xxを返すだけで二度は処理しません。",
+      "イベントの種類ごとのキューのジョブ。participant.joinedとparticipant.leftで出席の表を更新し、room.finishedでセッションの行を閉じます。",
+      "moderation.flaggedを受けて記録し、Laravelの通知で担当者に知らせる処理。",
+      "取りこぼしたイベントをGET /v1/eventsで取り直し、同じジョブに流すArtisanコマンド。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Laravelのルートとミドルウェア", "label": "署名付きPOST：room.finished" },
+      { "from": "Laravelのルートとミドルウェア", "to": "キューのワーカー", "label": "Cache::addでイベントID、ジョブを投入" },
+      { "from": "Laravelのルートとミドルウェア", "to": "purpleUMe", "label": "204 No Content" },
+      { "from": "キューのワーカー", "to": "purpleUMe", "label": "停止の後にGET /v1/events" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "どの項目を読むより先に、生の本文とWebhookのシークレットで署名を確かめます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームごとの出席の表をEloquentで持ちます。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "セッションを終了にし、長さをアプリ側で計算します。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "検出を記録し、確認する担当者に知らせます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイや障害の間に受け取れなかったイベントを取り戻します。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "ダッシュボードからテストのイベントを送り、URL・シークレット・キューを確かめます。" }
+    ],
+    "steps": [
+      ".envにPURPLEUME_WEBHOOK_SECRETとPURPLEUME_API_KEYを書き、config/services.phpから読むようにします。コードはconfig()で値を取るので、設定のキャッシュも使えます。",
+      "ルートはroutes/api.phpに登録し、VerifyCsrfTokenを通らないようにします。web.phpに置くなら、そのパスをCSRFの除外に足します。",
+      "VerifyPurpleumeSignatureミドルウェアを書きます。$request->getContent()からWebhookのページのとおりに署名を計算し、hash_equalsで比べ、合わなければ401で止めます。",
+      "invokableのコントローラーでJSONを読み、イベントIDを数日の期限でCache::addします。すでにキーがあれば、すぐ204を返します。",
+      "イベントの種類に合わせてRedisかデータベースのキューにジョブを投入し、204を返します。コントローラー自身はデータベースに書きません。",
+      "ジョブはルームと参加者をキーにしたupdateOrCreateで、二度動いても結果が変わらないようにします。キャッシュで除けるのは再送の大半で、すべてではないからです。",
+      "purpleume:catch-upというArtisanコマンドを作り、最後に処理したイベントからGET /v1/eventsをたどって同じジョブに流します。コンソールのスケジュールに登録します。",
+      "ダッシュボードからwebhook.testを送り、Horizonかキューのログでジョブが動くのを見てから、本番のURLにします。"
+    ],
+    "notes": [
+      "LaravelはJSONの本文をリクエストの入力に展開するので、$request->all()をJSONに戻して検証したくなります。それでは空白やキーの順番が変わり、署名が合いません。必ずgetContent()、つまり届いた文字列のままで確かめ、その後でデコードします。",
+      "再送や複数のワーカーがあるので、イベントの処理順は前後します。遅れて届いたparticipant.joinedより先にparticipant.leftを処理することもあります。行ごとにイベントの時刻を持ち、新しいほうを採るようにして、ジョブの終わった順を当てにしないでください。php artisan queue:workはプロセス管理の下で動かし、落ちたワーカーのせいでイベントが待たされないようにします。"
+    ]
+  }
+}

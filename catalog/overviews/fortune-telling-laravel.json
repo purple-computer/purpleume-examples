@@ -1,0 +1,85 @@
+{
+  "name": "fortune-telling-laravel",
+  "en": {
+    "title": "How to build a pay-per-minute video reading site with Laravel",
+    "description": "Pay-per-minute video readings on Laravel with purpleUMe: minutes counted from participant webhooks, prepaid credit, a low-balance warning and an automatic end.",
+    "keywords": ["pay per minute video laravel", "psychic reading video site", "fortune telling video chat php", "laravel per minute billing video call", "laravel cashier video consultation"],
+    "lede": "Clients buy credit, pick a reader who is online, and pay for each minute of the video reading. Laravel mints tokens with the purpleUMe PHP SDK, counts the minutes from participant.joined and participant.left webhooks, and when the client's credit runs out it ends the session through the REST API.",
+    "build": [
+      "A reader directory with an online, busy or offline status that readers set from their dashboard.",
+      "Prepaid credit bought through your payment provider, shown in the header as minutes available with the chosen reader's rate.",
+      "A Start reading button that checks the balance, creates a session for the pair and opens the call page for both.",
+      "Billing per started minute, from the moment both people are in the room until either leaves.",
+      "A one-minute-left warning on the client's screen and an automatic end when credit reaches zero.",
+      "A session history for clients and an earnings page for readers, both built from the stored minutes."
+    ],
+    "flow": [
+      { "from": "Client browser", "to": "Laravel app", "label": "start reading with a reader" },
+      { "from": "Laravel app", "to": "Client browser", "label": "token for the session room" },
+      { "from": "Client browser", "to": "purpleUMe", "label": "join, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.joined and participant.left" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "low-credit message, then remove the client" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens for the client and the reader for the session's room with the PHP SDK." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record when each person entered and left; billed time is when both were present." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events missed during an outage, so no session goes unbilled or overbilled." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Warn the client one minute before their credit runs out." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "End the reading when credit is gone by removing the client from the room." }
+    ],
+    "steps": [
+      "Install the purpleUMe PHP SDK and your payment package (Cashier or the provider's SDK); keep the API key secret and webhook secret in .env.",
+      "Create Reader, Session, SessionEvent and CreditLedger models; credit is a ledger of purchases and charges, never a single editable number.",
+      "SessionController@start checks the client's balance covers at least one minute at the reader's rate, sets the reader to busy, creates the session and returns a token; the reader's dashboard receives the session over Reverb and joins with its own token.",
+      "The webhook controller (outside CSRF) verifies the raw body, stores each event once by id, and on the second participant.joined schedules a BillMinute job for one minute later.",
+      "BillMinute charges one minute to the ledger, sends a warning message when one minute remains, removes the client when nothing remains, and otherwise schedules itself again.",
+      "On participant.left, close the session, stop further BillMinute jobs and set the reader back to online.",
+      "Run a scheduled command every few minutes that reads GET /v1/events since the last cursor and replays anything the webhook missed."
+    ],
+    "notes": [
+      "Decide the billing rule before writing code: per started minute or per second, whether a reconnect gap counts, and what happens when the reader leaves first. The webhooks give you exact join and leave times; the ledger turns them into charges, and the session page shows the client the same numbers.",
+      "Money depends on events arriving, so de-duplicate on the event id, make each charge idempotent, and keep the events catch-up command running. Readings are a call flow here; any rules for your market about such services are for you to check."
+    ]
+  },
+  "ja": {
+    "title": "Laravelで分単位課金のビデオ占いサイトを作る方法",
+    "description": "LaravelとpurpleUMeで、分単位で料金がかかるビデオ占いを作ります。参加者のWebhookから分数を数え、前払いの残高、残りわずかの知らせ、自動の終了まで扱います。",
+    "keywords": ["ビデオ占い サイト 作り方", "分単位 課金 ビデオ通話 Laravel", "占い ビデオ通話 PHP", "Laravel 従量課金 通話"],
+    "lede": "利用者はポイントを買い、待機中の占い師を選び、ビデオでの鑑定に1分ごとの料金を払います。LaravelはpurpleUMeのPHPのSDKで接続トークンを作り、participant.joinedとparticipant.leftのWebhookから分数を数え、残高がなくなったらREST APIでセッションを終えます。",
+    "build": [
+      "占い師の一覧。待機中・鑑定中・オフラインの状態は、占い師が自分のダッシュボードで切り替えます。",
+      "決済サービスで買う前払いのポイント。ヘッダーに、選んだ占い師の料金で何分話せるかを出します。",
+      "鑑定開始のボタン。残高を確かめ、2人のセッションを作り、両方の通話のページを開きます。",
+      "2人がルームにそろった時点から、どちらかが出るまでを、始まった1分ごとに課金します。",
+      "残り1分になったら利用者の画面に知らせを出し、ポイントがなくなったら自動で終えます。",
+      "利用者の鑑定の履歴と、占い師の売上のページ。どちらも保存した分数から作ります。"
+    ],
+    "flow": [
+      { "from": "利用者のブラウザー", "to": "Laravelのアプリ", "label": "占い師を選んで鑑定開始" },
+      { "from": "Laravelのアプリ", "to": "利用者のブラウザー", "label": "セッションのルームのトークン" },
+      { "from": "利用者のブラウザー", "to": "purpleUMe", "label": "入室し、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "participant.joinedとparticipant.left" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "残高わずかのメッセージ、その後利用者を外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHPのSDKで、セッションのルームに入る利用者と占い師のトークンを作ります。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "それぞれが入った時刻と出た時刻を記録します。課金するのは2人がそろっていた時間です。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "障害の間に取りこぼしたイベントを取り戻し、課金の漏れや二重取りを防ぎます。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "ポイントが尽きる1分前に利用者へ知らせます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ポイントがなくなったら利用者をルームから外して鑑定を終えます。" }
+    ],
+    "steps": [
+      "purpleUMeのPHP SDKと決済のパッケージ（Cashierか決済サービスのSDK）を入れ、APIキーのシークレットとWebhookのシークレットを.envに置きます。",
+      "Reader、Session、SessionEvent、CreditLedgerのモデルを作ります。ポイントは購入と課金の台帳で持ち、書き換えられる1つの数字にはしません。",
+      "SessionController@startは、占い師の料金で少なくとも1分ぶんの残高があるかを確かめ、占い師を鑑定中にし、セッションを作ってトークンを返します。占い師のダッシュボードはReverbでセッションを受け取り、自分のトークンで入ります。",
+      "Webhookのコントローラー（CSRFの対象外）は生の本文を確かめ、イベントをIDで1回だけ保存し、2人目のparticipant.joinedが来たら1分後にBillMinuteのジョブを予約します。",
+      "BillMinuteは1分ぶんを台帳に記帳し、残り1分なら知らせのメッセージを送り、残りがなければ利用者を外し、そうでなければ自分をもう一度予約します。",
+      "participant.leftでセッションを閉じ、以後のBillMinuteを止め、占い師を待機中に戻します。",
+      "数分ごとに動くスケジュールのコマンドで、前回のカーソルからGET /v1/eventsを読み、Webhookで取りこぼしたものを処理し直します。"
+    ],
+    "notes": [
+      "コードを書く前に課金のルールを決めます。始まった1分ごとか秒単位か、再接続の間の時間を数えるか、占い師が先に出たらどうするか、です。Webhookで入退室の正確な時刻がわかり、台帳がそれを料金に変えます。セッションのページでも利用者に同じ数字を見せます。",
+      "お金がイベントの到着に左右されるので、イベントIDで重複を除き、課金は何度実行しても1回分になるようにし、イベントを取り戻すコマンドを動かし続けます。ここで扱うのは通話の流れで、こうしたサービスに関する各地のルールは自分で確かめます。"
+    ]
+  }
+}

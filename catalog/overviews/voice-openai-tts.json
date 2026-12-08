@@ -1,0 +1,85 @@
+{
+  "name": "voice-openai-tts",
+  "en": {
+    "title": "How to give a voice agent OpenAI text-to-speech in a purpleUMe room",
+    "description": "Speak an agent's replies with OpenAI text-to-speech from a Python participant: streamed PCM, a tone set per agent, captions and barge-in.",
+    "keywords": ["openai tts voice agent", "openai text to speech python webrtc", "gpt tts room audio", "openai voice agent python"],
+    "lede": "When the agent's text already comes from OpenAI, using OpenAI for the voice keeps one key and one bill for both. A Python participant sends each reply sentence to the speech endpoint, streams the PCM response into its audio track in the room, and tells the page what it is saying through captions.",
+    "build": [
+      "A Python participant that holds the agent's audio track and publishes the speech for every reply.",
+      "Calls to OpenAI's speech endpoint with a chosen model and voice and PCM as the response format, read as a stream.",
+      "Per-agent speaking instructions (calm, brisk, friendly) kept in configuration and sent with each request on models that accept them.",
+      "Sentence-level requests so the first sentence plays while the next is still being synthesized.",
+      "Barge-in that cancels the open HTTP stream and drops queued audio as soon as the caller speaks.",
+      "Captions of each sentence through `send_transcript`, and a speaking state message for the page."
+    ],
+    "flow": [
+      { "from": "Python participant", "to": "OpenAI", "label": "reply text from the model" },
+      { "from": "Python participant", "to": "OpenAI", "label": "speech request per sentence" },
+      { "from": "OpenAI", "to": "Python participant", "label": "streamed PCM" },
+      { "from": "Python participant", "to": "purpleUMe", "label": "agent audio track and captions" },
+      { "from": "purpleUMe", "to": "Caller app", "label": "plays the agent and shows captions" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the agent and write the streamed PCM into its published audio track." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send the sentence that is playing so the caller's app can show it as a caption." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Send speaking and listening states on a state topic." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token for one room with publish limited to the microphone source." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The caller joins and hears the agent's track; getToken keeps the call going across a reconnect." }
+    ],
+    "steps": [
+      "Add the `openai` Python package to an agent that already joins rooms with `purpleume[rtc]`, and read the OpenAI key from an environment variable.",
+      "Choose a speech model and a voice, and ask for PCM so the bytes can go to the track without decoding; note the sample rate OpenAI returns and resample if your track uses another.",
+      "Put each agent's speaking instructions in configuration and send them with the request when the model supports them, so a support agent and a sales agent sound different with the same code.",
+      "Stream the response body and write chunks to the agent's audio track through a queue paced at real time.",
+      "Request the next sentence while the current one plays; keep at most one request ahead so a barge-in wastes little.",
+      "When the caller speaks, close the HTTP stream, empty the queue and send a listening state.",
+      "Send every sentence with `send_transcript` when it starts playing."
+    ],
+    "notes": [
+      "Text and speech from the same provider share one key and one rate limit. Under load, the speech requests compete with the chat requests, so keep an eye on rate-limit responses and size your limits for both.",
+      "Sentence-level requests are a trade: shorter pieces start faster but can sound less connected. Join very short sentences with the next one before sending, and avoid splitting inside numbers or quoted names."
+    ]
+  },
+  "ja": {
+    "title": "purpleUMeのルームで音声エージェントにOpenAIの音声合成を付ける方法",
+    "description": "Pythonの参加者がOpenAIの音声合成でエージェントの返事を話します。PCMのストリーミング、エージェントごとの話し方、字幕、割り込みに対応します。",
+    "keywords": ["OpenAI 音声合成 エージェント", "OpenAI TTS Python", "OpenAI 音声エージェント", "TTS WebRTC 通話"],
+    "lede": "エージェントの文章をすでにOpenAIで作っているなら、声もOpenAIにするとキーも請求も1つにまとまります。Pythonの参加者が返事を1文ずつ音声合成のエンドポイントに送り、返ってくるPCMをルームの音声トラックに流し、字幕で何を話しているかをページに伝えます。",
+    "build": [
+      "エージェントの音声トラックを持ち、返事ごとに音声を送信（publish）するPythonの参加者。",
+      "モデルと声を選び、応答形式をPCMにしたOpenAIの音声合成の呼び出し。ストリームとして読みます。",
+      "エージェントごとの話し方の指示（落ち着いて・てきぱきと・親しみやすく）。設定に持ち、対応するモデルではリクエストに添えます。",
+      "1文ずつのリクエスト。次の文を合成している間に最初の文が再生されます。",
+      "相手が話し始めたら開いているHTTPのストリームを切り、たまった音声を捨てる割り込み。",
+      "各文の字幕を`send_transcript`で送り、ページ用に「話し中」の状態もメッセージで送ります。"
+    ],
+    "flow": [
+      { "from": "Pythonの参加者", "to": "OpenAI", "label": "モデルで返事の文章を作る" },
+      { "from": "Pythonの参加者", "to": "OpenAI", "label": "文ごとの音声合成のリクエスト" },
+      { "from": "OpenAI", "to": "Pythonの参加者", "label": "ストリーミングのPCM" },
+      { "from": "Pythonの参加者", "to": "purpleUMe", "label": "エージェントの音声トラックと字幕" },
+      { "from": "purpleUMe", "to": "利用者のアプリ", "label": "エージェントの声を再生し字幕を表示" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "エージェントとして入り、ストリーミングで届いたPCMを送信中の音声トラックに書き込みます。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "再生中の文を送り、利用者のアプリが字幕として出せるようにします。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "状態のトピックで「話し中」「聞いている」を送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エージェント用に1つのルームだけの接続トークンを作り、送信できるソースをマイクに絞ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "利用者がルームに入りエージェントのトラックを聞きます。getTokenがあれば再接続をはさんでも通話が続きます。" }
+    ],
+    "steps": [
+      "すでに`purpleume[rtc]`でルームに入れるエージェントに`openai`のPythonパッケージを足し、OpenAIのキーは環境変数から読みます。",
+      "音声合成のモデルと声を選び、PCMで受け取るよう指定します。デコードせずにトラックへ渡せます。OpenAIが返すサンプルレートを確かめ、トラックと違えばリサンプルします。",
+      "エージェントごとの話し方の指示を設定に置き、対応するモデルではリクエストに添えます。同じコードでサポート役と営業役の話し方を変えられます。",
+      "応答の本文をストリームで読み、実時間のペースのキューを通してエージェントの音声トラックに書き込みます。",
+      "今の文を再生している間に次の文をリクエストします。先読みは1文までにして、割り込まれたときの無駄を小さくします。",
+      "相手が話したらHTTPのストリームを閉じ、キューを空にし、「聞いている」の状態を送ります。",
+      "各文は再生が始まるときに`send_transcript`で送ります。"
+    ],
+    "notes": [
+      "文章と音声を同じ相手から取ると、キーも流量制限も共通になります。負荷が高いときは音声合成のリクエストと文章生成のリクエストが取り合うので、制限の応答を見張り、両方を見込んだ上限を取っておきます。",
+      "1文ずつのリクエストには引き換えがあります。短いほど早く鳴り始めますが、つながりが不自然になりがちです。とても短い文は次の文とまとめてから送り、数字や引用した名前の途中では区切らないようにします。"
+    ]
+  }
+}

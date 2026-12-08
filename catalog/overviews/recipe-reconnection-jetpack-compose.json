@@ -1,0 +1,83 @@
+{
+  "name": "recipe-reconnection-jetpack-compose",
+  "en": {
+    "title": "How to handle reconnection in a Jetpack Compose video call",
+    "description": "Pass a suspend getToken and a ReconnectPolicy to the purpleUMe Android SDK, collect room.state and events, and show reconnecting UI in Compose.",
+    "keywords": ["android webrtc reconnect", "jetpack compose video call reconnecting", "purpleume android getToken", "kotlin reconnect policy"],
+    "lede": "An Android call that rides out tunnels, elevators and Wi-Fi handovers. The purpleUMe Android SDK reconnects by itself using a ReconnectPolicy and asks a suspend getToken lambda for a fresh token; the ViewModel turns room.state and room.events into a UI state, and Compose shows a reconnecting bar or a failure screen.",
+    "build": [
+      "A CallViewModel that connects with Room.connect(context, token, ConnectOptions(getToken = ..., reconnect = ReconnectPolicy(...))).",
+      "A LinearProgressIndicator bar under the top app bar while room.state is RECONNECTING, with the attempt number.",
+      "A Snackbar after the call recovers, saying whether it resumed or rejoined.",
+      "A failure screen for RECONNECT_FAILED with Try again, and a sign-in screen for an unauthorized disconnect.",
+      "A foreground service started by the app during the call, so Android keeps the process and the microphone while the screen is off."
+    ],
+    "flow": [
+      { "from": "Android app (Compose)", "to": "Your backend", "label": "first token" },
+      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "Room.connect with ConnectOptions(getToken)" },
+      { "from": "purpleUMe", "to": "Android app (Compose)", "label": "network handover: RECONNECTING" },
+      { "from": "Android app (Compose)", "to": "Your backend", "label": "suspend getToken() for a fresh token" },
+      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "back to CONNECTED" }
+    ],
+    "apis": [
+      { "name": "ConnectOptions getToken", "doc": "/docs/android-sdk/", "use": "Suspend lambda called on reconnection when the original token is no longer usable." },
+      { "name": "ReconnectPolicy", "doc": "/docs/reconnection/", "use": "Exponential delays with jitter and a maximum number of attempts before reconnect_failed; null disables reconnection." },
+      { "name": "room.state", "doc": "/docs/android-sdk/", "use": "StateFlow of CONNECTING, CONNECTED, RECONNECTING and DISCONNECTED for the progress bar." },
+      { "name": "room.events", "doc": "/docs/android-sdk/", "use": "SharedFlow carrying reconnecting, reconnected and disconnect events with their details." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short-lived tokens for the same identity on each request from the app." }
+    ],
+    "steps": [
+      "Add the SDK from the purpleUMe Maven repository and request CAMERA and RECORD_AUDIO at runtime before joining.",
+      "Write a TokenRepository with a suspend fetch that calls your backend with OkHttp or Ktor, attaching the user's auth token.",
+      "In the ViewModel, connect with ConnectOptions(getToken = { tokenRepository.fetch(roomId) }, reconnect = ReconnectPolicy()), then publish camera and microphone.",
+      "Combine room.state and room.events into one CallUiState with stateIn(viewModelScope), including the last attempt number and whether the last reconnect resumed.",
+      "In Compose, collectAsStateWithLifecycle the UI state, show the progress bar while reconnecting and a Snackbar through SnackbarHostState after recovery.",
+      "Route a disconnect with RECONNECT_FAILED to the failure screen with Navigation Compose, and disconnect the room in onCleared.",
+      "Test with adb shell svc wifi disable and enable, airplane mode, and by moving the emulator's network to a slow profile."
+    ],
+    "notes": [
+      "Because the room lives in the ViewModel, a configuration change does not interrupt the call or start a second connection. If the call should continue while the user switches apps, the app runs its own foreground service with the microphone type; the SDK does not add one, and ConnectionService integration is likewise up to the app.",
+      "Choose ReconnectPolicy values for your use case: a support call may try for a minute before giving up, a short game lobby can fail fast. While the SDK retries, getToken may be called more than once; keep it quick and always return a token for the same identity."
+    ]
+  },
+  "ja": {
+    "title": "Jetpack Composeのビデオ通話で再接続を扱う方法",
+    "description": "purpleUMeのAndroid SDKにsuspendのgetTokenとReconnectPolicyを渡し、room.stateとイベントを集めてComposeに再接続中の表示を出します。",
+    "keywords": ["Android WebRTC 再接続", "Jetpack Compose ビデオ通話", "purpleUMe Android getToken", "Kotlin ReconnectPolicy"],
+    "lede": "トンネルやエレベーター、Wi-Fiの切り替えを乗り越えるAndroidの通話です。purpleUMeのAndroid SDKはReconnectPolicyに沿って自分で再接続し、suspendのgetTokenラムダに新しいトークンを求めます。ViewModelがroom.stateとroom.eventsを画面の状態にまとめ、Composeが再接続中のバーや失敗の画面を出します。",
+    "build": [
+      "Room.connect(context, token, ConnectOptions(getToken = ..., reconnect = ReconnectPolicy(...)))でつなぐCallViewModel。",
+      "room.stateがRECONNECTINGのあいだ上部のアプリバーの下に出す、試行回数付きのLinearProgressIndicator。",
+      "通話が戻った後に、再開したのか入り直したのかを伝えるSnackbar。",
+      "RECONNECT_FAILEDのときの「もう一度試す」付きの失敗画面と、unauthorizedで切れたときのログイン画面。",
+      "画面が消えていてもAndroidがプロセスとマイクを保つよう、通話中にアプリが起動するフォアグラウンドサービス。"
+    ],
+    "flow": [
+      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "最初のトークン" },
+      { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "ConnectOptions(getToken)でRoom.connect" },
+      { "from": "purpleUMe", "to": "Androidアプリ（Compose）", "label": "回線の切り替えでRECONNECTING" },
+      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "suspendのgetToken()で新しいトークン" },
+      { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "CONNECTEDに戻る" }
+    ],
+    "apis": [
+      { "name": "ConnectOptions getToken", "doc": "/docs/android-sdk/", "use": "最初のトークンが使えなくなったとき、再接続の中で呼ばれるsuspendのラムダです。" },
+      { "name": "ReconnectPolicy", "doc": "/docs/reconnection/", "use": "ゆらぎ付きの指数的な待ち時間と、reconnect_failedになるまでの試行回数の上限です。nullで再接続を止めます。" },
+      { "name": "room.state", "doc": "/docs/android-sdk/", "use": "CONNECTING・CONNECTED・RECONNECTING・DISCONNECTEDのStateFlowで、進捗バーに使います。" },
+      { "name": "room.events", "doc": "/docs/android-sdk/", "use": "再接続中・再接続済み・切断のイベントを詳細付きで流すSharedFlowです。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリからの依頼のたびに、同じidentityで短い期限の接続トークンを作ります。" }
+    ],
+    "steps": [
+      "purpleUMeのMavenリポジトリからSDKを入れ、入室の前にCAMERAとRECORD_AUDIOを実行時に求めます。",
+      "利用者の認証トークンを付けてOkHttpかKtorでバックエンドを呼ぶ、suspendのfetchを持つTokenRepositoryを書きます。",
+      "ViewModelでConnectOptions(getToken = { tokenRepository.fetch(roomId) }, reconnect = ReconnectPolicy())を渡してつなぎ、カメラとマイクを送信（publish）します。",
+      "room.stateとroom.eventsをstateIn(viewModelScope)で1つのCallUiStateにまとめ、最後の試行回数と、最後の再接続が再開だったかを持たせます。",
+      "ComposeでcollectAsStateWithLifecycleし、再接続中は進捗バーを、戻ったらSnackbarHostStateでSnackbarを出します。",
+      "RECONNECT_FAILEDで切れたらNavigation Composeで失敗画面へ進め、onClearedでルームを切断します。",
+      "adb shell svc wifi disable／enable、機内モード、エミュレーターの回線を遅い設定にする、で試します。"
+    ],
+    "notes": [
+      "ルームをViewModelに置くので、設定の変更で通話が途切れたり、2本目の接続ができたりしません。利用者がほかのアプリに切り替えても通話を続けたいなら、アプリがmicrophoneの種類のフォアグラウンドサービスを自分で動かします。SDKはそれを足しませんし、ConnectionServiceとの連携もアプリ側の仕事です。",
+      "ReconnectPolicyの値は用途で決めます。サポートの通話なら1分ほど粘り、短いゲームのロビーなら早めにあきらめる、といった具合です。SDKがやり直すあいだgetTokenは何度か呼ばれることがあるので、すぐに返し、いつも同じidentityのトークンを返します。"
+    ]
+  }
+}

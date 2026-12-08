@@ -1,0 +1,87 @@
+{
+  "name": "telehealth-sveltekit",
+  "en": {
+    "title": "How to build a telehealth video visit app with SvelteKit",
+    "description": "Video visits with a waiting room in SvelteKit: hooks for sign-in, load functions guarding each visit, form actions for Admit and End, and server-minted tokens.",
+    "keywords": ["telehealth app sveltekit", "sveltekit video consultation", "svelte telemedicine video", "sveltekit waiting room"],
+    "lede": "Patients follow the link in their appointment, test their devices and wait; the clinician sees them in a lobby list and admits them into a two-person video visit. In SvelteKit, hooks identify who is signed in, load functions decide what each page may show, form actions change the visit's status, and a token for the purpleUMe room is minted only once the patient is admitted.",
+    "build": [
+      "A visit route at src/routes/visit/[id] whose load function refuses anyone who is not the appointment's patient or clinician.",
+      "A device and network check on the patient's page, then a waiting state that asks the server every few seconds whether the visit has started.",
+      "A clinician lobby at src/routes/clinic that lists waiting patients, refreshed with invalidate on an interval.",
+      "Admit and End visit as form actions, so they work with progressive enhancement and keep all checks on the server.",
+      "The visit itself with both videos, mute, camera off and a short chat.",
+      "A visit log filled from room.started and room.finished webhooks."
+    ],
+    "flow": [
+      { "from": "Clinician browser", "to": "SvelteKit server", "label": "form action ?/admit" },
+      { "from": "Patient browser", "to": "SvelteKit server", "label": "GET token after admission" },
+      { "from": "SvelteKit server", "to": "Patient browser", "label": "token for the visit room" },
+      { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "SvelteKit server", "to": "purpleUMe", "label": "close the room on End visit" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted in a +server.ts endpoint that reads locals.user and the appointment and returns a token only when the status is admitted." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Called in onMount of the visit component, with getToken pointing at the same endpoint." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show each side a small signal indicator so the clinician knows when the patient's picture may freeze." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines and keep them in a writable store for the visit." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Called from the end form action to close the visit room." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the appointment finished when the room really ends, even if End was never pressed." }
+    ],
+    "steps": [
+      "Create a SvelteKit app, add @purpleume/rtc and @purpleume/server, and read the API key secret from $env/static/private.",
+      "In src/hooks.server.ts, read the session cookie and set locals.user with a role (patient or clinician).",
+      "Write the load functions: visit/[id]/+page.server.ts checks that the user belongs to the appointment; clinic/+page.server.ts returns today's waiting list for clinicians only.",
+      "Add form actions admit and end in clinic/+page.server.ts; admit sets the status, end calls the REST API to close the room and sets finished.",
+      "Write visit/[id]/token/+server.ts to mint the token after checking locals.user, the appointment and the admitted status.",
+      "Build the visit component: device check, waiting state that polls the status, then Room.connect in onMount, tracks attached to video elements, cleanup in onDestroy.",
+      "Add a webhook endpoint that verifies the signature over request.text(), then deploy with adapter-node or the adapter for your host and register the webhook URL."
+    ],
+    "notes": [
+      "SvelteKit gives this app a clean split: hooks answer who you are, load functions answer what you may see, and actions and endpoints are the only places that change a visit or mint a token. Nothing in a .svelte file needs the API key, and the waiting room cannot be skipped by calling Room.connect early, because there is no token until the admit action has run.",
+      "Visits are normally two people, which fits the smallest room size. If the patient's connection drops, the SDK reconnects and asks the token endpoint again; the endpoint should still answer while the visit is admitted and stop answering once it is finished."
+    ]
+  },
+  "ja": {
+    "title": "SvelteKitでオンライン診療のビデオ通話を作る方法",
+    "description": "SvelteKitで待合室付きのビデオ診療を作ります。ログインはhooks、診察ごとの守りはload関数、入室許可と終了はフォームアクション、トークンはサーバーで発行します。",
+    "keywords": ["オンライン診療 SvelteKit", "SvelteKit ビデオ通話", "Svelte オンライン診療", "SvelteKit 待合室"],
+    "lede": "患者は予約のリンクから機器を確かめて待ち、医師は待合の一覧でそれを見て、2人のビデオ診察に入室させます。SvelteKitでは、hooksがログインしている人を見分け、load関数が各ページに何を見せてよいかを決め、フォームアクションが診察の状態を変えます。purpleUMeのルームの接続トークンは、患者が入室を許されてから初めて発行します。",
+    "build": [
+      "src/routes/visit/[id]の診察のルート。load関数が、その予約の患者と医師以外を断ります。",
+      "患者のページの機器と回線の確認と、そのあとの待機。数秒ごとに、診察が始まったかをサーバーに聞きます。",
+      "src/routes/clinicの医師の待合の一覧。一定の間隔でinvalidateして更新します。",
+      "入室許可と診察終了はフォームアクションにします。プログレッシブエンハンスメントで動き、確認はすべてサーバーに置けます。",
+      "2人の映像、ミュート、カメラのオフ、短いチャットのある診察そのもの。",
+      "room.startedとroom.finishedのWebhookで埋める診察の記録。"
+    ],
+    "flow": [
+      { "from": "医師のブラウザー", "to": "SvelteKitのサーバー", "label": "フォームアクション ?/admit" },
+      { "from": "患者のブラウザー", "to": "SvelteKitのサーバー", "label": "入室許可のあとにトークンをGET" },
+      { "from": "SvelteKitのサーバー", "to": "患者のブラウザー", "label": "診察のルームのトークン" },
+      { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "SvelteKitのサーバー", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのエンドポイントで、locals.userと予約を読み、状態が入室許可のときだけトークンを返します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "診察のコンポーネントのonMountで呼び、getTokenも同じエンドポイントに向けます。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "双方に小さな電波の表示を出し、患者の映像が止まりそうなことを医師が分かるようにします。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "チャットを送り、診察の間はwritableのストアに持ちます。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "終了のフォームアクションから呼び、診察のルームを閉じます。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "終了が押されなかった場合でも、ルームが本当に終わったら予約を終了にします。" }
+    ],
+    "steps": [
+      "SvelteKitのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットは$env/static/privateから読みます。",
+      "src/hooks.server.tsでセッションのCookieを読み、locals.userに役割（患者か医師）を付けて入れます。",
+      "load関数を書きます。visit/[id]/+page.server.tsは利用者がその予約の人かを確かめ、clinic/+page.server.tsは医師にだけ今日の待合の一覧を返します。",
+      "clinic/+page.server.tsにadmitとendのフォームアクションを足します。admitは状態を変え、endはREST APIでルームを閉じて終了にします。",
+      "visit/[id]/token/+server.tsを書き、locals.user、予約、入室許可の状態を確かめてからトークンを作ります。",
+      "診察のコンポーネントを作ります。機器の確認、状態を問い合わせる待機、onMountでのRoom.connect、video要素へのトラックの接続、onDestroyでの後片付けです。",
+      "request.text()で署名を確かめるWebhookのエンドポイントを足し、adapter-nodeか置き場所に合うアダプターで公開して、WebhookのURLを登録します。"
+    ],
+    "notes": [
+      "SvelteKitではこのアプリの役割分担がはっきりします。hooksが「誰か」、load関数が「何を見てよいか」に答え、診察の状態を変えたりトークンを作ったりするのはアクションとエンドポイントだけです。.svelteのファイルにAPIキーは要らず、admitのアクションが動くまでトークンがないので、先にRoom.connectを呼んで待合室を飛ばすこともできません。",
+      "診察はふつう2人なので、いちばん小さなルームの人数で足ります。患者の回線が切れるとSDKがつなぎ直してトークンのエンドポイントに聞き直すので、エンドポイントは入室許可の間は答え、終了したら答えないようにします。"
+    ]
+  }
+}

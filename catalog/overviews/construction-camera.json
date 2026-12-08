@@ -1,0 +1,81 @@
+{
+  "name": "construction-camera",
+  "en": {
+    "title": "How to stream construction site cameras for remote inspection",
+    "description": "Bring RTSP IP cameras on a building site into a purpleUMe room with FFmpeg over WHIP, so inspectors and clients can watch and talk to the site lead.",
+    "keywords": ["construction site camera live stream", "rtsp camera to webrtc ffmpeg", "remote site inspection video", "ip camera whip ffmpeg"],
+    "lede": "A building site has fixed IP cameras on poles and a site lead with a phone. A small computer in the site office pulls each camera's RTSP stream, FFmpeg re-encodes it and sends it over WHIP into the site's room, and remote inspectors open a page that shows every camera and lets them talk to the person on site.",
+    "build": [
+      "One room per site, with each pole camera published as its own participant named after its position, such as crane-north or gate.",
+      "An FFmpeg process per camera on a site gateway (a mini PC or industrial box) that reads RTSP and sends H.264 Constrained Baseline over WHIP.",
+      "An inspection page with a grid of all cameras, a click to enlarge one, and the site lead's phone camera and microphone in the same room.",
+      "Role-based tokens: inspectors can talk, clients can only watch, and the camera tokens can only publish video.",
+      "An inspection log in your database: who joined, when, which cameras were open, and notes typed during the visit."
+    ],
+    "flow": [
+      { "from": "Site gateway (FFmpeg)", "to": "purpleUMe", "label": "WHIP: one stream per RTSP camera" },
+      { "from": "Inspection page", "to": "Your server", "label": "asks to join the site" },
+      { "from": "Your server", "to": "Inspection page", "label": "token for the site's room with the user's role" },
+      { "from": "Inspection page", "to": "purpleUMe", "label": "joins, watches cameras, talks to the site lead" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send each re-encoded RTSP camera into the site room from FFmpeg 8's whip muxer." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens per role: sources camera only for pole cameras, publish false for clients, camera and microphone for inspectors." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the inspection page and attach each camera track to a tile in the grid." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Grid tiles can take a lower layer while the enlarged camera takes the full one when senders provide layers." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Write the inspection log entry when someone enters the site room." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Keep the inspector's view running through short drops on mobile networks." }
+    ],
+    "steps": [
+      "List each camera's RTSP address and its position name in your database, and create a site room name from the project id.",
+      "On the site gateway, run one FFmpeg per camera: read RTSP over TCP, re-encode to H.264 Constrained Baseline at 720p with a two-second keyframe interval, drop audio unless the camera has a useful microphone, and send WHIP with a camera token.",
+      "Run those FFmpeg processes under systemd with restart on failure, so a camera reboot or a network drop brings the stream back without a visit.",
+      "Write the token endpoint: check the user's role for this site and mint a token with the matching grants and an identity that names the person and company.",
+      "Build the inspection page with the Web SDK: a grid of camera tiles, a large view on click, and the site lead's phone video pinned beside it.",
+      "Record joins and notes from participant.joined webhooks and a notes form, and give the site lead a mobile page that publishes the phone's back camera."
+    ],
+    "notes": [
+      "Most IP cameras send H.264 High profile with B-frames, which browsers and WHIP ingest do not take as is, so the gateway always re-encodes. One mid-range mini PC can usually encode three or four 720p streams in software; with more cameras use hardware encoding or lower the resolution of the overview cameras.",
+      "Site uplinks are often 4G or 5G routers with data caps. Run the cameras only during working hours or only while an inspection is open, and decide which cameras should stay live all day. Every camera stream counts as a participant in the room, so size the plan for cameras plus people."
+    ]
+  },
+  "ja": {
+    "title": "建設現場のカメラを遠隔検査のために配信する方法",
+    "description": "現場のRTSPのIPカメラをFFmpegでWHIPに変えてpurpleUMeのルームに入れ、検査員や施主が映像を見ながら現場の責任者と話せるようにします。",
+    "keywords": ["建設現場 カメラ ライブ配信", "RTSP WebRTC FFmpeg", "遠隔臨場 映像", "IPカメラ WHIP"],
+    "lede": "建設現場にはポールに付けたIPカメラと、スマートフォンを持った現場の責任者がいます。現場事務所の小さなコンピューターが各カメラのRTSPを受け取り、FFmpegで変換してWHIPで現場のルームに送ります。離れた場所の検査員はページを開けば全カメラを見られ、現場の人とも話せます。",
+    "build": [
+      "現場ごとに1つのルーム。ポールのカメラは1台ずつ、crane-northやgateのような位置の名前の参加者として映像を送ります。",
+      "現場のゲートウェイ（ミニPCや産業用の小型機）で、カメラごとにFFmpegを動かし、RTSPを読んでH.264 Constrained BaselineをWHIPで送ります。",
+      "全カメラを並べ、クリックで1台を大きくできる検査のページ。同じルームに現場の責任者のスマートフォンのカメラとマイクも入ります。",
+      "役割ごとのトークン。検査員は話せる、施主は見るだけ、カメラのトークンは映像の送信（publish）だけです。",
+      "データベースに残す検査の記録。誰がいつ入ったか、どのカメラを開いたか、検査中に入力したメモです。"
+    ],
+    "flow": [
+      { "from": "現場のゲートウェイ（FFmpeg）", "to": "purpleUMe", "label": "WHIPでRTSPカメラごとに1本" },
+      { "from": "検査のページ", "to": "自社のサーバー", "label": "現場への参加を求める" },
+      { "from": "自社のサーバー", "to": "検査のページ", "label": "役割に合わせた現場ルームのトークン" },
+      { "from": "検査のページ", "to": "purpleUMe", "label": "参加してカメラを見て、現場と話す" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpeg 8のwhipマルチプレクサーで、変換したRTSPのカメラを1台ずつ現場のルームに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "役割ごとにトークンを作ります。ポールのカメラはsourcesをcameraだけ、施主はpublishをfalse、検査員はカメラとマイクです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "検査のページから参加し、カメラのトラックをグリッドのタイルにつなぎます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "送り手が層を出していれば、グリッドの小さなタイルは低い層、大きく表示したカメラは高い層を受け取れます。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "誰かが現場のルームに入ったら検査の記録に書きます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "モバイル回線の短い切断があっても、検査員の画面を続けます。" }
+    ],
+    "steps": [
+      "各カメラのRTSPのアドレスと位置の名前をデータベースに登録し、工事のIDから現場のルーム名を決めます。",
+      "現場のゲートウェイでカメラごとにFFmpegを動かします。RTSPをTCPで読み、720p・キーフレーム2秒間隔のH.264 Constrained Baselineに変換し、役に立つマイクがなければ音声は外し、カメラ用のトークンでWHIPを送ります。",
+      "FFmpegのプロセスはsystemdで動かし、失敗したら再起動させます。カメラの再起動や回線の切断があっても、現場に行かずに配信が戻ります。",
+      "トークンの受け口を書きます。その現場でのユーザーの役割を確かめ、それに合った権限（grant）と、本人と会社がわかるidentityでトークンを作ります。",
+      "Web SDKで検査のページを作ります。カメラのタイルを並べ、クリックで大きく表示し、現場の責任者のスマートフォンの映像を横に固定します。",
+      "participant.joinedのWebhookとメモの入力欄から参加とメモを記録し、現場の責任者にはスマートフォンの背面カメラを送るモバイルのページを用意します。"
+    ],
+    "notes": [
+      "IPカメラの多くはBフレームを含むH.264 High profileで送るため、ブラウザーやWHIPの受け口にはそのまま入りません。ゲートウェイでは必ず変換します。中程度のミニPCなら、ソフトウェアで720pを3〜4本ほど変換できることが多く、それ以上はハードウェアのエンコーダーを使うか、全景のカメラの解像度を下げます。",
+      "現場の回線は通信量に上限のある4Gや5Gのルーターであることが多いので、カメラは作業時間中だけ、または検査を開いている間だけ動かし、一日中つなぐカメラを決めておきます。カメラ1台ごとにルームの参加者を1人分使うので、カメラと人を合わせた人数でプランを選びます。"
+    ]
+  }
+}
