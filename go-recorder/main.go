@@ -103,8 +103,22 @@ func run(ctx context.Context, roomName, identity, dir string, idle time.Duration
 			case rtc.ModerationChanged:
 				// recordTrack checks Concealed for every frame; this is the log.
 				// With the action "block" no frames arrive at all meanwhile.
-				log.Printf("%s: moderation %s (%s, action %s), concealed: %t",
-					describeTrack(ev.Participant, ev.Publication), ev.State, ev.Category, ev.Action, ev.Publication.Concealed())
+				who := describeTrack(ev.Participant, ev.Publication)
+				switch ev.State {
+				case rtc.ModerationPaused:
+					// The account's moderation is paused: the video is not
+					// analysed and not concealed, so it is written as it arrives.
+					until := "it resumes"
+					if !ev.ResumesAt.IsZero() {
+						until = ev.ResumesAt.UTC().Format(time.RFC3339)
+					}
+					log.Printf("%s: moderation paused (%s), video not analysed until %s", who, ev.Reason, until)
+				case rtc.ModerationResumed:
+					log.Printf("%s: moderation resumed", who)
+				default:
+					log.Printf("%s: moderation %s (%s, action %s), concealed: %t",
+						who, ev.State, ev.Category, ev.Action, ev.Publication.Concealed())
+				}
 			case rtc.TrackModerationChanged:
 				log.Printf("%s: moderation %s %s, concealed: %t",
 					describeTrack(ev.Participant, ev.Publication), ev.Moderation.State, ev.Moderation.Reason, ev.Publication.Concealed())
@@ -119,7 +133,15 @@ func run(ctx context.Context, roomName, identity, dir string, idle time.Duration
 			case rtc.Reconnected:
 				log.Printf("reconnected")
 			case rtc.Disconnected:
-				log.Printf("left the room: %s", ev.Reason)
+				// The server's word for why, when it removed the recorder or
+				// closed the room: spending_limit means the account reached
+				// its spending limit.
+				var rerr *rtc.Error
+				if errors.As(ev.Err, &rerr) && rerr.Reason != "" {
+					log.Printf("left the room: %s (%s)", ev.Reason, rerr.Reason)
+				} else {
+					log.Printf("left the room: %s", ev.Reason)
+				}
 			}
 		},
 	})

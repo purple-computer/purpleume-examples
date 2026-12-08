@@ -37,7 +37,7 @@ You need Go 1.24 or later and a purpleUMe account.
 
 ## Webhooks (optional)
 
-purpleUMe can tell your server when people join and leave, and when moderation flags a video.
+purpleUMe can tell your server when people join and leave, when moderation flags a video, and when the account's moderation is paused or resumes.
 
 1. Open a tunnel to port 3000 that forwards only the path `/webhooks/purpleume`. The address must be public and start with `https://`. `/token` refuses requests that come through the tunnel.
 2. In the dashboard, add a webhook endpoint with the address `https://<your host>/webhooks/purpleume`.

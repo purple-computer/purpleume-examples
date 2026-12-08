@@ -14,6 +14,8 @@ from purpleume import (
     AccessToken,
     Grants,
     ModerationFlaggedData,
+    ModerationPausedData,
+    ModerationResumedData,
     ParticipantEventData,
     ValidationError,
     WebhookSignatureError,
@@ -100,6 +102,12 @@ async def webhook(request: Request) -> Response:
         log.info("%s %s", event.type, data.participant.identity)
     elif isinstance(data, ModerationFlaggedData):
         log.info("%s %s %s %s", event.type, data.participant.identity, data.category, data.action)
+    elif isinstance(data, ModerationPausedData):
+        # The account's moderation stopped: video is not analysed until it resumes.
+        resumes = data.resumes_at.isoformat() if data.resumes_at else "unknown"
+        log.info("%s %s, resumes at %s", event.type, data.reason, resumes)
+    elif isinstance(data, ModerationResumedData):
+        log.info("%s %s", event.type, data.reason)
     else:  # new event types can appear
         log.info("%s", event.type)
     return Response(status_code=204)

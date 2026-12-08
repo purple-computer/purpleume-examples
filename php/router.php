@@ -132,6 +132,9 @@ function logEvent(WebhookEvent $event): void
     error_log(match ($event->type) {
         'participant.joined', 'participant.left' => "{$event->type} {$identity}",
         'moderation.flagged' => "{$event->type} {$identity} {$data['category']} {$data['action']}",
+        // The account's moderation stopped: video is not analysed until it resumes.
+        'moderation.paused' => "{$event->type} {$data['reason']}, resumes at " . ($data['resumesAt'] ?? 'unknown'),
+        'moderation.resumed' => "{$event->type} {$data['reason']}",
         default => $event->type, // new event types can appear
     });
 }

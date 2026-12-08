@@ -142,6 +142,19 @@ func logEvent(ev *purpleume.Event) {
 		if d, err := ev.ModerationFlaggedData(); err == nil {
 			log.Printf("%s %s %s %s", ev.Type, d.Participant.Identity, d.Category, d.Action)
 		}
+	case purpleume.EventModerationPaused:
+		// The account's moderation stopped: video is not analysed until it resumes.
+		if d, err := ev.ModerationPausedData(); err == nil {
+			until := "unknown"
+			if d.ResumesAt != nil {
+				until = d.ResumesAt.UTC().Format(time.RFC3339)
+			}
+			log.Printf("%s %s, resumes at %s", ev.Type, d.Reason, until)
+		}
+	case purpleume.EventModerationResumed:
+		if d, err := ev.ModerationResumedData(); err == nil {
+			log.Printf("%s %s", ev.Type, d.Reason)
+		}
 	default: // new event types can appear
 		log.Print(ev.Type)
 	}

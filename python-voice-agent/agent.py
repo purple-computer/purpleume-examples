@@ -283,7 +283,10 @@ async def run(room_name: str, config: Config) -> None:
             else:
                 early.append(event.track)
         elif isinstance(event, rtc.Disconnected):
-            log.info("left %s: %s", room_name, event.reason)
+            # When the server removed the agent or closed the room, error.reason
+            # says why; spending_limit means the account reached its spending limit.
+            why = event.error.reason if event.error is not None and event.error.reason else None
+            log.info("left %s: %s%s", room_name, event.reason, f" ({why})" if why else "")
 
     room = await rtc.connect(await mint(), subscribe="audio", messages=True, on_event=on_event, get_token=mint)
     log.info("joined %s as %s (%s)", room_name, IDENTITY, config.mode)
