@@ -10,6 +10,7 @@ A webhook receiver on Node's own `http` module, without a framework. It checks t
 | [`handle-event.mjs`](handle-event.mjs) | What to do with each event type: put your own work here |
 | [`catch-up.mjs`](catch-up.mjs) | Reads `GET /v1/events` and handles the events that were not delivered |
 | [`test/receiver.test.mjs`](test/receiver.test.mjs) | Sends locally signed deliveries to the receiver |
+| [`test/handle-event.test.mjs`](test/handle-event.test.mjs) | Checks what the handler logs for `moderation.paused` and `moderation.resumed` |
 
 ## Run it
 
@@ -64,7 +65,7 @@ You need Node.js 20.6 or later, a purpleUMe account, and a tunnel that gives you
 1. `readRawBody` reads the body as bytes, and `verifyWebhookRequest` checks the `Purpleume-Signature` header against those bytes and the signing secret. A body that a JSON parser has read and written again has other bytes, and the signature no longer matches. The signature must also be at most 5 minutes old. What does not verify gets `400`.
 2. A delivery can arrive more than once: purpleUMe retries everything that is not answered with `2xx` within 10 seconds, and a delivery can be resent. `seen-events.mjs` runs the handler only for an event id it has not seen, and records the id after the handler succeeded. A repeated delivery still gets `204`, so that the retries stop.
 3. If the handler throws, the receiver answers `500` and does not record the id. purpleUMe tries again later with the same event id.
-4. `handle-event.mjs` has a case for the types it uses, including `webhook.test`, and a default branch for everything else. New event types can appear at any time and must be answered with `2xx` too.
+4. `handle-event.mjs` has a case for the types it uses, including `webhook.test` and `moderation.paused` / `moderation.resumed` (the account's moderation stopped and runs again; `room` is `null` when no room was open), and a default branch for everything else. New event types can appear at any time and must be answered with `2xx` too.
 5. An endpoint that fails for about 24 hours, or that is disabled, does not get the events of that time later. `GET /v1/events` lists the project's events of the last 30 days, oldest first. `catch-up.mjs` pages through it with `client.events.listAll()`, starting 24 hours before the newest event already handled, because deliveries are not ordered, and hands each event to the same store and handler. Events that came by webhook are skipped.
 
 ## Before you use it in your application
