@@ -54,8 +54,8 @@ On your computer the classes are kept in memory, so they are gone when the serve
 4. **Screen share.** `publishScreen()` publishes the screen as a second video track next to the camera. Students show it large, with the teacher's camera beside it. When the teacher stops sharing from the browser's own bar, the SDK unpublishes the track.
 5. **Raising a hand.** The student's page sends a message with the topic `hand` to the teacher only.
 6. **Allowing to speak.** A token's grants are fixed for the connection it opens; they cannot be changed while the student is connected. So when the teacher presses Allow to speak, the server records the decision and sends the student a message with the topic `speak` from the REST API. The student's page leaves and joins again with a new token from `/api/token`, which now allows the camera and the microphone, and publishes both. Everyone sees the new tiles appear. Messages from the server arrive without a sender, and the page acts only on those, so another student cannot fake one; and the decision is in the token, so a page that rejoins without it can still publish nothing.
-7. **Stopping.** Stop speaking records the decision, mutes the student's camera and microphone for the room through the REST API (it takes effect at once, whatever the student's page does), and sends the same message, so the page joins again with a token that cannot publish.
-8. **Moderation.** Every token turns moderation on. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the page says that it was hidden by moderation.
+7. **Stopping.** Stop speaking records the decision, mutes the student's camera and microphone for the room through the REST API (it takes effect at once, whatever the student's page does), and sends the same message, so the page joins again with a token that cannot publish. Until it has, the student's page shows the microphone as muted by the teacher: a mute set by the server can only be lifted by the server, and the SDK refuses to unmute it with `forbidden`.
+8. **Moderation.** Every token turns moderation on. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the page says that it was hidden by moderation. While your account's moderation is paused, the page says that video is not being checked.
 9. **Ending.** End class removes the class from the store first, so nobody gets a new token, then closes the room, which disconnects everyone.
 10. **Limits.** Every endpoint counts requests per session and per IP address. Starting a class allows 10 tries in 10 minutes per IP address, so the passcode cannot be guessed by trying.
 
@@ -64,6 +64,7 @@ On your computer the classes are kept in memory, so they are gone when the serve
 This example shows the mechanics. Running classes is your responsibility:
 
 - **Sign-in.** Replace the shared passcode with your own accounts for teachers, and, if your classes are not open to anyone with the code, for students too. Keep the rule that the server decides the room and the identity.
+- **While moderation is paused.** On the Free plan, moderation pauses once the account reaches its [monthly limit](https://purpleume.com/docs/moderation/#free-plan-limit), until the next billing period, and while a new sign-up is being reviewed. No video is analysed then, so nothing is blurred or hidden for what it shows. With the [fail mode](https://purpleume.com/docs/moderation/#fail-modes) `open`, the teacher's and the students' video keeps flowing unchecked; with `closed`, the server holds it back until moderation resumes, and the class sees no video. The page shows a notice meanwhile. Choose the fail mode before your first class, or move to a paid plan, which has no monthly limit.
 - **Children.** If your students are children, follow the law where you operate on their data and their consent, and write terms of use.
 - **Recordings.** purpleUMe does not record classes. If your school needs recordings, record them on your own server; [`go-recorder`](../go-recorder/) in this repository is a sample of a server-side recorder. Tell the class when you record.
 - **Room size.** The Free plan allows 10 participants per room, Pro 25 and Business 100. See [pricing](https://purpleume.com/pricing/).
@@ -83,6 +84,8 @@ This example shows the mechanics. Running classes is your responsibility:
 | `device_permission_denied` | Allow the camera and microphone (and, for the teacher, screen sharing) for the site in the browser |
 | `did not get the message` after Allow to speak | The student was reconnecting. Press the button again |
 | `limit_exceeded` | The room is full for your plan. See Room size above |
+| `Moderation is paused` | Your account reached the Free plan's monthly moderation limit, or its sign-up is being reviewed. See the dashboard, and "Before you go live" |
+| `reached its monthly spending limit` | Raise the spending limit in the dashboard, or wait for the next billing period |
 | `connection_failed` or a long wait | Run the [network test](https://purpleume.com/network-test/) |
 
 ## Test

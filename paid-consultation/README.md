@@ -66,7 +66,7 @@ Stripe's other [test cards](https://docs.stripe.com/testing) show a declined pay
 5. **The end.** At the end of the slot each page leaves the call by itself, and the server closes the room with `rooms.close` from `@purpleume/server`, which disconnects whoever is still in it. The server does this in two ways:
    - **On requests.** After answering any request, the server closes the rooms of the consultations that have ended (at most once every 30 seconds). The booking pages ask for the status every 20 seconds, so while anyone is still on the page, the room is closed within about a minute of the end.
    - **From a cron job.** `GET /api/cron/close-rooms` does the same. [`vercel.json`](vercel.json) has Vercel Cron call it once a day, which is what the Hobby plan allows; on the Pro plan, change the schedule to `*/5 * * * *`. Any other scheduler can call it too. With `CRON_SECRET` set, the endpoint accepts only `Authorization: Bearer <CRON_SECRET>`, which Vercel Cron sends; without it, anyone may call it, since it only closes rooms whose time is over.
-6. **Moderation.** The token turns moderation on for both participants. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the page says that it was hidden by moderation.
+6. **Moderation.** The token turns moderation on for both participants. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the page says that it was hidden by moderation. While your account's moderation is paused, the page says that video is not being checked.
 7. **Limits.** Every endpoint counts requests per client and per IP address. The consultant's sign-in allows 10 tries per IP address in 10 minutes.
 
 ## Deploy it
@@ -87,7 +87,8 @@ This example shows the mechanics. Before you take real payments:
 - **Receipts and records.** Turn on Stripe's e-mail receipts, and keep bookings in your own database for as long as your accounting requires. Here, bookings in Redis expire 30 days after the slot.
 - **Time zones.** Times are stored in UTC and shown in each visitor's own time zone. Say so on your pages, and send confirmations with the time zone written out.
 - **Closing rooms on time.** On Vercel's Hobby plan the cron job runs once a day. If you need rooms closed on time even when nobody is on the page, use the Pro plan with a schedule of a few minutes, or another scheduler.
-- **Spending limit.** Set a spending limit in the purpleUMe dashboard.
+- **While moderation is paused.** On the Free plan, moderation pauses once the account reaches its [monthly limit](https://purpleume.com/docs/moderation/#free-plan-limit), until the next billing period, and while a new sign-up is being reviewed. No video is analysed then, so nothing is blurred or hidden for what it shows. With the [fail mode](https://purpleume.com/docs/moderation/#fail-modes) `open`, the call goes on with video unchecked; with `closed`, the server holds the video back until moderation resumes, and a paid consultation continues with sound only. The page shows a notice meanwhile. Choose which your clients should get, or move to a paid plan, which has no monthly limit.
+- **Spending limit.** Set a spending limit in the purpleUMe dashboard. Once it is reached, new calls are refused and open ones are closed, also consultations that were paid for: set it high enough for your booked hours.
 - **IP addresses.** On Vercel the visitor's address comes from the platform. Behind your own proxy, make sure it sets `X-Forwarded-For` and that clients cannot set it themselves.
 - **The secrets.** Do not give `PURPLEUME_API_SECRET`, `STRIPE_SECRET_KEY` or the others a name that starts with `NEXT_PUBLIC_`. Next.js puts those values in the browser's code.
 
@@ -103,6 +104,8 @@ This example shows the mechanics. Before you take real payments:
 | Join is greyed out | It opens five minutes before the start. Check the computer's clock and time zone |
 | `unauthorized` | Check that the purpleUMe secret is complete and that the key has not been revoked |
 | `device_permission_denied` | Allow the camera and microphone for the site in the browser |
+| `Moderation is paused` | Your account reached the Free plan's monthly moderation limit, or its sign-up is being reviewed. See the dashboard, and "Before you go live" |
+| `reached its monthly spending limit` | Raise the spending limit in the purpleUMe dashboard, or wait for the next billing period |
 | `connection_failed` or a long wait | Run the [network test](https://purpleume.com/network-test/) |
 
 ## Test

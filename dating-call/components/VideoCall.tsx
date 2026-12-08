@@ -60,6 +60,9 @@ export function VideoCall(props: VideoCallProps) {
       onError={(err) => end({ kind: 'failed', message: describe(err) })}
       onDisconnected={(reason, err) => {
         if (reason === 'client_initiated') return;
+        // The room was closed because your purpleUMe account reached its
+        // spending limit (describe() words it).
+        if (spendingLimit(err)) return end({ kind: 'failed', message: describe(err) });
         // kicked: the server removed us (a report, or moderation).
         end(reason === 'kicked' ? { kind: 'removed' } : { kind: 'failed', message: err ? describe(err) : reason });
       }}
@@ -121,6 +124,12 @@ function InCall({ peerName, onHangUp, onReport, onEnded, done }: VideoCallProps 
           ? `Waiting for ${peerName}...`
           : '';
   const deviceError = camera.error ?? microphone.error;
+  // The account's moderation is paused (the Free plan's monthly limit, or a
+  // sign-up under review): no video is analysed until it resumes.
+  const moderationPaused = peer?.camera?.moderation === 'paused' || camera.track?.moderation === 'paused';
+  // Someone muted your track through the REST API. Only the server can lift
+  // that mute, so the buttons do not pretend to.
+  const mutedByServer = [microphone.mutedByServer && 'microphone', camera.mutedByServer && 'camera'].filter(Boolean).join(' and ');
 
   return (
     <section className={styles.call} aria-label={`Call with ${peerName}`}>
@@ -139,12 +148,22 @@ function InCall({ peerName, onHangUp, onReport, onEnded, done }: VideoCallProps 
       </div>
 
       {deviceError && <p className={styles.error} role="alert">Camera or microphone: {describe(deviceError)}</p>}
+      {moderationPaused && (
+        <p className={styles.notice} role="status">
+          Moderation is paused, so video in this call is not being checked right now.
+        </p>
+      )}
+      {mutedByServer && (
+        <p className={styles.notice} role="status">
+          Your {mutedByServer} {mutedByServer.includes(' and ') ? 'are' : 'is'} muted by the app, and only the app can turn {mutedByServer.includes(' and ') ? 'them' : 'it'} back on.
+        </p>
+      )}
 
       <div className={styles.controls}>
-        <button type="button" aria-pressed={!microphone.enabled} disabled={microphone.pending} onClick={() => void microphone.toggle()}>
+        <button type="button" aria-pressed={!microphone.enabled} disabled={microphone.pending || microphone.mutedByServer} onClick={() => void microphone.toggle()}>
           {microphone.enabled ? 'Mute' : 'Unmute'}
         </button>
-        <button type="button" aria-pressed={!camera.enabled} disabled={camera.pending} onClick={() => void camera.toggle()}>
+        <button type="button" aria-pressed={!camera.enabled} disabled={camera.pending || camera.mutedByServer} onClick={() => void camera.toggle()}>
           {camera.enabled ? 'Camera off' : 'Camera on'}
         </button>
         {playback.blocked && (
@@ -190,5 +209,11 @@ function Concealed({ track, text }: { track: TrackState | undefined; text: strin
 }
 
 function describe(err: Error): string {
+  if (spendingLimit(err)) return 'this app reached its monthly spending limit. Try again later.';
   return err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message;
+}
+
+/** Joins are refused, and open rooms closed, once the account reaches its spending limit. */
+function spendingLimit(err: unknown): err is PurpleumeError {
+  return err instanceof PurpleumeError && (err.reason === 'spending_limit' || err.limit === 'spending_limit');
 }

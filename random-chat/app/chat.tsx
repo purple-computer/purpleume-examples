@@ -88,6 +88,7 @@ export function Chat() {
       r = await Room.connect(token, { getToken, messages: true });
     } catch (err) {
       if (gen !== generation.current) return;
+      if (spendingLimit(err)) return stopWith(SPENDING_LIMIT_NOTE);
       return next(`Could not connect: ${message(err)}`);
     }
     if (gen !== generation.current) {
@@ -109,6 +110,9 @@ export function Chat() {
     });
     r.on('disconnected', ({ reason, error }) => {
       if (gen !== generation.current) return;
+      // The room was closed because your purpleUMe account reached its
+      // spending limit: searching again would not help.
+      if (spendingLimit(error)) return stopWith(SPENDING_LIMIT_NOTE);
       // Removed by the server: reported, or flagged by moderation.
       if (reason === 'kicked') return stopWith(`You were removed from the call${error?.reason ? ` (${error.reason})` : ''}.`);
       void next(`The call ended: ${reason}.`);
@@ -181,6 +185,11 @@ export function Chat() {
         {phase === 'stopped' && 'Stopped.'}
         {note && <span className="note"> {note}</span>}
       </p>
+      {room && moderationPaused(room) && (
+        <p role="status" className="paused">
+          Moderation is paused, so video in this call is not being checked right now.
+        </p>
+      )}
 
       <div className="controls">
         {(phase === 'idle' || phase === 'stopped') && (
@@ -203,6 +212,22 @@ export function Chat() {
       {room && <ChatBox lines={lines} canSend={room.messagesState === 'open' && room.localParticipant.permissions.canSendMessages} onSend={send} />}
     </>
   );
+}
+
+const SPENDING_LIMIT_NOTE = 'Video chat is not available right now: this site reached its monthly spending limit. Try again later.';
+
+/** Joins are refused, and open rooms closed, once the account reaches its spending limit. */
+function spendingLimit(err: unknown): boolean {
+  return err instanceof PurpleumeError && (err.reason === 'spending_limit' || err.limit === 'spending_limit');
+}
+
+/**
+ * The account's moderation is paused (the Free plan's monthly limit, or a
+ * sign-up under review): no video is analysed until it resumes. See the README.
+ */
+function moderationPaused(room: Room): boolean {
+  const people = [room.localParticipant, ...room.remoteParticipants.values()];
+  return people.some((p) => p.getPublication('camera')?.moderation === 'paused');
 }
 
 function message(err: unknown): string {

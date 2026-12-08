@@ -85,16 +85,18 @@ export function Consultation({ bookingId, role }: { bookingId: string; role: Rol
       current.current = r;
       setRoom(r);
       for (const event of REFRESH_ON) r.on(event, refresh);
-      r.on('disconnected', ({ reason }) => {
+      r.on('disconnected', ({ reason, error }) => {
         current.current = null;
         setRoom(null);
-        if (reason === 'room_closed') setNote('The consultation has ended.');
+        if (spendingLimit(error)) setNote(SPENDING_LIMIT_NOTE[role]);
+        else if (reason === 'room_closed') setNote('The consultation has ended.');
         else if (reason !== 'client_initiated') setNote(`The call ended: ${reason}.`);
       });
       await r.localParticipant.publishCamera();
       await r.localParticipant.publishMicrophone();
     } catch (err) {
-      setNote(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err instanceof Error ? err.message : err));
+      if (spendingLimit(err)) setNote(SPENDING_LIMIT_NOTE[role]);
+      else setNote(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err instanceof Error ? err.message : err));
     } finally {
       setJoining(false);
     }
@@ -174,6 +176,11 @@ export function Consultation({ bookingId, role }: { bookingId: string; role: Rol
               {room.state === 'reconnecting' ? 'Reconnecting...' : peer ? 'Connected.' : `Waiting for ${other} to join...`}
             </span>
           </div>
+          {moderationPaused(room) && (
+            <p role="status" className="paused">
+              Moderation is paused, so video in this call is not being checked right now.
+            </p>
+          )}
           <div className="stage">
             <Tile participant={peer} label={other} />
             <Tile participant={room.localParticipant} label="You" />
@@ -182,6 +189,25 @@ export function Consultation({ bookingId, role }: { bookingId: string; role: Rol
       )}
     </>
   );
+}
+
+const SPENDING_LIMIT_NOTE: Record<Role, string> = {
+  consultant: 'The call is not available: your purpleUMe account reached its monthly spending limit. Raise the limit in the dashboard, then join again.',
+  client: 'The call is not available right now: this site reached its monthly spending limit. Please contact the consultant.',
+};
+
+/** Joins are refused, and open rooms closed, once the account reaches its spending limit. */
+function spendingLimit(err: unknown): boolean {
+  return err instanceof PurpleumeError && (err.reason === 'spending_limit' || err.limit === 'spending_limit');
+}
+
+/**
+ * The account's moderation is paused (the Free plan's monthly limit, or a
+ * sign-up under review): no video is analysed until it resumes. See the README.
+ */
+function moderationPaused(room: Room): boolean {
+  const people = [room.localParticipant, ...room.remoteParticipants.values()];
+  return people.some((p) => p.getPublication('camera')?.moderation === 'paused');
 }
 
 function statusText(view: BookingView, now: number): string {

@@ -3,10 +3,13 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { RemoteParticipant, Room } from '@purpleume/rtc';
 
-import { ChatBox, ConnectQueue, message, post, REFRESH_ON, Tile } from './media';
+import { ChatBox, ConnectQueue, message, PausedNotice, post, REFRESH_ON, spendingLimit, Tile, toggleMicrophone } from './media';
 import type { Line } from './media';
 
 type Phase = 'connecting' | 'live' | 'stopped';
+
+const SPENDING_LIMIT_NOTE =
+  'The class was closed because your purpleUMe account reached its monthly spending limit. Raise the limit in the dashboard, then join again.';
 
 export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string) => void }) {
   const [phase, setPhase] = useState<Phase>('connecting');
@@ -42,7 +45,7 @@ export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string
     } catch (err) {
       if (gen !== generation.current) return;
       setPhase('stopped');
-      return setNote(`Could not connect: ${message(err)}`);
+      return setNote(spendingLimit(err) ? SPENDING_LIMIT_NOTE : `Could not connect: ${message(err)}`);
     }
     // Left again already: a newer join or the page's cleanup came first.
     if (!r) return;
@@ -67,11 +70,12 @@ export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string
         setHands((h) => setIn(h, from.identity, raised));
       }
     });
-    r.on('disconnected', ({ reason }) => {
+    r.on('disconnected', ({ reason, error }) => {
       if (gen !== generation.current) return;
       current.current = null;
       setRoom(null);
       setPhase('stopped');
+      if (spendingLimit(error)) return setNote(SPENDING_LIMIT_NOTE);
       setNote(reason === 'replaced' ? 'You opened the class in another window.' : `Disconnected: ${reason}.`);
     });
     setPhase('live');
@@ -101,10 +105,10 @@ export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string
     refresh();
   }
 
-  async function toggleMicrophone(): Promise<void> {
+  async function toggleMic(): Promise<void> {
     const r = current.current;
-    const mic = r?.localParticipant.getPublication('microphone');
-    if (r && mic) await r.localParticipant.setMuted('microphone', !mic.muted);
+    const why = r ? await toggleMicrophone(r) : '';
+    if (why) setNote(why);
     refresh();
   }
 
@@ -169,7 +173,7 @@ export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string
       <div className="controls">
         {phase === 'live' && !sharing && <button onClick={() => void shareScreen()}>Share screen</button>}
         {phase === 'live' && sharing && <button onClick={() => void stopSharing()}>Stop sharing</button>}
-        {phase === 'live' && <button onClick={() => void toggleMicrophone()}>{micMuted ? 'Unmute' : 'Mute'}</button>}
+        {phase === 'live' && <button onClick={() => void toggleMic()}>{micMuted ? 'Unmute' : 'Mute'}</button>}
         {phase === 'stopped' && <button onClick={() => void join()}>Join again</button>}
         <button onClick={() => void endClass()}>End class</button>
         {room && room.playbackBlockedElements.length > 0 && (
@@ -177,6 +181,8 @@ export function Teacher({ code, onEnded }: { code: string; onEnded: (why: string
           <button onClick={() => void room.resumePlayback().then(refresh)}>Play sound</button>
         )}
       </div>
+
+      <PausedNotice room={room} />
 
       <div className="stage">
         <div className="main">

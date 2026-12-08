@@ -3,12 +3,14 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Room } from '@purpleume/rtc';
 
-import { ChatBox, ConnectQueue, message, post, REFRESH_ON, Tile } from './media';
+import { ChatBox, ConnectQueue, message, MUTED_BY_TEACHER, PausedNotice, post, REFRESH_ON, spendingLimit, Tile, toggleMicrophone } from './media';
 import type { Line } from './media';
 
 type Phase = 'connecting' | 'in-class' | 'stopped';
 
 const TEACHER = 'teacher';
+
+const SPENDING_LIMIT_NOTE = 'The class is not available right now: this site reached its monthly spending limit. Try again later.';
 
 export function Student({ name, onLeft }: { name: string; onLeft: (why: string) => void }) {
   const [phase, setPhase] = useState<Phase>('connecting');
@@ -46,9 +48,10 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
       r = await queue.current.connect({ messages: true }, () => gen === generation.current);
     } catch (err) {
       if (gen !== generation.current) return;
+      setPhase('stopped');
+      if (spendingLimit(err)) return setNote(SPENDING_LIMIT_NOTE);
       const text = message(err);
       if (text.includes('has ended')) return onLeft('The class has ended.');
-      setPhase('stopped');
       return setNote(`Could not connect: ${text}`);
     }
     // Left again already: a newer join or the page's cleanup came first.
@@ -78,12 +81,13 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
       if (state === 'open' && messagesWereOpen) void checkPermission(gen);
       if (state === 'open') messagesWereOpen = true;
     });
-    r.on('disconnected', ({ reason }) => {
+    r.on('disconnected', ({ reason, error }) => {
       if (gen !== generation.current) return;
       current.current = null;
       setRoom(null);
       if (reason === 'room_closed') return onLeft('The class has ended.');
       setPhase('stopped');
+      if (spendingLimit(error)) return setNote(SPENDING_LIMIT_NOTE);
       if (reason === 'kicked') return setNote('You were removed from the class.');
       if (reason === 'replaced') return setNote('You opened the class in another window.');
       setNote(`Disconnected: ${reason}.`);
@@ -119,10 +123,10 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
     }
   }
 
-  async function toggleMicrophone(): Promise<void> {
+  async function toggleMic(): Promise<void> {
     const r = current.current;
-    const mic = r?.localParticipant.getPublication('microphone');
-    if (r && mic) await r.localParticipant.setMuted('microphone', !mic.muted);
+    const why = r ? await toggleMicrophone(r) : '';
+    if (why) setNote(why);
     refresh();
   }
 
@@ -156,6 +160,12 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
   const me = room?.localParticipant;
   const canSpeak = me?.permissions.canPublish ?? false;
   const micMuted = me?.getPublication('microphone')?.muted ?? false;
+  // The teacher pressed Stop speaking: the server muted the microphone, and the
+  // page is about to join again without the right to publish.
+  const mutedByTeacher = me?.getPublication('microphone')?.mutedByServer ?? false;
+  useEffect(() => {
+    if (!mutedByTeacher) setNote((n) => (n === MUTED_BY_TEACHER ? '' : n));
+  }, [mutedByTeacher]);
   const others = room ? [...room.remoteParticipants.values()].filter((p) => p.identity !== TEACHER && p.publications.size > 0) : [];
   const screen = teacher?.getPublication('screen');
 
@@ -170,7 +180,11 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
 
       <div className="controls">
         {phase === 'in-class' && !canSpeak && <button onClick={() => void raiseHand(!hand)}>{hand ? 'Lower hand' : 'Raise hand'}</button>}
-        {phase === 'in-class' && canSpeak && <button onClick={() => void toggleMicrophone()}>{micMuted ? 'Unmute' : 'Mute'}</button>}
+        {phase === 'in-class' && canSpeak && (
+          <button onClick={() => void toggleMic()} disabled={mutedByTeacher}>
+            {mutedByTeacher ? 'Muted by the teacher' : micMuted ? 'Unmute' : 'Mute'}
+          </button>
+        )}
         {phase === 'stopped' && <button onClick={() => void join('')}>Join again</button>}
         <button onClick={() => void leave()}>Leave</button>
         {room && room.playbackBlockedElements.length > 0 && (
@@ -178,6 +192,8 @@ export function Student({ name, onLeft }: { name: string; onLeft: (why: string) 
           <button onClick={() => void room.resumePlayback().then(refresh)}>Play sound</button>
         )}
       </div>
+
+      <PausedNotice room={room} />
 
       <div className="stage">
         <div className="main">

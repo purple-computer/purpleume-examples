@@ -53,6 +53,11 @@ async function handleEvent(event: WebhookEvent): Promise<void> {
       }
       console.log(JSON.stringify({ event: event.type, call: call.id, identity, category: event.data.category, action: event.data.action }));
     }
+  } else if (event.type === 'moderation.paused' || event.type === 'moderation.resumed') {
+    // The account's moderation stopped (the Free plan's monthly limit, or a
+    // sign-up under review) or runs again. Meanwhile video is not checked:
+    // see "Before you go live" in the README.
+    console.log(JSON.stringify({ event: event.type, call: event.data.room?.name ?? null, reason: event.data.reason }));
   }
   // Other event types (and types added later) are accepted and ignored.
 }
