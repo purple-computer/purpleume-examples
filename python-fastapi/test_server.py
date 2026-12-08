@@ -57,6 +57,17 @@ def test_webhook_accepts_unknown_types(logged):
     assert logged == [("%s", "something.new")]
 
 
+def test_webhook_logs_paused_and_resumed_moderation(logged):
+    paused = {"account": "acct_1", "reason": "quota", "resumesAt": "2027-01-01T00:00:00Z"}
+    assert post_event({"id": "evt_4", "type": "moderation.paused", "created": 1, "data": paused}).status_code == 204
+    resumed = {"account": "acct_1", "reason": "quota"}
+    assert post_event({"id": "evt_5", "type": "moderation.resumed", "created": 1, "data": resumed}).status_code == 204
+    assert logged == [
+        ("%s %s, resumes at %s", "moderation.paused", "quota", "2027-01-01T00:00:00+00:00"),
+        ("%s %s", "moderation.resumed", "quota"),
+    ]
+
+
 def test_webhook_rejects_a_bad_signature(logged):
     assert post_event({"id": "evt_3", "type": "webhook.test", "data": {}}, secret="whsec_other").status_code == 400
     assert local.post("/webhooks/purpleume", content=b"{}").status_code == 400
