@@ -24,6 +24,7 @@ Each folder is a complete application with its own README. The examples install 
 | [`whep-viewer`](whep-viewer/) | Watch a room over WHEP with plain `RTCPeerConnection` and `fetch`, no SDK, with tokens that can only watch |
 | [`python-voice-agent`](python-voice-agent/) | A voice agent in Python that joins a room from the server, listens and talks back: echo with no other service, or any OpenAI-style API |
 | [`go-recorder`](go-recorder/) | A Go program on your server that joins a room and records each track to its own file, leaving out video that moderation conceals |
+| [`wordpress-plugin`](wordpress-plugin/) | A WordPress plugin: a block and a shortcode that put a video room on any page, roles that publish or only watch, a settings page, a REST token route and a webhook receiver that fires WordPress actions |
 
 Documentation: https://purpleume.com/docs/
 
