@@ -1,0 +1,81 @@
+{
+  "name": "wordpress-plugin",
+  "en": {
+    "title": "How to build a WordPress plugin that puts a video room on a page",
+    "description": "A WordPress plugin with a block and a shortcode for a purpleUMe room, a REST route that mints tokens with the PHP SDK, and a webhook receiver.",
+    "keywords": ["wordpress video call plugin", "wordpress webrtc block", "wordpress video chat shortcode", "php video room wordpress", "wordpress webhook receiver"],
+    "lede": "Site owners drop a video room onto any WordPress page with a block in the editor or a shortcode in classic content. The plugin registers a REST route that checks the visitor's WordPress login and mints a token with the purpleUMe PHP SDK, and a second route receives webhooks so the site knows who joined.",
+    "build": [
+      "A settings page under Settings where the admin stores the API key secret and the webhook secret, saved as options and never printed back in full.",
+      "A Gutenberg block with sidebar controls for the room name, who may join (any visitor, logged-in users, a role) and whether viewers can publish.",
+      "A shortcode with the same attributes, for classic themes and page builders, rendering the same front-end script.",
+      "A REST route under the plugin's namespace that checks the nonce and the current user's capabilities, then returns a token for that room only.",
+      "A front-end script that loads the Web SDK, joins the room, and draws the video grid inside the block's container.",
+      "A webhook route that verifies the signature and stores participant.joined and participant.left in a custom table for an attendance list in the admin."
+    ],
+    "flow": [
+      { "from": "Visitor's browser", "to": "WordPress (plugin REST routes)", "label": "token request with nonce" },
+      { "from": "WordPress (plugin REST routes)", "to": "Visitor's browser", "label": "token for the block's room" },
+      { "from": "Visitor's browser", "to": "purpleUMe", "label": "joins and publishes" },
+      { "from": "purpleUMe", "to": "WordPress (plugin REST routes)", "label": "participant webhooks" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint (PHP)", "doc": "/docs/server-sdks/", "use": "Mint the token inside the REST callback, using the WordPress user ID as identity and the block's settings for grants." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the block's front-end script with getToken calling the plugin's REST route again." },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish when the block allows the visitor to speak; skip for view-only blocks." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record attendance per room in a custom table, de-duplicated on the event id." },
+      { "name": "Rooms REST API", "doc": "/docs/api/", "use": "List and close rooms from an admin screen in the plugin." }
+    ],
+    "steps": [
+      "Scaffold the plugin with a main PHP file, require the purpleUMe PHP SDK through Composer, and ship the vendor folder in the plugin zip.",
+      "Add a settings page with the Settings API for the API key secret and webhook secret; store them as options with autoload off.",
+      "Register the block with block.json and an edit component for room settings, and register a shortcode that outputs the same container and data attributes.",
+      "Register the token route with register_rest_route; in permission_callback check the nonce and the role the block requires, then mint the token with the PHP SDK.",
+      "Enqueue the front-end script only on pages with the block or shortcode, pass the REST URL and nonce with wp_localize_script, and join the room from it.",
+      "Register the webhook route as public, read the raw body from the request, verify the signature, and write attendance to a custom table created on activation."
+    ],
+    "notes": [
+      "Page caching plugins can serve the same HTML to everyone, including a stale nonce. Fetch the token from the REST route at join time instead of printing it in the page, and exclude the route from caching.",
+      "Shared hosting often strips or rewrites request bodies through security plugins; test the webhook route on the real host and read the body with the request's get_body before any JSON decoding, because the signature is computed on the raw bytes."
+    ]
+  },
+  "ja": {
+    "title": "WordPressのページにビデオのルームを置くプラグインの作り方",
+    "description": "purpleUMeのルームを置くブロックとショートコード、PHP SDKでトークンを作るRESTのルート、Webhookの受け口を持つWordPressのプラグインです。",
+    "keywords": ["WordPress ビデオ通話 プラグイン", "WordPress WebRTC ブロック", "WordPress ショートコード ビデオチャット", "PHP ビデオ通話", "WordPress Webhook"],
+    "lede": "サイトの運営者は、エディターのブロックか、クラシックの本文に書くショートコードで、好きなページにビデオのルームを置けます。プラグインはRESTのルートを登録し、訪問者のWordPressのログインを確かめてからpurpleUMeのPHP SDKで接続トークンを作ります。もう1つのルートでWebhookを受け、誰が参加したかをサイト側で把握します。",
+    "build": [
+      "「設定」の下の設定画面。管理者がAPIキーのシークレットとWebhookのシークレットを入れ、オプションとして保存します。保存後は全体を表示しません。",
+      "ルーム名、入れる人（誰でも・ログインした人・特定の権限グループ）、見る人も送信（publish）できるかをサイドバーで決めるGutenbergのブロック。",
+      "同じ属性を持つショートコード。クラシックのテーマやページビルダーでも、同じフロントのスクリプトを表示します。",
+      "プラグインの名前空間の下のRESTのルート。nonceと今の利用者の権限を確かめ、そのルームだけのトークンを返します。",
+      "Web SDKを読み込んでルームに入り、ブロックの枠の中に映像を並べるフロントのスクリプト。",
+      "署名を確かめてparticipant.joinedとparticipant.leftを独自のテーブルに保存し、管理画面に出席の一覧を出すWebhookのルート。"
+    ],
+    "flow": [
+      { "from": "訪問者のブラウザー", "to": "WordPress（プラグインのRESTのルート）", "label": "nonce付きでトークンを頼む" },
+      { "from": "WordPress（プラグインのRESTのルート）", "to": "訪問者のブラウザー", "label": "ブロックのルームのトークン" },
+      { "from": "訪問者のブラウザー", "to": "purpleUMe", "label": "参加して送信" },
+      { "from": "purpleUMe", "to": "WordPress（プラグインのRESTのルート）", "label": "参加者のWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint (PHP)", "doc": "/docs/server-sdks/", "use": "RESTのコールバックの中で、WordPressのユーザーIDをidentityに、ブロックの設定を権限（grant）にしてトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブロックのフロントのスクリプトから入ります。getTokenはもう一度プラグインのRESTのルートを呼びます。" },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "ブロックが話すことを許すときだけ送信し、見るだけのブロックでは送りません。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームごとの出席を独自のテーブルに記録し、イベントIDで重複を除きます。" },
+      { "name": "Rooms REST API", "doc": "/docs/api/", "use": "プラグインの管理画面からルームの一覧を見たり、閉じたりします。" }
+    ],
+    "steps": [
+      "プラグインのメインのPHPファイルを作り、ComposerでpurpleUMeのPHP SDKを入れ、vendorのフォルダーごとプラグインのzipに含めます。",
+      "Settings APIでAPIキーのシークレットとWebhookのシークレットの設定画面を作り、autoloadをオフにしたオプションとして保存します。",
+      "block.jsonとルームの設定を編集するコンポーネントでブロックを登録し、同じ枠とdata属性を出すショートコードも登録します。",
+      "register_rest_routeでトークンのルートを登録します。permission_callbackでnonceとブロックが求める権限を確かめ、PHP SDKでトークンを作ります。",
+      "ブロックかショートコードがあるページだけでフロントのスクリプトを読み込み、wp_localize_scriptでRESTのURLとnonceを渡して、そこからルームに入ります。",
+      "Webhookのルートは誰でも呼べるように登録し、リクエストから生の本文を読んで署名を確かめ、有効化のときに作ったテーブルに出席を書きます。"
+    ],
+    "notes": [
+      "ページキャッシュのプラグインは、古いnonceを含めて同じHTMLを全員に返すことがあります。トークンはページに書き込まず、参加するときにRESTのルートから取り、そのルートはキャッシュの対象から外します。",
+      "共有のレンタルサーバーでは、セキュリティのプラグインがリクエストの本文を削ったり書き換えたりすることがあります。Webhookのルートは本番のサーバーで試し、署名は生のバイト列で計算されているので、JSONに直す前にget_bodyで本文を読みます。"
+    ]
+  }
+}

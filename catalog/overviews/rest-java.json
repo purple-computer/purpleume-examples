@@ -1,0 +1,83 @@
+{
+  "name": "rest-java",
+  "en": {
+    "title": "How to manage purpleUMe rooms and participants from Spring Boot",
+    "description": "A Spring Boot service for a video support desk: a purpleUMe room per ticket, tokens per role, agents removing people, and stale calls closed on a schedule.",
+    "keywords": ["spring boot video call api", "purpleume java", "spring restclient webrtc", "java mint jwt ed25519", "spring boot room management"],
+    "lede": "A support desk opens a video call when a ticket needs one: the agent clicks Start video, the customer gets a link, and the room is closed when the ticket is resolved. This Spring Boot sample owns that life cycle. A service class wraps the purpleUMe REST API with Spring's RestClient, Spring Security decides who may do what, and a scheduled job closes calls the agent has walked away from. There is no Java SDK, so tokens come from POST /v1/tokens or a JWT signed in Java.",
+    "build": [
+      "A Start video endpoint on a ticket that names the room after the ticket id, stores it on the ticket and returns a token for the agent; the room starts when the agent joins.",
+      "A customer link that, once the customer proves who they are, mints a token for that one room with camera and microphone only.",
+      "Screen share for the agent only, so they can walk the customer through a setting.",
+      "A participants view for supervisors with Remove and Remove and ban, protected by a SUPERVISOR role.",
+      "A close action when the ticket is resolved, plus a scheduled job that closes rooms where no agent has been present for fifteen minutes.",
+      "Room events written to the ticket's history from participant.joined and participant.left webhooks."
+    ],
+    "flow": [
+      { "from": "Agent browser", "to": "Spring Boot service", "label": "POST /tickets/{id}/video" },
+      { "from": "Spring Boot service", "to": "purpleUMe REST API", "label": "POST /v1/tokens for ticket-{id}" },
+      { "from": "Spring Boot service", "to": "Agent browser", "label": "room name and token" },
+      { "from": "Spring Boot service", "to": "purpleUMe REST API", "label": "@Scheduled: list rooms, close stale ones" }
+    ],
+    "apis": [
+      { "name": "Rooms: list, close", "doc": "/docs/api/", "use": "The scheduler lists live ticket rooms, and each one is closed when the ticket is resolved or the agent has gone." },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint agent and customer tokens with different grants from Java." },
+      { "name": "Participants: list, remove with ban", "doc": "/docs/api/", "use": "Let supervisors see who joined a ticket's call and remove someone who should not be there." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write join and leave lines into the ticket history." },
+      { "name": "Token signing", "doc": "/docs/concepts/", "use": "Optionally sign the Ed25519 JWT inside the JVM instead of calling the endpoint per join." }
+    ],
+    "steps": [
+      "Generate a Spring Boot project with Web, Security and Validation; bind the API base URL and the API key from application.yml placeholders backed by environment variables into a @ConfigurationProperties class.",
+      "Define a RestClient bean with the base URL, a default Authorization header carrying the Bearer API key, and timeouts on the underlying request factory.",
+      "Write a PurpleumeRooms service with methods for mintToken, listRooms, listParticipants, removeParticipant and closeRoom, mapping JSON to Java records and error bodies to an exception with the error code.",
+      "Add controller endpoints for the agent and the customer; secure them with Spring Security roles and check that the ticket belongs to the agent.",
+      "Add a @Scheduled method, enabled with @EnableScheduling, that lists rooms, asks for participants and closes rooms where no agent identity has been present past the limit, remembering when each was last seen.",
+      "Add a webhook controller that reads the body as a String or byte array, verifies the signature before Jackson sees it, and appends to the ticket history.",
+      "Package as an executable jar or a container image with the API key injected as an environment variable."
+    ],
+    "notes": [
+      "If you run several instances, the scheduled cleanup runs on each. Closing a room twice is harmless when you treat the already-closed error code as success, but a lock such as ShedLock keeps the logs readable.",
+      "Signing tokens in Java is possible with the Ed25519 support in the JDK since version 15. Follow the concepts page for the claims and the key derivation, and test against POST /v1/tokens output before switching."
+    ]
+  },
+  "ja": {
+    "title": "Spring BootでpurpleUMeのルームと参加者を管理する方法",
+    "description": "ビデオのサポート窓口をSpring Bootで作ります。チケットごとのルーム、役割ごとのトークン、担当者による退出、放置された通話を定期的に閉じる処理です。",
+    "keywords": ["Spring Boot ビデオ通話 API", "purpleUMe Java", "Spring RestClient WebRTC", "Java JWT Ed25519"],
+    "lede": "サポート窓口では、チケットに必要なときだけビデオ通話を開きます。担当者がビデオ開始を押すと顧客にリンクが届き、チケットが解決したらルームを閉じます。このSpring Bootのサンプルがその一連を受け持ちます。サービスのクラスがSpringのRestClientでpurpleUMeのREST APIを包み、誰が何をできるかはSpring Securityが決め、担当者が離れたままの通話は定期のジョブが閉じます。JavaのSDKは無いので、トークンはPOST /v1/tokensか、Javaで署名したJWTで用意します。",
+    "build": [
+      "チケットのビデオ開始のエンドポイント。チケットIDからルーム名を決めてチケットに保存し、担当者のトークンを返します。ルームは担当者が入ったときに始まります。",
+      "顧客用のリンク。本人確認の後に、カメラとマイクだけを使えるそのルームのトークンを作ります。",
+      "担当者だけの画面共有。設定の場所を顧客に見せながら案内できます。",
+      "監督者向けの参加者の画面。退出とban付きの退出があり、SUPERVISORのロールで守ります。",
+      "チケット解決時の終了と、担当者が15分いないルームを閉じる定期のジョブ。",
+      "participant.joinedとparticipant.leftのWebhookから、チケットの履歴に入退室を書き込む処理。"
+    ],
+    "flow": [
+      { "from": "担当者のブラウザー", "to": "Spring Bootのサービス", "label": "POST /tickets/{id}/video" },
+      { "from": "Spring Bootのサービス", "to": "purpleUMeのREST API", "label": "ticket-{id}のPOST /v1/tokens" },
+      { "from": "Spring Bootのサービス", "to": "担当者のブラウザー", "label": "ルーム名と接続トークン" },
+      { "from": "Spring Bootのサービス", "to": "purpleUMeのREST API", "label": "@Scheduled：ルームを一覧し放置されたものを閉じる" }
+    ],
+    "apis": [
+      { "name": "Rooms: list, close", "doc": "/docs/api/", "use": "定期のジョブが進行中のチケットのルームを一覧し、チケットの解決か担当者の不在で閉じます。" },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "担当者と顧客で権限（grant）の違うトークンをJavaから作ります。" },
+      { "name": "Participants: list, remove with ban", "doc": "/docs/api/", "use": "チケットの通話に誰が入ったかを監督者に見せ、いるべきでない人を外します。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "入退室をチケットの履歴に書きます。" },
+      { "name": "Token signing", "doc": "/docs/concepts/", "use": "入室ごとにエンドポイントを呼ぶ代わりに、JVMの中でEd25519のJWTに署名することもできます。" }
+    ],
+    "steps": [
+      "Web・Security・ValidationでSpring Bootのプロジェクトを作ります。APIのURLとAPIキーは、環境変数を参照するapplication.ymlのプレースホルダーから@ConfigurationPropertiesのクラスに読み込みます。",
+      "RestClientのBeanを定義し、URL、BearerのAPIキーを入れた既定のAuthorizationヘッダー、下のリクエストファクトリーのタイムアウトを設定します。",
+      "mintToken・listRooms・listParticipants・removeParticipant・closeRoomを持つPurpleumeRoomsのサービスを書きます。JSONはJavaのrecordに、エラーの本文はエラーコード付きの例外に変えます。",
+      "担当者用と顧客用のコントローラーを足し、Spring Securityのロールで守り、チケットがその担当者のものかを確かめます。",
+      "@EnableSchedulingを付け、@Scheduledのメソッドでルームを一覧して参加者を尋ね、担当者のidentityを最後に見た時刻を覚えておき、決めた時間より長く担当者のいないルームを閉じます。",
+      "Webhookのコントローラーを足します。本文はStringかバイト配列で受け、Jacksonに渡す前に署名を確かめ、チケットの履歴に追記します。",
+      "実行可能なjarかコンテナーのイメージにまとめ、APIキーは環境変数で渡します。"
+    ],
+    "notes": [
+      "インスタンスを複数動かすと、定期の後片付けもそれぞれで動きます。すでに閉じているというエラーコードを成功として扱えば二重に閉じても害はありませんが、ShedLockのようなロックを入れるとログが読みやすくなります。",
+      "Javaでのトークンの署名は、JDK 15からのEd25519の機能でできます。クレームと鍵の導き方はコンセプトのページに従い、切り替える前にPOST /v1/tokensの結果と見比べて確かめます。"
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "name": "authjs",
+  "en": {
+    "title": "How to check an Auth.js (NextAuth) session in a video token route",
+    "description": "A Next.js app signs users in with Auth.js and mints purpleUMe tokens only after the session check in a route handler, with room access kept in your database.",
+    "keywords": ["nextauth video call", "authjs webrtc token", "nextjs nextauth video room", "auth.js session check video", "nextauth prisma video app"],
+    "lede": "Your Next.js app already signs people in with Auth.js through GitHub, Google or email links. Adding video means one more route handler: it calls auth() to get the session, looks up the user's access to the room in the same database Auth.js uses, and mints a purpleUMe token only when both checks pass.",
+    "build": [
+      "Auth.js configured in auth.ts with the providers you already use and the Prisma or Drizzle adapter.",
+      "A session callback that puts the user's database id on session.user, so server code has a stable identity.",
+      "A room_access table next to the Auth.js tables, holding who may join which room and whether they may publish.",
+      "A token route that calls auth(), checks room_access for the user and the room, and mints the token.",
+      "A room page that shows a sign-in button when there is no session and the call when there is one.",
+      "Session revocation that also ends calls: signing a user out everywhere removes them from live rooms."
+    ],
+    "flow": [
+      { "from": "Browser (Next.js page)", "to": "Next.js route handlers", "label": "token request with Auth.js cookie" },
+      { "from": "Next.js route handlers", "to": "Database (Auth.js adapter)", "label": "session and room_access lookup" },
+      { "from": "Next.js route handlers", "to": "Browser (Next.js page)", "label": "token or 401/403" },
+      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "Room.connect" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint with the Auth.js user id as identity and publish from the room_access row." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with getToken; when the session has ended, the route returns 401 and the page shows sign-in." },
+      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "Show why the call ended, for example after the user was removed when their sessions were revoked." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Remove a user from live rooms when an admin revokes their sessions." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Write the last-joined time on the user's row for an admin page." }
+    ],
+    "steps": [
+      "Install next-auth (Auth.js v5), its database adapter, @purpleume/rtc and @purpleume/server; set AUTH_SECRET, the provider secrets and the purpleUMe secret as environment variables.",
+      "Configure auth.ts with providers, the adapter and a session callback that copies the user id onto session.user; export auth, handlers, signIn and signOut.",
+      "Add a room_access table with user id, room name and a can_publish flag, and migrate it with the adapter's tables.",
+      "Write app/api/token/route.ts on the Node.js runtime: const session = await auth(), return 401 without a user, 403 without a room_access row, then mint.",
+      "Build the room page: a server component checks auth() and renders either a sign-in button or a client component that connects with getToken.",
+      "Add an admin action that deletes a user's sessions in the database and removes them from live rooms, and a webhook route for participant.joined."
+    ],
+    "notes": [
+      "With the JWT session strategy, signing a user out elsewhere does not end the session cookie they already hold. Use the database session strategy if you need revocation to stop the token route at once, or keep purpleUMe token ttl short so a reconnect hits the check soon.",
+      "Middleware in Next.js may run on the edge runtime where adapters do not work. Keep the room check in the token route, which runs on Node.js and can query the database, and use middleware only to redirect signed-out visitors."
+    ]
+  },
+  "ja": {
+    "title": "Auth.js（NextAuth）のセッションを確かめてからトークンを作る方法",
+    "description": "Auth.jsでログインするNext.jsのアプリで、Route Handlerのセッションの確認を通った人にだけpurpleUMeのトークンを作ります。",
+    "keywords": ["NextAuth ビデオ通話", "Auth.js WebRTC", "Next.js NextAuth ビデオ", "Auth.js セッション 確認", "NextAuth Prisma"],
+    "lede": "Next.jsのアプリは、すでにAuth.jsでGitHub・Google・メールのリンクのログインを扱っています。ビデオを足すにはRoute Handlerを1つ増やすだけです。auth()でセッションを取り、Auth.jsと同じデータベースでその人がルームに入れるかを調べ、両方を通ったときだけpurpleUMeの接続トークンを作ります。",
+    "build": [
+      "今使っているプロバイダーと、PrismaかDrizzleのアダプターでauth.tsに設定したAuth.js。",
+      "利用者のデータベースのIDをsession.userに入れるsessionのコールバック。サーバーのコードが変わらないidentityを使えます。",
+      "Auth.jsのテーブルの隣に置く、誰がどのルームに入れて送信（publish）できるかを持つroom_accessのテーブル。",
+      "auth()を呼び、その利用者とルームのroom_accessを確かめてトークンを作るルート。",
+      "セッションが無ければログインのボタンを、あれば通話を出すルームの画面。",
+      "通話も終わらせるセッションの取り消し。すべての端末でログアウトさせると、通話中のルームからも外れます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのRoute Handler", "label": "Auth.jsのCookie付きでトークンを頼む" },
+      { "from": "Next.jsのRoute Handler", "to": "データベース（Auth.jsのアダプター）", "label": "セッションとroom_accessを調べる" },
+      { "from": "Next.jsのRoute Handler", "to": "ブラウザー（Next.jsのページ）", "label": "トークンか401/403" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "Room.connect" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Auth.jsのユーザーIDをidentityにし、room_accessの行からpublishを決めて作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "getToken付きで入ります。セッションが終わっていればルートが401を返し、画面はログインを出します。" },
+      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "セッションを取り消されて外されたときなど、通話が終わった理由を出します。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "管理者がセッションを取り消したら、その人を通話中のルームから外します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "管理の画面のために、最後に参加した時刻を利用者の行に書きます。" }
+    ],
+    "steps": [
+      "next-auth（Auth.js v5）、そのデータベースのアダプター、@purpleume/rtc、@purpleume/serverを入れ、AUTH_SECRET、プロバイダーのシークレット、purpleUMeのシークレットを環境変数に入れます。",
+      "auth.tsにプロバイダー、アダプター、ユーザーIDをsession.userに写すsessionのコールバックを書き、auth、handlers、signIn、signOutをexportします。",
+      "ユーザーID、ルーム名、can_publishの列を持つroom_accessのテーブルを足し、アダプターのテーブルと一緒にマイグレーションします。",
+      "Node.jsのランタイムでapp/api/token/route.tsを書きます。const session = await auth()で取り、利用者が無ければ401、room_accessの行が無ければ403を返し、そのあと作ります。",
+      "ルームの画面を作ります。Server Componentがauth()を確かめ、ログインのボタンか、getToken付きで接続するClient Componentを出します。",
+      "利用者のセッションをデータベースから消して通話中のルームからも外す管理の操作と、participant.joined用のWebhookのルートを足します。"
+    ],
+    "notes": [
+      "JWTのセッションの方式では、ほかの場所でログアウトさせても、本人がすでに持っているセッションのCookieは終わりません。取り消したらすぐトークンのルートで止めたいならデータベースのセッションの方式を使うか、purpleUMeのトークンのttlを短くして、再接続ですぐ確認に当たるようにします。",
+      "Next.jsのミドルウェアはアダプターが動かないエッジのランタイムで動くことがあります。ルームの確認はデータベースを引けるNode.jsのトークンのルートに置き、ミドルウェアはログインしていない訪問者を転送するだけに使います。"
+    ]
+  }
+}

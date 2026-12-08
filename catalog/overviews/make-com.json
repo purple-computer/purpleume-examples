@@ -1,0 +1,85 @@
+{
+  "name": "make-com",
+  "en": {
+    "title": "How to run Make scenarios from purpleUMe webhooks",
+    "description": "Turn purpleUMe room and participant webhooks into Make (Integromat) scenarios: post to Slack, add sheet rows and alert on moderation flags without a backend.",
+    "keywords": ["make.com webhook video call", "integromat webrtc", "no-code video call automation", "make scenario webhook purpleume"],
+    "lede": "Every room that starts, every person who joins and every flagged video can start a Make scenario. A short verify-and-forward function checks the purpleUMe signature and hands the event to a Make custom webhook; from there the scenario writes rows, posts messages and calls the purpleUMe REST API with the HTTP module.",
+    "build": [
+      "A Make custom webhook that receives room.started, room.finished, participant.joined, participant.left and moderation.flagged events after their signature has been checked.",
+      "A router in the scenario that sends each event type down its own path.",
+      "A Google Sheets or Airtable row per finished room, with start time, end time and the people who joined.",
+      "A Slack or Teams message when moderation.flagged arrives, with the room, the identity and the category.",
+      "An HTTP module that removes a flagged participant, or sends a message into the room, using the API key as Bearer.",
+      "A data store in Make that remembers event ids so a retried webhook does not create a second row."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Verify function", "label": "signed webhook" },
+      { "from": "Verify function", "to": "Make scenario", "label": "verified event JSON" },
+      { "from": "Make scenario", "to": "Your apps (Sheets, Slack)", "label": "rows and alerts" },
+      { "from": "Make scenario", "to": "purpleUMe", "label": "HTTP module: REST API call" }
+    ],
+    "apis": [
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Send room, participant and moderation events to the verify function, which checks the signature on the raw body before Make sees anything." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the row for a room in the sheet and post a summary." },
+      { "name": "moderation.flagged", "doc": "/docs/moderation/", "use": "Start the alert path and, when the team chooses, the removal call." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Called from Make's HTTP module with the API key as Bearer to take a flagged person out, with ban when needed." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Post a notice into a running room from a scenario, for example a warning before removal." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "A scheduled scenario fetches events it may have missed while the webhook was failing." }
+    ],
+    "steps": [
+      "In Make, create a scenario that starts with a custom webhook module and copy its address; send a sample event so Make learns the data structure.",
+      "Deploy a small function (a Next.js route, a Cloudflare Worker or similar) that reads the raw request body, verifies the purpleUMe signature with the webhook secret, and forwards the JSON to the Make webhook with a shared header that the scenario checks.",
+      "In the purpleUMe dashboard, point the webhook at the function and send a webhook.test event to see it arrive in Make.",
+      "Add a Make data store keyed on the event id, and stop the scenario when the id is already there.",
+      "Add a router: participant.joined and participant.left update a running row, room.finished closes it, moderation.flagged posts to Slack.",
+      "Add an HTTP module that calls the purpleUMe REST API with the API key in a Make connection, for removing a participant or posting a message into the room.",
+      "Add a second scenario on a schedule that calls GET /v1/events and feeds anything not in the data store through the same paths."
+    ],
+    "notes": [
+      "Keep the signature check outside Make. The function is a dozen lines, it sees the exact bytes purpleUMe signed, and it means the public Make webhook address alone is not enough to inject fake events. Store the API key secret in a Make connection or keychain, never as plain text in a module, because anyone who can edit the scenario can read module fields.",
+      "Make counts operations per module run, and a busy app sends many participant events. Filter early: if you only need finished rooms, subscribe the webhook to room.finished and let the scenario call the participants list when it needs names. Token minting for the video page still belongs to your site's server; Make is for what happens around the call."
+    ]
+  },
+  "ja": {
+    "title": "purpleUMeのWebhookでMakeのシナリオを動かす方法",
+    "description": "purpleUMeのルームや参加者のWebhookでMake（旧Integromat）のシナリオを動かし、Slack通知やスプレッドシートへの記録をバックエンドなしで作ります。",
+    "keywords": ["Make Webhook ビデオ通話", "Integromat WebRTC", "ノーコード ビデオ通話 自動化", "Make シナリオ purpleUMe"],
+    "lede": "ルームが始まったとき、誰かが入ったとき、映像が引っかかったときに、Makeのシナリオを動かせます。署名を確かめて転送する小さな関数がイベントをMakeのカスタムWebhookへ渡し、シナリオは行を書き足したりメッセージを送ったり、HTTPモジュールでpurpleUMeのREST APIを呼んだりします。",
+    "build": [
+      "署名を確かめたあとのroom.started・room.finished・participant.joined・participant.left・moderation.flaggedを受け取るMakeのカスタムWebhook。",
+      "イベントの種類ごとに処理を分けるシナリオのルーター。",
+      "終わったルームごとにGoogleスプレッドシートやAirtableへ1行。開始と終了の時刻、入った人を記録します。",
+      "moderation.flaggedが来たら、ルーム・identity・カテゴリーを載せてSlackやTeamsに通知します。",
+      "HTTPモジュールでAPIキーをBearerに付け、引っかかった参加者を外したり、ルームにメッセージを送ったりします。",
+      "イベントIDを覚えておくMakeのデータストア。送り直されたWebhookで行が二重にならないようにします。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "署名確認の関数", "label": "署名付きWebhook" },
+      { "from": "署名確認の関数", "to": "Makeのシナリオ", "label": "確認済みのイベントJSON" },
+      { "from": "Makeのシナリオ", "to": "各サービス（スプレッドシート・Slack）", "label": "行の追加と通知" },
+      { "from": "Makeのシナリオ", "to": "purpleUMe", "label": "HTTPモジュールでREST APIを呼ぶ" }
+    ],
+    "apis": [
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "ルーム・参加者・モデレーションのイベントを署名確認の関数へ送り、Makeに渡す前に生の本文で署名を確かめます。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "スプレッドシートのそのルームの行を締め、まとめを通知します。" },
+      { "name": "moderation.flagged", "doc": "/docs/moderation/", "use": "通知の流れと、チームが決めた場合は参加者を外す処理を始めます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "MakeのHTTPモジュールからAPIキーをBearerにして呼び、引っかかった人を外します。必要ならbanも付けます。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "シナリオから進行中のルームにお知らせを送ります。外す前の警告などに使います。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "定期実行のシナリオで、Webhookが失敗していた間に取りこぼしたイベントを取り直します。" }
+    ],
+    "steps": [
+      "Makeでカスタムwebhookモジュールから始まるシナリオを作り、そのアドレスを控えます。サンプルのイベントを1つ送り、Makeにデータの形を覚えさせます。",
+      "Next.jsのルートやCloudflare Workerなどで小さな関数を公開します。生のリクエスト本文を読んでWebhookのシークレットで署名を確かめ、シナリオ側で照合する共有ヘッダーを付けてJSONをMakeへ転送します。",
+      "purpleUMeのダッシュボードでWebhookの宛先をその関数にし、webhook.testを送ってMakeに届くことを確かめます。",
+      "イベントIDをキーにしたMakeのデータストアを作り、すでにあるIDならシナリオをそこで止めます。",
+      "ルーターを足します。participant.joinedとparticipant.leftは進行中の行を更新し、room.finishedで行を締め、moderation.flaggedはSlackへ通知します。",
+      "APIキーをMakeのコネクションに保存し、HTTPモジュールでpurpleUMeのREST APIを呼んで、参加者を外したりルームにメッセージを送ったりします。",
+      "定期実行の2つ目のシナリオでGET /v1/eventsを呼び、データストアにないイベントを同じ流れに通します。"
+    ],
+    "notes": [
+      "署名の確認はMakeの外に置きます。関数は十数行で済み、purpleUMeが署名したバイト列をそのまま見られます。MakeのWebhookのアドレスを知られただけでは偽のイベントを流し込めなくなります。APIキーのシークレットはモジュールの欄に平文で書かず、MakeのコネクションやKeychainに入れます。シナリオを編集できる人はモジュールの欄を読めるからです。",
+      "Makeはモジュールが動くたびにオペレーションを数えます。利用者の多いアプリでは参加者のイベントがたくさん届くので、早めに絞り込みます。終わったルームだけが必要ならWebhookをroom.finishedだけにし、名前が要るときにシナリオから参加者の一覧を呼びます。ビデオのページに渡す接続トークンの発行は、これまでどおり自分のサイトのサーバーで行います。Makeが受け持つのは通話の周りの処理です。"
+    ]
+  }
+}

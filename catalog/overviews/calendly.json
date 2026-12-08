@@ -1,0 +1,79 @@
+{
+  "name": "calendly",
+  "en": {
+    "title": "How to turn Calendly bookings into video calls with Node.js",
+    "description": "A Node.js service receives Calendly invitee.created webhooks, picks a room name for each booking and sends the host and invitee their join links.",
+    "keywords": ["calendly video call integration", "calendly webhook node.js", "custom video link calendly", "booking to video room", "calendly meeting room api"],
+    "lede": "People book a meeting through Calendly, and instead of a third-party meeting link they get a link to your own video page. A small Node.js service listens to Calendly webhooks, gives each scheduled event its own room name, and mints tokens when the host or the invitee opens the link at meeting time; the room starts with whoever joins first.",
+    "build": [
+      "A Calendly webhook subscription for invitee.created and invitee.canceled on your organization or user.",
+      "A bookings store keyed by the Calendly event URI, each with a room name, the start and end time, and a join secret for the host and one for the invitee.",
+      "Join links sent by email or shown on the Calendly confirmation page through a redirect, carrying only the join secret.",
+      "A join page that refuses early arrivals more than a few minutes before the start and mints a token for the booking's room.",
+      "Cancellation: invitee.canceled voids the join secrets and, if the room is open, closes it.",
+      "A no-show record from purpleUMe's participant.joined webhook, kept per booking for the host."
+    ],
+    "flow": [
+      { "from": "Calendly", "to": "Node.js service", "label": "invitee.created webhook: store a room name" },
+      { "from": "Invitee browser", "to": "Node.js service", "label": "open join link at meeting time" },
+      { "from": "Node.js service", "to": "Invitee browser", "label": "token for the room" },
+      { "from": "Invitee browser", "to": "purpleUMe", "label": "Room.connect" }
+    ],
+    "apis": [
+            { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the host or the invitee whose ttl ends shortly after the booked end time." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the join page and publish camera and microphone." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the room of a canceled booking or of one that ran past its end." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Mark whether each side showed up, for no-show reports." }
+    ],
+    "steps": [
+      "Create a Calendly personal access token or OAuth app, and create a webhook subscription for invitee.created and invitee.canceled pointing at your Node.js service.",
+      "Write the Calendly webhook handler with Express or Fastify: verify the Calendly-Webhook-Signature header with your signing key on the raw body, and ignore repeats.",
+      "On invitee.created, read the scheduled event's start and end, derive a room name from the event URI, generate two join secrets and store the booking.",
+      "Send the join links: email the invitee with your mail provider and show the host's link in your own dashboard.",
+      "Write the join route: look up the secret, check the time window, mint the token, and serve a page that loads @purpleume/rtc and joins the room.",
+      "On invitee.canceled, void the secrets and close the room if it is open; add the purpleUMe webhook route to record attendance."
+    ],
+    "notes": [
+      "Calendly stores the booking, so keep only what you need: the event URI, times, the names for the join page, and the secrets. When someone reschedules, Calendly sends invitee.canceled for the old slot and invitee.created for the new one, so the same two handlers cover it.",
+      "Time zones matter for the join window: compare against the UTC times Calendly sends, not the invitee's local time, and tell the invitee on the join page how long until the meeting opens."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでCalendlyの予約をビデオ通話につなげる方法",
+    "description": "Node.jsのサービスがCalendlyのinvitee.createdのWebhookを受け、予約ごとにルーム名を決めて、ホストと招待された人に参加リンクを送ります。",
+    "keywords": ["Calendly ビデオ通話 連携", "Calendly Webhook Node.js", "予約 ビデオ会議 自動作成", "Calendly 独自の会議リンク"],
+    "lede": "Calendlyで面談を予約した人に、外部の会議サービスのリンクではなく自社のビデオ通話のページへのリンクを渡します。小さなNode.jsのサービスがCalendlyのWebhookを聞き、予約ごとにルーム名を決め、時刻になってホストか招待された人がリンクを開いたときに接続トークンを作ります。ルームは先に入った人の参加で始まります。",
+    "build": [
+      "組織か利用者に対する、invitee.createdとinvitee.canceledのCalendlyのWebhookの登録。",
+      "CalendlyのイベントのURIをキーにした予約の保存先。ルーム名、開始と終了の時刻、ホスト用と招待された人用の参加の合言葉を持ちます。",
+      "参加リンクはメールで送るか、リダイレクトを通してCalendlyの完了ページに出します。リンクに載せるのは合言葉だけです。",
+      "参加ページは開始の数分前より早い人を断り、予約のルームのトークンを作ります。",
+      "キャンセル。invitee.canceledで合言葉を無効にし、ルームが開いていれば閉じます。",
+      "purpleUMeのparticipant.joinedのWebhookで、予約ごとに来なかった人をホスト向けに記録します。"
+    ],
+    "flow": [
+      { "from": "Calendly", "to": "Node.jsのサービス", "label": "invitee.createdのWebhook（ルーム名を保存）" },
+      { "from": "招待された人のブラウザー", "to": "Node.jsのサービス", "label": "時刻に参加リンクを開く" },
+      { "from": "Node.jsのサービス", "to": "招待された人のブラウザー", "label": "ルームの接続トークン" },
+      { "from": "招待された人のブラウザー", "to": "purpleUMe", "label": "Room.connect" }
+    ],
+    "apis": [
+            { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ホストか招待された人のトークンを、予約の終了時刻を少し過ぎたところで切れる期限で作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "参加ページからルームに入り、カメラとマイクを送信（publish）します。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "キャンセルされた予約や、終了時刻を過ぎた予約のルームを閉じます。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "どちらが来たかを記録し、来なかった人の一覧に使います。" }
+    ],
+    "steps": [
+      "Calendlyの個人用アクセストークンかOAuthのアプリを作り、invitee.createdとinvitee.canceledのWebhookをNode.jsのサービスに向けて登録します。",
+      "ExpressかFastifyでCalendlyのWebhookのハンドラーを書きます。生の本文と署名キーでCalendly-Webhook-Signatureのヘッダーを確かめ、繰り返し届いたものは無視します。",
+      "invitee.createdでは、予定の開始と終了を読み、イベントのURIからルーム名を決め、合言葉を2つ作って予約を保存します。",
+      "参加リンクを届けます。招待された人にはメールの配信サービスで送り、ホストのリンクは自分の管理画面に出します。",
+      "参加のルートを書きます。合言葉を探し、時間の範囲を確かめ、トークンを作り、@purpleume/rtcを読み込んでルームに入るページを返します。",
+      "invitee.canceledでは合言葉を無効にし、開いているルームを閉じます。出席の記録のためにpurpleUMeのWebhookのルートも足します。"
+    ],
+    "notes": [
+      "予約そのものはCalendlyが持つので、こちらはイベントのURI、時刻、参加ページに出す名前、合言葉だけを持てば足ります。日時の変更は、古い枠のinvitee.canceledと新しい枠のinvitee.createdとして届くので、同じ2つのハンドラーで扱えます。",
+      "参加できる時間の判定ではタイムゾーンに気を付けます。招待された人の現地時刻ではなく、Calendlyが送るUTCの時刻と比べ、参加ページには開くまでの残り時間を出します。"
+    ]
+  }
+}

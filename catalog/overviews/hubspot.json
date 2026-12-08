@@ -1,0 +1,85 @@
+{
+  "name": "hubspot",
+  "en": {
+    "title": "How to log video calls to HubSpot contacts with Node.js",
+    "description": "Start purpleUMe video calls from a HubSpot contact and log each call back to that contact with its duration and attendees, using a Node.js server and webhooks.",
+    "keywords": ["hubspot video call integration", "log calls to hubspot node", "hubspot crm webrtc", "hubspot engagement video meeting"],
+    "lede": "A sales rep opens a call link for a HubSpot contact, the customer joins from the browser, and when the room ends the call appears on the contact's timeline with who attended and for how long. A Node.js server mints the tokens and turns purpleUMe webhooks into HubSpot call records through the HubSpot CRM API.",
+    "build": [
+      "A Node.js route that picks a room name for a HubSpot contact id and returns two links: one for the rep, one for the customer.",
+      "A call page in the browser built on the Web SDK, used by both sides.",
+      "A webhook endpoint that records participant.joined and participant.left times per room.",
+      "On room.finished, a call record on the HubSpot contact with the start time, duration, attendees and the rep as owner.",
+      "A deal association when the call link was opened from a deal, so the call shows on both.",
+      "A retry queue so a HubSpot rate limit or outage delays the log instead of losing it."
+    ],
+    "flow": [
+      { "from": "Rep's browser", "to": "Node.js server", "label": "start a call for contact id" },
+      { "from": "Node.js server", "to": "Rep's browser", "label": "room name, tokens, customer link" },
+      { "from": "Rep's browser", "to": "purpleUMe", "label": "Room.connect, publish camera" },
+      { "from": "purpleUMe", "to": "Node.js server", "label": "participant and room.finished webhooks" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token for the rep and one for the customer, with identities that carry the HubSpot owner id and contact id." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the call page with getToken pointing at the Node.js route, so a reconnect gets a fresh token." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Store join and leave times to compute how long the customer was actually in the call." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Trigger the HubSpot write once the room is over." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "On startup, replay events missed while the server was down so no call goes unlogged." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End the room when the rep presses End, which leads to room.finished for everyone." }
+    ],
+    "steps": [
+      "Create a HubSpot private app with the scopes for contacts, deals and calls, and keep its access token and the purpleUMe API key secret in the Node.js server's environment.",
+      "Write POST /calls: take a contact id (and an optional deal id), pick a room name, save the mapping in your database, and mint a token for the rep and a token for the customer.",
+      "Give the customer link a short-lived signed code instead of a token, and mint the customer's token only when they open it, so a forwarded link expires.",
+      "Build the call page with @purpleume/rtc: preview, Room.connect, attach subscribed tracks, an End button that calls your server to close the room.",
+      "Add POST /webhooks: verify the signature on the raw body with express.raw, drop event ids already processed, and append join and leave times to the room's record.",
+      "On room.finished, compute the duration and attendees and create a HubSpot call associated with the contact, and with the deal if there is one.",
+      "Put the HubSpot write in a job queue with retries, and on startup call GET /v1/events to fill gaps."
+    ],
+    "notes": [
+      "The identity in the token is how webhooks tell you who someone is. Use stable strings such as rep:123 and contact:456 rather than display names, and pass the readable name separately for the UI. Then the HubSpot log can name the rep as owner and match the customer to the contact without guessing.",
+      "Decide what counts as a call. A room where only the rep joined is a no-show, not a conversation; log it differently or not at all. If the rep wants notes on the call record, collect them in the call page and send them to your server before closing, because the webhook only knows who was there and when."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでビデオ通話をHubSpotのコンタクトに記録する方法",
+    "description": "HubSpotのコンタクトからpurpleUMeのビデオ通話を始め、終わった通話を参加者と時間付きでそのコンタクトに記録します。Node.jsのサーバーとWebhookで作ります。",
+    "keywords": ["HubSpot ビデオ通話 連携", "HubSpot 通話 記録 Node.js", "HubSpot CRM WebRTC", "HubSpot 商談 オンライン面談"],
+    "lede": "営業担当がHubSpotのコンタクトから通話のリンクを開き、お客様はブラウザーから入ります。ルームが終わると、誰が何分参加したかがコンタクトのタイムラインに通話として残ります。接続トークンの発行と、purpleUMeのWebhookをHubSpotの通話記録に変える処理はNode.jsのサーバーが受け持ち、HubSpotのCRM APIで書き込みます。",
+    "build": [
+      "HubSpotのコンタクトIDからルーム名を決め、営業担当用とお客様用の2つのリンクを返すNode.jsのルート。",
+      "両側が使う、Web SDKで作ったブラウザーの通話画面。",
+      "ルームごとにparticipant.joinedとparticipant.leftの時刻を記録するWebhookの受け口。",
+      "room.finishedで、開始時刻・時間・参加者・担当者を載せた通話をHubSpotのコンタクトに記録します。",
+      "取引（deal）から開いたリンクなら取引にも関連付け、両方に通話が出るようにします。",
+      "HubSpotのレート制限や障害のときに記録を失わず、遅らせて書くための再試行キュー。"
+    ],
+    "flow": [
+      { "from": "営業担当のブラウザー", "to": "Node.jsのサーバー", "label": "コンタクトIDで通話を始める" },
+      { "from": "Node.jsのサーバー", "to": "営業担当のブラウザー", "label": "ルーム名・トークン・お客様用リンク" },
+      { "from": "営業担当のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラを送信" },
+      { "from": "purpleUMe", "to": "Node.jsのサーバー", "label": "参加者とroom.finishedのWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "営業担当とお客様に1つずつトークンを作ります。identityにはHubSpotの担当者IDとコンタクトIDを入れます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話画面から入ります。getTokenをNode.jsのルートに向けておくと、再接続のときに新しいトークンを取ります。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "入退室の時刻を保存し、お客様が実際に通話にいた時間を計算します。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わったところでHubSpotへの書き込みを始めます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "起動時に、サーバーが止まっていた間のイベントを取り直し、記録漏れをなくします。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "営業担当が終了を押したらルームを閉じ、全員にroom.finishedまでを済ませます。" }
+    ],
+    "steps": [
+      "HubSpotでコンタクト・取引・通話のスコープを持つプライベートアプリを作り、そのアクセストークンとpurpleUMeのAPIキーのシークレットをNode.jsのサーバーの環境変数に入れます。",
+      "POST /callsを書きます。コンタクトID（と任意の取引ID）を受け取ってルーム名を決め、対応をデータベースに保存し、営業担当用とお客様用のトークンを作ります。",
+      "お客様用リンクにはトークンではなく期限の短い署名付きコードを入れ、開いたときに初めてトークンを作ります。転送されたリンクは期限切れになります。",
+      "@purpleume/rtcで通話画面を作ります。プレビュー、Room.connect、受信したトラックの表示、サーバーにルームを閉じさせる終了ボタンです。",
+      "POST /webhooksを足します。express.rawで生の本文を受けて署名を確かめ、処理済みのイベントIDは捨て、ルームの記録に入退室の時刻を足します。",
+      "room.finishedで時間と参加者をまとめ、コンタクトに関連付けた通話をHubSpotに作ります。取引があれば取引にも関連付けます。",
+      "HubSpotへの書き込みは再試行付きのジョブキューに入れ、起動時にはGET /v1/eventsで抜けを埋めます。"
+    ],
+    "notes": [
+      "Webhookで誰なのかを見分ける手がかりは、トークンのidentityです。表示名ではなくrep:123やcontact:456のような変わらない文字列を使い、読みやすい名前は画面用に別に渡します。そうすればHubSpotの記録で担当者を正しく付け、お客様をコンタクトに推測なしで結び付けられます。",
+      "何を通話として数えるかを決めておきます。営業担当しか入らなかったルームは会話ではなく不参加です。別の記録にするか、記録しないかを選びます。通話の記録にメモを残したいなら、通話画面でメモを集めて閉じる前にサーバーへ送ります。Webhookが知っているのは、誰がいついたかだけです。"
+    ]
+  }
+}

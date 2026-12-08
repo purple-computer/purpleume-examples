@@ -1,0 +1,83 @@
+{
+  "name": "recipe-rooms-rest-go",
+  "en": {
+    "title": "How to list and close rooms from Go with the REST API",
+    "description": "A Go service that schedules room names in its own table, lists the live purpleUMe rooms for an admin page, and closes a room when your app decides it is over.",
+    "keywords": ["purpleume go rest api", "golang webrtc room management", "go list video rooms", "close video room api go"],
+    "lede": "A purpleUMe room starts when the first person joins with a token for its name and ends when the last one leaves, so your app only decides the names. Some apps still need control on top of that: plan room names before a class, show staff which rooms are live, and end a room for everyone at a fixed moment. This recipe is a small Go HTTP service that does those three things, using the Go server SDK client for tokens and the rooms endpoints of the REST API.",
+    "build": [
+      "A Go program with one SDK client built from the API key secret, read from an environment variable at start-up.",
+      "An internal endpoint where staff schedule a session: the service checks the name against your naming rule and stores it with its start and end time in your own table.",
+      "An admin endpoint that lists the rooms currently live in the project and returns them as JSON for a staff page, next to the scheduled names that have not started yet.",
+      "A close endpoint that ends a room: every participant is disconnected and the room no longer accepts joins with old tokens.",
+      "A token endpoint that only mints tokens for names in your table and inside their time window, so stray room names typed by users go nowhere.",
+      "Logging of each schedule and close with the room name and the staff member who asked, kept in your own database."
+    ],
+    "flow": [
+      { "from": "Admin page", "to": "Go service", "label": "schedule a name, list or close" },
+      { "from": "Go service", "to": "purpleUMe", "label": "rooms list or close with the API key" },
+      { "from": "purpleUMe", "to": "Go service", "label": "live rooms or result" },
+      { "from": "Go service", "to": "Admin page", "label": "JSON for the staff view" }
+    ],
+    "apis": [
+      { "name": "AccessToken mint (Go server SDK)", "doc": "/docs/server-sdks/", "use": "Mint a token only for a scheduled room name; the room starts when the first holder joins." },
+      { "name": "Rooms: list", "doc": "/docs/api/", "use": "Fetch the live rooms for the admin page, with their participants counted from the participants list call when needed." },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "End a room for everyone when a session time is up or staff press Close." },
+      { "name": "Go server SDK client", "doc": "/docs/server-sdks/", "use": "Wraps the REST API with the API key secret; the same client mints tokens and calls client.Rooms." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Mark a scheduled session as started when its first person joins, and as ended once the room is over." }
+    ],
+    "steps": [
+      "Start a Go module, add the purpleUMe Go server SDK, and build one client in main from the pum_sk_ API key secret in an environment variable; never compile the secret into the binary.",
+      "Write a schedule handler with net/http that validates the room name against your own naming rule and stores it with its start and end time; nothing is sent to purpleUMe at this point.",
+      "Write a list handler that calls the rooms list endpoint, joins the result with your schedule table, and returns a trimmed JSON shape for the admin page, with a short context timeout so a slow call does not hang the page.",
+      "Write a close handler that checks the caller is staff, calls the rooms close endpoint, and records who closed it and when.",
+      "Add a token handler that refuses room names that are not in your table or outside their window, then mints a token for that room only.",
+      "Subscribe to room.started and room.finished webhooks, verify the signature on the raw body, and update the session row once per event id.",
+      "Build a static binary with go build, run it behind your reverse proxy, and keep the admin routes on an internal network or behind your staff login."
+    ],
+    "notes": [
+      "Go makes this service small: one binary, the standard net/http router, and context deadlines on every REST call. Keep a single SDK client for the whole process instead of creating one per request.",
+      "The schedule table is what lets the admin page show rooms that are planned but empty: the rooms list only returns rooms with people in them. Closing is the step most apps need, because people sometimes leave a tab open and the room would otherwise stay live; a cron run of the close handler for sessions past their end time covers that."
+    ]
+  },
+  "ja": {
+    "title": "GoからREST APIでルームを一覧・終了する方法",
+    "description": "Goのサービスで、予定のルーム名を自分の表に持ち、進行中のpurpleUMeのルームを管理画面に一覧し、アプリの判断でルームを終わらせます。",
+    "keywords": ["purpleUMe Go REST API", "Go ビデオ通話 ルーム管理", "ルーム 一覧 終了", "Golang WebRTC"],
+    "lede": "purpleUMeのルームは、その名前のトークンを持つ最初の人が入ったときに始まり、最後の人が出ると終わります。アプリが決めるのは名前だけです。それでも、授業の前にルーム名を予定に入れておく、スタッフが今動いているルームを見る、決まった時刻に全員の通話を終える、といった制御が要る場合があります。このレシピは、GoのサーバーSDKのクライアントでトークンを作り、REST APIのルームのエンドポイントを呼んで、その3つを行う小さなHTTPサービスです。",
+    "build": [
+      "起動時に環境変数からAPIキーのシークレットを読み、SDKのクライアントを1つだけ作るGoのプログラム。",
+      "スタッフがセッションを予定に入れる内部向けのエンドポイント。ルーム名を命名ルールで確かめ、開始・終了の時刻と一緒に自分の表に保存します。",
+      "プロジェクトで進行中のルームを一覧し、まだ始まっていない予定の名前と並べて、スタッフ用の画面にJSONで返す管理用のエンドポイント。",
+      "ルームを終わらせるエンドポイント。参加者は全員切断され、古いトークンではもう入れません。",
+      "表にあり、時間内の名前にだけトークンを出すエンドポイント。利用者が勝手に打ったルーム名は通しません。",
+      "予定の登録と終了のたびに、ルーム名と操作したスタッフを自分のデータベースに記録します。"
+    ],
+    "flow": [
+      { "from": "管理画面", "to": "Goのサービス", "label": "名前の予定・一覧・終了" },
+      { "from": "Goのサービス", "to": "purpleUMe", "label": "APIキーでルームの一覧・終了" },
+      { "from": "purpleUMe", "to": "Goのサービス", "label": "進行中のルームや結果" },
+      { "from": "Goのサービス", "to": "管理画面", "label": "スタッフ用のJSON" }
+    ],
+    "apis": [
+      { "name": "AccessToken mint (Go server SDK)", "doc": "/docs/server-sdks/", "use": "予定にあるルーム名にだけトークンを作ります。最初の人が入るとルームが始まります。" },
+      { "name": "Rooms: list", "doc": "/docs/api/", "use": "管理画面用に進行中のルームを取得します。人数が要るときは参加者の一覧の呼び出しで数えます。" },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "時間切れやスタッフの終了ボタンで、ルームを全員分まとめて終わらせます。" },
+      { "name": "Go server SDK client", "doc": "/docs/server-sdks/", "use": "APIキーのシークレットでREST APIを包みます。同じクライアントでトークンの発行もclient.Roomsの呼び出しもできます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "最初の人が入ったら予定のセッションを開始済みに、ルームが終わったら終了済みにします。" }
+    ],
+    "steps": [
+      "Goのモジュールを作ってpurpleUMeのGoのサーバーSDKを入れ、mainで環境変数のpum_sk_のシークレットからクライアントを1つ作ります。シークレットをバイナリに埋め込んではいけません。",
+      "net/httpで予定のハンドラーを書きます。ルーム名を自分の命名ルールで確かめ、開始・終了の時刻と一緒に保存します。この時点ではpurpleUMeには何も送りません。",
+      "一覧のハンドラーを書きます。ルームの一覧を呼んで予定の表と突き合わせ、管理画面に必要な項目だけのJSONにして返します。呼び出しには短いcontextの期限を付け、遅い応答で画面が止まらないようにします。",
+      "終了のハンドラーを書きます。呼んだ人がスタッフかを確かめ、ルームの終了を呼び、誰がいつ終わらせたかを記録します。",
+      "トークンのハンドラーを足します。表にないルーム名や時間外の名前は断り、そのルームだけのトークンを作ります。",
+      "room.startedとroom.finishedのWebhookを受け、生の本文で署名を確かめ、イベントIDごとに1回だけセッションの行を更新します。",
+      "go buildで1つのバイナリにし、リバースプロキシの後ろで動かします。管理用のルートは社内ネットワークかスタッフのログインの後ろに置きます。"
+    ],
+    "notes": [
+      "Goならこのサービスは小さく収まります。バイナリ1つ、標準のnet/httpのルーター、REST呼び出しごとのcontextの期限です。SDKのクライアントはリクエストごとに作らず、プロセス全体で1つを使い回します。",
+      "予定の表があるので、まだ誰もいないルームも管理画面に出せます。ルームの一覧に返るのは人のいるルームだけです。多くのアプリで本当に要るのは終了のほうです。タブを開いたままの人がいると、ルームはいつまでも続いてしまいます。終了時刻を過ぎたセッションに終了のハンドラーをcronで回せば片付きます。"
+    ]
+  }
+}

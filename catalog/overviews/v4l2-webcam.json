@@ -1,0 +1,79 @@
+{
+  "name": "v4l2-webcam",
+  "en": {
+    "title": "How to send a Linux USB webcam (v4l2) into a room with FFmpeg",
+    "description": "Capture a USB webcam and microphone on Linux with FFmpeg's v4l2 and ALSA inputs and publish them into a purpleUMe room over WHIP, without a browser.",
+    "keywords": ["v4l2 webcam webrtc", "ffmpeg whip linux webcam", "usb camera to webrtc linux", "headless webcam stream"],
+    "lede": "A lab bench, a 3D printer, a reception desk or a kiosk often has a Linux box and a USB webcam but no one to open a browser. FFmpeg reads the camera through Video4Linux2 and the microphone through ALSA, encodes them, and publishes over WHIP, so the machine appears in a room like any other participant.",
+    "build": [
+      "A command, then a systemd service, that captures /dev/video0 and an ALSA microphone and sends H.264 Constrained Baseline and Opus over WHIP.",
+      "A small script that fetches a fresh token from your server before each start, so no long-lived token is stored on the device.",
+      "A device identity per machine, such as bench-3, and one room per device or per site.",
+      "A watch page where staff join the room and see the webcam, with the option to talk back from their browser if the device has a speaker.",
+      "A device health view built from participant.joined and participant.left webhooks that shows which webcams are online."
+    ],
+    "flow": [
+      { "from": "Linux box (FFmpeg)", "to": "Your server", "label": "asks for a device token" },
+      { "from": "Your server", "to": "Linux box (FFmpeg)", "label": "token with sources camera and microphone" },
+      { "from": "Linux box (FFmpeg)", "to": "purpleUMe", "label": "WHIP: v4l2 video and ALSA audio" },
+      { "from": "Watch page", "to": "purpleUMe", "label": "joins and plays the webcam" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the webcam from FFmpeg 8's whip muxer with the device token as Bearer." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived device token limited to camera and microphone for that device's identity and room." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the watch page and attach the device's track to a video element." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Mark each device online or offline on the health view." },
+      { "name": "moderation", "doc": "/docs/moderation/", "use": "Optionally check device video for sexual, violence or dangerous content when the camera is in a public place." }
+    ],
+    "steps": [
+      "List the camera's formats with v4l2-ctl --list-formats-ext and pick one it delivers natively, such as MJPEG 1280x720 at 30 fps, so the USB link is not the bottleneck.",
+      "Run FFmpeg by hand first: -f v4l2 with that format and size, -f alsa for the microphone, libx264 with the baseline profile and zerolatency tune, libopus for audio, and the whip output with the room's WHIP URL.",
+      "Write a token endpoint that authenticates the device (a per-device key or client certificate) and returns a token with sources camera and microphone and a ttl of a few hours.",
+      "Wrap token fetch and FFmpeg in a shell script and run it as a systemd service with Restart=always and a short RestartSec.",
+      "Build the watch page with the Web SDK and add the health view fed by participant webhooks.",
+      "If the device should hear staff, run a second small player on it that joins with a WHEP or SDK client and plays to the speaker."
+    ],
+    "notes": [
+      "Many USB webcams give high frame rates only as MJPEG, and raw YUYV at 720p often drops to 10 fps over USB 2. Decoding MJPEG and encoding H.264 costs CPU; on a Raspberry Pi or an older Intel box use the hardware encoder (h264_v4l2m2m or h264_vaapi) and check that it outputs Constrained Baseline.",
+      "Unplugging the camera or a USB reset changes nothing in the room until FFmpeg exits, so let FFmpeg fail fast on read errors and let systemd restart it. If the device sits in a shared space, put a visible notice next to it; the watch page should only be open to staff."
+    ]
+  },
+  "ja": {
+    "title": "LinuxのUSBウェブカメラ（v4l2）をFFmpegでルームに送る方法",
+    "description": "FFmpegのv4l2とALSAの入力でLinuxのUSBウェブカメラとマイクを取り込み、ブラウザーなしでWHIPからpurpleUMeのルームに送ります。",
+    "keywords": ["v4l2 ウェブカメラ WebRTC", "FFmpeg WHIP Linux", "USBカメラ 配信 Linux", "ヘッドレス カメラ 配信"],
+    "lede": "実験台、3Dプリンター、受付、キオスクには、LinuxのマシンとUSBのウェブカメラはあっても、ブラウザーを開く人はいません。FFmpegがVideo4Linux2でカメラを、ALSAでマイクを読み、エンコードしてWHIPで送ります。マシンはほかの参加者と同じようにルームに現れます。",
+    "build": [
+      "/dev/video0とALSAのマイクを取り込み、H.264 Constrained BaselineとOpusをWHIPで送るコマンド。後でsystemdのサービスにします。",
+      "起動のたびにサーバーから新しい接続トークンを取る小さなスクリプト。長く使えるトークンを機器に置きません。",
+      "bench-3のような機器ごとのidentityと、機器ごとまたは拠点ごとのルーム。",
+      "スタッフがルームに入ってウェブカメラを見る視聴ページ。機器にスピーカーがあれば、ブラウザーから話しかけることもできます。",
+      "participant.joinedとparticipant.leftのWebhookから作る、どのカメラがオンラインかを示す機器の状態画面。"
+    ],
+    "flow": [
+      { "from": "Linuxのマシン（FFmpeg）", "to": "自社のサーバー", "label": "機器用のトークンを求める" },
+      { "from": "自社のサーバー", "to": "Linuxのマシン（FFmpeg）", "label": "sourcesがカメラとマイクのトークン" },
+      { "from": "Linuxのマシン（FFmpeg）", "to": "purpleUMe", "label": "WHIPでv4l2の映像とALSAの音声" },
+      { "from": "視聴ページ", "to": "purpleUMe", "label": "参加してウェブカメラを再生" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpeg 8のwhipマルチプレクサーから、機器用トークンをBearerにしてウェブカメラを送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "その機器のidentityとルームに限り、カメラとマイクだけを送れる短い期限のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴ページから参加し、機器のトラックをvideo要素につなぎます。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "状態画面で機器ごとにオンラインかオフラインかを付けます。" },
+      { "name": "moderation", "doc": "/docs/moderation/", "use": "カメラが人の集まる場所にあるなら、必要に応じて機器の映像をsexual・violence・dangerousで確かめます。" }
+    ],
+    "steps": [
+      "v4l2-ctl --list-formats-extでカメラの出せる形式を調べ、MJPEGの1280x720・30fpsのようにカメラがそのまま出せるものを選び、USBが詰まらないようにします。",
+      "まず手でFFmpegを動かします。その形式とサイズで-f v4l2、マイクは-f alsa、映像はbaselineプロファイルとzerolatencyのチューニングのlibx264、音声はlibopus、出力はルームのWHIPのURLへのwhipです。",
+      "機器を認証するトークンの受け口を書きます。機器ごとの鍵かクライアント証明書で確かめ、sourcesがカメラとマイクで、ttlが数時間のトークンを返します。",
+      "トークンの取得とFFmpegをシェルスクリプトにまとめ、Restart=alwaysと短いRestartSecを付けたsystemdのサービスで動かします。",
+      "Web SDKで視聴ページを作り、参加者のWebhookで更新する状態画面を足します。",
+      "機器でスタッフの声を聞かせたいなら、WHEPかSDKのクライアントで参加してスピーカーに鳴らす小さなプレーヤーを機器でもう1つ動かします。"
+    ],
+    "notes": [
+      "USBのウェブカメラの多くは、高いフレームレートをMJPEGでしか出せず、生のYUYVの720pはUSB 2だと10fpsほどに落ちます。MJPEGのデコードとH.264のエンコードはCPUを使うので、Raspberry Piや古いIntelのマシンではハードウェアのエンコーダー（h264_v4l2m2mやh264_vaapi）を使い、Constrained Baselineで出るかを確かめます。",
+      "カメラを抜いたりUSBがリセットされたりしても、FFmpegが終わるまでルームの側では何も変わりません。読み込みのエラーでFFmpegがすぐ終わるようにし、systemdに再起動させます。共有の場所に置く機器なら近くに見える案内を出し、視聴ページはスタッフだけが開けるようにします。"
+    ]
+  }
+}

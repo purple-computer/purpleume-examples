@@ -1,0 +1,81 @@
+{
+  "name": "cal-booking",
+  "en": {
+    "title": "How to give each Cal.com booking its own video room",
+    "description": "A Next.js app receives Cal.com booking webhooks, gives each booking its own room name, and lets host and attendee join only around the booked time.",
+    "keywords": ["cal.com video call integration", "cal.com webhook video room", "booking video meeting nextjs", "scheduling app video call", "cal.com custom video"],
+    "lede": "People book a slot on a Cal.com page, and the confirmation carries a link to a video room made for that booking. A Next.js app listens to Cal.com's booking webhooks, stores a room name with each booking and keeps it in step as bookings are moved or cancelled, and mints tokens only for the host and attendees of that booking within its time window. The room starts when the first of them joins.",
+    "build": [
+      "An event type in Cal.com whose location is a link to your app with the booking's uid in the path.",
+      "A Cal.com webhook route that handles booking created, rescheduled and cancelled, after checking Cal.com's signature with its webhook secret.",
+      "A bookings table: Cal.com uid, start and end time, host email, attendee emails and the purpleUMe room name.",
+      "A join page that confirms the visitor's email with a one-time code and mints a token only from ten minutes before the start to the end time.",
+      "A host view with a button to remove an attendee and a timer showing time left in the booking.",
+      "Cleanup: a cancelled booking stops getting tokens and its room is closed if anyone is still in it, and a room.finished webhook marks the booking as held."
+    ],
+    "flow": [
+      { "from": "Cal.com", "to": "Next.js app", "label": "booking created webhook: store a room name" },
+      { "from": "Browser (join page)", "to": "Next.js app", "label": "booking uid and email code" },
+      { "from": "Next.js app", "to": "Browser (join page)", "label": "token within the time window" },
+      { "from": "Browser (join page)", "to": "purpleUMe", "label": "joins the call" }
+    ],
+    "apis": [
+      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the booking's room when the booking is cancelled while people are still in it." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint for a confirmed host or attendee, with ttl ending shortly after the booking's end time." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the join page with getToken, which keeps refusing once the booking is over." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Let the host remove an attendee from the host view." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the booking as held and record the actual length for follow-up." }
+    ],
+    "steps": [
+      "Create the Next.js app with @purpleume/server and @purpleume/rtc, and a database table for bookings.",
+      "In Cal.com, add a webhook for booking created, rescheduled and cancelled with a secret, pointed at app/api/cal/route.ts.",
+      "In that route, read the raw body, verify Cal.com's signature, then store the booking with a room name on created, update the times on rescheduled, and on cancelled mark the booking and close its room if it is active.",
+      "Set the event type's location to a link with your domain and the booking uid, so Cal.com puts it in the confirmation email and calendar invite.",
+      "Build the join page: look up the booking, send a one-time code to the email entered if it matches the host or an attendee, and mint the token after the code is checked.",
+      "Add the host view with remove and the timer, then add the purpleUMe webhook route for room.finished and deploy."
+    ],
+    "notes": [
+      "Cal.com sends webhooks for every event type that subscribes, so filter on the event type id and ignore bookings that do not use your video location. Rescheduled bookings can keep or change the uid depending on the flow; match on the original uid Cal.com includes and carry the stored room name over rather than giving the booking a second one.",
+      "The link in the calendar invite is forwarded more often than people expect. Checking the email with a code, and only within the booking window, keeps a forwarded invite from becoming a way into someone else's meeting."
+    ]
+  },
+  "ja": {
+    "title": "Cal.comの予約ごとに専用のビデオ通話を付ける方法",
+    "description": "Next.jsのアプリがCal.comの予約のWebhookを受けて予約ごとにルーム名を決め、予約の時間の前後だけホストと参加者を入れます。",
+    "keywords": ["Cal.com ビデオ通話 連携", "Cal.com Webhook", "予約 ビデオ会議 Next.js", "日程調整 ビデオ通話", "Cal.com 独自のビデオ"],
+    "lede": "Cal.comのページで枠を予約すると、確認の知らせにその予約専用のビデオ通話へのリンクが入ります。Next.jsのアプリがCal.comの予約のWebhookを聞き、予約ごとにルーム名を保存して、変更や取り消しに合わせて更新します。接続トークンは、その予約のホストと参加者にだけ、予約の時間の中でだけ作ります。ルームは、そのうちの最初の1人が入ったときに始まります。",
+    "build": [
+      "場所を自社のアプリへのリンクにし、パスに予約のuidを入れたCal.comのイベントタイプ。",
+      "Webhookのシークレットで署名を確かめてから、予約の作成・変更・取り消しを扱うCal.comのWebhookのルート。",
+      "Cal.comのuid、開始と終了の時刻、ホストのメール、参加者のメール、purpleUMeのルーム名を持つ予約のテーブル。",
+      "訪問者のメールをワンタイムコードで確かめ、開始の10分前から終了の時刻までだけトークンを作る参加のページ。",
+      "参加者を外すボタンと、予約の残り時間を出すタイマーのあるホストの画面。",
+      "後片付け。取り消された予約にはトークンを出さず、まだ人がいればルームを閉じます。room.finishedのWebhookで予約を実施済みにします。"
+    ],
+    "flow": [
+      { "from": "Cal.com", "to": "Next.jsのアプリ", "label": "予約作成のWebhook（ルーム名を保存）" },
+      { "from": "ブラウザー（参加のページ）", "to": "Next.jsのアプリ", "label": "予約のuidとメールのコード" },
+      { "from": "Next.jsのアプリ", "to": "ブラウザー（参加のページ）", "label": "時間内ならトークン" },
+      { "from": "ブラウザー（参加のページ）", "to": "purpleUMe", "label": "通話に入る" }
+    ],
+    "apis": [
+      { "name": "rooms close", "doc": "/docs/api/", "use": "人が入っている間に予約が取り消されたら、その予約のルームを閉じます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "確かめたホストか参加者に、予約の終了の少しあとに切れるttlでトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "参加のページからgetToken付きで入ります。予約が終わったあとはgetTokenも断り続けます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ホストの画面から参加者を外せるようにします。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "予約を実施済みにし、あとの連絡のために実際の長さを記録します。" }
+    ],
+    "steps": [
+      "@purpleume/serverと@purpleume/rtcを使うNext.jsのアプリと、予約のテーブルを作ります。",
+      "Cal.comで予約の作成・変更・取り消しのWebhookをシークレット付きで足し、宛先をapp/api/cal/route.tsにします。",
+      "そのルートで生の本文を読んでCal.comの署名を確かめ、作成ならルーム名と一緒に予約を保存し、変更なら時刻を直し、取り消しなら予約に印を付けて、ルームが動いていれば閉じます。",
+      "イベントタイプの場所を自社のドメインと予約のuidのリンクにし、Cal.comが確認のメールとカレンダーの招待に入れるようにします。",
+      "参加のページを作ります。予約を引き、入力されたメールがホストか参加者と合えばワンタイムコードを送り、コードを確かめてからトークンを作ります。",
+      "参加者を外すボタンとタイマーのあるホストの画面を作り、room.finished用のpurpleUMeのWebhookのルートを足して公開します。"
+    ],
+    "notes": [
+      "Cal.comは購読しているすべてのイベントタイプのWebhookを送るので、イベントタイプのIDで絞り、自社のビデオの場所を使わない予約は無視します。予約の変更では流れによってuidが変わることがあります。Cal.comが付けてくる元のuidで照らし合わせ、新しいルーム名を付けずに、保存してあるルーム名を引き継ぎます。",
+      "カレンダーの招待のリンクは思った以上に転送されます。メールをコードで確かめ、予約の時間の中だけに絞れば、転送された招待がほかの人の打ち合わせへの入り口になりません。"
+    ]
+  }
+}

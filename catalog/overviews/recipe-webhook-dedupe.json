@@ -1,0 +1,81 @@
+{
+  "name": "recipe-webhook-dedupe",
+  "en": {
+    "title": "How to process each purpleUMe webhook once in Node.js",
+    "description": "Verify purpleUMe webhook signatures on the raw body, then use the event id with a unique key in your database so a retried delivery never runs twice.",
+    "keywords": ["webhook idempotency node", "purpleume webhook signature", "deduplicate webhook event id", "express raw body webhook"],
+    "lede": "Webhooks can arrive more than once: a timeout on your side, a deploy in the middle of a request, or a network blip makes the sender try again. If participant.left adds a usage row or moderation.flagged bans a user, a duplicate does real harm. This recipe is a Node.js endpoint that verifies the signature, records the event id under a unique constraint, and only then does the work.",
+    "build": [
+      "A webhook endpoint that reads the raw request body, because the signature is computed over the exact bytes.",
+      "Signature verification with the webhook secret before any JSON parsing or database work.",
+      "A processed_events table with the event id as the primary key; inserting a duplicate fails and the handler returns 200 without acting.",
+      "Handlers per event type: room.started, room.finished, participant.joined, participant.left, moderation.flagged and webhook.test.",
+      "Work done in the same database transaction as the event id insert, so a crash leaves neither or both.",
+      "A quick 2xx response, with slow work moved to a job queue that also carries the event id."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.js endpoint", "label": "POST webhook (may repeat)" },
+      { "from": "Node.js endpoint", "to": "Database", "label": "insert event id, unique" },
+      { "from": "Database", "to": "Node.js endpoint", "label": "new or already seen" },
+      { "from": "Node.js endpoint", "to": "purpleUMe", "label": "200 either way" }
+    ],
+    "apis": [
+      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "Verify each delivery with the webhook secret over the raw body before trusting it." },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "The key you de-duplicate on; the same event delivered twice carries the same id." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send a test delivery from the dashboard to check signature handling and the de-duplication path." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fill in events your endpoint missed during an outage; the same event id check stops double processing." }
+    ],
+    "steps": [
+      "In Express, mount the webhook route with express.raw({ type: 'application/json' }) before any JSON body parser, so req.body is a Buffer of the exact bytes.",
+      "Verify the signature with the webhook secret from the environment; on failure return 400 and stop.",
+      "Parse the JSON only after verification and read the event id and type.",
+      "Open a transaction, insert the id into processed_events, and catch the unique-violation error: if it fires, commit nothing and return 200.",
+      "Run the handler for the event type inside the same transaction, then commit and return 200.",
+      "For slow work, enqueue a job with the event id inside the transaction instead, and make the job check the id too.",
+      "Send webhook.test twice from the dashboard and confirm the second one is skipped."
+    ],
+    "notes": [
+      "The two common mistakes are parsing JSON before verifying, which breaks the signature check because re-serialised JSON is not the same bytes, and checking for the id with a SELECT before an INSERT, which lets two concurrent retries both pass. A unique key in the database is what makes it safe.",
+      "Return 2xx for duplicates too; an error makes the sender retry again. Keep processed ids for a period longer than the retry window, then delete old rows on a schedule."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでpurpleUMeのWebhookを1回だけ処理する方法",
+    "description": "Webhookの署名を生の本文で確かめ、イベントIDをデータベースの一意キーで記録して、再送された配信を二重に処理しないようにします。",
+    "keywords": ["Webhook 重複 排除", "purpleUMe Webhook 署名", "イベントID 冪等", "Express raw body"],
+    "lede": "Webhookは1回より多く届くことがあります。こちらのタイムアウト、リクエストの途中の配備、ネットワークの瞬断で送る側が送り直すからです。participant.leftで利用量の行を足したり、moderation.flaggedで利用者をbanしたりしていると、二重の処理は実害になります。このレシピは、署名を確かめ、イベントIDを一意の制約付きで記録してから処理するNode.jsのエンドポイントです。",
+    "build": [
+      "生のリクエストの本文を読むWebhookのエンドポイント。署名は正確なバイト列に対して計算されているからです。",
+      "JSONの解析やデータベースの処理より先に、Webhookのシークレットで行う署名の確認。",
+      "イベントIDを主キーにしたprocessed_eventsの表。重複を入れると失敗し、ハンドラーは何もせず200を返します。",
+      "種類ごとのハンドラー。room.started、room.finished、participant.joined、participant.left、moderation.flagged、webhook.testです。",
+      "イベントIDの登録と同じトランザクションで行う処理。途中で落ちても、両方とも残るか両方とも残らないかのどちらかです。",
+      "すぐに2xxを返し、時間のかかる処理はイベントIDを持たせてジョブのキューに回します。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.jsのエンドポイント", "label": "Webhook を POST（再送あり）" },
+      { "from": "Node.jsのエンドポイント", "to": "データベース", "label": "イベントIDを一意で登録" },
+      { "from": "データベース", "to": "Node.jsのエンドポイント", "label": "新規か処理済みか" },
+      { "from": "Node.jsのエンドポイント", "to": "purpleUMe", "label": "どちらでも200" }
+    ],
+    "apis": [
+      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "信用する前に、Webhookのシークレットで生の本文に対して配信ごとに確かめます。" },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "重複を除くキー。同じイベントが2回届けば同じIDが付いています。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "ダッシュボードから試しの配信を送り、署名の扱いと重複を除く流れを確かめます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "止まっていた間に受け損ねたイベントを埋めます。同じイベントIDの確認で二重の処理は起きません。" }
+    ],
+    "steps": [
+      "Expressでは、JSONの本文パーサーより前にexpress.raw({ type: 'application/json' })でWebhookのルートを付け、req.bodyを正確なバイト列のBufferにします。",
+      "環境変数のWebhookのシークレットで署名を確かめ、合わなければ400を返して止めます。",
+      "確かめた後でだけJSONを解析し、イベントIDと種類を読みます。",
+      "トランザクションを始め、IDをprocessed_eventsに入れ、一意制約の違反を捕まえます。違反なら何も確定せずに200を返します。",
+      "同じトランザクションの中で種類ごとのハンドラーを動かし、確定してから200を返します。",
+      "時間のかかる処理は、代わりにトランザクションの中でイベントID付きのジョブを積み、ジョブの側でもIDを確かめます。",
+      "ダッシュボードからwebhook.testを2回送り、2回目が飛ばされることを確かめます。"
+    ],
+    "notes": [
+      "よくある間違いは2つです。確かめる前にJSONを解析すること（作り直したJSONは同じバイト列ではないので署名が合わなくなります）と、INSERTの前にSELECTでIDを探すこと（同時に来た再送が両方とも通ります）。安全にしているのはデータベースの一意キーです。",
+      "重複にも2xxを返します。エラーを返すと送る側はまた送り直します。処理済みのIDは再送の期間より長く残し、古い行は定期的に消します。"
+    ]
+  }
+}

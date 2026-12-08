@@ -1,0 +1,87 @@
+{
+  "name": "live-stage-angular",
+  "en": {
+    "title": "How to build a live stream with guests on stage using Angular",
+    "description": "An Angular live broadcast where the host brings viewers on stage: a RoomService with signals, a route guard for the host, and token routes in Angular SSR's server.",
+    "keywords": ["angular live stream", "angular webrtc broadcast", "angular raise hand", "angular signals video", "angular ssr token server"],
+    "lede": "A host broadcasts and calls viewers up on camera one by one; the rest of the audience watches the host and the guest side by side. Angular builds both screens with standalone components and a RoomService that exposes the room as signals, while the token routes live in the Express server that Angular's server-side rendering setup already provides.",
+    "build": [
+      "A /watch route for the audience and a /host route protected by a functional CanActivate guard that asks the server whether the user is the host.",
+      "A RoomService provided in root that wraps the Web SDK and exposes participants, tracks and the connection state as Angular signals.",
+      "A video tile component that attaches a track to its video element in an effect and detaches it in ngOnDestroy.",
+      "A raise-hand flow: the viewer posts to the server, and the host's hand list refreshes from the server every few seconds.",
+      "Bring on stage and Send back from the host's list; the viewer's RoomService reconnects with the token the server now gives.",
+      "A stats panel for the host with room.getStats and connectionQuality, sampled outside Angular's change detection."
+    ],
+    "flow": [
+      { "from": "Angular app (browser)", "to": "Angular SSR server", "label": "HttpClient: GET /api/token" },
+      { "from": "Angular SSR server", "to": "Angular app (browser)", "label": "view-only or stage token" },
+      { "from": "Angular app (browser)", "to": "purpleUMe", "label": "Room.connect; guests publish, audience subscribes" },
+      { "from": "Angular SSR server", "to": "purpleUMe", "label": "send back: remove with ban" }
+    ],
+    "apis": [
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "RoomService connects with the token and a getToken that calls the server through HttpClient converted with firstValueFrom." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The /api routes in server.ts mint view-only tokens and stage tokens with camera and microphone sources." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Send a guest back by removing their stage identity from the room." },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Show the host's outgoing bitrate and packet loss so they notice a weak uplink before viewers do." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Mark each guest's tile with their connection quality, so the host can send back a guest whose video keeps freezing." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "Offer OBS as an alternative to the browser camera for the host." }
+    ],
+    "steps": [
+      "Create the workspace with ng new and server-side rendering enabled, add @purpleume/rtc and @purpleume/server, and keep the API key secret in the server's environment only.",
+      "Add the token, hand, bring and send-back routes to server.ts before the catch-all render handler, and check the host's session cookie in each host route.",
+      "Write RoomService: connect, publish for the host or a guest, subscribe events, and update signals for participants and tracks; mark it as browser-only with isPlatformBrowser so SSR never tries to connect.",
+      "Write the VideoTile standalone component with an input for the track and a viewChild for the video element, attaching in an effect.",
+      "Write the host guard and the host component with the hand list, polling with an RxJS interval that stops when the component is destroyed.",
+      "In the viewer component, watch the stage state; when it changes, call RoomService to disconnect and connect with the new token.",
+      "Run the stats sampling inside NgZone.runOutsideAngular, and write to a signal only when the value changes.",
+      "Build with ng build and run the produced server bundle on Node, or deploy the static app and the API separately if you prefer."
+    ],
+    "notes": [
+      "Angular renders pages on the server when SSR is enabled, but a WebRTC connection only makes sense in the browser. Keep every SDK call behind isPlatformBrowser or afterNextRender, or the server render will fail on missing browser APIs.",
+      "Signals make the tile grid cheap to update: participantJoined and trackSubscribed set a signal, and only the affected tiles re-render. Every viewer counts toward the room size of your plan, and going on stage is a new connection with a new token, since grants cannot change during a session."
+    ]
+  },
+  "ja": {
+    "title": "Angularでゲストを舞台に上げるライブ配信を作る方法",
+    "description": "Angularで、配信者が視聴者を舞台に上げるライブ配信を作ります。シグナルで状態を持つRoomService、配信者用のガード、Angular SSRのサーバーに置くトークンのルートで作ります。",
+    "keywords": ["ライブ配信 Angular", "Angular WebRTC 配信", "Angular 挙手 登壇", "Angular シグナル ビデオ", "Angular SSR トークン"],
+    "lede": "配信者が配信しながら、視聴者を1人ずつカメラの前に呼びます。ほかの視聴者は配信者とゲストを並べて見ます。Angularでは2つの画面をスタンドアロンのコンポーネントで作り、ルームをシグナルとして公開するRoomServiceを置きます。トークンのルートは、AngularのSSRの構成にもともとあるExpressのサーバーに書きます。",
+    "build": [
+      "視聴者用の/watchと、配信者かどうかをサーバーに確かめる関数型のCanActivateガードで守った/host。",
+      "rootで提供するRoomService。Web SDKを包み、参加者、トラック、接続の状態をAngularのシグナルで公開します。",
+      "ビデオのタイルのコンポーネント。effectでトラックをvideo要素につなぎ、ngOnDestroyで外します。",
+      "挙手の流れ。視聴者がサーバーにPOSTし、配信者の挙手一覧は数秒ごとにサーバーから読み直します。",
+      "配信者の一覧からのBring on stageとSend back。視聴者のRoomServiceは、サーバーが新たに出すトークンで接続し直します。",
+      "配信者用の統計の欄。room.getStatsとconnectionQualityを、Angularの変更検知の外で集めます。"
+    ],
+    "flow": [
+      { "from": "Angularアプリ（ブラウザー）", "to": "Angular SSRのサーバー", "label": "HttpClientで GET /api/token" },
+      { "from": "Angular SSRのサーバー", "to": "Angularアプリ（ブラウザー）", "label": "視聴専用か舞台用のトークン" },
+      { "from": "Angularアプリ（ブラウザー）", "to": "purpleUMe", "label": "Room.connect。ゲストは送信、客席は受信" },
+      { "from": "Angular SSRのサーバー", "to": "purpleUMe", "label": "戻す：ban付きで外す" }
+    ],
+    "apis": [
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "RoomServiceがトークンで接続します。getTokenはHttpClientをfirstValueFromで受けてサーバーを呼びます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server.tsの/apiのルートが、視聴専用のトークンと、cameraとmicrophoneを送れる舞台用のトークンを作ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストの舞台用identityをルームから外して客席に戻します。" },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "配信者の送信ビットレートとパケットの損失を見せ、上りの回線が弱いことに視聴者より先に気づけるようにします。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "ゲストのタイルに接続品質を出し、映像が止まりがちなゲストを配信者が戻せるようにします。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者がブラウザーのカメラの代わりにOBSを使えるようにします。" }
+    ],
+    "steps": [
+      "ng newでサーバーサイドレンダリングを有効にしたワークスペースを作り、@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはサーバーの環境変数だけに置きます。",
+      "server.tsのすべてを受けるレンダリングの処理より前に、token、hand、bring、send-backのルートを足し、配信者のルートでは毎回セッションのクッキーを確かめます。",
+      "RoomServiceを書きます。接続、配信者かゲストの送信（publish）、イベントの購読をまとめ、参加者とトラックのシグナルを更新します。isPlatformBrowserでブラウザーだけにし、SSRでは接続しないようにします。",
+      "トラックのinputとvideo要素のviewChildを持つVideoTileのスタンドアロンのコンポーネントを書き、effectでつなぎます。",
+      "配信者のガードと、挙手一覧のある配信者のコンポーネントを書きます。問い合わせはRxJSのintervalで行い、コンポーネントが破棄されたら止めます。",
+      "視聴者のコンポーネントでは舞台の状態を見張り、変わったらRoomServiceで切断して新しいトークンで接続します。",
+      "統計の集計はNgZone.runOutsideAngularの中で動かし、値が変わったときだけシグナルに書きます。",
+      "ng buildでビルドし、できたサーバーのバンドルをNodeで動かします。静的なアプリとAPIを別々に公開してもかまいません。"
+    ],
+    "notes": [
+      "SSRを有効にするとAngularはページをサーバーでも描きますが、WebRTCの接続はブラウザーでしか意味がありません。SDKの呼び出しはすべてisPlatformBrowserかafterNextRenderの後ろに置きます。そうしないと、ブラウザーのAPIがなくてサーバーの描画が失敗します。",
+      "シグナルならタイルの並びの更新は軽く済みます。participantJoinedとtrackSubscribedでシグナルを更新し、変わったタイルだけが描き直されます。視聴者も1人ずつプランのルームの人数に数えられます。権限（grant）は接続中に変えられないので、舞台に上がるのは新しいトークンでの新しい接続です。"
+    ]
+  }
+}

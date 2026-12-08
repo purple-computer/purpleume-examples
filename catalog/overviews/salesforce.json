@@ -1,0 +1,85 @@
+{
+  "name": "salesforce",
+  "en": {
+    "title": "How to log video calls to Salesforce with Node.js",
+    "description": "Launch purpleUMe video calls from Salesforce records and log them as Tasks with duration and attendees, using a Node.js service and purpleUMe webhooks.",
+    "keywords": ["salesforce video call integration", "log calls to salesforce node", "salesforce task video meeting", "salesforce webrtc"],
+    "lede": "An account executive clicks a button on a Lead, Contact or Opportunity, a video room opens, and when it ends Salesforce has a completed Task with the call's length and who joined. A Node.js service sits between the two: it mints purpleUMe tokens and writes to Salesforce through its REST API with a server-to-server login.",
+    "build": [
+      "A custom button or Lightning action on Lead, Contact and Opportunity that opens the Node.js service with the record id.",
+      "A planned Task created in Salesforce when the call starts, holding the room name in a custom field.",
+      "A browser call page for the rep and an invite page for the customer.",
+      "A webhook endpoint that keeps join and leave times for each identity in a room.",
+      "On room.finished, the Task is completed with start time, duration, attendee names and a no-show flag when the customer never joined.",
+      "A nightly reconciliation that finds Tasks still open for rooms that have ended."
+    ],
+    "flow": [
+      { "from": "Salesforce", "to": "Node.js service", "label": "button: record id and user" },
+      { "from": "Node.js service", "to": "Salesforce", "label": "create Task with room name" },
+      { "from": "Node.js service", "to": "purpleUMe", "label": "tokens for rep and customer" },
+      { "from": "purpleUMe", "to": "Node.js service", "label": "participant and room.finished webhooks" },
+      { "from": "Node.js service", "to": "Salesforce", "label": "complete Task with duration" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the rep with the Salesforce user id as identity, and one for the customer when they open the invite." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call page; the rep's page passes getToken so a network change does not end the call." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record presence per identity so the Task gets the real time the customer spent in the call." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the Task completed and write the summary fields." },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "The nightly job checks which rooms with open Tasks are no longer running." }
+    ],
+    "steps": [
+      "Create a Salesforce connected app for the JWT bearer flow, upload its certificate, and give the Node.js service the private key, the consumer key and an integration user; keep the purpleUMe API key secret alongside.",
+      "Add a custom field for the room name on Task, and a button or Lightning action on Lead, Contact and Opportunity that opens the service with the record id.",
+      "Write the start route: check the Salesforce session of the user who clicked, create a Task with WhoId or WhatId set from the record, pick a room name, store it on the Task, and mint the rep's token.",
+      "Build the call page with @purpleume/rtc and an invite page for the customer that mints their token only when opened.",
+      "Add the webhook route: verify the signature on the raw body, ignore event ids seen before, and save join and leave times by identity.",
+      "On room.finished, look up the Task by room name and update it with status Completed, the duration, the attendee list and the call date.",
+      "Schedule a nightly job that lists open Tasks with a room name, compares them with the running rooms, and closes the ones whose room has ended."
+    ],
+    "notes": [
+      "The JWT bearer flow lets the service act as an integration user without anyone signing in, which is what a webhook needs at three in the morning. Give that user only the permissions to read the related records and edit Tasks. Salesforce enforces API call limits per org, so write one update per call at room.finished rather than one per join event.",
+      "Creating the Task at the start rather than the end means there is a record even if the webhook is late, and reps can see a call is in progress. When the rep opens the call from an Opportunity, set WhatId to the Opportunity and WhoId to its primary contact so the call shows on both timelines."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでビデオ通話をSalesforceに記録する方法",
+    "description": "SalesforceのレコードからpurpleUMeのビデオ通話を始め、時間と参加者付きのToDo（Task）として記録します。Node.jsのサービスとWebhookで作ります。",
+    "keywords": ["Salesforce ビデオ通話 連携", "Salesforce 通話記録 Node.js", "Salesforce ToDo オンライン商談", "Salesforce WebRTC"],
+    "lede": "営業担当がリード・取引先責任者・商談のボタンを押すとビデオのルームが開き、終わるとSalesforceに通話時間と参加者付きの完了済みToDoが残ります。間に入るのはNode.jsのサービスです。purpleUMeの接続トークンを作り、サーバー同士のログインでSalesforceのREST APIに書き込みます。",
+    "build": [
+      "リード・取引先責任者・商談に置くカスタムボタンかLightningアクション。レコードIDを付けてNode.jsのサービスを開きます。",
+      "通話を始めたときにSalesforceへ作る予定のToDo。ルーム名をカスタム項目に持ちます。",
+      "営業担当のブラウザーの通話画面と、お客様向けの招待ページ。",
+      "ルームの中のidentityごとに入退室の時刻を持つWebhookの受け口。",
+      "room.finishedでToDoを完了にし、開始時刻・時間・参加者名を書きます。お客様が来なかったときは不参加の印を付けます。",
+      "終わったルームなのに開いたままのToDoを夜間に見つける照合処理。"
+    ],
+    "flow": [
+      { "from": "Salesforce", "to": "Node.jsのサービス", "label": "ボタン：レコードIDと利用者" },
+      { "from": "Node.jsのサービス", "to": "Salesforce", "label": "ルーム名付きのToDoを作る" },
+      { "from": "Node.jsのサービス", "to": "purpleUMe", "label": "営業担当とお客様のトークン" },
+      { "from": "purpleUMe", "to": "Node.jsのサービス", "label": "参加者とroom.finishedのWebhook" },
+      { "from": "Node.jsのサービス", "to": "Salesforce", "label": "時間を書いてToDoを完了" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "営業担当にはSalesforceのユーザーIDをidentityにしたトークンを、お客様には招待を開いたときにトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話画面から入ります。営業担当の画面はgetTokenを渡し、ネットワークが変わっても通話が切れないようにします。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "identityごとの在室を記録し、お客様が実際にいた時間をToDoに書けるようにします。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ToDoを完了にし、まとめの項目を書きます。" },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "夜間の処理で、開いたままのToDoのルームがまだ動いているかを確かめます。" }
+    ],
+    "steps": [
+      "SalesforceでJWTベアラーフロー用の接続アプリケーションを作って証明書を登録し、Node.jsのサービスに秘密鍵・コンシューマー鍵・連携用ユーザーを渡します。purpleUMeのAPIキーのシークレットも同じところに置きます。",
+      "ToDoにルーム名のカスタム項目を足し、リード・取引先責任者・商談に、レコードIDを付けてサービスを開くボタンかLightningアクションを置きます。",
+      "開始のルートを書きます。押した利用者のSalesforceのセッションを確かめ、レコードからWhoIdかWhatIdを入れたToDoを作り、ルーム名を決めてToDoに保存し、営業担当のトークンを作ります。",
+      "@purpleume/rtcで通話画面を作り、お客様向けには開いたときにだけトークンを作る招待ページを用意します。",
+      "Webhookのルートを足します。生の本文で署名を確かめ、見たことのあるイベントIDは無視し、identityごとに入退室の時刻を保存します。",
+      "room.finishedでルーム名からToDoを探し、状況を完了にして、時間・参加者・通話日を書き込みます。",
+      "夜間のジョブで、ルーム名を持つ開いたままのToDoを一覧し、動いているルームと突き合わせ、終わっているものを締めます。"
+    ],
+    "notes": [
+      "JWTベアラーフローなら、誰もログインしていなくてもサービスが連携用ユーザーとして動けます。夜中に届くWebhookにはこれが必要です。そのユーザーには関連レコードの参照とToDoの編集だけを許可します。Salesforceは組織ごとにAPIの呼び出し回数を制限しているので、入室のたびではなく、room.finishedで1通話につき1回だけ更新します。",
+      "ToDoを終わりではなく始めに作っておくと、Webhookが遅れても記録が残り、通話中であることも営業担当から見えます。商談から通話を開いたときは、WhatIdに商談、WhoIdに主な取引先責任者を入れると、両方のタイムラインに通話が出ます。"
+    ]
+  }
+}

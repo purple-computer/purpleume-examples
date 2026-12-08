@@ -1,0 +1,87 @@
+{
+  "name": "random-chat-laravel",
+  "en": {
+    "title": "How to build a random video chat app with Laravel",
+    "description": "Random one-to-one video chat in Laravel: atomic matching with Redis, PHP SDK tokens, Laravel Reverb to tell the waiting visitor, Next, Report and moderation.",
+    "keywords": ["laravel random video chat", "php omegle clone", "laravel webrtc video chat", "laravel reverb video chat", "php random chat app"],
+    "lede": "Visitors land on a Laravel site, accept the rules, and get paired with a stranger for a video call with chat, Next and Report. Laravel does the matching with Redis, broadcasts the match to the waiting visitor over Reverb, and mints the purpleUMe token with the PHP server SDK; the page uses the Web SDK and purpleUMe moderates the video.",
+    "build": [
+      "A rules page with an age confirmation stored in the session before the camera is turned on.",
+      "A MatchController that pairs visitors atomically with a Redis lock, so two requests never grab the same waiting person.",
+      "A private broadcast channel per visitor on Laravel Reverb that tells the waiting side its room and token the moment a partner arrives.",
+      "A call page with the partner's video, the visitor's own preview, chat on a chat topic, Next and Report.",
+      "A Report action that removes the partner with ban and adds them to a bans table checked by the matcher.",
+      "A moderation webhook controller that removes and bans identities flagged by purpleUMe."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Laravel app", "label": "POST /match" },
+      { "from": "Laravel app", "to": "Browser", "label": "Reverb event: room and token" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish, chat messages" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "moderation.flagged webhook" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "remove with ban" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per visitor in MatchController with the PHP SDK, for the pair's room only and with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page script when the match response or the Reverb event delivers the token." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carry chat between the pair on a chat topic." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged partner from the room." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Receive flags in a controller excluded from CSRF and verify the signature on the raw body." },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "List incidents in an admin page so staff can review bans." }
+    ],
+    "steps": [
+      "Install the PHP server SDK, set up Redis and Laravel Reverb, and keep the API key and webhook secrets in .env.",
+      "Give each visitor an anonymous id in the session after they accept the rules; use it as the token identity and the broadcast channel name.",
+      "Write MatchController: take a Cache::lock, pop a waiting visitor who is not banned or a recent partner, mint two tokens, return one, and broadcast the other to the waiting visitor's private channel.",
+      "Write the Blade page and a Vite script that listens with Laravel Echo, connects with the token, publishes camera and microphone, and shows chat.",
+      "Add Next (disconnect and post to match again) and Report (post to a controller that removes with ban and stores the ban).",
+      "Add the webhook route outside the CSRF middleware, verify the signature with $request->getContent(), and process each event id once in a queued job.",
+      "Turn on moderation with actions per category, run Reverb and a queue worker in production, and deploy with Forge."
+    ],
+    "notes": [
+      "The hard part of matching is two people grabbing the same waiting visitor at once; a Redis lock around pop-and-pair in Laravel makes it one step. Reverb replaces polling for the waiting side, so the match appears as soon as it happens.",
+      "Plan rules, reports and ban length before going live. Moderation looks only at video and does not estimate age, so the age confirmation and any handling of text chat are your app's work; a visitor can dodge a ban by session id by clearing cookies, so pair it with an account or rate limit if abuse grows."
+    ]
+  },
+  "ja": {
+    "title": "Laravelでランダムビデオチャットを作る方法",
+    "description": "Laravelで1対1のランダムビデオチャットを作ります。Redisで原子的にマッチングし、PHPのSDKでトークン、Reverbで待つ人に通知、Next・通報・モデレーション付きです。",
+    "keywords": ["Laravel ランダムビデオチャット", "PHP ビデオチャット", "Laravel Reverb", "ランダムチャット PHP"],
+    "lede": "訪問者はLaravelのサイトでルールを受け入れると、知らない人と組になって、チャット、Next、通報のあるビデオ通話をします。マッチングはLaravelがRedisで行い、組ができたことをReverbで待っている側に流し、接続トークンはPHPのサーバーSDKで作ります。ページはWeb SDKを使い、映像はpurpleUMeがモデレーションします。",
+    "build": [
+      "カメラを入れる前に、年齢の確認をセッションに残すルールのページ。",
+      "Redisのロックで原子的に組を作るMatchController。2つのリクエストが同じ待ち人を取り合うことはありません。",
+      "訪問者ごとのLaravel Reverbのプライベートなチャンネル。相手が来た瞬間に、待っている側へルームとトークンを伝えます。",
+      "相手の映像、自分のプレビュー、chatのトピックのチャット、Next、Reportを並べた通話のページ。",
+      "相手をban付きで外し、マッチングが確かめるbanの表に加えるReportの処理。",
+      "purpleUMeが引っかけたidentityを外してbanする、モデレーションのWebhookのコントローラー。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Laravelのアプリ", "label": "POST /match" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー", "label": "Reverbのイベントでルームとトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、送信、チャット" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "moderation.flaggedのWebhook" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "ban付きで外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "MatchControllerでPHPのSDKを使い、訪問者ごとに組のルームだけのトークンをmessageの権限付きで作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "マッチングの応答かReverbのイベントでトークンが届いたら、ページのスクリプトから入ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "組の2人の間でchatのトピックのチャットを運びます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした相手をルームから外します。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "CSRFの確認から外したコントローラーで受け、生の本文で署名を確かめます。" },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "管理用のページに一覧を出し、スタッフがbanを見直せるようにします。" }
+    ],
+    "steps": [
+      "PHPのサーバーSDKを入れ、RedisとLaravel Reverbを用意し、APIキーとWebhookのシークレットは.envに置きます。",
+      "ルールを受け入れた訪問者にはセッションで匿名のIDを与え、トークンのidentityと配信のチャンネル名に使います。",
+      "MatchControllerを書きます。Cache::lockを取り、banされておらず直前の相手でもない待ち人を取り出し、トークンを2つ作って1つを返し、もう1つを待っている人のプライベートなチャンネルに流します。",
+      "BladeのページとViteのスクリプトを書きます。Laravel Echoで待ち受け、トークンで接続し、カメラとマイクを送信（publish）し、チャットを表示します。",
+      "Next（切断してもう一度matchに送る）とReport（ban付きで外してbanを保存するコントローラーに送る）を足します。",
+      "WebhookのルートをCSRFのミドルウェアの外に置き、$request->getContent()で署名を確かめ、イベントIDごとに1回だけキューのジョブで処理します。",
+      "カテゴリーごとの動作を選んでモデレーションを有効にし、本番ではReverbとキューのワーカーを動かし、Forgeで公開します。"
+    ],
+    "notes": [
+      "マッチングで難しいのは、2人が同時に同じ待ち人を取ることです。Laravelで取り出しと組み合わせをRedisのロックで囲めば、1つの操作になります。待っている側はReverbを使えば定期的に確かめる必要がなく、組ができた瞬間に通話が始まります。",
+      "ルール、通報、banの長さは公開前に決めます。モデレーションが見るのは映像だけで、年齢は推定しないので、年齢の確認と文字のチャットの扱いはアプリの仕事です。セッションIDでのbanは避けられやすいので、悪用が増えたらアカウントや回数の制限と組み合わせます。"
+    ]
+  }
+}

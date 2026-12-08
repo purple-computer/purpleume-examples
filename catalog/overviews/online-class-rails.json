@@ -1,0 +1,87 @@
+{
+  "name": "online-class-rails",
+  "en": {
+    "title": "How to build an online class with Ruby on Rails",
+    "description": "A Rails online class on purpleUMe: tokens from POST /v1/tokens, a Stimulus controller for the call, raised hands and chat as room messages.",
+    "keywords": ["rails online class", "ruby on rails video classroom", "rails webrtc live lesson", "hotwire video call", "rails raise hand"],
+    "lede": "Students open a lesson from their course in a Rails app and land in a live class: the teacher on camera with a shared screen, a list of raised hands, and a chat. There is no Ruby server SDK, so the Rails app asks purpleUMe for each seat's token with POST /v1/tokens; a Stimulus controller runs the Web SDK on the lesson page.",
+    "build": [
+      "Courses, lessons and enrolments as Active Record models; each lesson owns one room name, saved on the record when the lesson is scheduled.",
+      "A LessonSeatsController that checks enrolment and returns a token: publish camera, microphone and screen for the teacher, microphone only for students.",
+      "A lesson page rendered by Rails with a Stimulus controller that connects, publishes, and attaches remote tracks to video elements as they arrive.",
+      "Raised hands on a hands topic: the teacher sees a queue in arrival order and sends allow to one student, whose page then turns on the microphone.",
+      "Chat on a chat topic, with each line also posted to Rails so the transcript of the class is kept with the lesson.",
+      "Attendance and lesson length recorded from room.started, participant.joined, participant.left and room.finished webhooks."
+    ],
+    "flow": [
+      { "from": "Browser (Stimulus)", "to": "Rails app", "label": "POST /lessons/:id/seat" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens with role-based grants" },
+      { "from": "Rails app", "to": "Browser (Stimulus)", "label": "seat token" },
+      { "from": "Browser (Stimulus)", "to": "purpleUMe", "label": "Room.connect, publish, hands and chat messages" },
+      { "from": "purpleUMe", "to": "Rails app", "label": "participant.joined and room.finished webhooks" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint each seat's token from Rails with the API key as Bearer, since there is no Ruby SDK; alternatively sign the JWT locally as described in the concepts page." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller's connect callback and disconnect in its disconnect callback, so Turbo navigation does not leave a call running." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let the teacher share slides; students' tokens leave out the screen source." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raise hand, allow and chat on separate topics, using the to option for allow." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Write attendance from participant.joined and participant.left, and close the lesson record on room.finished." },
+      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Mute a student's microphone or remove a student from a teacher-only action." }
+    ],
+    "steps": [
+      "Store the API key secret in Rails credentials and write a small PurpleumeClient in app/services using Net::HTTP or Faraday, with methods for tokens, muting a track and removing a participant.",
+      "Add the models and a seat action that authorizes the user (Pundit or a before_action), picks grants by role, calls POST /v1/tokens, and renders the token as JSON.",
+      "Pin @purpleume/rtc with importmap or bundle it with jsbundling, and write a lesson Stimulus controller that connects with getToken calling the seat action again.",
+      "Build the hand queue in the same controller: message events on the hands topic update a list target, and the teacher's allow button sends a message to that identity.",
+      "Post chat lines to a ChatLinesController as they are sent so the lesson keeps a transcript; render earlier lines server-side when the page loads.",
+      "Add a webhooks controller that skips the CSRF check, reads request.raw_post, verifies the signature, de-duplicates on the event id, and enqueues an Active Job for attendance.",
+      "Deploy with Kamal or on a platform such as Render, and set the API key secret and webhook secret in the environment."
+    ],
+    "notes": [
+      "Turbo keeps the browser on one page while the URL changes, so the call must live and die with the Stimulus controller: connect when the element appears, disconnect when it leaves. Without this, a student who clicks back to the course list stays in the room with the microphone on.",
+      "Because the Rails app calls the token endpoint over HTTP, cache nothing: mint a fresh token per seat request with a short ttl and let getToken ask again on reconnect. Decide how large a class can be before you choose a plan, and mint students as viewers in lectures where only the teacher is seen."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsでオンライン授業のアプリを作る方法",
+    "description": "RailsとpurpleUMeでオンライン授業を作ります。トークンはPOST /v1/tokensで発行し、通話はStimulusのコントローラー、挙手とチャットはルームのメッセージです。",
+    "keywords": ["Rails オンライン授業", "Ruby on Rails ビデオ通話", "Hotwire ビデオ", "Rails 挙手 授業"],
+    "lede": "生徒はRailsのアプリでコースから授業を開くと、そのままライブの授業に入ります。カメラに映る先生と共有画面、挙手の一覧、チャットがあります。RubyのサーバーSDKは無いので、RailsのアプリはPOST /v1/tokensで席ごとの接続トークンをpurpleUMeに発行してもらいます。授業のページではStimulusのコントローラーがWeb SDKを動かします。",
+    "build": [
+      "コース、授業、受講登録をActive Recordのモデルで持ちます。授業ごとにルーム名を1つ決め、授業を予定したときにレコードに保存します。",
+      "受講登録を確かめてトークンを返すLessonSeatsController。先生はカメラ・マイク・画面を送信（publish）でき、生徒はマイクだけです。",
+      "Railsが描く授業のページ。Stimulusのコントローラーが接続して送信し、相手のトラックが届くたびにvideo要素につなぎます。",
+      "handsのトピックでの挙手。先生には手を挙げた順に並び、1人に許可を送ると、その生徒のページでマイクが入ります。",
+      "chatのトピックでのチャット。1行ずつRailsにも送って、授業の記録として残します。",
+      "room.started、participant.joined、participant.left、room.finishedのWebhookから出席と授業の長さを記録します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Stimulus）", "to": "Railsのアプリ", "label": "POST /lessons/:id/seat" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "役割に応じた権限でPOST /v1/tokens" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（Stimulus）", "label": "席のトークン" },
+      { "from": "ブラウザー（Stimulus）", "to": "purpleUMe", "label": "Room.connect、送信、挙手とチャット" },
+      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "participant.joinedとroom.finishedのWebhook" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "RubyのSDKが無いので、APIキーをBearerにしてRailsから席のトークンを発行します。concepts のページの手順でJWTを手元で署名する方法もあります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのconnectで入り、disconnectで切ります。Turboで画面を移っても通話が残りません。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生がスライドを共有します。生徒のトークンにはscreenのsourceを入れません。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手、許可、チャットを別々のトピックで送ります。許可はtoで1人に送ります。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "participant.joinedとparticipant.leftで出席を書き、room.finishedで授業のレコードを閉じます。" },
+      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "先生だけのアクションから生徒のマイクをミュートしたり、生徒を外したりします。" }
+    ],
+    "steps": [
+      "APIキーのシークレットはRailsのcredentialsに入れます。app/servicesにNet::HTTPかFaradayで小さなPurpleumeClientを書き、トークン、トラックのミュート、参加者の退出のメソッドを持たせます。",
+      "モデルと席のアクションを足します。Punditかbefore_actionで認可し、役割で権限（grant）を選んでPOST /v1/tokensを呼び、トークンをJSONで返します。",
+      "@purpleume/rtcをimportmapで固定するかjsbundlingでまとめ、授業用のStimulusのコントローラーを書きます。getTokenはもう一度席のアクションを呼ぶようにします。",
+      "同じコントローラーで挙手の列を作ります。handsのトピックのmessageイベントで一覧のtargetを更新し、先生の許可ボタンはそのidentityにメッセージを送ります。",
+      "チャットの行は送るたびにChatLinesControllerにも送り、授業の記録にします。ページを開いたときは、それまでの行をサーバー側で描きます。",
+      "Webhookのコントローラーを足します。CSRFの確認を外し、request.raw_postで署名を確かめ、イベントIDで重複を除いて、出席の処理をActive Jobに回します。",
+      "KamalかRenderなどで公開し、APIキーのシークレットとWebhookのシークレットを環境変数に入れます。"
+    ],
+    "notes": [
+      "TurboはURLが変わってもブラウザーを同じページのままにするので、通話はStimulusのコントローラーと一緒に始めて一緒に終える必要があります。要素が現れたら接続し、消えたら切断します。これを忘れると、コースの一覧に戻った生徒がマイクを入れたままルームに残ります。",
+      "トークンはRailsからHTTPで発行するので、使い回さずに席の要求のたびに短い期限で作り、再接続のときはgetTokenでもう一度取りに行きます。授業の最大人数はプランを選ぶ前に決めておき、先生だけが映る講義では生徒を視聴者として発行します。"
+    ]
+  }
+}

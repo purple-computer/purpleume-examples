@@ -1,0 +1,83 @@
+{
+  "name": "webhook-elixir",
+  "en": {
+    "title": "How to handle purpleUMe webhooks in Elixir with Phoenix",
+    "description": "A Phoenix endpoint for purpleUMe webhooks: keep the raw body with a custom body_reader, verify it, de-duplicate with an Ecto unique index, run Oban jobs.",
+    "keywords": ["phoenix webhook raw body", "elixir webhook signature verify", "purpleume webhooks elixir", "oban webhook jobs"],
+    "lede": "Phoenix parses JSON before your controller runs, which is exactly what a signature check must avoid. This sample keeps a copy of the raw body with a custom body_reader, verifies each purpleUMe webhook against it, inserts the event id under an Ecto unique index together with an Oban job, and broadcasts room changes over Phoenix.PubSub to a LiveView dashboard of rooms in progress.",
+    "build": [
+      "A CacheBodyReader module passed to Plug.Parsers as body_reader, storing the raw body in conn.assigns only for the webhook path.",
+      "A WebhookController in an api pipeline without CSRF protection, verifying the signature against the cached bytes.",
+      "One Ecto.Multi that inserts the event id into a table with a unique index and inserts an Oban job, so both commit or neither does.",
+      "Oban workers per event type: room.started and room.finished update a rooms table, participant.joined and participant.left update attendees.",
+      "Each worker broadcasts on Phoenix.PubSub, and a LiveView dashboard subscribed to that topic shows the rooms in progress and who is in them.",
+      "An Oban cron job that reads GET /v1/events with Req and inserts any events the endpoint missed."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Phoenix endpoint", "label": "signed POST: participant.joined" },
+      { "from": "Phoenix endpoint", "to": "Postgres (Oban)", "label": "Ecto.Multi: event id and Oban job" },
+      { "from": "Phoenix endpoint", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Postgres (Oban)", "to": "Phoenix endpoint", "label": "worker runs, PubSub updates the LiveView" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the cached raw body with the webhook secret before reading any parsed params." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep the list of who is in each room for the LiveView dashboard." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Add and remove rooms from the dashboard as they open and close." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up from an Oban cron job after downtime or a failed delivery." },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Confirm the endpoint and verification from the dashboard before real traffic." }
+    ],
+    "steps": [
+      "Write CacheBodyReader with a read_body/2 that calls Plug.Conn.read_body, appends the chunk to conn.assigns.raw_body, and returns the conn; configure it in endpoint.ex on Plug.Parsers.",
+      "Add a scope for /webhooks with a pipeline that accepts JSON and has no protect_from_forgery, and route POST /webhooks/purpleume to the controller.",
+      "In the controller, verify the signature on conn.assigns.raw_body with the webhook secret from runtime.exs as the webhooks page describes; send 401 on a mismatch.",
+      "Build an Ecto.Multi that inserts the event id (with on_conflict: :nothing and a check for an inserted row) and inserts the Oban job; on a repeat, reply 200 and stop.",
+      "Write the Oban workers with a perform/1 per event type that upserts rows and calls Phoenix.PubSub.broadcast on a rooms topic.",
+      "Write the LiveView that subscribes in mount when connected, loads current rooms, and updates its assigns on each broadcast.",
+      "Add an Oban cron entry that pages through GET /v1/events with Req from the last stored id, then send webhook.test from the dashboard."
+    ],
+    "notes": [
+      "Cache the raw body only for the webhook path, by checking conn.request_path in the reader; keeping every request body in assigns wastes memory on uploads and large forms.",
+      "Putting the event id and the Oban job in one transaction is what makes this reliable: Oban jobs live in Postgres, so either the event is recorded and will be processed, or neither happened and the retry from purpleUMe tries again."
+    ]
+  },
+  "ja": {
+    "title": "ElixirのPhoenixでpurpleUMeのWebhookを受ける方法",
+    "description": "独自のbody_readerで生の本文を残し、署名を確かめ、Ectoの一意インデックスで重複を除き、Obanのジョブで処理するPhoenixのWebhookの受け口です。",
+    "keywords": ["Phoenix Webhook 生の本文", "Elixir Webhook 署名 検証", "purpleUMe Webhook Elixir", "Oban Webhook ジョブ"],
+    "lede": "Phoenixはコントローラーが動く前にJSONを解釈してしまいます。署名の確認が避けたいのはまさにそれです。このサンプルは、独自のbody_readerで生の本文の写しを残し、purpleUMeのWebhookをそれで確かめ、イベントIDをObanのジョブと一緒にEctoの一意インデックスの下に挿入します。ルームの変化はPhoenix.PubSubで流し、通話中のルームを並べるLiveViewのダッシュボードに映します。",
+    "build": [
+      "Plug.Parsersのbody_readerに渡すCacheBodyReaderのモジュール。Webhookのパスのときだけ、生の本文をconn.assignsに保存します。",
+      "CSRF対策を外したapiのパイプラインに置くWebhookController。保存したバイト列で署名を確かめます。",
+      "一意インデックスのある表へのイベントIDの挿入とObanのジョブの挿入を1つのEcto.Multiで行い、両方確定するか、どちらも確定しないかにします。",
+      "イベントの種類ごとのObanのワーカー。room.startedとroom.finishedでルームの表、participant.joinedとparticipant.leftで参加者の表を更新します。",
+      "各ワーカーはPhoenix.PubSubに流し、そのトピックを購読するLiveViewのダッシュボードが通話中のルームと中にいる人を表示します。",
+      "ReqでGET /v1/eventsを読み、エンドポイントが取りこぼしたイベントを挿入するObanのcronジョブ。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Phoenixのエンドポイント", "label": "署名付きPOST: participant.joined" },
+      { "from": "Phoenixのエンドポイント", "to": "Postgres（Oban）", "label": "Ecto.MultiでイベントIDとObanのジョブ" },
+      { "from": "Phoenixのエンドポイント", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Postgres（Oban）", "to": "Phoenixのエンドポイント", "label": "ワーカーが動き、PubSubでLiveViewを更新" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "解釈済みのparamsを読む前に、保存した生の本文とWebhookのシークレットで確かめます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "LiveViewのダッシュボードのために、ルームごとに中にいる人の一覧を保ちます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームが開いたら一覧に足し、閉じたら外します。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "停止や配信の失敗のあと、Obanのcronジョブから取りこぼしを補います。" },
+      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "本番の流れの前に、ダッシュボードからエンドポイントと検証を確かめます。" }
+    ],
+    "steps": [
+      "CacheBodyReaderを書きます。read_body/2でPlug.Conn.read_bodyを呼び、読んだ断片をconn.assigns.raw_bodyに足してconnを返します。endpoint.exのPlug.Parsersに設定します。",
+      "/webhooksのscopeを足し、JSONを受けてprotect_from_forgeryを持たないパイプラインを付け、POST /webhooks/purpleumeをコントローラーにつなぎます。",
+      "コントローラーで、runtime.exsから読んだWebhookのシークレットを使い、Webhookのページのとおりにconn.assigns.raw_bodyの署名を確かめます。合わなければ401を返します。",
+      "イベントIDの挿入（on_conflict: :nothingで、行が入ったかを確かめる）とObanのジョブの挿入をEcto.Multiに組みます。繰り返しなら200を返して終えます。",
+      "イベントの種類ごとにperform/1を持つObanのワーカーを書き、行をupsertして、roomsのトピックにPhoenix.PubSub.broadcastします。",
+      "接続済みのときにmountで購読し、今のルームを読み込み、流れてくるたびにassignsを更新するLiveViewを書きます。",
+      "保存した最後のIDからReqでGET /v1/eventsをページ送りで読むObanのcronを足し、ダッシュボードからwebhook.testを送ります。"
+    ],
+    "notes": [
+      "生の本文を残すのは、readerの中でconn.request_pathを見て、Webhookのパスのときだけにします。すべてのリクエストの本文をassignsに持つと、アップロードや大きなフォームでメモリーを無駄にします。",
+      "イベントIDとObanのジョブを1つのトランザクションに入れることが、この作りの要です。ObanのジョブはPostgresにあるので、イベントが記録されてジョブも残るか、どちらも起きずにpurpleUMeの再送がもう一度試すかのどちらかになります。"
+    ]
+  }
+}

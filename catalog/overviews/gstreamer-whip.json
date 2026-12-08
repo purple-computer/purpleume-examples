@@ -1,0 +1,77 @@
+{
+  "name": "gstreamer-whip",
+  "en": {
+    "title": "How to send a camera or test source into a room with GStreamer whipsink",
+    "description": "Build GStreamer pipelines that publish a camera, a test pattern or a tone into a purpleUMe room with whipsink, for devices, CI smoke tests and load trials.",
+    "keywords": ["gstreamer whipsink", "gstreamer webrtc publish", "gstreamer whip example", "videotestsrc webrtc", "gstreamer h264 baseline whip"],
+    "lede": "GStreamer's whipsink element turns any pipeline into a WHIP publisher, so anything GStreamer can capture or generate can join a purpleUMe room. This sample covers the building blocks: a test pattern and tone for checking a room, a V4L2 or AVFoundation camera for real use, the caps WebRTC viewers need, and how to run many publishers for a load trial.",
+    "build": [
+      "A test pipeline: videotestsrc with a running clock overlay and audiotestsrc, encoded to H.264 Constrained Baseline and Opus, sent with whipsink.",
+      "A camera pipeline with v4l2src on Linux or avfoundationvideosrc on macOS, with the same encoder settings.",
+      "A token helper script that asks your server for a publish token for a named identity and room.",
+      "A CI smoke test that publishes the test pattern for thirty seconds and checks through the REST API that the participant was in the room.",
+      "A load script that starts N publishers with distinct identities to see how a page behaves with a full room."
+    ],
+    "flow": [
+      { "from": "GStreamer pipeline", "to": "Your server", "label": "get a publish token" },
+      { "from": "GStreamer pipeline", "to": "purpleUMe", "label": "whipsink: H.264 or VP8 and Opus" },
+      { "from": "CI job", "to": "purpleUMe", "label": "participants list: was it there?" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish any GStreamer source into a room with whipsink and a bearer token." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short-lived tokens for test publishers with identities such as ci-<run>-<n>, so they can be found and removed by prefix." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "In CI, confirm that the test publisher appeared in the room." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the test room at the end of a run so leftover publishers are disconnected." },
+      { "name": "limitExceeded", "doc": "/docs/web-sdk/", "use": "Watch for it in your page during load trials to see what users meet when a room is full." }
+    ],
+    "steps": [
+      "Install GStreamer with the base, good, bad and ugly sets plus the Rust plugins that provide whipsink, and check that gst-inspect-1.0 whipsink lists the element.",
+      "Write the test pipeline: videotestsrc is-live=true with clockoverlay, x264enc with tune=zerolatency and key-int-max equal to the frame rate, caps setting profile=constrained-baseline, then rtph264pay into whipsink; audiotestsrc into opusenc and rtpopuspay alongside.",
+      "Write a small token helper that calls your server (or POST /v1/tokens with the API key from a trusted CI runner) and prints a token; pass it to whipsink as the WHIP docs show.",
+      "Swap the test source for v4l2src or avfoundationvideosrc, add videoconvert and a scale to 1280x720, and confirm a browser page shows it.",
+      "Add the CI job: start the test pipeline in the background, call the participants list after a few seconds, assert the identity is there, then close the room.",
+      "Write the load script that launches several pipelines with distinct identities and stops them all after the trial."
+    ],
+    "notes": [
+      "Most failures are in the caps, not the network: a High-profile H.264 stream or B-frames make viewers show nothing. Set the profile explicitly in the caps after the encoder, and run with GST_DEBUG=whipsink:5 the first time to see the WHIP exchange. VP8 with vp8enc deadline=1 is an alternative when x264 is not available.",
+      "Load-test publishers are participants and count toward room sizes and usage like any other. Keep load trials short, give their tokens a short ttl, and use a separate project so trial usage stays apart from production."
+    ]
+  },
+  "ja": {
+    "title": "GStreamerのwhipsinkでカメラやテスト映像をルームに送る方法",
+    "description": "GStreamerのwhipsinkで、カメラ・テストパターン・テスト音をpurpleUMeのルームに送るパイプラインを作ります。機器、CIの動作確認、負荷試験に使えます。",
+    "keywords": ["GStreamer whipsink", "GStreamer WebRTC 送信", "GStreamer WHIP 例", "videotestsrc WebRTC"],
+    "lede": "GStreamerのwhipsinkを付ければ、どのパイプラインもWHIPの送り手になり、GStreamerで取り込める物や作れる物は何でもpurpleUMeのルームに入れられます。このサンプルでは、ルームの確認用のテストパターンとテスト音、実際に使うV4L2やAVFoundationのカメラ、WebRTCの視聴者が必要とするcaps、負荷試験で送り手をたくさん動かす方法という基本の部品を扱います。",
+    "build": [
+      "テスト用パイプライン。時刻を重ねたvideotestsrcとaudiotestsrcをH.264 Constrained BaselineとOpusにして、whipsinkで送ります。",
+      "Linuxならv4l2src、macOSならavfoundationvideosrcを使い、同じエンコーダーの設定にしたカメラのパイプライン。",
+      "名前を付けたidentityとルームの送信用トークンをサーバーに求めるスクリプト。",
+      "テストパターンを30秒送り、その参加者がルームにいたかをREST APIで確かめるCIの動作確認。",
+      "別々のidentityでN本の送り手を起動し、満員のルームでページがどう動くかを見る負荷用のスクリプト。"
+    ],
+    "flow": [
+      { "from": "GStreamerのパイプライン", "to": "自分のサーバー", "label": "送信用トークンを取る" },
+      { "from": "GStreamerのパイプライン", "to": "purpleUMe", "label": "whipsinkでH.264かVP8とOpus" },
+      { "from": "CIのジョブ", "to": "purpleUMe", "label": "参加者の一覧：いたかどうか" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "whipsinkとBearerトークンで、GStreamerのどんなソースもルームに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "テスト用の送り手には、見つけやすく外しやすいci-<run>-<n>のようなidentityで期限の短いトークンを作ります。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "CIで、テストの送り手がルームに現れたことを確かめます。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "実行の最後にテスト用のルームを閉じ、残った送り手を切断します。" },
+      { "name": "limitExceeded", "doc": "/docs/web-sdk/", "use": "負荷試験の間に自分のページで見張り、ルームが満員のときに利用者が何に出会うかを確かめます。" }
+    ],
+    "steps": [
+      "base・good・bad・uglyの各セットとwhipsinkの入ったRustのプラグインを含むGStreamerを入れ、gst-inspect-1.0 whipsinkで要素が出ることを確かめます。",
+      "テスト用パイプラインを書きます。videotestsrc is-live=trueにclockoverlayを重ね、x264encはtune=zerolatency、key-int-maxをフレームレートと同じにし、capsでprofile=constrained-baselineを指定して、rtph264payからwhipsinkへつなぎます。並べてaudiotestsrcをopusenc、rtpopuspayへつなぎます。",
+      "自分のサーバー（信頼できるCIの実行環境からならAPIキーでPOST /v1/tokens）を呼んでトークンを出す小さなスクリプトを書き、WHIPのドキュメントのとおりwhipsinkに渡します。",
+      "テスト用のソースをv4l2srcかavfoundationvideosrcに替え、videoconvertと1280x720への縮小を足して、ブラウザーのページに映ることを確かめます。",
+      "CIのジョブを足します。テスト用パイプラインを裏で起動し、数秒後に参加者の一覧を呼んでidentityがいることを確かめ、ルームを閉じます。",
+      "別々のidentityでパイプラインをいくつも起動し、試験のあとに全部止める負荷用のスクリプトを書きます。"
+    ],
+    "notes": [
+      "失敗の多くはネットワークではなくcapsにあります。H.264のHighプロファイルやBフレームが入っていると、視聴者には何も映りません。エンコーダーの後ろのcapsでプロファイルをはっきり指定し、初回はGST_DEBUG=whipsink:5で動かしてWHIPのやり取りを見ます。x264が使えないときは、vp8encのdeadline=1でVP8にする手もあります。",
+      "負荷試験の送り手もほかと同じ参加者で、ルームの人数や利用量に数えられます。負荷試験は短くし、トークンのttlも短くして、本番と利用量が混ざらないよう別のプロジェクトで行います。"
+    ]
+  }
+}

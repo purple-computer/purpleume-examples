@@ -1,0 +1,89 @@
+{
+  "name": "live-commerce-nuxt",
+  "en": {
+    "title": "How to build a live shopping app with Nuxt",
+    "description": "Live shopping with Nuxt: a host streams, Nitro server routes push product cards to viewers as room messages, and a Buy button opens your own checkout.",
+    "keywords": ["live shopping nuxt", "live commerce vue", "nuxt live stream", "nuxt webrtc", "shoppable video nuxt"],
+    "lede": "A seller goes live from the browser, and viewers watch, comment, and see a product card slide in each time the seller features an item. The Nuxt app keeps the catalogue and the checkout; Nitro server routes mint tokens and push product cards into the room, and purpleUMe carries the stream to every viewer at the layer their connection allows.",
+    "build": [
+      "A host console at /studio: camera and microphone preview, Go live, and a list of products from your catalogue with a Feature button on each.",
+      "A watch page at /live/[show] that plays the host's video, shows viewer comments, and renders the featured product as a card over the video.",
+      "Product cards pushed from the server as room messages on a product topic, so every viewer sees the same item at the same moment.",
+      "A Buy button on the card that adds the item to a cart kept in a Pinia store and goes to your own checkout page; purpleUMe is not involved in payment.",
+      "Comments sent by viewers as room messages on a chat topic, shown under the video and hidden by the host with a mute of that viewer's messages in your app.",
+      "Simulcast from the host, so viewers on phones and slow networks get a lower layer instead of stalling."
+    ],
+    "flow": [
+      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "GET /api/token for the show" },
+      { "from": "Nitro server routes", "to": "Browser (Nuxt page)", "label": "host token or view-only token" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect; host publishes, viewers subscribe" },
+      { "from": "Nitro server routes", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages: product card" },
+      { "from": "purpleUMe", "to": "Browser (Nuxt page)", "label": "message event on the product topic" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "In a Nitro route, mint a publishing token for the signed-in seller and a token with publish: false and the message grant for viewers." },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "When the seller clicks Feature, the server route sends the product id, name, price and image on the product topic to the whole room." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "The watch page listens for product and chat topics and updates a Pinia store that the card and the comment list render from." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The host sends several layers so each viewer receives the one its bandwidth allows." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "A composable wraps connect, track attachment and disconnect, and runs only on the client." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the show as ended and stop offering its featured products when the room finishes." }
+    ],
+    "steps": [
+      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret in runtimeConfig (not runtimeConfig.public) so it stays on the server.",
+      "Write server/api/token.get.ts with defineEventHandler: read the session, decide host or viewer, and mint a token for the show's room.",
+      "Write a useLiveRoom composable that connects, publishes the camera and microphone for the host, attaches subscribed tracks, and wrap the video in ClientOnly so it never renders during SSR.",
+      "Write server/api/feature.post.ts: check that the caller is the seller, save the featured product with useStorage, and send it to the room with the server SDK's sendMessage on the product topic.",
+      "On the watch page, load the current featured product with useFetch for viewers who join late, then keep it fresh from message events.",
+      "Connect the Buy button to the cart store and your checkout route; record which show the purchase came from in the order.",
+      "Add server/api/webhooks.post.ts that reads the body with readRawBody, verifies the signature, and closes the show on room.finished.",
+      "Deploy with a Nitro preset such as Vercel or Node, configure a Redis driver for useStorage, and set the secrets as environment variables."
+    ],
+    "notes": [
+      "Room messages reach the people connected at that moment, so a viewer who opens the page later needs the current product from your server as well. Keeping the featured product in Nitro storage and loading it with useFetch on page load covers that; the message keeps everyone in step after that.",
+      "Every viewer is a participant, so the room size of your plan sets how many people can watch one show. Moderation, if you turn it on, checks the host's video; comments are text and are yours to filter. Decide how a seller removes an abusive viewer: the REST API can remove them with ban."
+    ]
+  },
+  "ja": {
+    "title": "Nuxtでライブコマースアプリを作る方法",
+    "description": "Nuxtでライブコマースを作ります。出品者が配信し、Nitroのサーバールートが商品カードをルームのメッセージで視聴者に届け、購入ボタンは自社の決済へ進みます。",
+    "keywords": ["ライブコマース Nuxt", "ライブショッピング Vue", "Nuxt ライブ配信", "Nuxt WebRTC", "ライブコマース 作り方"],
+    "lede": "出品者がブラウザーから配信を始めると、視聴者は映像を見ながらコメントし、出品者が商品を紹介するたびに商品カードが表示されます。商品の一覧と決済はNuxtのアプリが持ち、Nitroのサーバールートがトークンを作って商品カードをルームに送ります。配信はpurpleUMeが、視聴者それぞれの回線に合った画質で届けます。",
+    "build": [
+      "/studioの配信者画面。カメラとマイクのプレビュー、Go live、自社の商品一覧と各商品のFeatureボタンがあります。",
+      "/live/[show]の視聴ページ。配信者の映像、視聴者のコメント、紹介中の商品カードを映像の上に出します。",
+      "サーバーからproductのトピックで送る商品カード。視聴者全員が同じ商品を同じタイミングで見ます。",
+      "カードの購入ボタン。商品をPiniaのストアのカートに入れ、自社の決済ページに進みます。支払いにpurpleUMeは関わりません。",
+      "視聴者がchatのトピックで送るコメント。映像の下に並べ、荒らしのコメントは配信者がアプリ側で非表示にします。",
+      "配信者のサイマルキャスト。スマートフォンや遅い回線の視聴者には低い画質の層が届き、止まりにくくなります。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "番組の GET /api/token" },
+      { "from": "Nitroのサーバールート", "to": "ブラウザー（Nuxtのページ）", "label": "配信者用か視聴専用のトークン" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect。配信者は送信、視聴者は受信" },
+      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages で商品カード" },
+      { "from": "purpleUMe", "to": "ブラウザー（Nuxtのページ）", "label": "productトピックのmessageイベント" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nitroのルートで、ログインした出品者には送信できるトークン、視聴者にはpublish: falseでmessageの権限付きのトークンを作ります。" },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "出品者がFeatureを押したら、サーバールートが商品ID・名前・価格・画像をproductのトピックでルーム全体に送ります。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "視聴ページはproductとchatのトピックを受け、Piniaのストアを更新します。カードとコメント欄はそこから描きます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "配信者が複数の層を送り、視聴者ごとに帯域に合った層を受け取ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "接続、トラックの表示、切断をコンポーザブルにまとめ、クライアントでだけ動かします。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わったら番組を終了にし、紹介していた商品の表示も止めます。" }
+    ],
+    "steps": [
+      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはruntimeConfig（runtimeConfig.publicではない方）に置いてサーバーだけに残します。",
+      "server/api/token.get.tsをdefineEventHandlerで書きます。セッションを読み、配信者か視聴者かを決め、番組のルームのトークンを作ります。",
+      "useLiveRoomというコンポーザブルを書き、接続、配信者のカメラとマイクの送信（publish）、受信（subscribe）したトラックの表示をまとめます。映像はClientOnlyで包み、SSRでは描きません。",
+      "server/api/feature.post.tsを書きます。呼んだ人が出品者かを確かめ、紹介中の商品をuseStorageに保存し、サーバーSDKのsendMessageでproductのトピックに送ります。",
+      "視聴ページでは、途中から来た視聴者のためにuseFetchで今の商品を読み込み、その後はmessageイベントで更新します。",
+      "購入ボタンをカートのストアと自社の決済のルートにつなぎ、どの番組からの購入かを注文に記録します。",
+      "server/api/webhooks.post.tsを足し、readRawBodyで本文を読んで署名を確かめ、room.finishedで番組を閉じます。",
+      "VercelやNodeなどNitroのプリセットで公開し、useStorageにはRedisのドライバーを設定し、シークレットを環境変数に入れます。"
+    ],
+    "notes": [
+      "ルームのメッセージが届くのは、その時点で接続している人だけです。後からページを開いた視聴者には、今の商品をサーバーから渡す必要があります。紹介中の商品をNitroのストレージに置き、ページを開いたときにuseFetchで読めば足ります。その後の同期はメッセージで行います。",
+      "視聴者も1人ずつ参加者なので、1つの番組を何人が見られるかはプランのルームの人数で決まります。モデレーションを有効にすると配信者の映像をチェックしますが、コメントは文字なのでアプリ側で絞り込みます。荒らす視聴者をどう外すかも決めておきます。REST APIでban付きで外せます。"
+    ]
+  }
+}

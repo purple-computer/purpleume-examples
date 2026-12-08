@@ -1,0 +1,79 @@
+{
+  "name": "token-cloudflare-workers",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint on Cloudflare Workers",
+    "description": "A Cloudflare Worker that issues purpleUMe connection tokens, with the secret stored by wrangler, Web Crypto Ed25519 signing or a POST /v1/tokens subrequest.",
+    "keywords": ["cloudflare workers webrtc token", "workers video call jwt", "cloudflare pages video chat", "workers ed25519 jwt"],
+    "lede": "A Worker is a short-lived function with no Node.js server underneath, which suits a token endpoint: it reads the request, decides who the caller is, and returns a purpleUMe connection token. This sample uses no server SDK; the Worker either makes a subrequest to POST /v1/tokens or signs the Ed25519 JWT with the Web Crypto API that Workers provide.",
+    "build": [
+      "A module Worker with a fetch handler that answers POST /api/token and nothing else; the front end is served by Cloudflare Pages or static assets on the same hostname.",
+      "The API key secret stored with wrangler secret put and read from env, never from wrangler.toml.",
+      "Caller identity taken from your own signed session cookie, or from the Cloudflare Access JWT header when the app is behind Access.",
+      "Local signing with crypto.subtle and the Ed25519 algorithm, so a token costs no subrequest; the REST path is a fetch to POST /v1/tokens.",
+      "Grants per role and a ttl of a few minutes, with getToken on the page fetching a new token on each reconnect."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Worker", "label": "POST /api/token with the session cookie" },
+      { "from": "Worker", "to": "purpleUMe", "label": "subrequest POST /v1/tokens (REST path)" },
+      { "from": "Worker", "to": "Browser", "label": "token as JSON" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish camera" }
+    ],
+    "apis": [
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT with crypto.subtle inside the Worker, using the key derived from the secret in env." },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "The alternative: a fetch subrequest with the Bearer API key and the room, identity, ttl and grants." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Pages front end, passing getToken that calls the Worker route." },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Decide in the Worker what each role may publish and the room's picture-size cap." }
+    ],
+    "steps": [
+      "Create the Worker with npm create cloudflare, route it to /api/* on the same hostname as the front end, and add the secret with wrangler secret put; for local development put it in .dev.vars.",
+      "In the fetch handler, reject anything other than POST /api/token, then verify the caller: check the HMAC on your session cookie with crypto.subtle, or validate the Cloudflare Access assertion header against your team's keys.",
+      "Read the requested room from the JSON body, check that the user may enter it (a D1 query, or claims you already put in the session), and build the grants.",
+      "For local signing, derive the key as the concepts page describes, import it with crypto.subtle.importKey for Ed25519, build and base64url-encode header and claims, and sign with crypto.subtle.sign.",
+      "For the REST path, fetch the tokens endpoint with the Bearer header and return its token; return 502 if the subrequest fails.",
+      "On the page, call Room.connect with the token and getToken; same-origin routing means no CORS headers are needed.",
+      "Deploy with wrangler deploy and test with wrangler tail open to see failures."
+    ],
+    "notes": [
+      "Workers keep no state between requests, and an isolate may be reused or discarded at any time. Import the key lazily into a module-level variable so a warm isolate reuses it, but never assume it is there, and keep sessions in a signed cookie or D1 rather than in memory.",
+      "Local signing is usually the better fit here: it runs in a few milliseconds of CPU without a subrequest, and works the same in every location the Worker runs. Use the REST path while you are first wiring things up, then switch once a test confirms your locally signed tokens are accepted."
+    ]
+  },
+  "ja": {
+    "title": "Cloudflare Workersで接続トークンを発行するエンドポイントを作る方法",
+    "description": "purpleUMeの接続トークンを出すCloudflareのWorkerです。シークレットはwranglerで保存し、Web CryptoのEd25519で署名するかPOST /v1/tokensを呼びます。",
+    "keywords": ["Cloudflare Workers WebRTC トークン", "Workers ビデオ通話 JWT", "Cloudflare Pages ビデオチャット", "Workers Ed25519 JWT"],
+    "lede": "Workerは下にNode.jsのサーバーを持たない短命の関数で、トークンのエンドポイントに向いています。リクエストを読み、呼んだ人を確かめ、purpleUMeの接続トークンを返すだけだからです。このサンプルはサーバーSDKを使いません。WorkerがPOST /v1/tokensへサブリクエストを送るか、Workersが持つWeb Crypto APIでEd25519のJWTに署名します。",
+    "build": [
+      "POST /api/tokenだけに答えるfetchハンドラーを持つモジュール形式のWorker。画面は同じホスト名のCloudflare Pagesか静的アセットから配ります。",
+      "APIキーのシークレットはwrangler secret putで保存してenvから読みます。wrangler.tomlには書きません。",
+      "呼んだ人は、自分で署名したセッションのCookie、またはアプリがAccessの後ろにあるならCloudflare AccessのJWTヘッダーで確かめます。",
+      "crypto.subtleとEd25519のアルゴリズムで手元で署名し、トークン1つにサブリクエストを使いません。RESTの道はPOST /v1/tokensへのfetchです。",
+      "役割ごとの権限（grant）と数分のttl。画面のgetTokenが再接続のたびに新しいトークンを取ります。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Worker", "label": "セッションのCookie付きで POST /api/token" },
+      { "from": "Worker", "to": "purpleUMe", "label": "サブリクエストで POST /v1/tokens（RESTの道）" },
+      { "from": "Worker", "to": "ブラウザー", "label": "トークンのJSON" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラを送信" }
+    ],
+    "apis": [
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "envのシークレットから導いた鍵で、Workerの中でcrypto.subtleを使ってEd25519のJWTに署名します。" },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "もう一つの道です。BearerのAPIキーとルーム・identity・ttl・権限を付けて、fetchのサブリクエストを送ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Pagesの画面からルームに入ります。getTokenにはWorkerのルートを呼ぶ関数を渡します。" },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "役割ごとに送信（publish）できるものと、ルームの画質の上限をWorkerで決めます。" }
+    ],
+    "steps": [
+      "npm create cloudflareでWorkerを作り、画面と同じホスト名の /api/* に割り当て、wrangler secret putでシークレットを足します。手元での開発では.dev.varsに置きます。",
+      "fetchハンドラーで、POST /api/token以外はすべて断ります。次に呼んだ人を確かめます。crypto.subtleでセッションのCookieのHMACを検証するか、Cloudflare Accessのアサーションのヘッダーをチームの鍵で検証します。",
+      "本文のJSONから希望のルームを読み、そのユーザーが入れるかを確かめ（D1への問い合わせか、セッションにすでに入れたクレーム）、権限を組みます。",
+      "手元で署名するなら、コンセプトのページのとおりに鍵を導き、crypto.subtle.importKeyでEd25519として取り込み、ヘッダーとクレームを作ってbase64urlにし、crypto.subtle.signで署名します。",
+      "RESTの道では、Bearerのヘッダーを付けてトークンのエンドポイントをfetchし、受け取ったトークンを返します。サブリクエストが失敗したら502にします。",
+      "画面では、トークンとgetTokenを渡してRoom.connectを呼びます。同じオリジンに置くので、CORSのヘッダーは要りません。",
+      "wrangler deployで公開し、wrangler tailを開いたまま試して失敗を確かめます。"
+    ],
+    "notes": [
+      "Workersはリクエストの間で状態を持たず、isolateはいつ使い回されるか捨てられるかわかりません。鍵は必要になったときにモジュールの変数へ取り込み、温まったisolateで使い回せるようにしますが、必ずあるとは考えないでください。セッションはメモリーではなく、署名付きのCookieかD1に置きます。",
+      "ここではたいてい手元の署名のほうが合っています。サブリクエストなしに数ミリ秒のCPUで済み、Workerがどこで動いても同じように働きます。最初の配線ではRESTの道を使い、手元で署名したトークンが受け付けられることを試験で確かめてから切り替えます。"
+    ]
+  }
+}

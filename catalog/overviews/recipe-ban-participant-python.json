@@ -1,0 +1,81 @@
+{
+  "name": "recipe-ban-participant-python",
+  "en": {
+    "title": "How to remove and ban a participant with Python",
+    "description": "A Python review queue for bans: staff look at purpleUMe moderation incidents and user reports, then remove the person with ban and record it for your token checks.",
+    "keywords": ["ban participant python video call", "python moderation review queue", "purpleume moderation incidents python", "remove with ban fastapi"],
+    "lede": "Not every flag should end in an automatic ban. This recipe builds the human side: a Python service collects moderation incidents from the purpleUMe REST API and reports from your users into one review queue, and a staff member decides. A ban removes the person from the room with ban, writes a ban record, and your token endpoint refuses that user afterwards.",
+    "build": [
+      "A review queue that merges moderation incidents and user reports, newest first, grouped by person.",
+      "A detail view with the room, the category, the time and the reports from other participants.",
+      "Three decisions: dismiss, remove from the room, or remove with ban for a set number of days.",
+      "Bans stored with the deciding staff member, so decisions can be reviewed later.",
+      "A token endpoint that refuses banned users with a message the app can show.",
+      "A nightly job that ends expired bans."
+    ],
+    "flow": [
+      { "from": "Your Python service", "to": "purpleUMe", "label": "GET /v1/moderation/incidents" },
+      { "from": "Staff", "to": "Your Python service", "label": "decide: remove with ban for 7 days" },
+      { "from": "Your Python service", "to": "purpleUMe", "label": "participants remove with ban" },
+      { "from": "Participant's app", "to": "Your Python service", "label": "token request: refused while banned" }
+    ],
+    "apis": [
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "Pull incidents into the review queue on a schedule, so nothing depends on a single webhook arriving." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Add new incidents to the queue at once and alert staff for the most serious categories." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Carry out a staff decision in the room where the incident happened." },
+      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "Make the REST calls and mint tokens from the same service." },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Set the categories to notify or blur so people stay in the room until staff decide." }
+    ],
+    "steps": [
+      "Model the data with SQLAlchemy or the Django ORM: incidents (copied from the API), reports, decisions and bans with start, end and scope.",
+      "Write a periodic task (Celery beat, APScheduler or cron) that calls GET /v1/moderation/incidents, stores new ones by id, and keeps a cursor of the last one seen.",
+      "Receive moderation.flagged as well: verify the signature on the raw body, insert by event id so the poll and the webhook do not duplicate, and notify staff.",
+      "Build the queue view with your admin tool (Django admin, a FastAPI page with Jinja templates, or an internal tool) and record each decision with the staff member's id.",
+      "On a ban decision, call participants remove with ban for the incident's room if the person is still there, and insert the ban row.",
+      "Check active bans in the token endpoint before minting, and run a daily job that marks expired bans as ended."
+    ],
+    "notes": [
+      "With notify or blur in the moderation settings, the call continues while staff look, and only staff turn a flag into a ban; with block or disconnect the server acts first and the queue is for follow-up. Choose per category, and remember moderation covers video only and does not estimate age.",
+      "Polling incidents and receiving webhooks together is deliberate: the webhook is fast, the poll catches anything missed during your own downtime. GET /v1/events can also fill gaps after an outage."
+    ]
+  },
+  "ja": {
+    "title": "Pythonで参加者を外して締め出す方法",
+    "description": "Pythonでbanの確認キューを作ります。スタッフがpurpleUMeのモデレーションのインシデントと利用者の通報を見て、ban付きで外し、トークンの確認用に記録します。",
+    "keywords": ["Python 参加者 ban", "モデレーション 確認キュー Python", "purpleUMe インシデント Python", "FastAPI ban付きで外す"],
+    "lede": "引っかかったからといって、すべてを自動でbanするべきではありません。このレシピでは人が判断する側を作ります。Pythonのサービスが、purpleUMeのREST APIからモデレーションのインシデントを、利用者から通報を集めて1つの確認キューにまとめ、スタッフが決めます。banと決めたら、その人をban付きでルームから外し、記録を書き、以後はトークンのエンドポイントがその利用者を断ります。",
+    "build": [
+      "モデレーションのインシデントと利用者の通報を合わせ、新しい順に人ごとにまとめた確認キュー。",
+      "ルーム・カテゴリー・時刻・他の参加者からの通報を見られる詳細画面。",
+      "3つの判断。見送る、ルームから外す、日数を決めてban付きで外す。",
+      "判断したスタッフと一緒に保存するban。後から判断を見直せます。",
+      "banされた利用者を、アプリが表示できる文言付きで断るトークンのエンドポイント。",
+      "期限の切れたbanを終わらせる夜間のジョブ。"
+    ],
+    "flow": [
+      { "from": "自分のPythonサービス", "to": "purpleUMe", "label": "GET /v1/moderation/incidents" },
+      { "from": "スタッフ", "to": "自分のPythonサービス", "label": "判断：7日間ban付きで外す" },
+      { "from": "自分のPythonサービス", "to": "purpleUMe", "label": "ban付きでparticipants remove" },
+      { "from": "参加者のアプリ", "to": "自分のPythonサービス", "label": "トークンの要求：ban中は断られる" }
+    ],
+    "apis": [
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "インシデントを定期的に確認キューへ取り込み、Webhookが1通届くかどうかに頼らないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "新しいインシデントをすぐキューに入れ、重いカテゴリーではスタッフに知らせます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "インシデントが起きたルームで、スタッフの判断を実行します。" },
+      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "同じサービスからREST APIを呼び、トークンも作ります。" },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーを通知かぼかしにして、スタッフが決めるまで相手をルームに残します。" }
+    ],
+    "steps": [
+      "SQLAlchemyかDjangoのORMでデータを作ります。インシデント（APIから写したもの）、通報、判断、開始・終了・範囲を持つbanです。",
+      "定期のタスク（Celery beat、APScheduler、cron）を書きます。GET /v1/moderation/incidentsを呼び、新しいものをIDで保存し、最後に見た位置を覚えておきます。",
+      "moderation.flaggedも受けます。生の本文で署名を確かめ、定期取得とWebhookが重ならないようイベントIDで入れ、スタッフに知らせます。",
+      "管理用の道具（Djangoの管理画面、Jinjaのテンプレートを使ったFastAPIのページ、社内ツール）でキューの画面を作り、判断ごとにスタッフのIDを残します。",
+      "banと決めたら、その人がまだいればインシデントのルームでban付きのparticipants removeを呼び、banの行を入れます。",
+      "トークンを作る前にエンドポイントで有効なbanを確かめ、毎日のジョブで期限の切れたbanを終了にします。"
+    ],
+    "notes": [
+      "モデレーションの設定を通知かぼかしにしておけば、スタッフが見ている間も通話は続き、引っかかったものをbanにするのはスタッフだけです。ブロックや切断にすればサーバーが先に動き、キューは後の確認のためのものになります。カテゴリーごとに選びます。モデレーションの対象は映像だけで、年齢は推定しません。",
+      "インシデントの定期取得とWebhookの受信を両方行うのは意図したものです。Webhookは早く、定期取得は自分のサーバーが止まっていた間の取りこぼしを拾います。障害の後の穴埋めにはGET /v1/eventsも使えます。"
+    ]
+  }
+}

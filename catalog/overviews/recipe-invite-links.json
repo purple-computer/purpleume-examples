@@ -1,0 +1,83 @@
+{
+  "name": "recipe-invite-links",
+  "en": {
+    "title": "How to build invite links for video calls with Next.js",
+    "description": "Next.js invite links: the host creates a link, each guest who opens it gets their own purpleUMe token for that room, and the host can revoke it.",
+    "keywords": ["video call invite link nextjs", "guest link webrtc", "nextjs purpleume token route", "share meeting link app"],
+    "lede": "The host of a call wants to paste a link into an email and let guests in without accounts. In this recipe the link holds an invite code, not a token. When a guest opens it, a Next.js route handler checks the code, asks for a display name, and mints a fresh purpleUMe token for that guest and that room only.",
+    "build": [
+      "A host page with a Create link button that stores an invite code, the room name, an expiry time and an optional guest limit.",
+      "A guest landing page at /join/[code] that shows the meeting title and asks for a name before anything connects.",
+      "A route handler that checks the code is valid, not expired and not over its limit, then mints a token with a unique identity per guest.",
+      "Guest tokens with a short ttl and getToken on the page, so a reconnect goes through the same check and a revoked link stops working.",
+      "A Revoke button for the host that disables the code; guests already in the room can be removed with the participants API.",
+      "Different grants per link: a 'watch only' link mints publish false, a 'speaker' link leaves publish on."
+    ],
+    "flow": [
+      { "from": "Guest browser", "to": "Next.js route handler", "label": "POST /api/join with code and name" },
+      { "from": "Next.js route handler", "to": "Guest browser", "label": "token for this guest" },
+      { "from": "Guest browser", "to": "purpleUMe", "label": "Room.connect with the token" },
+      { "from": "Next.js route handler", "to": "purpleUMe", "label": "remove a guest after revoke" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per guest with a generated identity, the link's room and the link's grants." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the guest page with getToken pointing at the same route, so revocation also applies on reconnect." },
+      { "name": "participants: list and remove", "doc": "/docs/api/", "use": "Show the host who joined through the link and remove a guest after a link is revoked." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Count joins per invite code to enforce a guest limit and show it on the host page." },
+      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "Build the call page with @purpleume/react hooks inside a client component." }
+    ],
+    "steps": [
+      "Create a Next.js app with the App Router, add @purpleume/server for route handlers and @purpleume/react for the call page; put the API key secret in a server-only environment variable.",
+      "Make an invites table with code, room, expiry, guest limit, grants and a revoked flag; generate codes with crypto.randomUUID so they cannot be guessed.",
+      "Write a server action or route handler for the host that creates the invite and returns the link /join/<code>.",
+      "Write app/api/join/route.ts: look up the code, reject it if expired, revoked or full, then mint a token whose identity is a new guest id and whose name is the entered display name.",
+      "Build app/join/[code]/page.tsx as a server component that shows the title, and a client component that asks for the name, calls the route and connects.",
+      "Add the revoke action: mark the code revoked, list the room's participants, and remove those whose identity came from that code.",
+      "Deploy to Vercel, set the secret, and test a link in a private window as a guest."
+    ],
+    "notes": [
+      "Never put a token in the link itself. Links are forwarded, pasted into chats and kept in browser history; a code that your server checks on every join and every reconnect can be revoked, a token cannot.",
+      "In the App Router, keep anything that touches the secret in route handlers or server actions and mark the call page 'use client'. Guests have no account, so their identity is generated per join; store it with the invite code if you need to remove them later."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsでビデオ通話の招待リンクを作る方法",
+    "description": "Next.jsで招待リンクを作ります。開いたゲストごとにそのルームだけのpurpleUMeのトークンを作り、主催者はリンクを無効にできます。",
+    "keywords": ["招待リンク ビデオ通話 Next.js", "ゲスト参加 WebRTC", "会議リンク 作り方", "Next.js 接続トークン"],
+    "lede": "主催者はリンクをメールに貼り、アカウントのないゲストにも入ってもらいたいものです。このレシピではリンクに入れるのはトークンではなく招待コードです。ゲストが開くと、Next.jsのルートハンドラーがコードを確かめ、表示名を聞き、そのゲストとそのルームだけのpurpleUMeの接続トークンを新しく作ります。",
+    "build": [
+      "「リンクを作成」ボタンのある主催者の画面。招待コード、ルーム名、期限、ゲストの上限（任意）を保存します。",
+      "/join/[code]のゲスト用ページ。会議名を見せ、接続の前に名前を聞きます。",
+      "コードが有効で、期限内で、上限に達していないかを確かめ、ゲストごとに別のidentityでトークンを作るルートハンドラー。",
+      "期限の短いゲスト用トークンとページのgetToken。再接続でも同じ確認を通るので、無効にしたリンクではつながらなくなります。",
+      "主催者の「無効にする」ボタン。コードを止め、すでに入っているゲストは参加者のAPIで外せます。",
+      "リンクごとの権限。「視聴のみ」のリンクはpublish falseで、「登壇者」のリンクはpublishをそのままにします。"
+    ],
+    "flow": [
+      { "from": "ゲストのブラウザー", "to": "Next.jsのルートハンドラー", "label": "コードと名前を POST /api/join" },
+      { "from": "Next.jsのルートハンドラー", "to": "ゲストのブラウザー", "label": "このゲスト用のトークン" },
+      { "from": "ゲストのブラウザー", "to": "purpleUMe", "label": "トークンで Room.connect" },
+      { "from": "Next.jsのルートハンドラー", "to": "purpleUMe", "label": "無効化の後にゲストを外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ゲストごとに、作ったidentity、リンクのルーム、リンクの権限でトークンを1つ作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ゲストのページから入ります。getTokenを同じルートに向けておくと、再接続でも無効化が効きます。" },
+      { "name": "participants: list and remove", "doc": "/docs/api/", "use": "リンクから入った人を主催者に見せ、リンクを無効にした後にゲストを外します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "招待コードごとに参加を数え、ゲストの上限を守り、主催者の画面に出します。" },
+      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "クライアントコンポーネントの中で@purpleume/reactのフックを使って通話画面を作ります。" }
+    ],
+    "steps": [
+      "App RouterでNext.jsのアプリを作り、ルートハンドラー用に@purpleume/server、通話画面用に@purpleume/reactを入れます。APIキーのシークレットはサーバーだけで読む環境変数に置きます。",
+      "コード、ルーム、期限、ゲストの上限、権限、無効フラグを持つ招待の表を作ります。コードはcrypto.randomUUIDで作り、推測できないようにします。",
+      "主催者用のサーバーアクションかルートハンドラーで招待を作り、/join/<code>のリンクを返します。",
+      "app/api/join/route.tsを書きます。コードを引き、期限切れ・無効・満員なら断り、identityには新しいゲストID、名前には入力された表示名を入れてトークンを作ります。",
+      "app/join/[code]/page.tsxは会議名を出すサーバーコンポーネントにし、名前を聞いてルートを呼び接続する部分はクライアントコンポーネントにします。",
+      "無効化の操作を足します。コードを無効にし、ルームの参加者を一覧し、そのコードから入ったidentityの人を外します。",
+      "Vercelに公開してシークレットを設定し、プライベートウィンドウでゲストとしてリンクを試します。"
+    ],
+    "notes": [
+      "リンクにトークンそのものを入れてはいけません。リンクは転送され、チャットに貼られ、閲覧履歴に残ります。参加と再接続のたびにサーバーが確かめるコードなら止められますが、トークンは止められません。",
+      "App Routerでは、シークレットに触れる処理はルートハンドラーかサーバーアクションに置き、通話画面には'use client'を付けます。ゲストにはアカウントがないのでidentityは参加ごとに作ります。後で外す必要があるなら、招待コードと一緒に保存しておきます。"
+    ]
+  }
+}

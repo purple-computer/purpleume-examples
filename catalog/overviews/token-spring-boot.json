@@ -1,0 +1,79 @@
+{
+  "name": "token-spring-boot",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Spring Boot",
+    "description": "A Spring Boot REST controller that issues purpleUMe connection tokens without an SDK, via RestClient and POST /v1/tokens or the JDK's built-in Ed25519 signature.",
+    "keywords": ["spring boot webrtc token", "java video call jwt", "java ed25519 jwt", "spring security video room"],
+    "lede": "Spring Boot services often sit behind Spring Security and serve both a web front end and Android or iOS apps. This sample adds one secured endpoint that returns a purpleUMe connection token. There is no Java server SDK, so the token comes from POST /v1/tokens or from the Ed25519 support that has been in the JDK since Java 15.",
+    "build": [
+      "A @RestController with POST /api/rooms/{roomId}/token, secured by Spring Security so only authenticated principals reach it.",
+      "A TokenService interface with two beans: RestTokenService calling POST /v1/tokens, and LocalTokenService signing the JWT in the JVM; a property chooses one.",
+      "Typed configuration through @ConfigurationProperties for the secret, the API base and the default ttl, validated at startup.",
+      "Grants built from the principal's authorities, for example ROLE_HOST publishes and ROLE_VIEWER does not.",
+      "The same endpoint used by the web page and the Android and iOS apps, each passing the token to its SDK."
+    ],
+    "flow": [
+      { "from": "Web or mobile app", "to": "Spring Boot service", "label": "POST /api/rooms/{id}/token with the user's credentials" },
+      { "from": "Spring Boot service", "to": "purpleUMe", "label": "POST /v1/tokens via RestClient" },
+      { "from": "Spring Boot service", "to": "Web or mobile app", "label": "token response" },
+      { "from": "Web or mobile app", "to": "purpleUMe", "label": "connect to the room with the token" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "RestTokenService posts the room, identity, ttl and grants with the API key as Bearer." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "LocalTokenService derives the Ed25519 key from the secret and signs with the JDK's Ed25519 Signature." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The web page joins with the token and a getToken callback hitting the same endpoint." },
+      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "The Android app fetches the token from this service and connects with the Kotlin SDK." }
+    ],
+    "steps": [
+      "Start a project with Spring Web and Spring Security, and bind a PurpleumeProperties record with @ConfigurationProperties; keep the secret in an environment variable or your secrets manager, not in application.yml.",
+      "Define TokenService with a method taking the principal and room id and returning a token; build the grants from the user's authorities and your room membership table.",
+      "Implement RestTokenService with RestClient: set the Authorization header to Bearer plus the secret, set connect and read timeouts, and map failures to a 502 through an @ExceptionHandler.",
+      "Implement LocalTokenService: derive the key as the concepts page describes, create the header and claims with Jackson, base64url-encode them, and sign with Signature.getInstance(\"Ed25519\"); select it with @ConditionalOnProperty.",
+      "Write the controller method, and in the SecurityFilterChain require authentication on /api/rooms/** and configure CORS for the web origin.",
+      "Add a @WebMvcTest per role that checks the status code and, with the local service, the decoded grants.",
+      "Package as a jar or container image and run with the secret injected by the platform."
+    ],
+    "notes": [
+      "Ed25519 needs no extra library on a current JDK, which keeps the local path free of JWT dependencies; if you already use Nimbus JOSE, its EdDSA support works too. Choose the REST path first if you want purpleUMe to remain the only place that knows how keys are derived.",
+      "Mobile apps reconnect by asking for a new token, so this endpoint is on the path of every reconnect. Keep it free of slow calls, and if the REST path is used, consider a short circuit breaker around RestClient so an outage on one side is reported clearly instead of hanging the app."
+    ]
+  },
+  "ja": {
+    "title": "Spring Bootで接続トークンを発行するエンドポイントを作る方法",
+    "description": "SDKを使わずにpurpleUMeの接続トークンを出すSpring BootのRESTコントローラーです。RestClientでPOST /v1/tokensを呼ぶか、JDK標準のEd25519で署名します。",
+    "keywords": ["Spring Boot WebRTC トークン", "Java ビデオ通話 JWT", "Java Ed25519 JWT", "Spring Security ビデオ通話"],
+    "lede": "Spring Bootのサービスは、Spring Securityの後ろでWebの画面とAndroid・iOSのアプリの両方に答えることがよくあります。このサンプルは、purpleUMeの接続トークンを返す保護されたエンドポイントを1つ足します。JavaのサーバーSDKはないので、トークンはPOST /v1/tokensから受け取るか、Java 15からJDKに入っているEd25519で作ります。",
+    "build": [
+      "POST /api/rooms/{roomId}/token を持つ@RestController。Spring Securityで、認証済みのユーザーだけが届くようにします。",
+      "TokenServiceのインターフェースに2つのBeanを用意します。POST /v1/tokensを呼ぶRestTokenServiceと、JVMの中でJWTに署名するLocalTokenServiceで、プロパティで選びます。",
+      "@ConfigurationPropertiesで、シークレット・APIの宛先・既定のttlを型付きで受け取り、起動時に検証します。",
+      "ユーザーの権限から権限（grant）を組みます。たとえばROLE_HOSTは送信（publish）でき、ROLE_VIEWERはできません。",
+      "Webの画面とAndroid・iOSのアプリが同じエンドポイントを使い、それぞれのSDKにトークンを渡します。"
+    ],
+    "flow": [
+      { "from": "Webまたはモバイルのアプリ", "to": "Spring Bootのサービス", "label": "ユーザーの認証情報付きで POST /api/rooms/{id}/token" },
+      { "from": "Spring Bootのサービス", "to": "purpleUMe", "label": "RestClientで POST /v1/tokens" },
+      { "from": "Spring Bootのサービス", "to": "Webまたはモバイルのアプリ", "label": "トークンの応答" },
+      { "from": "Webまたはモバイルのアプリ", "to": "purpleUMe", "label": "トークンでルームに接続" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "RestTokenServiceが、APIキーをBearerにしてルーム・identity・ttl・権限を送ります。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "LocalTokenServiceがシークレットからEd25519の鍵を導き、JDKのEd25519のSignatureで署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Webの画面がトークンと、同じエンドポイントを呼ぶgetTokenを渡してルームに入ります。" },
+      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Androidのアプリがこのサービスからトークンを受け取り、KotlinのSDKで接続します。" }
+    ],
+    "steps": [
+      "Spring WebとSpring Securityでプロジェクトを作り、@ConfigurationPropertiesでPurpleumePropertiesのrecordを受け取ります。シークレットはapplication.ymlではなく、環境変数かシークレット管理に置きます。",
+      "TokenServiceに、ユーザーとルームIDを受け取ってトークンを返すメソッドを定義します。権限はユーザーのauthoritiesと自分のルーム所属の表から組みます。",
+      "RestTokenServiceはRestClientで書きます。AuthorizationヘッダーにBearerとシークレットを入れ、接続と読み取りのタイムアウトを決め、失敗は@ExceptionHandlerで502に変えます。",
+      "LocalTokenServiceを書きます。コンセプトのページのとおりに鍵を導き、Jacksonでヘッダーとクレームを作ってbase64urlにし、Signature.getInstance(\"Ed25519\")で署名します。@ConditionalOnPropertyで選べるようにします。",
+      "コントローラーのメソッドを書き、SecurityFilterChainで /api/rooms/** に認証を求め、Webのオリジン向けにCORSを設定します。",
+      "役割ごとに@WebMvcTestを書き、ステータスコードと、手元の署名のときは読み戻した権限を確かめます。",
+      "jarかコンテナーのイメージにまとめ、シークレットは実行基盤から注入して動かします。"
+    ],
+    "notes": [
+      "今のJDKならEd25519に追加のライブラリは要らず、手元で署名する道でもJWTのライブラリに頼らずに済みます。すでにNimbus JOSEを使っているなら、そのEdDSA対応でもかまいません。鍵の導き方をpurpleUMeだけが知っている状態にしておきたいなら、まずRESTの道を選びます。",
+      "モバイルのアプリは再接続のたびに新しいトークンを求めるので、このエンドポイントは再接続の経路に入ります。遅い呼び出しを混ぜないようにし、RESTの道を使うならRestClientの周りに短いサーキットブレーカーを置くと、片側の障害でアプリが固まらず、はっきりエラーとして返せます。"
+    ]
+  }
+}

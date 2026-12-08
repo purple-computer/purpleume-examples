@@ -1,0 +1,85 @@
+{
+  "name": "fortune-telling-rails",
+  "en": {
+    "title": "How to build a pay-per-minute video reading app with Ruby on Rails",
+    "description": "Per-minute video readings on Rails with purpleUMe: tokens from POST /v1/tokens, minutes from participant webhooks, Active Job billing and an automatic end at zero.",
+    "keywords": ["rails pay per minute video", "ruby on rails video consultation billing", "fortune telling app rails", "rails per minute billing webhook", "psychic reading video rails"],
+    "lede": "Clients top up a balance, call a reader who is available, and are charged by the minute while they talk on video. Rails asks the purpleUMe REST API for connection tokens (there is no Ruby SDK), records participant.joined and participant.left webhooks, and an Active Job charges each minute and ends the reading when the balance is spent.",
+    "build": [
+      "Reader profiles with a per-minute rate and a live availability badge updated with Turbo Streams.",
+      "A balance page where clients top up through your payment provider, with each top-up and charge listed.",
+      "A Call now button that reserves the reader, creates a Reading record and sends both to the reading page.",
+      "Charging per minute while both are in the room, stopped the moment either leaves.",
+      "A warning banner one minute before the balance runs out, and the client removed from the room at zero.",
+      "Readers' earnings and clients' history built from the same Reading and Charge records."
+    ],
+    "flow": [
+      { "from": "Client browser", "to": "Rails app", "label": "POST /readings with a reader" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for client and reader" },
+      { "from": "Client browser", "to": "purpleUMe", "label": "Room.connect from a Stimulus controller" },
+      { "from": "purpleUMe", "to": "Rails app", "label": "participant.joined and participant.left" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "warning message, remove client at zero" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint the client's and the reader's tokens for the reading's room, with the API key as Bearer." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Start charging when the second person joins and stop when the first one leaves." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Reconcile readings against the event log so a missed webhook never leaves a reading open." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Show the client a one-minute-left warning in the room." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "End the reading by removing the client once the balance is spent." }
+    ],
+    "steps": [
+      "Keep the API key secret in Rails credentials and write a PurpleumeClient (Faraday or Net::HTTP) for tokens, server messages, participant removal and the events endpoint.",
+      "Model Reader, Reading, LedgerEntry and WebhookEvent; the balance is the sum of ledger entries, so a charge is a new row and never an update.",
+      "ReadingsController#create checks the balance covers a minute, marks the reader busy with a row lock, and broadcasts the request to the reader with Turbo Streams; both pages fetch a token from PurpleumeClient.",
+      "Write a call Stimulus controller that connects with @purpleume/rtc, attaches the other person's video and listens for the warning message.",
+      "WebhooksController skips forgery protection, verifies the signature on request.raw_post, saves the WebhookEvent with a unique event id, and on the second participant.joined enqueues ChargeMinuteJob with wait: 1.minute.",
+      "ChargeMinuteJob adds a charge, warns at one minute left, removes the client at zero, or re-enqueues itself; it exits if the reading has already ended.",
+      "Add a recurring job (Solid Queue or sidekiq-cron) that reads GET /v1/events from the stored cursor and closes any reading whose participant.left was missed."
+    ],
+    "notes": [
+      "With no Ruby SDK the purpleUMe side is a thin HTTP client you own; keep it in one class so tokens, removals and events share error handling and retries. Mint tokens per request and give them a ttl that covers a long reading, because the SDK's getToken route renews them on reconnect.",
+      "Billing correctness depends on the webhook path being idempotent: a unique index on the event id, a charge that checks the reading is still open, and the events catch-up job for anything that never arrived. Decide whether a reader who drops for a few seconds pauses the meter, and show the rule on the reader's profile."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsで分単位課金のビデオ占いアプリを作る方法",
+    "description": "RailsとpurpleUMeで分単位のビデオ占いを作ります。トークンはPOST /v1/tokens、分数は参加者のWebhook、課金はActive Jobで行い、残高が尽きたら自動で終えます。",
+    "keywords": ["ビデオ占い Rails", "Ruby on Rails 分単位 課金", "占い アプリ 作り方", "Rails 従量課金 Webhook"],
+    "lede": "利用者は残高をチャージし、空いている占い師に発信し、ビデオで話している間は1分ごとに料金がかかります。RailsはpurpleUMeのREST APIに接続トークンを頼み（RubyのSDKはありません）、participant.joinedとparticipant.leftのWebhookを記録し、Active Jobが1分ごとに課金して、残高を使い切ったら鑑定を終えます。",
+    "build": [
+      "1分あたりの料金と、Turbo Streamsでその場で変わる待機状態のバッジを持つ占い師のプロフィール。",
+      "決済サービスでチャージする残高のページ。チャージと課金を1件ずつ並べます。",
+      "「今すぐ相談」のボタン。占い師を押さえ、Readingのレコードを作り、2人を鑑定のページに送ります。",
+      "2人がルームにいる間は1分ごとに課金し、どちらかが出た時点で止めます。",
+      "残高が尽きる1分前に知らせのバナーを出し、ゼロになったら利用者をルームから外します。",
+      "占い師の売上と利用者の履歴は、同じReadingとChargeのレコードから作ります。"
+    ],
+    "flow": [
+      { "from": "利用者のブラウザー", "to": "Railsのアプリ", "label": "占い師を選んでPOST /readings" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "利用者と占い師のPOST /v1/tokens" },
+      { "from": "利用者のブラウザー", "to": "purpleUMe", "label": "StimulusのコントローラーからRoom.connect" },
+      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "participant.joinedとparticipant.left" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "知らせのメッセージ、ゼロで利用者を外す" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにして、鑑定のルームに入る利用者と占い師のトークンを作ります。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "2人目が入ったら課金を始め、最初の1人が出たら止めます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "イベントの記録と鑑定を突き合わせ、Webhookを取りこぼしても鑑定が開いたままにならないようにします。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "ルームの中で、利用者に残り1分の知らせを出します。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "残高を使い切ったら利用者を外して鑑定を終えます。" }
+    ],
+    "steps": [
+      "APIキーのシークレットはRailsのcredentialsに置き、トークン、サーバーのメッセージ、参加者の退出、イベントのエンドポイントを呼ぶPurpleumeClient（FaradayかNet::HTTP）を書きます。",
+      "Reader、Reading、LedgerEntry、WebhookEventをモデルにします。残高は台帳の行の合計なので、課金は行の追加で、更新はしません。",
+      "ReadingsController#createは1分ぶんの残高があるかを確かめ、行をロックして占い師を鑑定中にし、Turbo Streamsで占い師に依頼を流します。2人のページはPurpleumeClientからトークンを取ります。",
+      "callのStimulusのコントローラーを書きます。@purpleume/rtcで接続し、相手の映像をつなぎ、知らせのメッセージを待ち受けます。",
+      "WebhooksControllerは偽造防止のチェックを外し、request.raw_postで署名を確かめ、一意のイベントIDでWebhookEventを保存し、2人目のparticipant.joinedでChargeMinuteJobをwait: 1.minuteで積みます。",
+      "ChargeMinuteJobは課金を1行足し、残り1分なら知らせ、ゼロなら利用者を外し、それ以外は自分を積み直します。鑑定がもう終わっていれば何もせずに抜けます。",
+      "定期のジョブ（Solid Queueかsidekiq-cron）を足し、保存したカーソルからGET /v1/eventsを読んで、participant.leftを取りこぼした鑑定を閉じます。"
+    ],
+    "notes": [
+      "RubyのSDKがないので、purpleUMeとのやり取りは自分で持つ薄いHTTPのクライアントになります。1つのクラスにまとめ、トークン・退出・イベントでエラーの扱いと再試行を共通にします。トークンはリクエストのたびに作り、長い鑑定もまかなえる期限にします。再接続のときはSDKのgetTokenのルートが新しいものを取ります。",
+      "課金の正しさは、Webhookの処理が何度来ても同じ結果になることで決まります。イベントIDの一意のインデックス、鑑定がまだ開いているかを確かめる課金、届かなかったものを拾うイベントの取り戻しのジョブの3つです。占い師が数秒切れたときにメーターを止めるかどうかも決め、そのルールを占い師のプロフィールに出しておきます。"
+    ]
+  }
+}

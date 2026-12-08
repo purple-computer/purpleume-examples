@@ -1,0 +1,83 @@
+{
+  "name": "recipe-room-per-booking",
+  "en": {
+    "title": "How to open a video room per booking with Next.js",
+    "description": "A Next.js booking app where each appointment gets its own purpleUMe room name, joinable from a few minutes before the slot and closed when the slot ends.",
+    "keywords": ["booking video call nextjs", "appointment video room", "scheduled video call app", "nextjs purpleume booking"],
+    "lede": "Tutors, coaches and consultants sell time slots, and each slot needs a call that only the two people booked can enter, and only around the booked time. In this recipe a Next.js app derives the room name from the booking, refuses tokens outside the time window, and closes the room through the purpleUMe REST API when the slot is over.",
+    "build": [
+      "A booking record with a start time, an end time, the host and the client, and a room name made from the booking id.",
+      "A Join button on the booking page that is active from ten minutes before the start until the end.",
+      "A token route that checks the signed-in user is the host or the client of that booking and that the clock is inside the window.",
+      "Token ttl set so a token does not outlive the slot, and getToken on the page so a late reconnect is checked again.",
+      "A scheduled job that closes rooms whose slot has ended, so nobody keeps talking on a booking that is over.",
+      "A record of when each side joined and left, built from webhooks, to settle no-show disputes."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Next.js app", "label": "Join booking 4812" },
+      { "from": "Next.js app", "to": "Browser", "label": "token for room booking-4812, inside the window" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Next.js app", "to": "purpleUMe", "label": "close the room at the end time" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for booking-<id> only when the caller is on the booking and the time is inside the window." },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "End the booking's room at the end time from a scheduled job." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record when the host and the client were actually present." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the booking page with getToken so reconnects go through the time check." },
+      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "Render the two video tiles and the mute buttons with @purpleume/react components." }
+    ],
+    "steps": [
+      "Add @purpleume/server and @purpleume/react to a Next.js App Router project; keep the API key secret in a server-only environment variable.",
+      "Give each booking a room name such as booking-<id>; never let the client send a room name of its own.",
+      "Write app/api/bookings/[id]/token/route.ts: load the booking, check the session user is its host or client, check the time window, then mint a token whose ttl ends at the slot end.",
+      "On the booking page render the Join button disabled until the window opens, with a countdown, and open the call view when it is pressed.",
+      "Add a cron route (Vercel Cron or your own scheduler) that runs every minute, finds bookings that ended, and closes their rooms with the REST API.",
+      "Add a webhook route for participant.joined and participant.left, verify the signature on the raw body, de-duplicate on the event id, and store the times on the booking.",
+      "Show the host a summary after the call: who joined, when, and for how long."
+    ],
+    "notes": [
+      "Time checks belong on the server, in the token route; the page's disabled button is only a hint. Use UTC everywhere in the database and convert to the user's time zone only for display, or bookings across time zones will open an hour early or late.",
+      "Decide what happens when a call runs over. The recipe closes the room at the end time; if you allow overtime, extend the booking's end time first and let the cron job read the new value. On serverless hosting, cron routes should be protected with a secret header so outsiders cannot trigger closes."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsで予約ごとにビデオルームを開く方法",
+    "description": "Next.jsの予約アプリで、予約ごとにpurpleUMeのルーム名を決め、開始の数分前から入れるようにして、終了時刻に閉じます。",
+    "keywords": ["予約 ビデオ通話 Next.js", "オンライン面談 予約", "時間制 ビデオルーム", "Next.js purpleUMe"],
+    "lede": "家庭教師やコーチ、相談業では時間枠を売り、その枠の通話には予約した2人だけが、予約した時間の前後だけ入れる必要があります。このレシピでは、Next.jsのアプリが予約からルーム名を決め、時間外にはトークンを出さず、枠が終わったらpurpleUMeのREST APIでルームを閉じます。",
+    "build": [
+      "開始時刻、終了時刻、担当者、お客様、予約IDから作ったルーム名を持つ予約の記録。",
+      "予約ページの「参加」ボタン。開始10分前から終了時刻まで押せます。",
+      "ログインしている人がその予約の担当者かお客様か、今が時間内かを確かめるトークンのルート。",
+      "枠より長く生きないトークンの期限と、ページのgetToken。遅れて再接続したときも、もう一度確かめます。",
+      "枠が終わったルームを閉じる定期処理。終わった予約で話し続けることはできません。",
+      "Webhookから作る、両者が入った時刻と出た時刻の記録。来なかった・遅れたというもめごとの材料になります。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Next.jsのアプリ", "label": "予約4812に参加" },
+      { "from": "Next.jsのアプリ", "to": "ブラウザー", "label": "時間内なら booking-4812 のトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "終了時刻にルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "呼んだ人が予約の当事者で、時間内のときだけbooking-<id>のトークンを作ります。" },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "定期処理から、終了時刻に予約のルームを終わらせます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "担当者とお客様が実際にいた時間を記録します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "予約ページから入ります。getTokenを渡し、再接続でも時間の確認を通します。" },
+      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "@purpleume/reactの部品で2人分の映像とミュートのボタンを描きます。" }
+    ],
+    "steps": [
+      "App RouterのNext.jsのプロジェクトに@purpleume/serverと@purpleume/reactを入れ、APIキーのシークレットはサーバーだけで読む環境変数に置きます。",
+      "予約ごとにbooking-<id>のようなルーム名を決めます。クライアントからルーム名を送らせてはいけません。",
+      "app/api/bookings/[id]/token/route.tsを書きます。予約を読み、セッションの利用者が担当者かお客様かを確かめ、時間内かを確かめ、期限が枠の終わりになるトークンを作ります。",
+      "予約ページでは、時間になるまで「参加」ボタンを押せない状態にしてカウントダウンを出し、押されたら通話画面を開きます。",
+      "毎分動くcronのルート（Vercel Cronや自前のスケジューラー）を足し、終わった予約を探してREST APIでルームを閉じます。",
+      "participant.joinedとparticipant.leftのWebhookのルートを足します。生の本文で署名を確かめ、イベントIDで重複を除き、時刻を予約に保存します。",
+      "通話の後、担当者に誰がいつ、どれだけ参加したかのまとめを見せます。"
+    ],
+    "notes": [
+      "時間の確認はページではなくトークンのルートで行います。押せないボタンは目安にすぎません。データベースは全部UTCで持ち、表示のときだけ利用者のタイムゾーンに直します。そうしないと、時差のある予約が1時間早く、または遅く開きます。",
+      "通話が延びたときの扱いを決めておきます。このレシピは終了時刻にルームを閉じます。延長を認めるなら、先に予約の終了時刻を延ばし、cronの処理が新しい値を読むようにします。サーバーレスで動かすときは、cronのルートを秘密のヘッダーで守り、外から閉じる処理を呼ばれないようにします。"
+    ]
+  }
+}

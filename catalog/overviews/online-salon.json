@@ -1,0 +1,81 @@
+{
+  "name": "online-salon",
+  "en": {
+    "title": "How to build members-only live sessions with Next.js",
+    "description": "A membership community where only paying members can join the host's live sessions, with Next.js checking the membership on every token and purpleUMe rooms.",
+    "keywords": ["membership community live video", "members only livestream", "next.js subscription video", "online salon live session"],
+    "lede": "A writer runs a paid community. Twice a month there is a live session: the host talks and shares notes, members ask questions in chat, and a few are brought on camera. Next.js checks the member's subscription each time a token is asked for, so a cancelled membership stops working at the next reconnect. purpleUMe runs the session room.",
+    "build": [
+      "A session calendar for members with a Join button that is active from ten minutes before the start.",
+      "A session page with the host's camera and screen share, a member chat and a raise-hand button.",
+      "Members raised by the host get the camera and microphone for the rest of the session.",
+      "A member whose subscription lapses cannot join, and is not let back in after a dropped connection.",
+      "The host can remove a member who breaks the community rules, and ban them from the session."
+    ],
+    "flow": [
+      { "from": "Member browser", "to": "Next.js app", "label": "session cookie, ask for a token" },
+      { "from": "Next.js app", "to": "Member browser", "label": "token if the subscription is active" },
+      { "from": "Member browser", "to": "purpleUMe", "label": "join, chat, raise hand" },
+      { "from": "Host browser", "to": "purpleUMe", "label": "publish camera and screen" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a member token with publish false and the message grant after checking the subscription, and a camera-and-microphone token for members the host brings on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with getToken, so every reconnect goes back through the membership check." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carry chat on a chat topic and raised hands on a hand topic addressed to the host." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let the host share notes or slides next to the camera." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a member from the session and keep them out of the room." }
+    ],
+    "steps": [
+      "Keep members and their subscription state in your database, updated from your payment provider's webhooks; sign members in with Auth.js or your existing login.",
+      "Write app/api/sessions/[id]/token/route.ts: read the session with auth(), refuse with 403 unless the subscription is active and the session is open, and mint a short-lived token with the member id as identity.",
+      "Build the session page as a client component that connects with getToken pointed at that route, renders the host's camera and screen, and shows chat from message events.",
+      "Add the raise-hand button: it sends a message on a hand topic to the host's identity; the host's list has a Bring on button that records the member as a speaker.",
+      "When a member is brought on, their page reconnects with a token that allows the camera and microphone; when the host takes them off, it reconnects with a viewer token again.",
+      "Add a host action that removes a member with ban through the REST API and marks the ban in your database so the token route refuses them.",
+      "Deploy, set the API key secret as a server-only variable, and test a session with a test member whose subscription you cancel mid-session."
+    ],
+    "notes": [
+      "A token is checked when it is used, so the gate is the token route, not the page. Keep the ttl short and pass getToken: when a connection drops and the SDK reconnects, it asks the route again, and a lapsed membership gets a 403 instead of a new token. A member already in the room stays until they disconnect or you remove them.",
+      "purpleUMe does not record sessions. If members expect replays, run your own Go or Python program as a participant that records the host's tracks, and tell members when a session is being recorded. Room size depends on your plan (Free 10, Pro 25, Business 100 participants), which sets how many members can attend one session."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsで会員限定のライブセッションを作る方法",
+    "description": "有料会員だけが主宰者のライブセッションに参加できるオンラインサロンを、トークンごとに会員資格を確かめるNext.jsとpurpleUMeのルームで作ります。",
+    "keywords": ["オンラインサロン ライブ配信", "会員限定 ライブ", "Next.js サブスク 配信", "メンバーシップ ビデオ"],
+    "lede": "ある書き手が有料のコミュニティを運営しています。月に2回ライブセッションがあり、主宰者が話してメモを画面で共有し、会員はチャットで質問し、何人かはカメラで登場します。Next.jsは接続トークンを求められるたびに会員の契約を確かめるので、解約した会員は次の再接続から入れなくなります。セッションのルームはpurpleUMeが動かします。",
+    "build": [
+      "会員向けのセッションの予定表。開始10分前から参加ボタンが押せます。",
+      "セッションの画面。主宰者のカメラと画面共有、会員のチャット、挙手のボタンがあります。",
+      "主宰者に呼ばれた会員は、セッションの残りの間カメラとマイクを使えます。",
+      "契約が切れた会員は参加できず、接続が切れた後に入り直すこともできません。",
+      "主宰者はコミュニティのルールを破った会員をセッションから外し、banできます。"
+    ],
+    "flow": [
+      { "from": "会員のブラウザー", "to": "Next.jsのアプリ", "label": "セッションのCookieでトークンを求める" },
+      { "from": "Next.jsのアプリ", "to": "会員のブラウザー", "label": "契約が有効ならトークン" },
+      { "from": "会員のブラウザー", "to": "purpleUMe", "label": "参加、チャット、挙手" },
+      { "from": "主宰者のブラウザー", "to": "purpleUMe", "label": "カメラと画面を送信" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "契約を確かめてから、会員にはpublish falseとmessageの権限（grant）のトークンを、主宰者が呼んだ会員にはカメラとマイクのトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "getToken付きで参加するので、再接続のたびに会員資格の確認を通ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "チャットはchatのトピックで、挙手はhandのトピックで主宰者宛てに送ります。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "主宰者がカメラの横にメモやスライドを共有します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "会員をセッションから外し、ルームに戻れないようにします。" }
+    ],
+    "steps": [
+      "会員と契約の状態をデータベースに置き、決済サービスのWebhookで更新します。ログインはAuth.jsか既存の仕組みを使います。",
+      "app/api/sessions/[id]/token/route.tsを書きます。auth()でセッションを読み、契約が有効でセッションが開いていなければ403で断り、会員IDをidentityにした期限の短いトークンを作ります。",
+      "セッションの画面をクライアントコンポーネントで作ります。getTokenをこのルートに向けて接続し、主宰者のカメラと画面を表示し、messageイベントからチャットを出します。",
+      "挙手のボタンを付けます。handのトピックで主宰者のIDにメッセージを送り、主宰者の一覧の「呼ぶ」ボタンでその会員を話し手として記録します。",
+      "呼ばれた会員の画面はカメラとマイクを許したトークンで接続し直し、主宰者が戻したら視聴用のトークンでもう一度接続し直します。",
+      "REST APIでban付きで会員を外し、データベースにもbanを記録してトークンのルートが断るようにする主宰者の操作を足します。",
+      "公開してAPIキーのシークレットをサーバー専用の変数に入れ、セッションの途中で契約を解約したテスト会員で試します。"
+    ],
+    "notes": [
+      "トークンは使われるときに確かめられるので、入口はページではなくトークンのルートです。ttlを短くしてgetTokenを渡しておくと、接続が切れてSDKが再接続するときにルートへ問い合わせ直し、契約の切れた会員には新しいトークンの代わりに403が返ります。すでにルームにいる会員は、切断するか外されるまで残ります。",
+      "purpleUMeはセッションを録画しません。会員がアーカイブを求めるなら、参加者としてルームに入り主宰者のトラックを録画するGoかPythonのプログラムを自分で動かし、録画していることを会員に知らせます。1回のセッションに参加できる人数は、プランのルームの大きさ（Freeは10人、Proは25人、Businessは100人）で決まります。"
+    ]
+  }
+}

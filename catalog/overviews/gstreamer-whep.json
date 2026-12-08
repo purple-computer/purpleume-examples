@@ -1,0 +1,77 @@
+{
+  "name": "gstreamer-whep",
+  "en": {
+    "title": "How to play a video room on an embedded device with GStreamer WHEP",
+    "description": "Show a purpleUMe room on a screen with no browser: GStreamer's whepsrc pulls the room over WHEP, decodes in hardware and draws straight to the display.",
+    "keywords": ["gstreamer whep", "webrtc on embedded device", "whepsrc playback", "digital signage webrtc", "play webrtc without browser"],
+    "lede": "A lobby display, a control-room monitor or a set-top box often has no browser worth running. GStreamer's whepsrc element plays a purpleUMe room over WHEP with plain WebRTC, hands the video to the device's hardware decoder and draws it with a display sink, with no SDK on the device.",
+    "build": [
+      "A GStreamer pipeline on the device: whepsrc, the hardware H.264 or VP8 decoder, and a full-screen sink such as kmssink or waylandsink.",
+      "Audio sent to the device's HDMI or analog output, or dropped for silent signage.",
+      "A launcher that asks your server for a viewer token, starts the pipeline, and restarts it with a fresh token when it ends.",
+      "A per-device setting on your server saying which room the screen shows, changed without touching the device.",
+      "A watchdog that restarts playback if no frame has been drawn for a few seconds."
+    ],
+    "flow": [
+      { "from": "Device launcher", "to": "Your server", "label": "device id: which room, which token" },
+      { "from": "Your server", "to": "Device launcher", "label": "room name and viewer token" },
+      { "from": "Device launcher", "to": "purpleUMe", "label": "whepsrc: WHEP offer" },
+      { "from": "purpleUMe", "to": "Device launcher", "label": "room media over WebRTC" }
+    ],
+    "apis": [
+      { "name": "WHEP playback", "doc": "/docs/whep/", "use": "Play the room on the device from GStreamer's whepsrc with a viewer token." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token with publish: false for each screen, with a ttl that matches how often the launcher restarts." },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "Let the server tell the device whether its room is running, so it shows a holding image instead of retrying." },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Wake screens whose room has just started, through whatever channel your devices poll." }
+    ],
+    "steps": [
+      "Install GStreamer with the Rust plugins that provide whepsrc and the device's hardware decoders, and confirm a local test file plays full screen with the chosen sink.",
+      "Write a server route that, given a device id and its secret, looks up the room for that screen and mints a viewer token with publish: false.",
+      "Build the pipeline: whepsrc pointed at the WHEP endpoint with the token as the WHEP docs describe, a decodebin or the device's own decoder element, videoconvert where needed, and the display sink.",
+      "Wrap it in a launcher script under systemd that fetches the token, runs gst-launch, and on exit waits a moment and starts over with a new token.",
+      "Add a watchdog: probe the sink pad for buffers and kill the pipeline when none have arrived for a few seconds, so the launcher restarts it.",
+      "Add a holding image for when the room is not running, chosen by asking your server before each start."
+    ],
+    "notes": [
+      "whepsrc is plain WebRTC: it does not refresh tokens or follow the SDK's reconnection, so the launcher is what keeps the screen alive over days. Restart cleanly rather than trying to recover inside the pipeline, and keep the token's ttl modest.",
+      "Small boards decode one stream well but struggle with several; show one participant per screen, or compose the layout upstream with a Go participant and let the device play a single picture. Check that the device's decoder supports the codec the room's senders use before buying a fleet."
+    ]
+  },
+  "ja": {
+    "title": "GStreamerのWHEPで組み込み機器にビデオのルームを映す方法",
+    "description": "ブラウザーのない画面にpurpleUMeのルームを映します。GStreamerのwhepsrcがWHEPでルームを受け、ハードウェアでデコードしてそのまま画面に描きます。",
+    "keywords": ["GStreamer WHEP", "組み込み機器 WebRTC", "whepsrc 再生", "デジタルサイネージ WebRTC"],
+    "lede": "受付のディスプレイ、監視室のモニター、セットトップボックスでは、まともに動くブラウザーがないことがよくあります。GStreamerのwhepsrcはふつうのWebRTCのWHEPでpurpleUMeのルームを受け、映像を機器のハードウェアデコーダーに渡して表示用のシンクで描きます。機器にSDKは要りません。",
+    "build": [
+      "機器上のGStreamerのパイプライン。whepsrc、ハードウェアのH.264かVP8のデコーダー、kmssinkやwaylandsinkのような全画面のシンクです。",
+      "音声は機器のHDMIかアナログ出力へ送るか、音のいらないサイネージなら捨てます。",
+      "サーバーに視聴用トークンを求めてパイプラインを起動し、終わったら新しいトークンで起動し直す起動役。",
+      "その画面がどのルームを映すかをサーバー側に端末ごとに持ち、機器に触らずに切り替えます。",
+      "数秒間1枚も描かれなかったら再生を起動し直す見張り。"
+    ],
+    "flow": [
+      { "from": "機器の起動役", "to": "自分のサーバー", "label": "端末ID：どのルームか、どのトークンか" },
+      { "from": "自分のサーバー", "to": "機器の起動役", "label": "ルーム名と視聴用トークン" },
+      { "from": "機器の起動役", "to": "purpleUMe", "label": "whepsrcでWHEPのオファー" },
+      { "from": "purpleUMe", "to": "機器の起動役", "label": "WebRTCでルームのメディア" }
+    ],
+    "apis": [
+      { "name": "WHEP playback", "doc": "/docs/whep/", "use": "機器のGStreamerのwhepsrcから、視聴用トークンでルームを再生します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "画面ごとにpublish: falseのトークンを作り、ttlは起動役が起動し直す間隔に合わせます。" },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "そのルームが動いているかをサーバーから機器に伝え、やり直し続ける代わりに待機画面を出させます。" },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "ルームが始まった画面を、機器が問い合わせてくる経路で起こします。" }
+    ],
+    "steps": [
+      "whepsrcの入ったRustのプラグインと機器のハードウェアデコーダーを含むGStreamerを入れ、選んだシンクでローカルのテストファイルが全画面で再生できることを確かめます。",
+      "サーバーのルートを書きます。端末IDとシークレットを受け取り、その画面のルームを調べて、publish: falseの視聴用トークンを作ります。",
+      "パイプラインを組みます。WHEPのドキュメントのとおりwhepsrcをトークン付きでWHEPのエンドポイントに向け、decodebinか機器専用のデコーダー、必要ならvideoconvert、表示用のシンクをつなぎます。",
+      "systemdで動く起動スクリプトで包みます。トークンを取ってgst-launchを動かし、終了したら少し待って新しいトークンで最初からやり直します。",
+      "見張りを足します。シンクのパッドにバッファが来ているかを調べ、数秒来なければパイプラインを止めて、起動役に起動し直させます。",
+      "ルームが動いていないときの待機画面を用意し、起動の前にサーバーに聞いてどちらを出すかを決めます。"
+    ],
+    "notes": [
+      "whepsrcはふつうのWebRTCです。トークンを取り直したり、SDKの再接続のように動いたりはしないので、何日も画面を保つのは起動役の仕事です。パイプラインの中で立て直そうとせず、きれいに起動し直し、トークンのttlは控えめにします。",
+      "小さなボードは1本のデコードは得意でも、何本も並ぶと苦しくなります。1つの画面には1人の参加者を映すか、Goの参加者で手前でレイアウトを合成し、機器には1枚の映像だけを再生させます。台数をそろえる前に、ルームの送り手が使うコーデックを機器のデコーダーが扱えるかを確かめます。"
+    ]
+  }
+}

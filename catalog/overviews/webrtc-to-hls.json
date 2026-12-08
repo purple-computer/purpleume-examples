@@ -1,0 +1,83 @@
+{
+  "name": "webrtc-to-hls",
+  "en": {
+    "title": "How to convert a video room to HLS with a Go participant",
+    "description": "Join a purpleUMe room with a Go program, turn its tracks into an HLS ladder with FFmpeg, and serve it from your CDN to audiences larger than a room can hold.",
+    "keywords": ["webrtc to hls", "webrtc hls conversion go", "live stream video call to hls", "webrtc cdn broadcast", "hls from webrtc room"],
+    "lede": "The people on stage talk in a purpleUMe room; thousands of viewers watch an HLS stream from your CDN a few seconds behind. A Go program built on the SDK's rtc package joins the room as a quiet participant, feeds the tracks to FFmpeg, and FFmpeg writes HLS segments at several bitrates for the CDN to cache.",
+    "build": [
+      "A Go service that joins a room on request, subscribes to the speakers' audio and video, and publishes nothing.",
+      "A layout step: one speaker full frame, or a side-by-side of two, chosen by your app and changed with a room message.",
+      "FFmpeg producing an HLS ladder, for example 1080p, 720p and 360p, with two-second segments.",
+      "Segments and playlists written to an origin that your CDN pulls from.",
+      "A start and stop driven by your app or by room.started and room.finished webhooks.",
+      "A player page using the browser's native HLS on Safari and hls.js elsewhere."
+    ],
+    "flow": [
+      { "from": "Your app server", "to": "Go HLS participant", "label": "start for room R" },
+      { "from": "Go HLS participant", "to": "purpleUMe", "label": "join, subscribe to tracks" },
+      { "from": "Go HLS participant", "to": "CDN origin", "label": "HLS segments and playlists" },
+      { "from": "purpleUMe", "to": "Your app server", "label": "room.finished webhook" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join the room from Go, receive each subscribed track's media, and react to participants joining and leaving." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the converter's token with publish: false and an identity such as hls-out that the room's UI can hide." },
+      { "name": "message", "doc": "/docs/messages/", "use": "Receive layout changes, for example which speaker to show, sent by the host page on a layout topic." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Start the converter when a stage room opens and close the playlist when it ends." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The converter has a good link, so it gets the top layer; viewers' bitrates come from your HLS ladder instead." }
+    ],
+    "steps": [
+      "Write a Go program with the rtc package that takes a room name and a token, joins, and logs each track it is subscribed to with its codec.",
+      "Pipe each track's media into FFmpeg over local RTP or a pipe, and have FFmpeg decode it, since HLS needs one composed picture and a single audio mix.",
+      "Compose the picture with FFmpeg filters (scale, overlay or xstack), mix the audio with amix, and encode the ladder with H.264 and AAC into HLS with independent segments.",
+      "Write the output to the CDN origin: a local directory served by a web server, or object storage the CDN reads from; give playlists a short cache time and segments a long one.",
+      "Add a control endpoint in your app server that mints the converter's token and starts the Go process for a room, and stops it on room.finished after appending the end tag to the playlists.",
+      "Listen for layout messages in the Go program and change the FFmpeg composition without restarting the stream.",
+      "Build the player page and test the delay end to end; tune segment length if the delay matters more than stability."
+    ],
+    "notes": [
+      "HLS trades delay for reach: expect roughly three segment lengths between the room and the viewer. If the audience needs to talk back, keep the conversation in the room and use HLS only for watching. For a few hundred viewers who need less delay, WHEP playback or viewer tokens in the room itself may be the better fit.",
+      "Decoding and composing several tracks plus encoding three renditions is CPU heavy; run the converter on a machine sized for it, one process per room. The converter is a participant, so it shows up in participant lists and webhooks; filter it out by its identity in your UI and in usage reports."
+    ]
+  },
+  "ja": {
+    "title": "Goの参加者でビデオのルームをHLSに変換する方法",
+    "description": "GoのプログラムでpurpleUMeのルームに入り、FFmpegでトラックを複数画質のHLSに変換して、ルームに入りきらない人数にCDNから配信します。",
+    "keywords": ["WebRTC HLS 変換", "WebRTC HLS Go", "ビデオ通話 ライブ配信 HLS", "WebRTC CDN 配信"],
+    "lede": "登壇者はpurpleUMeのルームで話し、何千人もの視聴者は数秒遅れのHLSを自分のCDNから見ます。SDKのrtcパッケージで作ったGoのプログラムが声を出さない参加者としてルームに入り、トラックをFFmpegに渡し、FFmpegが複数のビットレートのHLSのセグメントを書き出してCDNがキャッシュします。",
+    "build": [
+      "依頼を受けてルームに入り、登壇者の音声と映像を受信して、自分は何も送らないGoのサービス。",
+      "レイアウトの切り替え。1人を全画面、2人を横並びなどをアプリが決め、ルームのメッセージで変えます。",
+      "1080p・720p・360pのような画質の段と、2秒のセグメントでHLSを書くFFmpeg。",
+      "CDNが取りに来るオリジンに書くセグメントとプレイリスト。",
+      "アプリからの指示か、room.startedとroom.finishedのWebhookによる開始と停止。",
+      "SafariではブラウザーのHLS、それ以外ではhls.jsを使う再生ページ。"
+    ],
+    "flow": [
+      { "from": "アプリのサーバー", "to": "GoのHLS参加者", "label": "ルームRで開始" },
+      { "from": "GoのHLS参加者", "to": "purpleUMe", "label": "入室してトラックを受信" },
+      { "from": "GoのHLS参加者", "to": "CDNのオリジン", "label": "HLSのセグメントとプレイリスト" },
+      { "from": "purpleUMe", "to": "アプリのサーバー", "label": "room.finishedのWebhook" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Goからルームに入り、受信したトラックのメディアを受け取り、参加者の入退室に合わせて動きます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "変換用のトークンはpublish: falseにし、ルームの画面で隠せるようにhls-outのようなidentityを付けます。" },
+      { "name": "message", "doc": "/docs/messages/", "use": "ホストの画面がlayoutのトピックで送る、誰を映すかなどのレイアウトの変更を受け取ります。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "登壇用のルームが開いたら変換を始め、終わったらプレイリストを閉じます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "変換のプログラムは回線が太いので最上位の層を受け取ります。視聴者の画質はHLSの段で決まります。" }
+    ],
+    "steps": [
+      "rtcパッケージでGoのプログラムを書きます。ルーム名とトークンを受け取って入室し、受信したトラックとコーデックをログに出します。",
+      "トラックごとのメディアをローカルのRTPかパイプでFFmpegに渡し、デコードさせます。HLSには1枚に合成した映像と1本にまとめた音声が必要だからです。",
+      "FFmpegのフィルター（scale・overlay・xstack）で映像を合成し、amixで音声をまとめ、H.264とAACの複数画質を独立したセグメントのHLSにエンコードします。",
+      "出力をCDNのオリジンに書きます。Webサーバーが配るローカルのディレクトリか、CDNが読むオブジェクトストレージです。プレイリストはキャッシュを短く、セグメントは長くします。",
+      "アプリのサーバーに操作用のエンドポイントを作り、変換用のトークンを作ってルームのGoのプロセスを起動します。room.finishedでプレイリストに終わりの印を足してから止めます。",
+      "Goのプログラムでlayoutのメッセージを受け、配信を止めずにFFmpegの合成を切り替えます。",
+      "再生ページを作り、端から端までの遅れを測ります。安定より遅れが大事なら、セグメントの長さを詰めます。"
+    ],
+    "notes": [
+      "HLSは遅れと引き換えに大人数へ届きます。ルームから視聴者まで、セグメント3本分くらいの遅れを見込みます。視聴者が話し返す必要があるなら、会話はルームの中に置き、HLSは見るだけに使います。数百人で遅れを小さくしたいなら、WHEPでの再生や、ルームの中の視聴者用トークンのほうが合うことがあります。",
+      "複数のトラックのデコードと合成に3本のエンコードが加わると、CPUを多く使います。それに見合うマシンで、1ルームに1プロセスで動かします。変換のプログラムも参加者なので、参加者の一覧やWebhookに出てきます。画面や利用量の集計ではidentityで除きます。"
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "name": "webhook-rust",
+  "en": {
+    "title": "How to handle purpleUMe webhooks in Rust with axum",
+    "description": "An axum handler that takes purpleUMe webhooks as Bytes, verifies the signature, de-duplicates with sqlx ON CONFLICT DO NOTHING and returns 2xx before the work runs.",
+    "keywords": ["axum webhook receiver", "rust webhook signature verify", "purpleume webhooks rust", "sqlx idempotent webhook"],
+    "lede": "This axum sample keeps a live table of which rooms are open and which tracks are being published in them, fed entirely by purpleUMe webhooks. The handler extracts the body as Bytes so the signature is checked on exactly what arrived, lets Postgres reject repeated event ids, and returns quickly while a background task applies the change.",
+    "build": [
+      "A POST /webhooks/purpleume route whose handler takes HeaderMap and Bytes, with DefaultBodyLimit set to a small size for this route.",
+      "Signature verification with the webhook secret held in shared state, returning 401 on failure.",
+      "An INSERT into a processed_events table with ON CONFLICT DO NOTHING through sqlx; zero rows affected means a repeat, answered with 200 and skipped.",
+      "A tokio mpsc channel from the handler to a worker task, so the response does not wait for the database writes that follow.",
+      "track.published and track.unpublished maintain a live_tracks table; room.started and room.finished open and close rows in live_rooms.",
+      "A startup routine that reads GET /v1/events with reqwest and replays what the service missed."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "axum handler", "label": "signed POST: track.published" },
+      { "from": "axum handler", "to": "Postgres", "label": "insert event id ON CONFLICT DO NOTHING" },
+      { "from": "axum handler", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "axum handler", "to": "Postgres", "label": "worker task updates live_tracks" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the Bytes body with the webhook secret before serde_json parses it." },
+      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "Keep a table of which participants are sending camera, microphone or screen right now." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Open and close rows for rooms, and clear their tracks when a room finishes." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up after a restart from the newest event id stored in Postgres." }
+    ],
+    "steps": [
+      "Add axum, tokio, serde, serde_json, sqlx with the Postgres and runtime features, and reqwest; read the webhook secret and database URL from the environment at startup.",
+      "Create the tables with sqlx migrations: processed_events with event_id as primary key, live_rooms, and live_tracks keyed by room, identity and track.",
+      "Write the handler with HeaderMap and Bytes extractors; verify the signature as the webhooks page describes and return StatusCode::UNAUTHORIZED on a mismatch.",
+      "Parse the bytes with serde_json into an event struct, run the insert, and check rows_affected; on zero, return StatusCode::OK without sending to the worker.",
+      "Send the event on an mpsc Sender held in state and return 200; the worker task loops on the Receiver and applies each event in its own transaction.",
+      "On startup, before serving, page through GET /v1/events from the newest stored id and push those events through the same path.",
+      "Send webhook.test from the dashboard, then open a room in a browser and check that live_tracks gains and loses rows as you toggle the camera."
+    ],
+    "notes": [
+      "The Bytes extractor gives you the body exactly as sent. Avoid the Json extractor on this route: it consumes and parses the body, and re-serializing the result for verification will not reproduce the original bytes.",
+      "A table built only from webhooks can drift if a delivery is lost for good. Treat room.finished as authoritative for clearing a room's tracks, and if you need certainty for a live room, compare with the participants list from the REST API on a timer."
+    ]
+  },
+  "ja": {
+    "title": "RustのaxumでpurpleUMeのWebhookを受ける方法",
+    "description": "purpleUMeのWebhookをBytesで受けるaxumのハンドラーです。署名を確かめ、sqlxのON CONFLICT DO NOTHINGで重複を除き、処理の前に2xxを返します。",
+    "keywords": ["axum Webhook 受信", "Rust Webhook 署名 検証", "purpleUMe Webhook Rust", "sqlx 冪等 Webhook"],
+    "lede": "このaxumのサンプルは、どのルームが開いていて、そこでどのトラックが送信（publish）されているかの最新の表を、purpleUMeのWebhookだけで保ちます。ハンドラーは本文をBytesで取り出し、届いたとおりのものに対して署名を確かめます。繰り返されたイベントIDはPostgresに断らせ、変更の反映はバックグラウンドのタスクに任せてすぐに返事をします。",
+    "build": [
+      "POST /webhooks/purpleumeのルート。ハンドラーはHeaderMapとBytesを受け取り、このルートだけDefaultBodyLimitを小さくします。",
+      "共有の状態に持たせたWebhookのシークレットで署名を確かめ、失敗なら401を返します。",
+      "sqlxでprocessed_eventsの表にON CONFLICT DO NOTHING付きでINSERTします。影響した行が0なら繰り返しなので、200を返して飛ばします。",
+      "ハンドラーからワーカーのタスクへのtokioのmpscのチャネル。後に続くデータベースの書き込みを待たずに応答できます。",
+      "track.publishedとtrack.unpublishedでlive_tracksの表を保ち、room.startedとroom.finishedでlive_roomsの行を開け閉めします。",
+      "起動時にreqwestでGET /v1/eventsを読み、サービスが取りこぼした分をやり直す処理。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "axumのハンドラー", "label": "署名付きPOST: track.published" },
+      { "from": "axumのハンドラー", "to": "Postgres", "label": "イベントIDをON CONFLICT DO NOTHINGで挿入" },
+      { "from": "axumのハンドラー", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "axumのハンドラー", "to": "Postgres", "label": "ワーカーのタスクがlive_tracksを更新" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "serde_jsonで解釈する前に、Bytesの本文とWebhookのシークレットで署名を確かめます。" },
+      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "いま誰がカメラ・マイク・画面を送っているかの表を保ちます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームの行を開け閉めし、ルームが終わったらそのトラックを消します。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "再起動のあと、Postgresに保存した最新のイベントIDから取りこぼしを補います。" }
+    ],
+    "steps": [
+      "axum、tokio、serde、serde_json、Postgresとランタイムの機能を付けたsqlx、reqwestを入れます。WebhookのシークレットとデータベースのURLは起動時に環境変数から読みます。",
+      "sqlxのマイグレーションで表を作ります。event_idを主キーにしたprocessed_events、live_rooms、ルーム・identity・トラックをキーにしたlive_tracksです。",
+      "HeaderMapとBytesのエクストラクターでハンドラーを書きます。Webhookのページのとおりに署名を確かめ、合わなければStatusCode::UNAUTHORIZEDを返します。",
+      "serde_jsonでバイト列をイベントの構造体にし、INSERTを流してrows_affectedを見ます。0ならワーカーに送らずにStatusCode::OKを返します。",
+      "状態に持たせたmpscのSenderでイベントを送り、200を返します。ワーカーのタスクはReceiverでループし、イベントごとに別のトランザクションで反映します。",
+      "起動時、待ち受けを始める前に、保存した最新のIDからGET /v1/eventsをページ送りで読み、同じ経路に流します。",
+      "ダッシュボードからwebhook.testを送ります。そのあとブラウザーでルームを開き、カメラを入り切りするたびにlive_tracksの行が増減することを確かめます。"
+    ],
+    "notes": [
+      "Bytesのエクストラクターなら、送られたとおりの本文が手に入ります。このルートではJsonのエクストラクターを使わないでください。本文を消費して解釈してしまい、その結果をシリアライズし直しても元のバイト列は再現できません。",
+      "Webhookだけで作った表は、配信が完全に失われるとずれることがあります。ルームのトラックを消すときはroom.finishedを正とし、通話中のルームで確実さが要るなら、REST APIの参加者一覧と定期的に突き合わせます。"
+    ]
+  }
+}

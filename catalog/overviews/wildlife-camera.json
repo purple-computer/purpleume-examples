@@ -1,0 +1,81 @@
+{
+  "name": "wildlife-camera",
+  "en": {
+    "title": "How to build an outdoor wildlife camera with a Raspberry Pi or Jetson",
+    "description": "Stream a bird feeder or trail camera from a Raspberry Pi or Jetson over WHIP, and only send video while someone is watching the page.",
+    "keywords": ["raspberry pi wildlife camera stream", "jetson nature camera webrtc", "bird feeder live stream", "whip raspberry pi"],
+    "lede": "A camera at a pond or feeder runs on a small board with a slow, metered uplink. This design keeps the board idle until a visitor opens the page: your server sees a viewer arrive, tells the board to start pushing WHIP, and stops it a few minutes after the last viewer leaves.",
+    "build": [
+      "A Raspberry Pi 5 or Jetson Orin Nano with a weatherproof camera, running FFmpeg or GStreamer to publish H.264 Constrained Baseline over WHIP.",
+      "An on-demand switch: the board polls your server or keeps a small outbound connection, and starts the stream only when viewers are present.",
+      "A public watch page that joins the room with a publish-false token, plays the video and shows how many people are watching.",
+      "A schedule that pauses the stream at night or uses an infrared camera, set per site in your database.",
+      "An optional Jetson step that runs an animal detector on the board and posts sightings as room messages for a caption under the video."
+    ],
+    "flow": [
+      { "from": "Watch page", "to": "Your server", "label": "asks for a viewer token" },
+      { "from": "Your server", "to": "Camera board (Pi or Jetson)", "label": "start streaming" },
+      { "from": "Camera board (Pi or Jetson)", "to": "purpleUMe", "label": "WHIP: H.264 video" },
+      { "from": "Watch page", "to": "purpleUMe", "label": "joins with publish false and plays the camera" },
+      { "from": "purpleUMe", "to": "Your server", "label": "participant.left webhook: count viewers" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send the camera from the board with FFmpeg's whip muxer or GStreamer's whipsink." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint viewer tokens with publish false and a camera token for the board's WHIP request." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Play the camera in the watch page and attach it to a video element." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Keep a viewer count so the server knows when to start and stop the board." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "From your server, post sightings from the board's detector as captions on a sightings topic." }
+    ],
+    "steps": [
+      "Install FFmpeg 8 or GStreamer on the board and test a WHIP push from the camera to a room, encoding H.264 Constrained Baseline at 720p and a low frame rate such as 15 fps.",
+      "Write a small agent on the board that keeps an outbound connection to your server and runs or stops the encoder when told, so the board needs no open inbound port.",
+      "On your server, mint viewer tokens for the site's room and count viewers from participant.joined and participant.left webhooks.",
+      "When the count goes above zero, tell the board to start; when it reaches zero, wait a few minutes and tell it to stop, so short page reloads do not restart the encoder.",
+      "Build the watch page: show a still image and a Starting camera message while the board connects, then play the track when trackSubscribed fires.",
+      "On a Jetson, add a detector that posts species names to your server, which sends them to the room as messages for the caption line."
+    ],
+    "notes": [
+      "Hardware encoding matters on small boards. The Jetson and the Raspberry Pi 4 can encode H.264 in hardware; the Raspberry Pi 5 has no H.264 encoder, so it encodes in software and 720p at 15 fps is a sensible ceiling. Keep the keyframe interval short so new viewers see a picture quickly.",
+      "Remote sites lose power and network. Run the agent under systemd so it restarts after a reboot, and let the page say the camera is offline when the board has not checked in. Point the camera away from paths and houses so it only shows wildlife."
+    ]
+  },
+  "ja": {
+    "title": "Raspberry PiやJetsonで野生動物の屋外カメラを作る方法",
+    "description": "Raspberry PiやJetsonから巣箱や水辺のカメラをWHIPで送り、見ている人がいるときだけ映像を流します。",
+    "keywords": ["Raspberry Pi 野鳥カメラ 配信", "Jetson ライブカメラ WebRTC", "野生動物 ライブ配信", "WHIP Raspberry Pi"],
+    "lede": "池や餌台のカメラは、小さなボードと遅くて従量制の回線で動くことが多いものです。この構成では、訪問者がページを開くまでボードは何も送りません。サーバーが視聴者の来訪を知るとボードにWHIPの送信を始めさせ、最後の視聴者が去って数分たつと止めます。",
+    "build": [
+      "防水カメラを付けたRaspberry Pi 5またはJetson Orin Nano。FFmpegかGStreamerでH.264 Constrained BaselineをWHIPで送ります。",
+      "見る人がいるときだけ送る仕組み。ボードがサーバーに問い合わせるか外向きの接続を保ち、視聴者がいるときだけ配信を始めます。",
+      "公開の視聴ページ。publishがfalseのトークンでルームに入り、映像を再生して見ている人数を出します。",
+      "夜は止めるか赤外線カメラに切り替える時間割。設置場所ごとにデータベースで設定します。",
+      "Jetsonなら、ボードの上で動物の検出を動かし、見つけたものをルームのメッセージで送って映像の下に表示することもできます。"
+    ],
+    "flow": [
+      { "from": "視聴ページ", "to": "自社のサーバー", "label": "視聴用の接続トークンを求める" },
+      { "from": "自社のサーバー", "to": "カメラのボード（PiかJetson）", "label": "配信を始める指示" },
+      { "from": "カメラのボード（PiかJetson）", "to": "purpleUMe", "label": "WHIPでH.264の映像" },
+      { "from": "視聴ページ", "to": "purpleUMe", "label": "publish falseで参加しカメラを再生" },
+      { "from": "purpleUMe", "to": "自社のサーバー", "label": "participant.left のWebhookで人数を数える" }
+    ],
+    "apis": [
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpegのwhipマルチプレクサーかGStreamerのwhipsinkで、ボードからカメラを送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "publishがfalseの視聴用トークンと、ボードのWHIP送信用のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴ページでカメラを受信し、video要素につないで再生します。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "視聴者の人数を数え、ボードをいつ動かしいつ止めるかをサーバーが判断します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ボードの検出結果をサーバーからsightingsのトピックでルームに送り、字幕として出します。" }
+    ],
+    "steps": [
+      "ボードにFFmpeg 8かGStreamerを入れ、カメラからルームへのWHIP送信を試します。H.264 Constrained Baselineで720p、15fpsほどの低めのフレームレートにします。",
+      "ボードに小さな常駐プログラムを書きます。サーバーへの外向きの接続を保ち、指示に合わせてエンコーダーを動かしたり止めたりするので、ボード側で受けのポートを開ける必要がありません。",
+      "サーバーでは設置場所のルームの視聴用トークンを作り、participant.joinedとparticipant.leftのWebhookで視聴者を数えます。",
+      "人数が1人以上になったらボードに開始を伝え、0人になったら数分待ってから停止を伝えます。ページの再読み込みのたびにエンコーダーが起動し直さないようにするためです。",
+      "視聴ページを作ります。ボードがつながるまでは静止画と「カメラを起動中」を出し、trackSubscribedが来たら映像を再生します。",
+      "Jetsonでは検出器を足し、見つけた種類の名前をサーバーに送ります。サーバーはそれをメッセージとしてルームに流し、字幕の行に出します。"
+    ],
+    "notes": [
+      "小さなボードではハードウェアのエンコーダーが重要です。JetsonとRaspberry Pi 4はH.264をハードウェアでエンコードできますが、Raspberry Pi 5にはH.264のエンコーダーがなくソフトウェアで処理するので、720p・15fpsあたりが上限の目安です。新しい視聴者がすぐ映像を見られるよう、キーフレームの間隔は短くします。",
+      "屋外では電源もネットワークも途切れます。常駐プログラムはsystemdで動かして再起動後も立ち上がるようにし、ボードからの連絡が途絶えたらページに「カメラはオフラインです」と出します。カメラは道や家に向けず、動物だけが映るように置きます。"
+    ]
+  }
+}

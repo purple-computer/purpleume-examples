@@ -1,0 +1,77 @@
+{
+  "name": "recipe-active-speaker-flutter",
+  "en": {
+    "title": "How to highlight who is speaking in a Flutter video call",
+    "description": "A Go program joins the room, measures each participant's audio level and pushes speaking state over your own WebSocket to Flutter apps that draw the highlight.",
+    "keywords": ["flutter active speaker", "flutter who is speaking video call", "flutter speaking indicator webrtc", "go webrtc audio level"],
+    "lede": "A Flutter tutoring app shows a teacher and a few students; the tile of whoever is talking gets a coloured border. Speaking state reaches the Flutter apps outside the room: a small Go service joins the room as a hidden participant, measures every audio track and pushes speaking changes to the apps over a WebSocket you run.",
+    "build": [
+      "A coloured border on the tile of each participant who is speaking, and a slight scale-up of the main speaker.",
+      "A Go service that joins each tutoring room as a participant with publish false, hears every audio track and computes levels.",
+      "A WebSocket from the Flutter app to the same Go service, carrying only speaking-state changes for that room.",
+      "The same service mints the room's tokens, so it knows which rooms to join and which apps to notify.",
+      "A fallback when the WebSocket drops: borders are hidden instead of showing stale state."
+    ],
+    "flow": [
+      { "from": "Flutter app", "to": "Go service", "label": "asks for a token, opens a WebSocket" },
+      { "from": "Go service", "to": "purpleUMe", "label": "joins the room as a listener (rtc package)" },
+      { "from": "purpleUMe", "to": "Go service", "label": "everyone's audio tracks" },
+      { "from": "Go service", "to": "Flutter app", "label": "speaking changes over the WebSocket" }
+    ],
+    "apis": [
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "Join each room from Go as a participant that subscribes to audio and publishes nothing." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the Flutter apps' tokens, and a token with publish false for the Go listener." },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the call, render participant videos, and match each tile to the identity named in the speaking updates." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Start the Go listener when a tutoring room starts and stop it when the room ends." }
+    ],
+    "steps": [
+      "Write the Go service with the Go server SDK: one endpoint mints tokens for the Flutter apps, another upgrades to a WebSocket keyed by room.",
+      "On room.started, join that room with the Go SDK's rtc package using an identity such as speaker-meter and a token with publish false.",
+      "For each subscribed audio track, decode the Opus frames, compute the RMS level per 20 ms frame, and keep a short average per identity.",
+      "Turn levels into speaking flags with a hold time, and send a small JSON message to the room's WebSockets only when a flag changes.",
+      "In Flutter, keep speaking state in a ValueNotifier map fed by the WebSocket, and wrap each tile in a ValueListenableBuilder so only that tile rebuilds.",
+      "Hide the Go listener in the Flutter participant list by filtering its identity, and leave the room from Go on room.finished."
+    ],
+    "notes": [
+      "This design adds one server-side participant per room, which counts as a participant and needs a Go process that can decode audio. In exchange, every client receives the same answer and the Flutter apps do no audio analysis at all, which suits low-end phones.",
+      "Per-room signals for Flutter clients travel over a channel of your own. Once you have the WebSocket, the same pipe can carry other room-level hints from your backend, such as a hand raised from the teacher's web dashboard."
+    ]
+  },
+  "ja": {
+    "title": "Flutterのビデオ通話で話している人を目立たせる方法",
+    "description": "Goのプログラムがルームに参加して参加者ごとの音量を測り、自前のWebSocketでFlutterのアプリに話者の状態を送って枠を表示します。",
+    "keywords": ["Flutter アクティブスピーカー", "Flutter 話者 表示", "Flutter ビデオ通話 話している人", "Go WebRTC 音量"],
+    "lede": "Flutterで作る個別指導のアプリで、先生と数人の生徒を表示し、話している人のタイルに色の付いた枠を付けます。話している状態はルームの外の経路でFlutterのアプリに届けます。小さなGoのサービスが見えない参加者としてルームに入り、すべての音声トラックを測って、変化を自前のWebSocketでアプリに送ります。",
+    "build": [
+      "話している参加者のタイルに色の枠を付け、主な話者のタイルを少し大きくします。",
+      "指導のルームにpublishをfalseにした参加者として入り、すべての音声を聞いて音量を出すGoのサービス。",
+      "FlutterのアプリからそのGoのサービスへのWebSocket。そのルームの話者の変化だけを運びます。",
+      "同じサービスがルームのトークンも発行するので、どのルームに入り、どのアプリに知らせるかがわかります。",
+      "WebSocketが切れたら、古い状態を出し続けず枠を消します。"
+    ],
+    "flow": [
+      { "from": "Flutterアプリ", "to": "Goのサービス", "label": "トークンを取りWebSocketを開く" },
+      { "from": "Goのサービス", "to": "purpleUMe", "label": "rtcパッケージで聞き手として参加" },
+      { "from": "purpleUMe", "to": "Goのサービス", "label": "全員の音声トラック" },
+      { "from": "Goのサービス", "to": "Flutterアプリ", "label": "WebSocketで話者の変化" }
+    ],
+    "apis": [
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "Goから各ルームに、音声を受信（subscribe）するだけで何も送信（publish）しない参加者として入ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Flutterのアプリのトークンと、Goの聞き手用のpublishをfalseにしたトークンを作ります。" },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "通話に入って参加者の映像を描き、話者の通知にあるidentityとタイルを対応させます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "指導のルームが始まったらGoの聞き手を起動し、終わったら止めます。" }
+    ],
+    "steps": [
+      "GoのサーバーSDKでサービスを書きます。1つのエンドポイントでFlutterのアプリにトークンを発行し、もう1つでルームごとのWebSocketを受けます。",
+      "room.startedを受けたら、GoのSDKのrtcパッケージで、speaker-meterのようなidentityとpublishをfalseにしたトークンを使ってそのルームに入ります。",
+      "受信した音声トラックごとにOpusのフレームをデコードし、20ミリ秒ごとにRMSの音量を出して、identityごとに短い平均を持ちます。",
+      "音量を待ち時間付きで「話している」フラグにし、フラグが変わったときだけ、そのルームのWebSocketに小さなJSONを送ります。",
+      "Flutterでは、WebSocketから入る話者の状態をValueNotifierの対応表に持ち、各タイルをValueListenableBuilderで包んで、そのタイルだけが作り直されるようにします。",
+      "Flutterの参加者一覧ではGoの聞き手のidentityを除いて表示し、room.finishedでGoからルームを出ます。"
+    ],
+    "notes": [
+      "この方式ではルームごとにサーバー側の参加者が1人増え、参加者として数えられ、音声をデコードできるGoのプロセスが必要です。その代わり、どのクライアントも同じ結果を受け取り、Flutterのアプリは音声の解析を一切しないので、性能の低いスマートフォンにも向いています。",
+      "Flutterのクライアントへのルーム単位の合図は、自前の経路で届けます。WebSocketを用意すれば、先生のWeb画面から挙手を送るなど、バックエンドからのほかの合図にも同じ経路を使えます。"
+    ]
+  }
+}

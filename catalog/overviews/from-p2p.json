@@ -1,0 +1,79 @@
+{
+  "name": "from-p2p",
+  "en": {
+    "title": "How to move a React app from PeerJS or simple-peer to an SFU",
+    "description": "Replace a peer-to-peer mesh and your own signaling server with purpleUMe rooms in a React app: what to delete, what to keep, and how calls change.",
+    "keywords": ["peerjs to sfu", "simple-peer alternative", "webrtc mesh to sfu react", "replace webrtc signaling server"],
+    "lede": "PeerJS and simple-peer connect every browser to every other browser, with a signaling server you run and STUN and TURN you configure. That works for two people and strains at five. Moving to purpleUMe swaps the mesh for one upload per person to an SFU, and most of the signaling code goes away.",
+    "build": [
+      "The same React call screen, now joining one room per call instead of opening a peer connection to each other person.",
+      "Your existing auth and user ids, reused as participant identities in tokens your server mints.",
+      "Text chat and small app events moved from RTCDataChannel to room messages on topics.",
+      "Group calls that hold more than four people without each browser uploading one copy per peer.",
+      "Automatic reconnection in place of the ICE restart and renegotiation code you wrote for the mesh."
+    ],
+    "flow": [
+      { "from": "Browser (React app)", "to": "Your server", "label": "asks to join call 42" },
+      { "from": "Your server", "to": "Browser (React app)", "label": "token for room call-42" },
+      { "from": "Browser (React app)", "to": "purpleUMe", "label": "one connection: publish once, subscribe to everyone" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces handing out peer ids: the server decides who may enter which room and with which grants." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Replaces new Peer and the offer and answer exchange; one call joins the room." },
+      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Hooks and components that replace the useEffect blocks managing a map of peer connections." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Takes over chat and app events that went over data channels, sent to everyone or to one identity." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects by itself and calls getToken, so mesh restart logic can be deleted." },
+      { "name": "Concepts", "doc": "/docs/concepts/", "use": "Rooms, participants and tracks, the model that replaces peers and streams." }
+    ],
+    "steps": [
+      "Map the old model to the new one: a peer id becomes a participant identity, a call between peers becomes a room, and a remote MediaStream becomes subscribed tracks.",
+      "Add a token route to your existing Node, Python, Go or PHP backend that checks the user's session and mints a token for the call's room.",
+      "In React, replace the code that creates peers and listens for stream with Room.connect and the trackSubscribed event, or with the React SDK's hooks.",
+      "Move data channel messages to room.sendMessage with a topic per kind (chat, typing, reactions), and use the to option where you used to send to one peer.",
+      "Delete the offer, answer and ICE candidate relaying from your signaling server; keep it only for things that are not part of a call, such as presence in a lobby.",
+      "Stop running your TURN server once all clients are on the new path, and compare call quality with getStats-based dashboards before you switch everyone."
+    ],
+    "notes": [
+      "A mesh sends each person's video once per other person, so a five-person call uploads four copies from every browser. With an SFU each browser uploads once, and simulcast lets weak receivers get a lower layer instead of slowing the sender down for everyone.",
+      "Data channels were direct between browsers; room messages go through purpleUMe and need the message grant, which also means your server can send them and can control who may send. If you used data channels for file transfer, move large files to your own storage and send links as messages instead."
+    ]
+  },
+  "ja": {
+    "title": "ReactアプリをPeerJSやsimple-peerからSFUへ移す方法",
+    "description": "Reactアプリのピアツーピアのメッシュと自前のシグナリングサーバーをpurpleUMeのルームに置き換えます。消すもの、残すもの、通話の変わり方を説明します。",
+    "keywords": ["PeerJS SFU 移行", "simple-peer 代わり", "WebRTC メッシュ SFU React", "シグナリングサーバー 置き換え"],
+    "lede": "PeerJSやsimple-peerは、すべてのブラウザー同士を直接つなぎます。シグナリングサーバーは自分で動かし、STUNとTURNも自分で設定します。2人なら問題ありませんが、5人になると苦しくなります。purpleUMeに移すと、メッシュは1人1本のSFUへの送信に変わり、シグナリングのコードの大半が要らなくなります。",
+    "build": [
+      "同じReactの通話画面。ただし相手ごとにピア接続を開くのではなく、通話ごとに1つのルームに入ります。",
+      "今の認証とユーザーIDをそのまま使い、サーバーが発行する接続トークンの参加者のidentityにします。",
+      "テキストチャットや小さなアプリのイベントは、RTCDataChannelからトピック付きのルームのメッセージへ移します。",
+      "4人を超えても、各ブラウザーが相手の数だけ送信しなくて済むグループ通話。",
+      "メッシュのために書いたICEの再起動や再ネゴシエーションの代わりに、SDKの自動の再接続。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー", "label": "通話42への参加を求める" },
+      { "from": "自社のサーバー", "to": "ブラウザー（Reactアプリ）", "label": "ルームcall-42のトークン" },
+      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "接続は1本：1回送信し全員を受信" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ピアIDを配る代わりに、誰がどのルームにどの権限（grant）で入れるかをサーバーが決めます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "new Peerとオファー・アンサーのやり取りの代わりに、1回の呼び出しでルームに入ります。" },
+      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "ピア接続のマップを管理していたuseEffectの代わりになるフックとコンポーネントです。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "データチャネルで送っていたチャットやイベントを引き継ぎ、全員か特定のidentityに送ります。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKが自分で再接続してgetTokenを呼ぶので、メッシュの再起動の処理は消せます。" },
+      { "name": "Concepts", "doc": "/docs/concepts/", "use": "ピアとストリームに代わるルーム・参加者・トラックの考え方を確かめます。" }
+    ],
+    "steps": [
+      "古い考え方を新しいものに対応させます。ピアIDは参加者のidentity、ピア同士の通話はルーム、相手のMediaStreamは受信（subscribe）したトラックになります。",
+      "今のNode・Python・Go・PHPのバックエンドにトークンのルートを足し、ユーザーのセッションを確かめて通話のルームのトークンを作ります。",
+      "Reactでは、ピアを作ってstreamを待つコードを、Room.connectとtrackSubscribedのイベント、またはReact SDKのフックに置き換えます。",
+      "データチャネルのメッセージはroom.sendMessageへ移し、種類ごと（chat・typing・reactions）にトピックを分け、1人に送っていたところはtoのオプションを使います。",
+      "シグナリングサーバーからオファー・アンサー・ICE候補の中継を消します。ロビーの在席表示のような通話以外の用途だけに残します。",
+      "全クライアントが新しい経路に移ったらTURNサーバーを止めます。全員を切り替える前に、getStatsをもとにした画面で通話の品質を比べます。"
+    ],
+    "notes": [
+      "メッシュでは各人の映像を相手の数だけ送るので、5人の通話ではどのブラウザーも4本を送信します。SFUなら各ブラウザーの送信は1本で、サイマルキャストにより回線の弱い受け手は低い層を受け取ります。送り手が全員のために質を落とす必要はありません。",
+      "データチャネルはブラウザー同士の直接の通信でしたが、ルームのメッセージはpurpleUMeを通り、messageの権限が要ります。そのぶんサーバーからも送れ、誰が送れるかも決められます。データチャネルでファイルを送っていたなら、大きなファイルは自社のストレージに置き、リンクをメッセージで送ります。"
+    ]
+  }
+}

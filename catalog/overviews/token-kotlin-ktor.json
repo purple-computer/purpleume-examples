@@ -1,0 +1,79 @@
+{
+  "name": "token-kotlin-ktor",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Kotlin and Ktor",
+    "description": "A Ktor server that hands purpleUMe connection tokens to an Android app, using the Ktor HTTP client for POST /v1/tokens or JVM Ed25519 signing.",
+    "keywords": ["ktor webrtc token", "kotlin video call backend", "kotlin ed25519 jwt", "ktor android video call"],
+    "lede": "Teams that write their Android app in Kotlin often write the backend in Kotlin too. This Ktor sample is that backend for purpleUMe: an authenticated route returns a connection token, the request and response types are shared with the app, and the token comes from POST /v1/tokens or from signing on the JVM, since there is no Kotlin server SDK.",
+    "build": [
+      "A Ktor server with the Authentication plugin; the route POST /rooms/{id}/token sits inside authenticate so only logged-in app users reach it.",
+      "Serializable request and response classes in a small shared module that both the server and the Android app depend on.",
+      "A suspend function issueToken that calls POST /v1/tokens with the Ktor client, or signs with java.security Ed25519 when the local mode is on.",
+      "Grants decided on the server from the user's role, including publish false for viewers and a maxResolution per room.",
+      "The Android app fetching the token, connecting with the Android SDK, and fetching again when the SDK reconnects."
+    ],
+    "flow": [
+      { "from": "Android app", "to": "Ktor server", "label": "POST /rooms/{id}/token with the session token" },
+      { "from": "Ktor server", "to": "purpleUMe", "label": "POST /v1/tokens (REST mode)" },
+      { "from": "Ktor server", "to": "Android app", "label": "TokenResponse" },
+      { "from": "Android app", "to": "purpleUMe", "label": "connect and publish camera" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Ask purpleUMe to sign the token from a suspend function using the Ktor client and the Bearer API key." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT in the JVM with the key derived from the pum_sk_ secret." },
+      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect from the app with the token and give the SDK a way to fetch a fresh one." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Mobile networks change often; each reconnect calls back into this route for a new token." }
+    ],
+    "steps": [
+      "Generate a Ktor project with Netty, ContentNegotiation with kotlinx.serialization, Authentication and CallLogging; read the secret from application.conf with an environment variable override, never a literal.",
+      "Put TokenRequest and TokenResponse in a shared Gradle module marked @Serializable and add it to both the server and the Android app.",
+      "Install Authentication with the scheme your app already uses for its own API (for example a bearer session token you issue at login), and wrap the token route in authenticate.",
+      "Write issueToken as a suspend function: for REST mode, create one HttpClient with the CIO engine at startup and post with a timeout; for local mode, derive the key per the concepts page and sign with Signature.getInstance(\"Ed25519\").",
+      "Map the user's role to grants in the route and respond with call.respond(TokenResponse(...)); return 403 when the user is not in the room.",
+      "In the Android app, call the route from a coroutine, connect with the Android SDK, and request camera and microphone permissions before publishing.",
+      "Build a fat jar or container image with the Ktor Gradle plugin and run it with the secret in the environment."
+    ],
+    "notes": [
+      "Sharing the serializable classes between server and app removes a whole class of mismatches: a renamed field breaks the build instead of a call. Keep the shared module free of anything secret, since it ships inside the app.",
+      "Ktor is coroutine-based, so the REST call does not block a thread while it waits; still, set a request timeout so a slow upstream answer does not hold the app's join screen. Use one HttpClient for the life of the server rather than one per request."
+    ]
+  },
+  "ja": {
+    "title": "KotlinのKtorで接続トークンを発行するエンドポイントを作る方法",
+    "description": "AndroidアプリへpurpleUMeの接続トークンを渡すKtorのサーバーです。KtorのHTTPクライアントでPOST /v1/tokensを呼ぶか、JVMのEd25519で署名します。",
+    "keywords": ["Ktor WebRTC トークン", "Kotlin ビデオ通話 バックエンド", "Kotlin Ed25519 JWT", "Ktor Android ビデオ通話"],
+    "lede": "AndroidのアプリをKotlinで書くチームは、バックエンドもKotlinにすることがよくあります。このKtorのサンプルは、そのpurpleUMe向けのバックエンドです。認証付きのルートが接続トークンを返し、リクエストと応答の型はアプリと共有します。KotlinのサーバーSDKはないので、トークンはPOST /v1/tokensから受け取るか、JVMの中で署名して作ります。",
+    "build": [
+      "AuthenticationプラグインのあるKtorのサーバー。POST /rooms/{id}/token はauthenticateの中に置き、ログインしたアプリのユーザーだけが届きます。",
+      "サーバーとAndroidのアプリの両方が依存する小さな共有モジュールに、シリアライズできるリクエストと応答のクラスを置きます。",
+      "suspend関数のissueToken。KtorのクライアントでPOST /v1/tokensを呼ぶか、手元の設定ならjava.securityのEd25519で署名します。",
+      "権限（grant）はサーバーがユーザーの役割から決めます。視聴者はpublishをfalseにし、maxResolutionはルームごとに決めます。",
+      "Androidのアプリがトークンを受け取り、Android SDKで接続し、SDKが再接続するときにもう一度取りに来ます。"
+    ],
+    "flow": [
+      { "from": "Androidのアプリ", "to": "Ktorのサーバー", "label": "セッションのトークン付きで POST /rooms/{id}/token" },
+      { "from": "Ktorのサーバー", "to": "purpleUMe", "label": "POST /v1/tokens（RESTの方法）" },
+      { "from": "Ktorのサーバー", "to": "Androidのアプリ", "label": "TokenResponse" },
+      { "from": "Androidのアプリ", "to": "purpleUMe", "label": "接続してカメラを送信" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "suspend関数から、KtorのクライアントとBearerのAPIキーでpurpleUMeにトークンの署名を頼みます。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "pum_sk_のシークレットから導いた鍵で、JVMの中でEd25519のJWTに署名します。" },
+      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "アプリからトークンで接続し、新しいトークンを取り直す手段をSDKに渡します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "モバイルの回線はよく切り替わります。再接続のたびにこのルートへ新しいトークンを取りに来ます。" }
+    ],
+    "steps": [
+      "Netty、kotlinx.serializationのContentNegotiation、Authentication、CallLoggingでKtorのプロジェクトを作ります。シークレットはapplication.confから環境変数で上書きして読み、値を直接書きません。",
+      "TokenRequestとTokenResponseを@Serializableにして共有のGradleモジュールに置き、サーバーとAndroidのアプリの両方に加えます。",
+      "Authenticationは、アプリが自分のAPIですでに使っている方式（たとえばログイン時に出すBearerのセッショントークン）で入れ、トークンのルートをauthenticateで包みます。",
+      "issueTokenをsuspend関数で書きます。RESTの方法では、起動時にCIOエンジンのHttpClientを1つ作り、タイムアウト付きでPOSTします。手元の方法では、コンセプトのページのとおりに鍵を導き、Signature.getInstance(\"Ed25519\")で署名します。",
+      "ルートの中で役割を権限に置き換え、call.respond(TokenResponse(...))で返します。ユーザーがそのルームにいなければ403にします。",
+      "Androidのアプリでは、コルーチンからルートを呼び、Android SDKで接続します。送信（publish）の前にカメラとマイクの権限を求めます。",
+      "KtorのGradleプラグインでfat jarかコンテナーのイメージを作り、シークレットを環境変数に入れて動かします。"
+    ],
+    "notes": [
+      "シリアライズするクラスをサーバーとアプリで共有すると、食い違いの類がまとめて消えます。フィールドの名前を変えれば、通話のときではなくビルドのときに壊れます。共有モジュールはアプリに同梱されるので、秘密になるものは何も置きません。",
+      "Ktorはコルーチンで動くので、RESTの呼び出しを待つ間もスレッドを止めません。それでもリクエストのタイムアウトは決め、相手の応答が遅いときにアプリの参加画面が止まらないようにします。HttpClientはリクエストごとに作らず、サーバーが動いている間1つを使い回します。"
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "name": "paid-consultation-django",
+  "en": {
+    "title": "How to build a paid video consultation app with Django",
+    "description": "A Django booking site for paid video consultations: Stripe Checkout, a room per booking, Python SDK tokens and a Python note-taker that can join the call.",
+    "keywords": ["django video consultation", "django stripe checkout booking", "python paid video call", "django online appointment video"],
+    "lede": "Professionals list their hours on a Django site, clients pay with Stripe Checkout to reserve one, and both meet in a private video room at the booked time. Django holds the calendar and the payment state, the Python server SDK mints the call token, and because Python can also join a room from the server, the same codebase can add a note-taking participant later.",
+    "build": [
+      "A Professional profile with weekly hours, and Booking rows created from them; a database constraint stops two bookings for one slot.",
+      "A checkout view that creates a Stripe Checkout session with the booking id, and a success page that waits for the webhook rather than trusting the redirect.",
+      "A consultation page that only the booking's two people can open, from ten minutes before the start until the end.",
+      "A token view that mints a token for the booking's room with a ttl that ends with the slot.",
+      "Session times stored from participant.joined and participant.left, shown in the Django admin for refunds and invoices.",
+      "An optional Python participant that joins the room with purpleume[rtc] and sends a transcript as messages for the consultant's notes."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Django", "label": "book, pay with Stripe Checkout" },
+      { "from": "Browser", "to": "Django", "label": "GET /consultations/<id>/token/" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Python participant", "to": "purpleUMe", "label": "joins the room, sends transcript messages" },
+      { "from": "purpleUMe", "to": "Django", "label": "participant.joined and participant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the consultation token in a Django view with the Python SDK after checking the booking and time window." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the consultation template's script, with getToken calling the token view again." },
+      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "Run a Python participant with purpleume[rtc] that hears the call and sends captions with send_transcript, if the consultant wants notes." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Store join and leave times; verify the signature on request.body before parsing." },
+      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the room from a Celery task at the slot's end." },
+      { "name": "Network test", "doc": "/network-test/", "use": "Link from the booking confirmation so clients check camera, microphone and connection first." }
+    ],
+    "steps": [
+      "Install the purpleume server package and stripe, read both secrets from the environment in settings.py, and create the professionals and bookings apps.",
+      "Add the models with a UniqueConstraint on professional and start, and a checkout view that creates the Checkout session and redirects.",
+      "Add the Stripe webhook view with csrf_exempt: verify the signature on request.body, mark the booking paid in a transaction, and schedule a Celery task for the slot's end.",
+      "Add the consultation page and the token view, both checking that request.user is the client or the professional and that the time is inside the window.",
+      "Write the page script with @purpleume/rtc: preview, connect, publish camera and microphone, attach the other person's tracks, and show the remaining time.",
+      "Add the purpleUMe webhook view and the Celery task that closes the room; if you want notes, write a Python participant with purpleume[rtc] that joins with its own token and sends the transcript.",
+      "Deploy Django with Gunicorn, run a Celery worker and beat, and register the Stripe and purpleUMe webhook URLs."
+    ],
+    "notes": [
+      "The success redirect from Stripe can arrive before or after the webhook, and it can be faked; show a waiting state on the success page and only treat the booking as paid when the webhook has said so.",
+      "A note-taking participant is visible in the room like any other participant, so tell both people when it is present and let the consultant turn it off. Recording or transcribing a paid consultation needs the client's agreement; collect it in the booking form."
+    ]
+  },
+  "ja": {
+    "title": "Djangoで有料ビデオ相談のアプリを作る方法",
+    "description": "Djangoで有料ビデオ相談の予約サイトを作ります。Stripe Checkout、予約ごとのルーム、PythonのSDKのトークン、通話に入れるPythonのメモ係です。",
+    "keywords": ["Django ビデオ相談", "Django Stripe 予約", "Python 有料 ビデオ通話", "Django オンライン予約"],
+    "lede": "専門家はDjangoのサイトに受付時間を載せ、相談者はStripe Checkoutで支払って1枠を押さえ、予約の時間に非公開のビデオのルームで会います。予定と支払いの状態はDjangoが持ち、接続トークンはPythonのサーバーSDKが作ります。Pythonはサーバーからルームに参加することもできるので、あとからメモを取る参加者を同じコードベースに足せます。",
+    "build": [
+      "毎週の受付時間を持つProfessionalのプロフィールと、そこから作るBookingの行。データベースの制約で1枠に2件の予約が入らないようにします。",
+      "予約のIDでStripe Checkoutのセッションを作るビューと、リダイレクトを信用せずWebhookを待つ完了のページ。",
+      "予約の2人だけが、開始の10分前から終わりまで開ける相談のページ。",
+      "予約のルームのトークンを、枠の終わりで切れる期限で作るトークンのビュー。",
+      "participant.joinedとparticipant.leftから保存する相談の時刻。返金と請求のためにDjangoの管理画面で見られます。",
+      "必要なら、purpleume[rtc]でルームに入り、文字起こしをメッセージとして送るPythonの参加者。相談員のメモに使います。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Django", "label": "予約しStripe Checkoutで支払う" },
+      { "from": "ブラウザー", "to": "Django", "label": "GET /consultations/<id>/token/" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "Pythonの参加者", "to": "purpleUMe", "label": "ルームに入り文字起こしを送る" },
+      { "from": "purpleUMe", "to": "Django", "label": "participant.joinedとparticipant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "予約と時間の範囲を確かめてから、DjangoのビューでPythonのSDKを使って相談のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "相談のテンプレートのスクリプトから入ります。getTokenはトークンのビューをもう一度呼びます。" },
+      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "相談員がメモを望むなら、purpleume[rtc]で通話を聞いてsend_transcriptで字幕を送るPythonの参加者を動かします。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "入退室の時刻を保存します。解析の前にrequest.bodyで署名を確かめます。" },
+      { "name": "Rooms", "doc": "/docs/api/", "use": "枠の終わりにCeleryのタスクからルームを閉じます。" },
+      { "name": "Network test", "doc": "/network-test/", "use": "予約の確定のお知らせから案内し、相談者に先にカメラ、マイク、回線を確かめてもらいます。" }
+    ],
+    "steps": [
+      "purpleUMeのサーバー用パッケージとstripeを入れ、settings.pyで2つのシークレットを環境変数から読み、professionalsとbookingsのアプリを作ります。",
+      "専門家と開始時刻のUniqueConstraintを持つモデルと、Checkoutのセッションを作ってリダイレクトするビューを足します。",
+      "csrf_exemptを付けたStripeのWebhookのビューを足します。request.bodyで署名を確かめ、トランザクションの中で予約を支払い済みにし、枠の終わりにCeleryのタスクを予定します。",
+      "相談のページとトークンのビューを足します。どちらもrequest.userが相談者か専門家か、時間が範囲内かを確かめます。",
+      "@purpleume/rtcでページのスクリプトを書きます。プレビューし、接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎ、残り時間を出します。",
+      "purpleUMeのWebhookのビューと、ルームを閉じるCeleryのタスクを足します。メモが要るなら、自分のトークンで入って文字起こしを送るPythonの参加者をpurpleume[rtc]で書きます。",
+      "DjangoはGunicornで動かし、Celeryのworkerとbeatも動かし、StripeとpurpleUMeのWebhookのURLを登録します。"
+    ],
+    "notes": [
+      "Stripeからの完了のリダイレクトはWebhookより先にも後にも届き、偽装もできます。完了のページでは待ちの表示を出し、予約を支払い済みとして扱うのはWebhookが届いてからにします。",
+      "メモを取る参加者もほかの参加者と同じようにルームに見えるので、いるときは2人に知らせ、相談員が止められるようにします。有料の相談を録音したり文字に起こしたりするには相談者の同意が要るので、予約のフォームで取っておきます。"
+    ]
+  }
+}

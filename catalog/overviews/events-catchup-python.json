@@ -1,0 +1,79 @@
+{
+  "name": "events-catchup-python",
+  "en": {
+    "title": "How to catch up on missed purpleUMe webhook events in Python",
+    "description": "A Python job that reads GET /v1/events after downtime, finds the events your webhook endpoint never stored, and replays them through the same handlers.",
+    "keywords": ["purpleume events api python", "missed webhooks recovery", "webhook replay python", "get v1 events", "webhook reconciliation job"],
+    "lede": "Webhook deliveries are retried, but an endpoint that is down for long enough, or a deploy that broke signature checks, still leaves holes. If your app bills, takes attendance or closes sessions from webhooks, those holes become wrong numbers. This Python sample closes them: a job reads GET /v1/events for the period at risk, compares it with the events your app already stored, and runs every missing one through the handlers your webhook endpoint uses.",
+    "build": [
+      "A processed_events table written by the webhook endpoint, keyed by event id, which both paths share.",
+      "Handlers split out of the webhook view into plain functions, so the endpoint and the catch-up job call the same code.",
+      "A catch-up command that pages through GET /v1/events from a saved position, skips ids already in the table and runs the rest.",
+      "A nightly run that covers the last day even when nothing seemed wrong, plus a manual run with a start time after an incident.",
+      "A summary at the end: how many events were read, how many were already processed, how many were replayed, by type."
+    ],
+    "flow": [
+      { "from": "Catch-up job (Python)", "to": "purpleUMe", "label": "GET /v1/events, page by page" },
+      { "from": "purpleUMe", "to": "Catch-up job (Python)", "label": "events with ids and types" },
+      { "from": "Catch-up job (Python)", "to": "Your database", "label": "skip ids in processed_events" },
+      { "from": "Catch-up job (Python)", "to": "Your database", "label": "run handlers for missing events, save position" }
+    ],
+    "apis": [
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Read the events purpleUMe recorded for your project over the period you need to check." },
+      { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "The same event types and ids the endpoint receives, so one de-duplication table serves both paths." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Often the event that matters most to recover, since it closes sessions and usage records." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Fill gaps in attendance or per-minute records." }
+    ],
+    "steps": [
+      "Move the work of each webhook type out of your view into a function such as handle_room_finished(event) that takes the parsed event and is safe to run twice.",
+      "Make the webhook endpoint and the job both start with one insert into processed_events; if the id is already there, they stop.",
+      "Write the job with httpx: send the API key as Bearer, call GET /v1/events from the saved position, and follow the paging until there are no more events.",
+      "For each event, check the table, call the matching handler inside a database transaction, and commit the event id with the handler's changes so a crash cannot leave one without the other.",
+      "Save the position after each page, so a job that stops halfway continues where it left off on the next run.",
+      "Add a --since option for runs after an incident, and print the summary by event type at the end.",
+      "Schedule the nightly run with cron or your platform's scheduler, and run it by hand after any webhook outage you notice."
+    ],
+    "notes": [
+      "Ordering matters for some handlers. Process the events in the order the API returns them, and make handlers compare event times rather than assume the last call wins: a replayed participant.joined should not reopen a session that a later room.finished closed.",
+      "Keep the job read-only towards purpleUMe. It only reads events and changes your own data; it should never close rooms or remove people based on old events, because the room has moved on since then."
+    ]
+  },
+  "ja": {
+    "title": "Pythonで取りこぼしたpurpleUMeのWebhookのイベントを取り戻す方法",
+    "description": "停止の後にGET /v1/eventsを読み、Webhookの受け口が保存しなかったイベントを見つけて、同じ処理に流し直すPythonのジョブです。",
+    "keywords": ["purpleUMe イベント API Python", "Webhook 取りこぼし 復旧", "Webhook 再処理 Python", "GET /v1/events"],
+    "lede": "Webhookの配信は再送されますが、受け口が長く止まっていたり、デプロイで署名の検証が壊れたりすると、抜けが残ります。Webhookで課金や出席やセッションの終了を扱っているなら、その抜けは数字の誤りになります。このPythonのサンプルは抜けを埋めます。危ない期間のGET /v1/eventsを読み、アプリが保存済みのイベントと比べ、足りないものをすべてWebhookの受け口と同じ処理に通します。",
+    "build": [
+      "Webhookの受け口が書く、イベントIDをキーにしたprocessed_eventsの表。2つの経路で共有します。",
+      "Webhookのビューから切り出した処理の関数。受け口と取り戻しのジョブが同じコードを呼びます。",
+      "保存した位置からGET /v1/eventsをページごとにたどり、表にあるIDを飛ばし、残りを処理するコマンド。",
+      "何も起きていないように見える日でも直近1日分を見直す夜間の実行と、障害の後に開始時刻を指定して動かす手動の実行。",
+      "最後の集計。読んだ件数、処理済みだった件数、流し直した件数を種類ごとに出します。"
+    ],
+    "flow": [
+      { "from": "取り戻しのジョブ（Python）", "to": "purpleUMe", "label": "GET /v1/eventsをページごとに" },
+      { "from": "purpleUMe", "to": "取り戻しのジョブ（Python）", "label": "IDと種類の付いたイベント" },
+      { "from": "取り戻しのジョブ（Python）", "to": "自分のデータベース", "label": "processed_eventsにあるIDは飛ばす" },
+      { "from": "取り戻しのジョブ（Python）", "to": "自分のデータベース", "label": "足りないイベントを処理し、位置を保存" }
+    ],
+    "apis": [
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "確かめたい期間について、purpleUMeがプロジェクトに記録したイベントを読みます。" },
+      { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "受け口に届くのと同じ種類とIDなので、重複除けの表を1つで両方に使えます。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "セッションや利用の記録を閉じるので、取り戻す価値がいちばん高いことの多いイベントです。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "出席や分単位の記録の抜けを埋めます。" }
+    ],
+    "steps": [
+      "Webhookの種類ごとの処理をビューから出し、handle_room_finished(event)のように解析済みのイベントを受け取る関数にします。二度動いても大丈夫なように書きます。",
+      "Webhookの受け口もジョブも、最初にprocessed_eventsへ1行入れるところから始めます。IDがすでにあればそこで止まります。",
+      "httpxでジョブを書きます。APIキーをBearerで送り、保存した位置からGET /v1/eventsを呼び、イベントが無くなるまでページをたどります。",
+      "イベントごとに表を確かめ、対応する処理をデータベースのトランザクションの中で呼び、処理の変更と一緒にイベントIDをコミットします。途中で落ちても片方だけが残ることはありません。",
+      "ページごとに位置を保存します。途中で止まったジョブも、次の実行で続きから始められます。",
+      "障害の後のために--sinceのオプションを付け、最後にイベントの種類ごとの集計を出します。",
+      "夜間の実行はcronかプラットフォームのスケジューラーに登録し、Webhookの停止に気づいたときは手でも動かします。"
+    ],
+    "notes": [
+      "処理によっては順番が大事です。APIが返す順に処理し、最後に呼ばれたものが勝つと決めつけず、イベントの時刻を比べるようにします。流し直したparticipant.joinedが、後のroom.finishedで閉じたセッションを開き直してはいけません。",
+      "このジョブはpurpleUMeに対しては読むだけにします。イベントを読み、自分のデータを直すだけで、古いイベントをもとにルームを閉じたり人を外したりはしません。ルームはそのときから先に進んでいるからです。"
+    ]
+  }
+}

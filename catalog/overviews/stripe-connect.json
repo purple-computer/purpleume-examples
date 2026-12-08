@@ -1,0 +1,85 @@
+{
+  "name": "stripe-connect",
+  "en": {
+    "title": "How to build paid video calls with Stripe Connect payouts in Next.js",
+    "description": "A marketplace where guests pay for a video call with a host, Stripe Connect pays the host, and Next.js mints the purpleUMe token after payment.",
+    "keywords": ["stripe connect video call", "paid video consultation marketplace", "next.js stripe connect", "pay per call app", "expert call marketplace"],
+    "lede": "Hosts such as coaches, tutors or advisers list paid calls; a guest books a slot, pays, and gets a room link. Stripe Connect splits the payment between the platform and the host's connected account, and the Next.js app mints a purpleUMe token for the call only when the payment has succeeded.",
+    "build": [
+      "Host onboarding with Stripe Connect Express accounts: the host finishes Stripe's onboarding before their call page goes live.",
+      "A booking page per host that creates a Checkout Session with a destination charge and an application fee for the platform.",
+      "A bookings table filled by the checkout.session.completed Stripe webhook; each paid booking gets its own room name.",
+      "A call page that mints a token only for the paid guest and the host of that booking, and only around the booked time.",
+      "A timer in the call driven by the booking length; at the end the server closes the room through the REST API.",
+      "Refund handling: if the host never joins, the room.finished webhook with no host entry triggers a refund in Stripe."
+    ],
+    "flow": [
+      { "from": "Guest browser", "to": "Next.js app", "label": "Checkout for a booking" },
+      { "from": "Stripe", "to": "Next.js app", "label": "checkout.session.completed" },
+      { "from": "Guest browser", "to": "Next.js app", "label": "open the call page, ask for a token" },
+      { "from": "Guest browser", "to": "purpleUMe", "label": "Room.connect with the booking's room" },
+      { "from": "purpleUMe", "to": "Next.js app", "label": "participant.joined, room.finished" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens for the booking's room only, for the host and the paying guest, with a ttl that ends near the booked end time." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the call from the booking page and publish camera and microphone." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End the call when the paid time is over so nobody stays in a room that is no longer paid for." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record whether the host and the guest actually joined, which decides payouts and refunds." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the booking and check attendance after the call." }
+    ],
+    "steps": [
+      "Create the Next.js app with the App Router, add stripe and @purpleume/server for Route Handlers and @purpleume/rtc for the call page.",
+      "Build host onboarding: create a connected account, send the host to an account link, and mark the host active when the account can take charges.",
+      "Write the booking Route Handler that creates a Checkout Session with transfer_data to the host's account and an application fee, storing a pending booking.",
+      "Add app/api/stripe/webhook/route.ts: verify the Stripe signature on the raw body, mark the booking paid and assign a room name on checkout.session.completed.",
+      "Write app/api/token/route.ts: look up the booking for the signed-in user, check it is paid and within the booked window, then mint a token for that room.",
+      "Build the call page as a client component with Room.connect, a countdown from the booking, and a server action that closes the room at the end.",
+      "Add app/api/purpleume/webhook/route.ts for participant.joined and room.finished, keep attendance per booking, and refund through Stripe when the host did not join."
+    ],
+    "notes": [
+      "In Next.js, keep both webhook handlers on the Node.js runtime and read the body with request.text() before parsing; Stripe and purpleUMe each verify the signature over the exact bytes. Mark both routes as dynamic so nothing is cached.",
+      "Decide the rules for no-shows and late arrivals before launch: who is refunded, whether the host is paid when the guest does not come, and how much grace time there is. The attendance from webhooks gives you the facts to apply those rules."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsとStripe Connectで有料ビデオ通話のマーケットプレイスを作る方法",
+    "description": "ゲストが料金を払ってホストとビデオ通話をし、売上はStripe Connectでホストへ。支払いが済んでからNext.jsが接続トークンを作ります。",
+    "keywords": ["Stripe Connect ビデオ通話", "有料 オンライン相談", "Next.js Stripe Connect", "通話 マーケットプレイス"],
+    "lede": "コーチや講師、相談員などのホストが有料の通話枠を出し、ゲストは枠を予約して支払い、ルームへのリンクを受け取ります。支払いはStripe Connectでプラットフォームとホストの連結アカウントに分かれ、Next.jsのアプリは支払いが成功してはじめてその通話の接続トークンを作ります。",
+    "build": [
+      "Stripe ConnectのExpressアカウントでホストを登録します。Stripeの手続きを終えたホストだけ、通話のページが公開されます。",
+      "ホストごとの予約ページ。デスティネーション支払いとプラットフォームの手数料を付けたCheckout Sessionを作ります。",
+      "Stripeのcheckout.session.completedのWebhookで予約の表を埋め、支払い済みの予約ごとに別のルーム名を割り当てます。",
+      "通話のページは、その予約のホストと支払ったゲストにだけ、予約時間の前後に限ってトークンを作ります。",
+      "通話中は予約の長さに合わせたタイマーを出し、終わりの時刻にサーバーがREST APIでルームを閉じます。",
+      "返金の処理。ホストが一度も入らないままroom.finishedが届いたら、Stripeで返金します。"
+    ],
+    "flow": [
+      { "from": "ゲストのブラウザー", "to": "Next.jsのアプリ", "label": "予約のCheckout" },
+      { "from": "Stripe", "to": "Next.jsのアプリ", "label": "checkout.session.completed" },
+      { "from": "ゲストのブラウザー", "to": "Next.jsのアプリ", "label": "通話のページを開き、トークンを要求" },
+      { "from": "ゲストのブラウザー", "to": "purpleUMe", "label": "予約のルームにRoom.connect" },
+      { "from": "purpleUMe", "to": "Next.jsのアプリ", "label": "participant.joined、room.finished" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "予約のルームだけに入れるトークンを、ホストと支払ったゲストに作ります。期限は予約の終わりの時刻に合わせます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "予約のページから通話に入り、カメラとマイクを送信（publish）します。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "支払った時間が終わったら通話を終わらせ、支払いの無いルームに人が残らないようにします。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ホストとゲストが本当に入ったかを記録します。これで支払いと返金を決めます。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "通話の後で予約を締め、出席を確かめます。" }
+    ],
+    "steps": [
+      "App RouterでNext.jsのアプリを作り、Route Handler用にstripeと@purpleume/server、通話のページ用に@purpleume/rtcを入れます。",
+      "ホストの登録を作ります。連結アカウントを作ってアカウントリンクに送り、支払いを受けられる状態になったらホストを有効にします。",
+      "予約のRoute Handlerで、ホストのアカウントへのtransfer_dataと手数料を付けたCheckout Sessionを作り、未払いの予約を保存します。",
+      "app/api/stripe/webhook/route.tsを足します。生の本文でStripeの署名を確かめ、checkout.session.completedで予約を支払い済みにしてルーム名を割り当てます。",
+      "app/api/token/route.tsを書きます。サインイン中の人の予約を探し、支払い済みで予約時間の範囲内かを確かめてから、そのルームのトークンを作ります。",
+      "通話のページをクライアントコンポーネントで作ります。Room.connect、予約に合わせた残り時間、終わりにルームを閉じるサーバーアクションを置きます。",
+      "participant.joinedとroom.finished用にapp/api/purpleume/webhook/route.tsを足し、予約ごとの出席を残し、ホストが来なかったらStripeで返金します。"
+    ],
+    "notes": [
+      "Next.jsでは2つのWebhookのハンドラーをNode.jsのランタイムで動かし、パースの前にrequest.text()で本文を読みます。StripeもpurpleUMeも、届いたままのバイト列で署名を確かめるからです。どちらのルートもdynamicにして、キャッシュされないようにします。",
+      "公開の前に、来なかった場合と遅刻の決まりを作っておきます。誰に返金するか、ゲストが来なかったときにホストへ支払うか、待つ時間はどれくらいかです。Webhookの出席の記録が、その決まりを当てはめるための材料になります。"
+    ]
+  }
+}

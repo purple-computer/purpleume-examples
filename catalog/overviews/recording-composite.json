@@ -1,0 +1,81 @@
+{
+  "name": "recording-composite",
+  "en": {
+    "title": "How to combine per-track recordings into one video with FFmpeg",
+    "description": "Turn the per-track files a Go recorder captured from a purpleUMe room into one MP4 with a grid layout and mixed audio, using FFmpeg in a job after the room ends.",
+    "keywords": ["combine webrtc recordings ffmpeg", "ffmpeg xstack grid video", "merge video call tracks", "composite recording ffmpeg amix", "per track recording to mp4"],
+    "lede": "A recorder that joins the room writes one file per track, which is faithful but not something people can watch. After the room ends, a job reads the recorder's manifest, lines the files up by their start times, and has FFmpeg draw a grid of the speakers with all the audio mixed into one MP4.",
+    "build": [
+      "A job that starts after room.finished and the recorder's upload, and reads the room's manifest of files and timestamps.",
+      "An FFmpeg command generated from the manifest: each video delayed to its start time, scaled to a tile, and placed in a grid with xstack.",
+      "Audio from every speaker offset with adelay and mixed with amix into one track.",
+      "Black or a name card in a tile while a participant's camera is off or before they join.",
+      "An H.264 and AAC MP4 with the fast-start flag, uploaded next to the per-track files.",
+      "A notice to your app when the file is ready, so the recording page can offer it."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Your app server", "label": "room.finished webhook" },
+      { "from": "Your app server", "to": "Composite job (FFmpeg)", "label": "compose room R from its manifest" },
+      { "from": "Composite job (FFmpeg)", "to": "Your app server", "label": "MP4 ready" }
+    ],
+    "apis": [
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Queue the composite job once the room is over and the recorder has uploaded its files." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Know each person's display name and when they were present, for name cards and tile order." },
+      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "Cross-check the manifest so a missing file is reported instead of silently leaving a black tile." },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "The recorder that produced the per-track files and their start times; this job relies on its manifest." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Rebuild the participant timeline for a room whose webhooks were missed." }
+    ],
+    "steps": [
+      "Settle the manifest format with the recorder: per file, the identity, track kind, codec, path and the wall-clock time of its first packet.",
+      "Write the job runner in your server's language: on room.finished, wait for the recorder's upload, download the files to a scratch disk, and load the manifest.",
+      "Compute each file's offset from the earliest start time; build the filter graph with setpts and tpad (or a delayed overlay) for video, and adelay per audio input.",
+      "Pick the grid from the number of people: one full frame, two side by side, up to four in a 2x2, more in a 3x3; scale each tile and join them with xstack.",
+      "Mix audio with amix with normalisation off and a limiter after it, then encode H.264 at the baseline or main profile and AAC, with -movflags +faststart.",
+      "Upload the MP4, mark the recording ready in your database, and delete the scratch files.",
+      "Test with a room where people join late, turn cameras off and rejoin, since those cases decide whether the timeline lines up."
+    ],
+    "notes": [
+      "Files from a live room are not as neat as studio files: frame rates vary, the first frames of a video may come before a keyframe, and a track that was muted leaves a gap. Re-encode every input through a fixed frame rate (fps filter) before composing, and let the recorder start a new file after long gaps so offsets stay simple.",
+      "Composing decodes every track and encodes the result, so a one-hour room with six people takes real CPU time. Run the job on a worker pool sized for it, not on the web server, and use the per-track files directly when someone only needs one speaker."
+    ]
+  },
+  "ja": {
+    "title": "FFmpegでトラック別の録画を1本の動画にまとめる方法",
+    "description": "Goの録画プログラムがpurpleUMeのルームから取ったトラック別のファイルを、ルームが終わったあとFFmpegで格子状の画面と混ぜた音声の1本のMP4にします。",
+    "keywords": ["WebRTC 録画 結合 FFmpeg", "FFmpeg xstack 格子", "ビデオ通話 トラック 合成", "FFmpeg amix 録画"],
+    "lede": "ルームに入る録画プログラムはトラックごとに1つのファイルを書きます。元のままですが、そのままでは人が見るものになりません。ルームが終わったあと、ジョブが録画プログラムの目録を読み、開始時刻でファイルをそろえ、FFmpegで話している人を格子状に並べて、すべての音声を混ぜた1本のMP4を作ります。",
+    "build": [
+      "room.finishedと録画プログラムのアップロードのあとに動き、ルームのファイルと時刻の目録を読むジョブ。",
+      "目録から組み立てるFFmpegのコマンド。映像ごとに開始時刻まで遅らせ、タイルの大きさに縮め、xstackで格子に並べます。",
+      "話す人全員の音声をadelayでずらし、amixで1本にまとめます。",
+      "カメラを切っている間や入室前のタイルには、黒か名前の札を出します。",
+      "fast-startを付けたH.264とAACのMP4を、トラック別のファイルの隣にアップロードします。",
+      "ファイルができたらアプリに知らせ、録画のページで見られるようにします。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "アプリのサーバー", "label": "room.finishedのWebhook" },
+      { "from": "アプリのサーバー", "to": "合成ジョブ（FFmpeg）", "label": "目録からルームRを合成" },
+      { "from": "合成ジョブ（FFmpeg）", "to": "アプリのサーバー", "label": "MP4ができた" }
+    ],
+    "apis": [
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わり録画プログラムがファイルを上げたら、合成のジョブをキューに入れます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "名前の札とタイルの並びのために、各自の表示名といつ在室していたかを知ります。" },
+      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "目録と突き合わせ、ファイルが欠けていたら黙って黒いタイルにせず報告します。" },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "トラック別のファイルと開始時刻を作った録画プログラムです。このジョブはその目録に頼ります。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Webhookを取りこぼしたルームの、参加者の時系列を作り直します。" }
+    ],
+    "steps": [
+      "録画プログラムと目録の形を決めます。ファイルごとに、identity、トラックの種類、コーデック、パス、最初のパケットの時刻を持たせます。",
+      "サーバーと同じ言語でジョブを動かす仕組みを書きます。room.finishedで録画プログラムのアップロードを待ち、ファイルを作業用のディスクにダウンロードして目録を読みます。",
+      "いちばん早い開始時刻からの各ファイルのずれを計算します。映像はsetptsとtpad（または遅らせたoverlay）、音声は入力ごとのadelayでフィルターグラフを組みます。",
+      "人数で格子を選びます。1人は全画面、2人は横並び、4人までは2x2、それ以上は3x3です。タイルごとに縮め、xstackでつなぎます。",
+      "音声は正規化を切ったamixでまとめ、後ろにリミッターを置きます。映像はbaselineかmainのプロファイルのH.264、音声はAACにし、-movflags +faststartを付けます。",
+      "MP4を上げ、データベースで録画をできた状態にし、作業用のファイルを消します。",
+      "遅れて入る人、カメラを切る人、入り直す人がいるルームで試します。時系列がそろうかどうかは、こうした場面で決まります。"
+    ],
+    "notes": [
+      "ライブのルームのファイルはスタジオのファイルほど整っていません。フレームレートは揺れ、映像の最初のフレームはキーフレームより前のことがあり、ミュートしていたトラックには空白があります。合成の前にすべての入力を固定のフレームレート（fpsフィルター）で作り直し、長い空白のあとは録画プログラムに新しいファイルを始めさせて、ずれの計算を単純に保ちます。",
+      "合成はすべてのトラックをデコードして結果をエンコードするので、6人で1時間のルームなら相当なCPU時間がかかります。Webサーバーではなく、それに見合うワーカーの集まりで動かします。1人の話者だけが必要なら、トラック別のファイルをそのまま使います。"
+    ]
+  }
+}
