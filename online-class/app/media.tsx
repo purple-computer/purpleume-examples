@@ -75,6 +75,50 @@ function concealed(publication: TrackPublication | undefined, isLocal: boolean):
   return isLocal ? ' - your video is hidden by moderation' : ' - hidden by moderation';
 }
 
+/**
+ * The account's moderation is paused (the Free plan's monthly limit, or a
+ * sign-up under review): no video is analysed until it resumes. See the README.
+ */
+function moderationPaused(room: Room): boolean {
+  const people = [room.localParticipant, ...room.remoteParticipants.values()];
+  return people.some((p) => p.getPublication('camera')?.moderation === 'paused' || p.getPublication('screen')?.moderation === 'paused');
+}
+
+/** A notice while the account's moderation is paused. */
+export function PausedNotice({ room }: { room: Room | null }) {
+  if (!room || !moderationPaused(room)) return null;
+  return (
+    <p role="status" className="paused">
+      Moderation is paused, so video in this class is not being checked right now.
+    </p>
+  );
+}
+
+/** Joins are refused, and open rooms closed, once the account reaches its spending limit. */
+export function spendingLimit(err: unknown): boolean {
+  return err instanceof PurpleumeError && (err.reason === 'spending_limit' || err.limit === 'spending_limit');
+}
+
+export const MUTED_BY_TEACHER = 'The teacher has muted your microphone.';
+
+/**
+ * Mutes or unmutes your microphone. Returns what to tell the user when it did
+ * not work, or an empty string.
+ */
+export async function toggleMicrophone(room: Room): Promise<string> {
+  const mic = room.localParticipant.getPublication('microphone');
+  if (!mic) return '';
+  try {
+    await room.localParticipant.setMuted('microphone', !mic.muted);
+    return '';
+  } catch (err) {
+    // The server has muted the microphone (the teacher stopped you speaking):
+    // only the server can lift that, so unmuting is refused.
+    if (err instanceof PurpleumeError && err.code === 'forbidden') return MUTED_BY_TEACHER;
+    return `Microphone: ${message(err)}`;
+  }
+}
+
 /** One participant's camera (or screen share), with their microphone when they are not you. */
 export function Tile({
   participant,
@@ -89,6 +133,8 @@ export function Tile({
 }) {
   const video = participant?.getPublication(source);
   const microphone = participant?.getPublication('microphone');
+  // Your own microphone tells whether the server muted it.
+  const mutedByServer = participant?.isLocal === true && participant.getPublication('microphone')?.mutedByServer === true;
   return (
     <figure data-source={source} data-identity={participant?.identity}>
       {video?.track && !video.muted ? <Media track={video.track} /> : <div className="no-video" />}
@@ -96,7 +142,7 @@ export function Tile({
       {withAudio && participant && !participant.isLocal && microphone?.track && <Media track={microphone.track} />}
       <figcaption>
         {label}
-        {microphone?.muted && ' (muted)'}
+        {mutedByServer ? ' (muted by the teacher)' : microphone?.muted && ' (muted)'}
         {concealed(video, participant?.isLocal ?? false)}
       </figcaption>
     </figure>
