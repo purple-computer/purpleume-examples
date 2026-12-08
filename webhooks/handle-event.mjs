@@ -29,6 +29,18 @@ export async function handleEvent(event, via) {
     case 'moderation.flagged':
       console.log(`${prefix} ${event.data.room.name} ${event.data.participant.identity}: ${event.data.category}, ${event.data.action}`);
       break;
+    // The account's moderation stopped: `quota` (the Free plan's monthly limit
+    // or the free allowance is used up) or `review` (the sign-up is under
+    // review). Video then follows the project's fail mode. Sent once per open
+    // room, or once with room null when none is open.
+    case 'moderation.paused': {
+      const until = event.data.resumesAt ? `, resumes ${event.data.resumesAt}` : '';
+      console.log(`${prefix} ${event.data.room?.name ?? '(account)'}: ${event.data.reason}${until}`);
+      break;
+    }
+    case 'moderation.resumed':
+      console.log(`${prefix} ${event.data.room?.name ?? '(account)'}: ${event.data.reason}`);
+      break;
     default:
       // New event types can appear at any time. Accept them; store or ignore.
       console.log(prefix);

@@ -34,7 +34,7 @@ final class Room {
 		$base = plugin_dir_url( PLUGIN_FILE );
 		// The browser SDK is bundled in the plugin (no CDN). WordPress puts both
 		// in an import map, so room.js imports it as '@purpleume/rtc'.
-		wp_register_script_module( self::SDK_ID, $base . 'assets/vendor/purpleume-rtc/index.js', array(), '0.1.0-beta.2' );
+		wp_register_script_module( self::SDK_ID, $base . 'assets/vendor/purpleume-rtc/index.js', array(), '0.1.0-beta.3' );
 		wp_register_script_module( self::MODULE_ID, $base . 'assets/room.js', array( self::SDK_ID ), VERSION );
 		wp_register_style( self::MODULE_ID, $base . 'assets/room.css', array(), VERSION );
 		register_block_type( dirname( PLUGIN_FILE ) . '/block' );
@@ -140,15 +140,19 @@ final class Room {
 					'watching'        => __( 'Watching', 'purpleume-video-rooms' ),
 					'left'            => __( 'You left the room', 'purpleume-video-rooms' ),
 					'removed'         => __( 'You were removed from the room', 'purpleume-video-rooms' ),
+					'spendingLimit'   => __( 'The room was closed: the site reached its monthly spending limit with purpleUMe', 'purpleume-video-rooms' ),
 					'you'             => __( 'You', 'purpleume-video-rooms' ),
 					'cameraOff'       => __( 'camera off', 'purpleume-video-rooms' ),
 					'microphoneOff'   => __( 'muted', 'purpleume-video-rooms' ),
 					'hidden'          => __( 'hidden by moderation', 'purpleume-video-rooms' ),
 					'yourVideoHidden' => __( 'your video is hidden by moderation', 'purpleume-video-rooms' ),
+					'notChecked'      => __( 'video not checked by moderation (paused)', 'purpleume-video-rooms' ),
 					'muteMicrophone'  => __( 'Mute microphone', 'purpleume-video-rooms' ),
 					'unmuteMicrophone' => __( 'Unmute microphone', 'purpleume-video-rooms' ),
 					'cameraOffButton' => __( 'Turn camera off', 'purpleume-video-rooms' ),
 					'cameraOnButton'  => __( 'Turn camera on', 'purpleume-video-rooms' ),
+					'microphoneMutedByServer' => __( 'Microphone muted by the host', 'purpleume-video-rooms' ),
+					'cameraMutedByServer'     => __( 'Camera turned off by the host', 'purpleume-video-rooms' ),
 				),
 			)
 		);

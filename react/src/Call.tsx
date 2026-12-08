@@ -37,10 +37,17 @@ export function Call({ identity }: { identity: string }) {
         <button disabled={camera.pending} onClick={() => camera.toggle()}>
           {camera.enabled ? 'Stop camera' : 'Start camera'}
         </button>{' '}
-        {/* The microphone's toggle() mutes and unmutes it. */}
-        <button disabled={microphone.pending} onClick={() => microphone.toggle()}>
-          {microphone.enabled ? 'Mute' : 'Unmute'}
-        </button>{' '}
+        {/* The microphone's toggle() mutes and unmutes it. Only the server
+            can lift a mute it set (for example a host): unmuting fails with
+            `forbidden` meanwhile, so show that instead of the button. */}
+        {microphone.mutedByServer ? (
+          <span className="badge">Microphone muted by the server</span>
+        ) : (
+          <button disabled={microphone.pending} onClick={() => microphone.toggle()}>
+            {microphone.enabled ? 'Mute' : 'Unmute'}
+          </button>
+        )}{' '}
+        {camera.mutedByServer && <span className="badge">Camera muted by the server</span>}{' '}
         <button onClick={() => disconnect()}>Leave</button>{' '}
         {/* Some browsers do not play sound until the user clicks something. */}
         {playback.blocked && <button onClick={() => playback.resume()}>Play sound</button>}
@@ -74,6 +81,8 @@ const Tile = memo(function Tile({ participant: p }: { participant: ParticipantSt
         {video?.moderation === 'flagged' && (
           <span className="badge flagged">Hidden by moderation{video.flag && `: ${video.flag.category}`}</span>
         )}
+        {/* The account's moderation is paused: the video plays without being checked. */}
+        {video?.moderation === 'paused' && <span className="badge">Not checked by moderation (paused)</span>}
       </figcaption>
     </figure>
   );

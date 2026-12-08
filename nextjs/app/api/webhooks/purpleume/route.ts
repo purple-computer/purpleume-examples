@@ -28,6 +28,14 @@ export async function POST(request: Request) {
     case 'moderation.flagged':
       console.log(event.type, event.data.participant.identity, event.data.category, event.data.action);
       break;
+    // The account's moderation stopped (quota: the Free plan's monthly limit;
+    // review: the sign-up is under review) or runs again.
+    case 'moderation.paused':
+      console.log(event.type, event.data.reason, event.data.resumesAt ?? '');
+      break;
+    case 'moderation.resumed':
+      console.log(event.type, event.data.reason);
+      break;
     default: // new event types can appear
       console.log(event.type);
   }

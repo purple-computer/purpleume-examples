@@ -39,10 +39,10 @@ You need Node.js 20.19 or later and a purpleUMe account.
 1. **Join** mounts `<RoomProvider getToken={getToken}>`, which joins the room. `getToken` asks `/token`; the Vite dev server forwards the request to `server/token-server.mjs`, which signs the token with the API key secret. The secret never reaches the browser.
 2. Once the room is joined, `Call` starts the camera and the microphone with `useCamera()` and `useMicrophone()`.
 3. `useParticipants()` returns everyone, you first, and a tile for each. A participant who changed is a new object, so a tile wrapped in `memo` is drawn again only when that person changed. `<RoomAudio />` plays everyone else's microphone.
-4. **Stop camera** unpublishes the camera, so its light goes off and the other tab shows **Camera off**. **Mute** keeps the microphone published and sends nothing; the other tab shows **Muted**.
+4. **Stop camera** unpublishes the camera, so its light goes off and the other tab shows **Camera off**. **Mute** keeps the microphone published and sends nothing; the other tab shows **Muted**. When the server mutes your microphone (for example a host, through the REST API), `mutedByServer` from `useMicrophone()` is true and the button gives way to **Microphone muted by the server**: only the server can lift that mute, and unmuting fails with `forbidden` meanwhile.
 5. **Leave** calls `disconnect()` from `useRoom()`, and `onDisconnected` takes the page back to the **Join** button. Unmounting the provider would leave the room too.
 
-`VideoTrack` blurs or blacks out a video that moderation flagged, your own preview included, and the tile says why. See [Moderation](https://purpleume.com/docs/moderation/).
+`VideoTrack` blurs or blacks out a video that moderation flagged, your own preview included, and the tile says why. While the account's moderation is paused (for example the Free plan's monthly limit), video plays without being checked and the tile says **Not checked by moderation (paused)**. See [Moderation](https://purpleume.com/docs/moderation/).
 
 ## Before you use it in your application
 
