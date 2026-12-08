@@ -4,78 +4,82 @@
     "title": "How to build a video call in one HTML file with no build step",
     "description": "A video call page in a single HTML file that imports the purpleUMe Web SDK from a CDN as an ES module, with plain JavaScript and no bundler.",
     "keywords": ["webrtc video call html", "video call javascript cdn", "no build video chat", "vanilla js video call"],
-    "lede": "One HTML file, opened from any static host, joins a room with camera and microphone and shows everyone else in a grid. There is no bundler and no framework: the page imports @purpleume/rtc from a CDN with a script tag of type module. The only server part is the place that hands out tokens, which can be as small as one function.",
+    "lede": "One HTML file joins a room with camera and microphone and shows everyone in a grid. There is no bundler and no framework: an import map points @purpleume/rtc at an exact version on jsDelivr, with the file's hash so the browser refuses anything else. The server part is one token function that runs on Vercel, or under a small Node server on your computer or Render.",
     "build": [
-      "A single index.html with a name field, a Join button, a video grid, and Mute, Camera off and Leave buttons.",
-      "The Web SDK loaded as an ES module from a CDN, pinned to an exact version.",
-      "A video element per remote participant, added and removed as they publish and leave.",
-      "Error messages shown on the page from the error code when joining fails.",
-      "A token fetched from one small endpoint; the API key secret never appears in the HTML."
+      "A single index.html with the room and name fields, a Join button, a video grid, and Mute, Camera off and Leave buttons, with its CSS and JavaScript inline.",
+      "The Web SDK loaded as an ES module through an import map, pinned to one version and checked against its SHA-384 hash.",
+      "A tile per participant: their video and their name, added on trackSubscribed and removed on participantLeft.",
+      "A token function that checks the room and the name, limits requests per IP address, and chooses the identity itself.",
+      "A seat returned with each token, so a reconnect gets a new token for the same identity and nobody else can claim it.",
+      "Error codes shown on the page when joining fails; the API key secret never appears in the HTML."
     ],
     "flow": [
-      { "from": "index.html", "to": "Token function", "label": "fetch: room and name" },
-      { "from": "Token function", "to": "index.html", "label": "connection token" },
+      { "from": "index.html", "to": "Token function", "label": "POST room and name" },
+      { "from": "Token function", "to": "index.html", "label": "connection token and seat" },
       { "from": "index.html", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "index.html", "label": "trackSubscribed for each participant" }
+      { "from": "purpleUMe", "to": "index.html", "label": "trackSubscribed for each participant" },
+      { "from": "index.html", "to": "Token function", "label": "getToken with the seat on reconnect" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the room with the token from the function, passing getToken so reconnects fetch a fresh one." },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Call publishCamera and publishMicrophone after the Join click, which also satisfies the browser's permission prompt." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Create or fill a video element for each subscribed track and append it to the grid." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint tokens from any runtime with the API key as Bearer, when the token function is not written in a language with a server SDK." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the function when it runs on Node, Python, Go or PHP." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a token for the room with a server-chosen identity, the display name, a ten-minute ttl, and grants limited to camera and microphone." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the token from the function, passing getToken so a reconnect fetches a fresh one with the seat." },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the camera and then the microphone after the Join click, and put the local preview in the first tile." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Create the video element for each subscribed track and place it in that participant's tile." },
+      { "name": "setMuted", "doc": "/docs/web-sdk/", "use": "Mute the microphone or turn the camera off while the track stays published." }
     ],
     "steps": [
-      "Write index.html with the controls and an empty grid, and a script tag of type module that imports Room from @purpleume/rtc on a CDN with an exact version in the URL.",
-      "Write the token function on the host you already use (a serverless function, a small Node or PHP script, or a call to POST /v1/tokens from a language without an SDK) that takes a room and a name and returns a token; keep the API key secret in its environment.",
-      "On Join, fetch the token, call Room.connect with it and with getToken pointing at the same function, then publish the camera and the microphone.",
-      "Listen for trackSubscribed to attach each remote track into the grid, and for participantLeft to remove that participant's elements.",
-      "Wire Mute and Camera off to the local tracks, and Leave to room.disconnect, then reset the page.",
-      "Catch PurpleumeError on connect and show its code in the page, and handle playbackBlocked with a button that starts playback after a click.",
-      "Upload index.html to any static host served over HTTPS, since browsers allow the camera only on secure pages and on localhost."
+      "Write index.html with the controls, an empty grid, and an import map that maps @purpleume/rtc to the dist/index.js file of an exact version on jsDelivr; check the package's exports to find that file, and put its SHA-384 hash in the map's integrity entry.",
+      "Write api/token.js as a function that takes a room and a name, checks both, counts requests per IP address, and mints a token with AccessToken.mint; the API key secret stays in its environment.",
+      "Return a seat with the token: the identity and an HMAC of it with the room, which the function accepts later in place of making a new identity.",
+      "On Join, fetch the token, call Room.connect with getToken pointing at the same function, then publish the camera and the microphone.",
+      "Listen for trackSubscribed to fill each participant's tile, for participantLeft to remove it, and for playbackBlocked to show a button that starts playback after a click.",
+      "Wire Mute and Camera off to setMuted, and Leave to room.disconnect; show PurpleumeError codes when joining fails.",
+      "Deploy the folder to Vercel, where public/ is static and api/ holds the function, or run server.mjs, which serves the page and calls the same function, in a container on Render."
     ],
     "notes": [
-      "Pin the CDN URL to an exact SDK version. An unpinned URL can change under you when a new version is published, and a page with no build step has no lockfile to stop it. A static page also has no secret storage: anything in index.html is public, so the token function is the one part that cannot be skipped.",
-      "This file is a starting point for prototypes, embedded widgets and pages inside other systems that cannot take a build pipeline. Once the page grows past a few hundred lines, move to a bundler or one of the framework samples, which keep the same calls."
+      "Pin the CDN URL to an exact SDK version and keep the hash next to it. A page with no build step has no lockfile, so the version in the URL and the integrity check are what keep the file from changing under you. When you upgrade, change both together.",
+      "A static page has no place for secrets, so the token function is the one part that cannot be skipped. As written it gives a token to anyone who opens the page, within a request limit kept in memory; before going live, check your own sign-in there and take the identity from your user id."
     ]
   },
   "ja": {
     "title": "ビルドなしのHTMLファイル1つでビデオ通話を作る方法",
     "description": "purpleUMeのWeb SDKをCDNからESモジュールとして読み込み、バンドラーなしの素のJavaScriptで、HTMLファイル1つのビデオ通話を作ります。",
     "keywords": ["ビデオ通話 HTML", "JavaScript CDN ビデオ通話", "ビルドなし ビデオチャット", "WebRTC 素のJavaScript"],
-    "lede": "静的なホスティングに置いたHTMLファイル1つで、カメラとマイク付きでルームに入り、ほかの参加者をグリッドで表示します。バンドラーもフレームワークもありません。ページはtype=\"module\"のscriptタグでCDNから@purpleume/rtcを読み込みます。サーバー側は接続トークンを渡す場所だけで、関数1つで足ります。",
+    "lede": "HTMLファイル1つで、カメラとマイク付きでルームに入り、参加者全員をグリッドで表示します。バンドラーもフレームワークもありません。import mapで@purpleume/rtcをjsDelivr上の正確な版に向け、ファイルのハッシュも書くので、ブラウザーはそれ以外の中身を読み込みません。サーバー側は接続トークンを出す関数1つで、Vercelではそのまま関数として、手元やRenderでは小さなNodeのサーバーの中で動きます。",
     "build": [
-      "名前の欄、参加ボタン、映像のグリッド、ミュート・カメラオフ・退出のボタンを持つ1つのindex.html。",
-      "CDNからESモジュールとして読み込むWeb SDK。版は正確に固定します。",
-      "相手の参加者ごとのvideo要素。送信（publish）や退出に合わせて足したり外したりします。",
-      "参加に失敗したとき、エラーのコードからページに出すメッセージ。",
-      "小さなエンドポイント1つから受け取るトークン。APIキーのシークレットはHTMLに一切出しません。"
+      "ルーム名と名前の欄、参加ボタン、映像のグリッド、ミュート・カメラオフ・退出のボタンを持ち、CSSとJavaScriptも中に書いた1つのindex.html。",
+      "import mapで読み込むESモジュールのWeb SDK。版を1つに固定し、SHA-384のハッシュで中身を確かめます。",
+      "参加者ごとのタイル。映像と名前を入れ、trackSubscribedで足し、participantLeftで外します。",
+      "ルーム名と名前を検査し、IPアドレスごとの回数を数え、identityを自分で決めるトークンの関数。",
+      "トークンと一緒に返す「席（seat）」。再接続のときに同じidentityの新しいトークンを受け取れ、ほかの人はそのidentityを名乗れません。",
+      "参加に失敗したときにページに出すエラーのコード。APIキーのシークレットはHTMLに一切出しません。"
     ],
     "flow": [
-      { "from": "index.html", "to": "トークンの関数", "label": "fetchでルームと名前を送る" },
-      { "from": "トークンの関数", "to": "index.html", "label": "接続トークン" },
+      { "from": "index.html", "to": "トークンの関数", "label": "ルーム名と名前をPOST" },
+      { "from": "トークンの関数", "to": "index.html", "label": "接続トークンと席" },
       { "from": "index.html", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "index.html", "label": "参加者ごとの trackSubscribed" }
+      { "from": "purpleUMe", "to": "index.html", "label": "参加者ごとの trackSubscribed" },
+      { "from": "index.html", "to": "トークンの関数", "label": "再接続時に席を付けてgetToken" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "関数から受け取ったトークンでルームに入ります。getTokenも渡し、再接続のときに新しいトークンを取りに行かせます。" },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "参加ボタンを押した後にpublishCameraとpublishMicrophoneでカメラとマイクを送信します。クリックの後なのでブラウザーの許可の確認も通ります。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "受信（subscribe）したトラックごとにvideo要素を作って映像を入れ、グリッドに足します。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "サーバーSDKのない言語でトークンの関数を書くとき、APIキーをBearerにしてトークンを作ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "関数がNode・Python・Go・PHPで動くなら、その中でトークンを作ります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーが決めたidentity、表示名、10分のttl、カメラとマイクだけに絞った権限（grant）で、ルームのトークンに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "関数から受け取ったトークンでルームに入ります。getTokenも渡し、再接続のときは席を付けて新しいトークンを取りに行かせます。" },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "参加ボタンを押した後にカメラ、続いてマイクを送信（publish）し、自分のプレビューを最初のタイルに入れます。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "受信（subscribe）したトラックごとにvideo要素を作り、その参加者のタイルに入れます。" },
+      { "name": "setMuted", "doc": "/docs/web-sdk/", "use": "トラックを送信したまま、マイクをミュートし、カメラをオフにします。" }
     ],
     "steps": [
-      "操作の部品と空のグリッドを持つindex.htmlを書き、type=\"module\"のscriptタグで、URLに正確な版を入れたCDNの@purpleume/rtcからRoomを読み込みます。",
-      "いま使っているホスティングにトークンの関数を書きます（サーバーレスの関数、小さなNodeやPHPのスクリプト、SDKのない言語ならPOST /v1/tokensの呼び出し）。ルームと名前を受けてトークンを返し、APIキーのシークレットは関数の環境変数に置きます。",
-      "参加を押したらトークンを取得し、そのトークンと、同じ関数に向けたgetTokenでRoom.connectし、カメラとマイクを送信します。",
-      "trackSubscribedで相手のトラックをグリッドにつなぎ、participantLeftでその参加者の要素を外します。",
-      "ミュートとカメラオフを自分のトラックに、退出をroom.disconnectにつなぎ、ページを初めの状態に戻します。",
-      "接続時のPurpleumeErrorを捕まえてコードをページに出し、playbackBlockedにはクリックで再生を始めるボタンで対応します。",
-      "index.htmlをHTTPSの静的なホスティングに置きます。ブラウザーがカメラを許すのは安全なページとlocalhostだけです。"
+      "操作の部品と空のグリッド、そして@purpleume/rtcをjsDelivr上の正確な版のdist/index.jsに向けるimport mapを持つindex.htmlを書きます。どのファイルかはパッケージのexportsで確かめ、そのSHA-384のハッシュをimport mapのintegrityに書きます。",
+      "api/token.jsを関数として書きます。ルーム名と名前を受けて検査し、IPアドレスごとの回数を数え、AccessToken.mintでトークンを作ります。APIキーのシークレットは関数の環境変数に置きます。",
+      "トークンと一緒に席を返します。identityと、それをルーム名と合わせたHMACで、次からはこれを受けると新しいidentityを作らずに同じものを使います。",
+      "参加を押したらトークンを取得し、同じ関数に向けたgetTokenを付けてRoom.connectし、カメラとマイクを送信します。",
+      "trackSubscribedで参加者のタイルに映像を入れ、participantLeftでタイルを外し、playbackBlockedにはクリックで再生を始めるボタンで対応します。",
+      "ミュートとカメラオフをsetMutedに、退出をroom.disconnectにつなぎ、参加に失敗したらPurpleumeErrorのコードを出します。",
+      "フォルダーをVercelに置けばpublic/が静的なファイル、api/が関数になります。Renderではページと同じ関数を受け持つserver.mjsをコンテナで動かします。"
     ],
     "notes": [
-      "CDNのURLはSDKの正確な版に固定します。版のないURLは新しい版が出たときに中身が変わることがあり、ビルドのないページにはそれを止めるロックファイルがありません。静的なページには秘密を置く場所もありません。index.htmlの中身はすべて公開されるので、トークンの関数だけは省けません。",
-      "このファイルは試作、ほかのサイトに埋め込む部品、ビルドの仕組みを持ち込めないシステムの中のページの出発点です。数百行を超えて育ってきたら、バンドラーかフレームワークのサンプルに移ります。呼ぶAPIは同じです。"
+      "CDNのURLはSDKの正確な版に固定し、ハッシュをその隣に置きます。ビルドのないページにはロックファイルがないので、URLの版とintegrityの検査が、ファイルの中身が変わらないことを支えます。版を上げるときは両方を一緒に変えます。",
+      "静的なページには秘密を置く場所がないので、トークンの関数だけは省けません。このままでは、ページを開いた人なら誰でも、メモリーで数える回数の上限の中でトークンを受け取れます。公開の前に、関数の中で自分のサービスのログインを確かめ、identityを自分のユーザーIDから取るようにします。"
     ]
   }
 }

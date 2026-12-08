@@ -4,86 +4,84 @@
     "title": "How to build an embeddable video support widget in JavaScript",
     "description": "Add a video support button to any website with one script tag, built on the purpleUMe Web SDK, with an agent console that answers queued calls.",
     "keywords": ["video support widget javascript", "embed video call script tag", "customer support video chat", "webrtc support widget"],
-    "lede": "A shop or SaaS owner pastes one script tag into their site, and a Talk to us button appears in the corner. Visitors who press it wait in a queue until an agent picks them up in a separate console, then both join a purpleUMe room. Your small backend holds the queue and mints tokens; the widget itself is plain JavaScript with no framework.",
+    "lede": "A shop or SaaS owner pastes one script tag into their site, and a Talk to us on video button appears in the corner. Visitors who press it wait in a queue until an agent answers them from a separate console, and the two meet in a purpleUMe room made for that visitor. A small backend holds the queue, checks which sites may embed the widget, and mints the tokens; the widget is plain JavaScript in a shadow root.",
     "build": [
-      "A single widget.js file that draws a floating button and a call panel inside a shadow DOM, so the host site's CSS does not change it.",
-      "A per-site key in the script tag that identifies which customer's site the call comes from, checked against an allowed origin list.",
-      "A queue shown in the agent console with the page URL the visitor was on and how long they have waited.",
-      "Accept in the console mints both tokens, and the visitor's panel switches from waiting to the call.",
-      "Agents can share their screen to walk the visitor through a setting; visitors can start with audio only and turn the camera on later.",
-      "Text chat in the panel for links and order numbers."
+      "A single widget.js that draws a floating button and a call panel inside a shadow root, so the host site's CSS does not change it, and loads the browser SDK only when a call starts.",
+      "An allowed origin list: widget requests get CORS headers only from the sites you list, and the browser blocks every other site.",
+      "A queue in memory on one server or in Redis on Vercel, where a visitor who closes the tab drops out after 30 seconds.",
+      "An agent console behind a passcode that lists the waiting visitors with their name, page and waiting time, and answers one with a click.",
+      "A room per visitor, tokens for that room only, and screen sharing allowed in the agent's token alone.",
+      "Hang up on either side closes the room through the REST API, so the other side leaves too."
     ],
     "flow": [
-      { "from": "Widget on the customer's site", "to": "Your support backend", "label": "visitor presses Talk to us" },
-      { "from": "Agent console", "to": "Your support backend", "label": "Accept the next caller" },
-      { "from": "Your support backend", "to": "Widget on the customer's site", "label": "token for the call room" },
-      { "from": "Widget on the customer's site", "to": "purpleUMe", "label": "Room.connect, microphone, camera optional" },
-      { "from": "Agent console", "to": "purpleUMe", "label": "join, publishScreen when needed" }
+      { "from": "Widget on the customer's site", "to": "Your support backend", "label": "visitor presses Start video call" },
+      { "from": "Agent console", "to": "Your support backend", "label": "Answer a waiting visitor" },
+      { "from": "Your support backend", "to": "Agent console", "label": "token for the visitor's room" },
+      { "from": "Your support backend", "to": "Widget on the customer's site", "label": "same room, visitor token, on the next poll" },
+      { "from": "Widget on the customer's site", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Agent console", "to": "purpleUMe", "label": "Room.connect, publishScreen when needed" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a visitor token without the screen source and an agent token that includes it, both for the call room only." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and the console; the widget passes getToken so a reconnect reuses the visitor's queue ticket." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let the agent show their screen to guide the visitor through a product." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines and a closing message with a ticket number on a chat topic." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to hear button in the widget when the browser blocks audio that was not started by a click." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Free the agent and close the ticket when either side leaves the room." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a visitor token without the screen source and an agent token that includes it, both for the visitor's room only." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and the console; each passes getToken, so a reconnect gets a new token from the same ticket." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let the agent show their screen; the widget shows the newest video, so the screen covers the agent's camera while shared." },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Play sound button in the widget when the browser holds back audio." },
+      { "name": "rooms.close", "doc": "/docs/server-sdks/", "use": "Close the call's room when either side hangs up, which disconnects whoever is still in it." }
     ],
     "steps": [
-      "Write the backend in any language with a server SDK or POST /v1/tokens: endpoints to enqueue a visitor, list the queue for agents, accept a caller and mint tokens.",
-      "Bundle widget.js with @purpleume/rtc inside it (esbuild or Rollup, one IIFE file) so the host site needs nothing else, and read the site key from the script tag's data attribute.",
-      "Render the button and panel in a shadow root; on Talk to us, post to the enqueue endpoint with the page URL and poll for an assigned token.",
-      "Check the Origin header and site key on every widget request, and answer CORS only for the origins registered for that key.",
-      "Build the agent console as a separate page behind your login: it lists the queue, and Accept mints tokens and opens the call.",
-      "Inside the call, start the visitor with publishMicrophone, offer a camera toggle, and give the agent a screen share button.",
-      "Receive participant.left webhooks to mark the agent free again and to store the call length on the ticket.",
-      "Serve widget.js from a CDN with a versioned path so site owners can pin a version."
+      "Write the backend endpoints: one to put a visitor in the queue and return a ticket with a random key, one the widget polls for its status or its token, and one to leave or hang up.",
+      "Check the Origin header of every widget request against ALLOWED_ORIGINS and answer the preflight and the request with CORS headers only for those sites.",
+      "Write widget.js as a classic script that finds the server from its own src, draws the button and the panel in a shadow root, and imports the SDK from the same server once the visitor starts a call.",
+      "Build the agent console as a separate page behind a sign-in: it lists the queue, and Answer gives the ticket to that agent in one atomic step and returns the agent's token.",
+      "Name the room after the ticket, mint both tokens for it with identities the server chooses, and allow the screen source only in the agent's token.",
+      "In the call, publish the camera and the microphone on both sides, attach remote video from trackSubscribed, and give the agent a screen share button.",
+      "On hang up, mark the ticket ended and close the room with rooms.close; deploy to Vercel with Upstash Redis for the queue, or run the same files in a container on Render."
     ],
     "notes": [
-      "The widget runs on pages you do not control. Keep it in a shadow DOM, load nothing until the button is pressed, and never put an API key in the script tag: the site key only names the site, and the backend decides whether that origin may get a token.",
-      "Browsers block autoplay with sound until the user interacts with the page. The visitor clicks to start the call, which usually unlocks audio, but handle playbackBlocked anyway because some embeds run inside iframes with stricter rules. Camera and microphone inside an iframe also need the allow attribute on that iframe."
+      "The widget runs on pages you do not control. Keep it in a shadow DOM, load nothing until the call starts, and never put an API key in the script tag. The origin check decides which sites can embed the widget; a script outside a browser can still send any Origin, so limit calls per IP address and set a spending limit.",
+      "On Vercel each request may run in a new instance, so the queue lives in Redis and the answer is one Lua script, which keeps two agents from taking the same visitor. On a single long-running server the same methods work in memory. Camera and microphone inside an iframe also need the allow attribute on that iframe."
     ]
   },
   "ja": {
     "title": "JavaScriptで埋め込み型のビデオサポートウィジェットを作る方法",
     "description": "scriptタグ1行でどのWebサイトにも置けるビデオサポートのボタンを、purpleUMeのWeb SDKで作ります。待っている人にはオペレーター用の画面から応答します。",
     "keywords": ["ビデオサポート ウィジェット", "scriptタグ 埋め込み ビデオ通話", "カスタマーサポート ビデオチャット", "JavaScript WebRTC ウィジェット"],
-    "lede": "ショップやSaaSの運営者がscriptタグを1行貼ると、サイトの隅に「相談する」ボタンが出ます。押した訪問者は待ち行列に入り、オペレーターが別の画面で応答すると、2人がpurpleUMeのルームに入ります。待ち行列とトークンの発行は小さなバックエンドが持ち、ウィジェット本体はフレームワークを使わない素のJavaScriptです。",
+    "lede": "ショップやSaaSの運営者が自分のサイトにscriptタグを1行貼ると、隅に「ビデオで相談」のボタンが出ます。押した訪問者は、担当者が別の画面から応答するまで待ち行列に並び、その訪問者のために作るpurpleUMeのルームで担当者と話します。小さなバックエンドが待ち行列を持ち、どのサイトにウィジェットを置けるかを確かめ、接続トークンを作ります。ウィジェットはshadow rootの中で動く素のJavaScriptです。",
     "build": [
-      "浮かぶボタンと通話パネルをshadow DOMの中に描くwidget.jsの1ファイル。設置先のCSSに崩されません。",
-      "scriptタグに入れるサイトごとのキー。どの顧客のサイトからの通話かを示し、許可したオリジンの一覧と照らし合わせます。",
-      "オペレーター画面の待ち行列。訪問者がいたページのURLと待ち時間を出します。",
-      "画面で応答を押すと2人分のトークンを作り、訪問者のパネルが待機から通話に切り替わります。",
-      "オペレーターは画面共有で設定の場所を案内できます。訪問者は音声だけで始め、後からカメラを付けられます。",
-      "リンクや注文番号を伝えるパネル内のテキストチャット。"
+      "浮かぶボタンと通話のパネルをshadow rootの中に描く1つのwidget.js。埋め込み先のCSSの影響を受けず、ブラウザー用のSDKは通話を始めるときに初めて読み込みます。",
+      "許可するオリジンの一覧。ウィジェットからのリクエストには、一覧にあるサイトにだけCORSのヘッダーを返し、ほかのサイトではブラウザーが止めます。",
+      "1台のサーバーならメモリー、VercelならRedisに置く待ち行列。タブを閉じた訪問者は30秒で行列から外れます。",
+      "合言葉で守る担当者の画面。待っている訪問者を名前・ページ・待ち時間つきで並べ、クリック1つで応答します。",
+      "訪問者ごとのルーム、そのルームだけに使えるトークン、担当者のトークンにだけ許す画面共有。",
+      "どちらかが切るとREST APIでルームを閉じるので、相手も通話から抜けます。"
     ],
     "flow": [
-      { "from": "顧客サイトのウィジェット", "to": "サポートのバックエンド", "label": "訪問者が相談するを押す" },
-      { "from": "オペレーター画面", "to": "サポートのバックエンド", "label": "次の人に応答する" },
-      { "from": "サポートのバックエンド", "to": "顧客サイトのウィジェット", "label": "通話ルームの接続トークン" },
-      { "from": "顧客サイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、マイク、カメラは任意" },
-      { "from": "オペレーター画面", "to": "purpleUMe", "label": "参加し、必要ならpublishScreen" }
+      { "from": "埋め込み先のサイトのウィジェット", "to": "サポートのバックエンド", "label": "訪問者が通話を始める" },
+      { "from": "担当者の画面", "to": "サポートのバックエンド", "label": "待っている訪問者に応答" },
+      { "from": "サポートのバックエンド", "to": "担当者の画面", "label": "訪問者のルームのトークン" },
+      { "from": "サポートのバックエンド", "to": "埋め込み先のサイトのウィジェット", "label": "次の問い合わせで同じルームのトークン" },
+      { "from": "埋め込み先のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "担当者の画面", "to": "purpleUMe", "label": "Room.connect、必要ならpublishScreen" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "訪問者のトークンはscreenのソースを外し、オペレーターのトークンには含めます。どちらも通話ルームだけに限ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットとオペレーター画面から参加します。ウィジェットはgetTokenを渡し、再接続でも同じ受付番号を使います。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "オペレーターが自分の画面を見せて、製品の操作を案内します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットと、最後にチケット番号を送ります。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "クリックで始まっていない音声をブラウザーが止めたとき、ウィジェットに「タップして聞く」ボタンを出します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "どちらかが退室したら、オペレーターを空きに戻してチケットを閉じます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "画面共有のsourceを含まない訪問者のトークンと、含む担当者のトークンを、どちらもその訪問者のルームだけに使えるように作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと担当者の画面から参加します。どちらもgetTokenを渡し、再接続のときは同じチケットから新しいトークンを受け取ります。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者が画面を見せます。ウィジェットはいちばん新しい映像を出すので、共有の間は画面が担当者のカメラに重なります。" },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "ブラウザーが音の再生を止めたとき、ウィジェットに音を出すボタンを出します。" },
+      { "name": "rooms.close", "doc": "/docs/server-sdks/", "use": "どちらかが切ったら通話のルームを閉じ、残っている参加者を切断します。" }
     ],
     "steps": [
-      "バックエンドは、サーバーSDKかPOST /v1/tokensが使える言語で書きます。訪問者を待ち行列に入れる、オペレーターに一覧を返す、応答する、トークンを作る、のエンドポイントを用意します。",
-      "@purpleume/rtcを中に含めてwidget.jsをまとめます（esbuildかRollupでIIFEの1ファイル）。設置先は他に何も要りません。サイトのキーはscriptタグのdata属性から読みます。",
-      "ボタンとパネルはshadow rootの中に描きます。相談するが押されたら、ページのURLを付けて待ち行列のエンドポイントに送り、トークンが割り当てられるまでポーリングします。",
-      "ウィジェットからのリクエストごとにOriginヘッダーとサイトのキーを確かめ、そのキーに登録されたオリジンにだけCORSで応えます。",
-      "オペレーター画面はログインの後ろに置く別のページにします。待ち行列を並べ、応答でトークンを作って通話を開きます。",
-      "通話では訪問者をpublishMicrophoneで始め、カメラの切り替えを出します。オペレーターには画面共有のボタンを付けます。",
-      "participant.leftのWebhookを受けて、オペレーターを空きに戻し、通話時間をチケットに保存します。",
-      "widget.jsはバージョン付きのパスでCDNから配り、設置する側が版を固定できるようにします。"
+      "バックエンドのエンドポイントを書きます。訪問者を待ち行列に入れてチケットとランダムな鍵を返すもの、ウィジェットが状態やトークンを問い合わせるもの、行列から抜ける・通話を切るためのものです。",
+      "ウィジェットからのリクエストごとにOriginヘッダーをALLOWED_ORIGINSと照らし、そのサイトにだけ、プリフライトと本体の両方にCORSのヘッダーを付けて答えます。",
+      "widget.jsは通常のscriptとして書きます。自分のsrcからサーバーを見つけ、ボタンとパネルをshadow rootに描き、訪問者が通話を始めたら同じサーバーからSDKを読み込みます。",
+      "担当者の画面はログインの後ろに別のページとして作ります。待ち行列を並べ、応答を押すとチケットを1回の不可分な操作でその担当者に渡し、担当者のトークンを返します。",
+      "ルームの名前はチケットから作り、サーバーが決めたidentityで両方のトークンをそのルームに作ります。画面共有のsourceは担当者のトークンにだけ入れます。",
+      "通話では両方がカメラとマイクを送信（publish）し、trackSubscribedで相手の映像をつなぎ、担当者には画面共有のボタンを付けます。",
+      "切ったらチケットを終了にし、rooms.closeでルームを閉じます。Vercelでは待ち行列にUpstash Redisを使い、Renderでは同じファイルをコンテナで動かします。"
     ],
     "notes": [
-      "ウィジェットは自分で管理していないページの上で動きます。shadow DOMに閉じ込め、ボタンが押されるまで何も読み込まず、APIキーは決してscriptタグに書きません。サイトのキーはサイトの名札にすぎず、そのオリジンにトークンを渡すかどうかはバックエンドが決めます。",
-      "ブラウザーは、利用者が操作するまで音の出る自動再生を止めます。訪問者はクリックで通話を始めるのでたいてい音は出ますが、iframeの中に埋め込まれて規則が厳しい場合もあるので、playbackBlockedは必ず扱います。iframeの中でカメラとマイクを使うには、そのiframeにallow属性も必要です。"
+      "ウィジェットは自分で管理していないページの上で動きます。shadow DOMに閉じ込め、通話を始めるまで何も読み込まず、APIキーは決してscriptタグに書きません。オリジンの検査は、どのサイトにウィジェットを置けるかを決めるものです。ブラウザーの外のスクリプトは好きなOriginを送れるので、IPアドレスごとの回数の上限と、利用額の上限も設定します。",
+      "Vercelではリクエストごとに別のインスタンスで動くことがあるので、待ち行列はRedisに置き、応答は1つのLuaスクリプトで行います。これで2人の担当者が同じ訪問者を取ることはありません。常駐する1台のサーバーなら同じ操作をメモリーで行えます。iframeの中でカメラとマイクを使うには、そのiframeにallow属性も必要です。"
     ]
   }
 }

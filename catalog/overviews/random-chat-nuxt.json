@@ -2,86 +2,84 @@
   "name": "random-chat-nuxt",
   "en": {
     "title": "How to build a random video chat app with Nuxt",
-    "description": "One-to-one random video chat with Nuxt and purpleUMe: a Nitro matching endpoint with Redis storage, Vue composables for the call, Next, Report and moderation.",
-    "keywords": ["random video chat nuxt", "omegle clone vue", "nuxt webrtc video chat", "vue random chat app", "nuxt 3 video call"],
-    "lede": "Visitors open the site, allow their camera, and are paired with a stranger for a video conversation; Next finds someone new and Report removes a bad partner. In Nuxt the matching queue lives in Nitro's storage layer backed by Redis, a server route mints the purpleUMe token for each pair, and a Vue composable wraps the Web SDK for the call page.",
+    "description": "One-to-one random video chat with Nuxt and purpleUMe: Nitro server routes, a queue in memory or Upstash Redis, Vue for the call, Next, Report and moderation.",
+    "keywords": ["random video chat nuxt", "omegle clone vue", "nuxt webrtc video chat", "vue random chat app", "nuxt 4 video call"],
+    "lede": "Visitors open the site, accept the rules, and are paired with a stranger for a video call with text chat; Next finds someone new and Report removes a bad partner. Nitro server routes run the queue, in memory on one server or in Upstash Redis on Vercel, and mint each pair's purpleUMe token; a client-only Vue component holds the call with the Web SDK, and purpleUMe moderates the video.",
     "build": [
-      "A landing page with the rules and an age confirmation, server-rendered so it loads quickly on phones.",
-      "A matching endpoint that keeps waiting visitors in Nitro storage and returns a room and token as soon as a partner is found.",
-      "A useRandomCall composable that holds the call state as refs: searching, connected, partner left.",
-      "Next, which disconnects, remembers the last partner for a few minutes, and asks the match endpoint again.",
-      "Report, which posts to a server route that removes the partner with ban and records the ban so matching skips them.",
-      "Video moderation with blur or block per category, and a webhook that acts on moderation.flagged without waiting for a report."
+      "A server-rendered rules page, and a RandomChat.client.vue component that loads the camera code in the browser only.",
+      "Nitro routes under server/api for match, token, leave, report and the webhook, sharing helpers from server/utils.",
+      "A queue with two stores: a Map in memory for one Node.js server, and one Lua script in Upstash Redis, so two people arriving together never land in a room of three.",
+      "Next, which leaves and searches again, with a five-minute rule that keeps two people who just talked apart.",
+      "Report and a moderation.flagged webhook that ban the person from matching for a day and remove them from the room with a ban.",
+      "Secrets only in the private runtimeConfig, an anonymous cookie whose HMAC is the identity, and request limits per visitor and IP address."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/match" },
-      { "from": "Nitro server routes", "to": "Browser (Nuxt page)", "label": "room and token for the pair" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "Browser (Vue page)", "to": "Nitro server routes", "label": "POST /api/match every second" },
+      { "from": "Nitro server routes", "to": "Browser (Vue page)", "label": "token for the pair's room" },
+      { "from": "Browser (Vue page)", "to": "purpleUMe", "label": "Room.connect, camera, microphone, chat" },
       { "from": "purpleUMe", "to": "Nitro server routes", "label": "moderation.flagged" },
       { "from": "Nitro server routes", "to": "purpleUMe", "label": "remove participant with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token for the pair's room in the match route, with the message grant for chat." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the composable, called in onMounted, with getToken pointing at a token route for that room." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Detect that the partner pressed Next or was removed, and show the search state again." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged partner so they cannot come back to that room." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Receive flags in a Nitro route, verify the signature on the raw body, and ban once per event id." },
-      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "Show a notice over a blurred video so the viewer knows why it is blurred." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs a ten-minute token for the pair's room and the visitor's identity in server/api/match.post.ts, with the message grant and moderation on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins from the client-only component, with getToken calling /api/token when the SDK reconnects." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Sends the text chat on a chat topic; the message event adds the partner's lines." },
+      { "name": "participants.remove with ban", "doc": "/docs/api/", "use": "Takes a reported or flagged person out of the room and keeps them out until their token expires." },
+      { "name": "verifyWebhookRequest", "doc": "/docs/webhooks/", "use": "Checks deliveries against the bytes from readRawBody before acting on moderation.flagged." },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "Updates the tile when a video is hidden, and the notice when moderation is paused for the account." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret and webhook secret in private runtimeConfig.",
-      "Configure a Redis driver for Nitro storage in nuxt.config, so the queue and the ban list survive restarts and are shared between instances.",
-      "Write server/api/match.post.ts: if someone suitable is waiting, pop them, create a room name and mint two tokens; otherwise add the caller and return a waiting state the page polls.",
-      "Write the useRandomCall composable and the call page; wrap the video area in ClientOnly, attach tracks on trackSubscribed, and clean up in onBeforeUnmount.",
-      "Add Next and Report: Next disconnects and calls match again, Report posts to server/api/report.post.ts which removes with ban and writes the ban to storage.",
-      "Add server/api/webhooks/purpleume.post.ts: readRawBody, verify, de-duplicate on the event id, then remove and ban the flagged identity.",
-      "Turn on moderation in the dashboard, pick actions per category, deploy to a Node host, and set the webhook URL."
+      "Create a Nuxt app, add @purpleume/rtc, @purpleume/server and @upstash/redis, and declare the secrets in the private part of runtimeConfig.",
+      "Write server/utils/random-chat.ts: the visitor cookie with getCookie and setCookie, the client IP with getRequestIP, the store, and a handler wrapper that answers JSON errors.",
+      "Write the memory and Redis stores with the same interface; in Redis, match is one Lua script that checks bans, recent partners and the queue in one step.",
+      "Add server/api/match.post.ts, token.post.ts, leave.post.ts and report.post.ts; the server picks the room and the identity, the browser sends nothing.",
+      "Write RandomChat.client.vue: keep the Room in a shallowRef, bump a version ref on SDK events, and render tiles with track.attach in a watch.",
+      "Add server/api/webhooks/purpleume.post.ts with readRawBody, then deploy with the Vercel button and its Upstash integration, or as a container on Render."
     ],
     "notes": [
-      "Nitro storage gives one key-value interface over memory in development and Redis in production; the same match code works in both, but only Redis is shared when you run more than one server instance.",
-      "Strangers meeting on camera needs house rules, a visible Report button and a ban duration decided before launch. Moderation checks video only and does not estimate age, so the age confirmation and the handling of text chat are part of your app."
+      "On Vercel each request may run in a new function instance, so the in-memory queue would pair almost nobody; the app refuses to match there until Upstash Redis is connected. The Vercel integration sets KV_REST_API_URL and KV_REST_API_TOKEN, and the server reads those as well as the UPSTASH_REDIS_REST_ names.",
+      "Vue must not wrap the SDK's Room in a reactive proxy: a shallowRef plus a counter of events keeps the template current without touching the SDK's internals. Plan rules, ban length and report review before launch; moderation checks video only and does not estimate age."
     ]
   },
   "ja": {
     "title": "Nuxtでランダムビデオチャットを作る方法",
-    "description": "NuxtとpurpleUMeで1対1のランダムビデオチャットを作ります。Redisを使うNitroのマッチング、Vueのcomposableでの通話、Next・通報・モデレーション付きです。",
+    "description": "NuxtとpurpleUMeで1対1のランダムビデオチャットを作ります。Nitroのサーバールート、メモリかUpstash Redisの待ち行列、Vueのコンポーネント、Next・通報・モデレーション付きです。",
     "keywords": ["ランダムビデオチャット Nuxt", "Vue ビデオチャット", "Nuxt WebRTC", "ランダムチャット 作り方 Vue"],
-    "lede": "訪問者はサイトを開いてカメラを許可すると、知らない人と組になってビデオで話せます。Nextで次の相手を探し、通報で問題のある相手を外します。Nuxtでは、マッチングの待ち行列をRedisを使うNitroのストレージに置き、サーバーのルートが組ごとにpurpleUMeの接続トークンを作り、Vueのcomposableが通話のページのWeb SDKを包みます。",
+    "lede": "訪問者はサイトでルールを受け入れると、知らない人と組になって、文字のチャット付きのビデオで話せます。Nextで次の相手を探し、通報で問題のある相手を外します。待ち行列はNitroのサーバールートが持ち、1台のサーバーならメモリ、VercelならUpstash Redisに置きます。組ごとのpurpleUMeの接続トークンもサーバールートが作り、通話はブラウザーだけで動くVueのコンポーネントがWeb SDKで受け持ちます。映像はpurpleUMeがモデレーションします。",
     "build": [
-      "ルールと年齢の確認がある最初のページ。サーバーで描くので、スマートフォンでもすぐ表示されます。",
-      "待っている訪問者をNitroのストレージに置き、相手が見つかったらすぐにルームとトークンを返すマッチングのエンドポイント。",
-      "探し中、通話中、相手が退出、という通話の状態をrefで持つuseRandomCallのcomposable。",
-      "切断し、直前の相手を数分覚えておき、もう一度マッチングを呼ぶNext。",
-      "サーバーのルートに送って相手をban付きで外し、マッチングでも避けるようbanを記録する通報。",
-      "カテゴリーごとにぼかしかブロックを選ぶ映像のモデレーションと、通報を待たずにmoderation.flaggedで動くWebhook。"
+      "サーバーで描くルールのページと、カメラのコードをブラウザーだけで読み込むRandomChat.client.vueのコンポーネント。",
+      "server/apiに置くmatch、token、leave、report、WebhookのNitroのルート。共通の処理はserver/utilsにまとめます。",
+      "2つの保存先を持つ待ち行列。Node.jsのサーバー1台ならメモリのMap、Upstash Redisなら1本のLuaスクリプトなので、同時に来た2人が3人のルームに入ることはありません。",
+      "ルームを出てもう一度探すNextと、話したばかりの2人を5分間は組ませない決まり。",
+      "相手を1日マッチングから外し、ban付きでルームから外す通報と、moderation.flaggedのWebhook。",
+      "非公開のruntimeConfigだけに置くシークレット、HMACをidentityにする匿名のcookie、訪問者ごととIPアドレスごとの回数制限。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "POST /api/match" },
-      { "from": "Nitroのサーバールート", "to": "ブラウザー（Nuxtのページ）", "label": "組のルームとトークン" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "ブラウザー（Vueのページ）", "to": "Nitroのサーバールート", "label": "1秒ごとにPOST /api/match" },
+      { "from": "Nitroのサーバールート", "to": "ブラウザー（Vueのページ）", "label": "組のルームのトークン" },
+      { "from": "ブラウザー（Vueのページ）", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、チャット" },
       { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "moderation.flagged" },
       { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチングのルートで組のルームの短い期限のトークンを作り、チャット用にmessageの権限も付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountedで呼ぶcomposableから入ります。getTokenはそのルームのトークンのルートに向けます。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "相手がNextを押したか外されたことを知り、探し中の表示に戻します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした相手を外し、そのルームに戻れないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Nitroのルートで受け、生の本文で署名を確かめ、イベントIDごとに1回banします。" },
-      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "ぼかした映像の上にお知らせを出し、なぜぼかされているのかを見る側に伝えます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/match.post.tsで、組のルームと訪問者のidentityに限った10分間のトークンを、messageの権限（grant）とモデレーション付きで作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーだけのコンポーネントから参加します。SDKが再接続するときはgetTokenが/api/tokenを呼びます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "文字のチャットをchatのトピックで送ります。相手の発言はmessageのイベントで加えます。" },
+      { "name": "participants.remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした人をルームから外し、トークンが切れるまで戻れないようにします。" },
+      { "name": "verifyWebhookRequest", "doc": "/docs/webhooks/", "use": "readRawBodyで受け取ったままのバイト列で署名を確かめてから、moderation.flaggedを処理します。" },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "映像が隠されたときのタイルと、アカウントのモデレーションが止まっているときのお知らせを更新します。" }
     ],
     "steps": [
-      "Nuxtのアプリを作り、@purpleume/rtcと@purpleume/serverを入れ、APIキーとWebhookのシークレットはruntimeConfigの公開しない側に置きます。",
-      "nuxt.configでNitroのストレージにRedisのドライバーを設定します。待ち行列とbanの一覧が再起動で消えず、複数のインスタンスで共有されます。",
-      "server/api/match.post.tsを書きます。合う人が待っていれば取り出してルーム名を作り、トークンを2つ作ります。いなければ呼んだ人を加え、ページが定期的に確かめる待ちの状態を返します。",
-      "useRandomCallのcomposableと通話のページを書きます。映像の部分はClientOnlyで包み、trackSubscribedで受信（subscribe）したトラックをつなぎ、onBeforeUnmountで後片付けします。",
-      "NextとReportを足します。Nextは切断してもう一度matchを呼びます。Reportはserver/api/report.post.tsに送り、ban付きで外してbanをストレージに書きます。",
-      "server/api/webhooks/purpleume.post.tsを足します。readRawBodyで読んで署名を確かめ、イベントIDで重複を除き、引っかかったidentityを外してbanします。",
-      "ダッシュボードでモデレーションを有効にしてカテゴリーごとの動作を選び、Nodeのホストに公開して、WebhookのURLを設定します。"
+      "Nuxtのアプリを作り、@purpleume/rtc、@purpleume/server、@upstash/redisを入れ、シークレットはruntimeConfigの非公開の側に宣言します。",
+      "server/utils/random-chat.tsを書きます。getCookieとsetCookieでの訪問者のcookie、getRequestIPでのIPアドレス、待ち行列、JSONでエラーを返すハンドラーの包みです。",
+      "同じインターフェースでメモリとRedisの待ち行列を書きます。Redisではbanの確認、直前の相手、待ち行列を1本のLuaスクリプトで一度に扱います。",
+      "server/api/match.post.ts、token.post.ts、leave.post.ts、report.post.tsを置きます。ルームとidentityはサーバーが決め、ブラウザーは何も送りません。",
+      "RandomChat.client.vueを書きます。RoomはshallowRefに入れ、SDKのイベントでversionのrefを進め、watchの中でtrack.attachしてタイルを描きます。",
+      "readRawBodyを使うserver/api/webhooks/purpleume.post.tsを置き、VercelのボタンとUpstashの連携か、Renderのコンテナで公開します。"
     ],
     "notes": [
-      "Nitroのストレージは、開発中はメモリー、本番はRedisを、同じキーと値の形で扱えます。マッチングのコードはどちらでも動きますが、サーバーのインスタンスが複数になったときに共有されるのはRedisだけです。",
-      "知らない人同士がカメラで会うので、ルール、見える場所の通報ボタン、banの長さは公開前に決めておきます。モデレーションが見るのは映像だけで、年齢は推定しません。年齢の確認と文字のチャットの扱いはアプリ側の仕事です。"
+      "Vercelではリクエストごとに別の関数のインスタンスで動くことがあり、メモリの待ち行列ではほとんど組ができません。このアプリはUpstash Redisがつながるまで、Vercelではマッチングを断ります。Vercelの連携が設定するKV_REST_API_URLとKV_REST_API_TOKENも、UPSTASH_REDIS_REST_の名前と同じように読みます。",
+      "SDKのRoomをVueのリアクティブなプロキシで包んではいけません。shallowRefとイベントの回数で、SDKの中に触れずにテンプレートを最新に保てます。ルール、banの長さ、通報の見直しは公開前に決めます。モデレーションが見るのは映像だけで、年齢は推定しません。"
     ]
   }
 }
