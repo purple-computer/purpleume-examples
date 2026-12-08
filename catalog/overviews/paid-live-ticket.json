@@ -1,0 +1,177 @@
+{
+  "name": "paid-live-ticket",
+  "en": {
+    "title": "How to build a ticketed paid live stream with Next.js and Stripe",
+    "description": "Sell tickets to a live show with Next.js, Stripe Checkout and purpleUMe: the viewer token is minted only after payment is confirmed by a webhook.",
+    "keywords": [
+      "paid live stream nextjs",
+      "ticketed live streaming stripe",
+      "pay per view live video",
+      "sell tickets online concert stream"
+    ],
+    "lede": "A performer sells tickets to a show. A buyer pays with Stripe Checkout, and only after Stripe confirms the payment does your Next.js app mint a viewer token for the show's room. The performer streams from the browser or from OBS through WHIP, and purpleUMe delivers the show to ticket holders.",
+    "build": [
+      "An event page with the date, the price and a Buy ticket button that opens Stripe Checkout.",
+      "A ticket record created by the Stripe webhook, tied to the buyer's account and the event.",
+      "A Watch page that opens at show time and asks the server for a viewer token only if the signed-in buyer holds a ticket.",
+      "One active device per ticket: when the same ticket asks for a token on a second device, the server removes the first device from the room.",
+      "The performer's stream from OBS Studio over WHIP, or from the browser for simpler shows.",
+      "A refund path that removes the ticket and the viewer if the buyer asks for their money back during the show."
+    ],
+    "flow": [
+      {
+        "from": "Buyer browser",
+        "to": "Next.js app",
+        "label": "Buy ticket: create Checkout session"
+      },
+      {
+        "from": "Stripe",
+        "to": "Next.js app",
+        "label": "checkout.session.completed webhook"
+      },
+      {
+        "from": "Buyer browser",
+        "to": "Next.js app",
+        "label": "Watch: ask for a viewer token"
+      },
+      {
+        "from": "Next.js app",
+        "to": "Buyer browser",
+        "label": "token with publish false"
+      },
+      {
+        "from": "Buyer browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, watch the performer"
+      }
+    ],
+    "apis": [
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the viewer token after checking the ticket, with publish false and an identity built from the ticket id and a device id."
+      },
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "Take the performer's stream from OBS Studio with H.264 Constrained Baseline and Opus audio."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join as a viewer and attach the performer's tracks; getToken re-checks the ticket on reconnect."
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "Remove a viewer whose ticket was refunded."
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "Show a Tap to play button when the browser blocks the show's sound until the viewer interacts with the page."
+      }
+    ],
+    "steps": [
+      "Create a Next.js App Router project with @purpleume/rtc, @purpleume/server and the Stripe SDK; add tables for events and tickets.",
+      "Write a server action that creates a Stripe Checkout session with the event id and buyer id in its metadata.",
+      "Write a route handler for Stripe webhooks: verify Stripe's signature on the raw body and create the ticket on checkout.session.completed, once per event id.",
+      "Write the viewer token route: require sign-in, look up a paid ticket for the event, remove any earlier device of that ticket from the room, and mint a token with publish false.",
+      "Build the Watch page as a client component that connects with that token, attaches the performer's video and audio, and handles playbackBlocked with a Tap to play button.",
+      "Give the performer a WHIP endpoint and a publish token in OBS Studio, using H.264 with the baseline profile and Opus.",
+      "Handle refunds by deleting the ticket and removing the participant with the REST API.",
+      "Deploy and run a full test purchase in Stripe test mode before the first real show."
+    ],
+    "notes": [
+      "Mint tokens from the ticket, never from the redirect after Checkout. The success page can arrive before the Stripe webhook does, so the Watch page should wait until the ticket exists. Storing the identity of the device currently watching on the ticket row lets the token route remove the earlier one, which stops a single ticket being shared at the same time.",
+      "Room size limits the audience. Free rooms hold 10 participants, Pro 25 and Business 100, and the performer counts too. Stop selling tickets when the room is full rather than letting late buyers fail at the door."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsとStripeで有料チケット制のライブ配信を作る方法",
+    "description": "Next.js、Stripe Checkout、purpleUMeで、チケットを売るライブ配信を作ります。視聴用トークンはWebhookで支払いを確かめてから発行します。",
+    "keywords": [
+      "有料ライブ配信 作り方",
+      "チケット制 配信 Stripe",
+      "ペイパービュー ライブ",
+      "オンラインライブ チケット販売"
+    ],
+    "lede": "出演者が公演のチケットを売ります。購入者はStripe Checkoutで支払い、Stripeが支払いを確定して初めて、Next.jsのアプリが公演のルームに入る視聴用の接続トークンを作ります。出演者はブラウザーか、WHIPでOBSから配信し、purpleUMeがチケットを持つ人に届けます。",
+    "build": [
+      "日時、価格、Stripe Checkoutを開くチケット購入ボタンのある公演ページ。",
+      "StripeのWebhookで作るチケットの記録。購入者のアカウントと公演に結び付けます。",
+      "開演時刻に開く視聴ページ。ログインした購入者がチケットを持っているときだけ、サーバーに視聴用トークンを求めます。",
+      "1枚のチケットで見られる端末は1台。同じチケットで別の端末がトークンを求めると、サーバーが前の端末をルームから外します。",
+      "WHIPでOBS Studioから送る出演者の配信。簡単な公演ならブラウザーからも送れます。",
+      "公演中に払い戻しを求められたら、チケットを消して視聴者を外す払い戻しの処理。"
+    ],
+    "flow": [
+      {
+        "from": "購入者のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "購入でCheckoutを作る"
+      },
+      {
+        "from": "Stripe",
+        "to": "Next.jsのアプリ",
+        "label": "checkout.session.completedのWebhook"
+      },
+      {
+        "from": "購入者のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "視聴用トークンを求める"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "購入者のブラウザー",
+        "label": "publish falseのトークン"
+      },
+      {
+        "from": "購入者のブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connectで出演者を見る"
+      }
+    ],
+    "apis": [
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "チケットを確かめてから、publish falseで、チケットIDと端末IDから作ったidentityの視聴用トークンを作ります。"
+      },
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "OBS StudioからH.264 Constrained BaselineとOpusの音声で出演者の配信を受けます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "視聴者として参加し、出演者のトラックをつなぎます。再接続のときはgetTokenがチケットを確かめ直します。"
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "払い戻しが済んだ視聴者を外します。"
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "視聴者が操作するまでブラウザーが公演の音を止めたとき、「タップして再生」のボタンを出します。"
+      }
+    ],
+    "steps": [
+      "App RouterのNext.jsプロジェクトに@purpleume/rtc、@purpleume/server、StripeのSDKを入れ、公演とチケットの表を作ります。",
+      "公演IDと購入者IDをmetadataに入れたStripe Checkoutのセッションを作るサーバーアクションを書きます。",
+      "StripeのWebhook用のルートハンドラーを書きます。生の本文でStripeの署名を確かめ、checkout.session.completedでチケットをイベントIDごとに1回だけ作ります。",
+      "視聴用トークンのルートを書きます。ログインを求め、その公演の支払い済みのチケットを引き、同じチケットの前の端末がルームにいれば外してから、publish falseのトークンを作ります。",
+      "視聴ページをクライアントコンポーネントで作ります。そのトークンで接続し、出演者の映像と音声をつなぎ、playbackBlockedには「タップして再生」のボタンで応えます。",
+      "出演者のOBS Studioに、WHIPのエンドポイントと送信用のトークンを設定し、H.264のbaselineプロファイルとOpusにします。",
+      "払い戻しのときはチケットを消し、REST APIで参加者を外します。",
+      "公開したら、最初の公演の前にStripeのテストモードで購入を通しで試します。"
+    ],
+    "notes": [
+      "トークンはチケットから作り、Checkoutから戻ったリダイレクトでは作りません。成功ページはStripeのWebhookより先に届くことがあるので、視聴ページはチケットができるまで待ちます。いま見ている端末のidentityをチケットの行に持っておけば、トークンのルートが前の端末を外せるので、1枚のチケットを同時に分け合うことを防げます。",
+      "視聴できる人数はルームの人数で決まります。Freeは10人、Proは25人、Businessは100人で、出演者も数えます。入り口で後から買った人が入れなくなる前に、ルームが埋まったらチケットの販売を止めます。"
+    ]
+  }
+}

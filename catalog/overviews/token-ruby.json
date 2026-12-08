@@ -1,0 +1,79 @@
+{
+  "name": "token-ruby",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint in Ruby with Sinatra",
+    "description": "A Sinatra app that issues purpleUMe connection tokens without an SDK: forward to POST /v1/tokens with Net::HTTP, or sign the Ed25519 JWT locally.",
+    "keywords": ["sinatra webrtc token", "ruby video call jwt", "ruby ed25519 jwt", "purpleume ruby"],
+    "lede": "There is no Ruby server SDK, and a token endpoint does not need one. This Sinatra sample shows the two ways to give a browser a purpleUMe connection token from Ruby: ask the REST API with POST /v1/tokens, or sign the Ed25519 JWT in-process following the concepts page.",
+    "build": [
+      "A single-file Sinatra app with a POST /token route behind a before filter that checks the Rack session.",
+      "Mode one: the route calls POST /v1/tokens with the API key as a Bearer token and passes the result straight back to the browser.",
+      "Mode two: the route signs the JWT itself with the ed25519 and jwt gems, so issuing a token needs no outbound request.",
+      "An environment switch to choose the mode, so you can start with the REST call and move to local signing later.",
+      "Viewer and host roles: viewers get publish false; hosts may send camera, microphone and screen."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Sinatra app", "label": "POST /token with the session cookie" },
+      { "from": "Sinatra app", "to": "purpleUMe", "label": "POST /v1/tokens (mode one only)" },
+      { "from": "Sinatra app", "to": "Browser", "label": "connection token" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect with the token" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Have purpleUMe sign a token for the room, identity, ttl and grants your route chose." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Derive the Ed25519 key from the pum_sk_ secret and sign the JWT with the claims the concepts page lists." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page; getToken posts to /token again when the SDK reconnects." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Know that a reconnect asks for a new token, so mode one adds one REST call per reconnect." }
+    ],
+    "steps": [
+      "Create a Gemfile with sinatra, puma, and for mode two the ed25519 and jwt gems; read the API key secret from ENV and fail at boot if it is missing.",
+      "Enable Rack sessions with a long random session secret, and add a before filter on /token that halts with 401 when no user is in the session.",
+      "In the route, choose the room and identity from the session and your own data, and build the grants hash for the user's role.",
+      "Mode one: post the request to /v1/tokens with Net::HTTP, an Authorization header of Bearer plus the secret, and short open and read timeouts; return 502 to the page if purpleUMe cannot be reached.",
+      "Mode two: derive the signing key from the secret exactly as the concepts page describes, encode the claims with JWT.encode using the EdDSA algorithm, and compare one token against mode one while developing to confirm they are accepted alike.",
+      "On the page, call Room.connect with the token and a getToken function that posts to /token.",
+      "Run under Puma behind your proxy, and set the secret in the process environment of the host, not in a committed .env file."
+    ],
+    "notes": [
+      "The REST call is the shorter path and keeps all signing on purpleUMe's side, at the cost of one outbound request per token. Local signing removes that request and the dependency on reaching the API at join time, but you own the key derivation and must keep it in step with the concepts page.",
+      "Sinatra is a good fit when the token endpoint lives beside an existing Rack app: mount it with Rack::URLMap or as middleware and reuse that app's session. Keep the route returning nothing but the token and room name, so the browser learns no other secrets."
+    ]
+  },
+  "ja": {
+    "title": "RubyのSinatraで接続トークンを発行するエンドポイントを作る方法",
+    "description": "SDKを使わずにpurpleUMeの接続トークンを出すSinatraのアプリです。Net::HTTPでPOST /v1/tokensを呼ぶか、Ed25519のJWTを手元で署名します。",
+    "keywords": ["Sinatra WebRTC トークン", "Ruby ビデオ通話 JWT", "Ruby Ed25519 JWT", "purpleUMe Ruby"],
+    "lede": "RubyのサーバーSDKはありませんが、トークンのエンドポイントにSDKは要りません。このSinatraのサンプルでは、RubyからブラウザーにpurpleUMeの接続トークンを渡す2つの方法を示します。REST APIのPOST /v1/tokensに頼む方法と、コンセプトのページのとおりにEd25519のJWTをプロセスの中で署名する方法です。",
+    "build": [
+      "1ファイルのSinatraのアプリ。POST /tokenのルートの前にbeforeフィルターを置き、Rackのセッションを確かめます。",
+      "方法1: ルートがAPIキーをBearerにしてPOST /v1/tokensを呼び、結果をそのままブラウザーに返します。",
+      "方法2: ed25519とjwtのgemでルートが自分でJWTに署名します。トークンを出すのに外向きのリクエストが要りません。",
+      "環境変数で方法を切り替えます。最初はRESTの呼び出しで始め、あとから手元の署名に移れます。",
+      "視聴者とホストの役割。視聴者はpublishをfalseにし、ホストはカメラ・マイク・画面を送信（publish）できます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Sinatraのアプリ", "label": "セッションのCookie付きで POST /token" },
+      { "from": "Sinatraのアプリ", "to": "purpleUMe", "label": "POST /v1/tokens（方法1のみ）" },
+      { "from": "Sinatraのアプリ", "to": "ブラウザー", "label": "接続トークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "トークンでRoom.connect" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "ルートが決めたルーム・identity・ttl・権限で、purpleUMeにトークンを署名してもらいます。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "pum_sk_のシークレットからEd25519の鍵を導き、コンセプトのページにあるクレームでJWTに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "画面からルームに入ります。SDKが再接続するとき、getTokenがもう一度 /token にPOSTします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "再接続のたびに新しいトークンを求めるので、方法1では再接続1回につきRESTの呼び出しが1回増えます。" }
+    ],
+    "steps": [
+      "Gemfileにsinatraとpuma、方法2ならed25519とjwtのgemを書きます。APIキーのシークレットはENVから読み、無ければ起動時に止めます。",
+      "十分に長いランダムなセッションの秘密でRackのセッションを有効にし、/tokenにbeforeフィルターを付けて、セッションにユーザーがいなければ401でhaltします。",
+      "ルートの中で、セッションと自分のデータからルームとidentityを決め、ユーザーの役割に合わせた権限（grant）のハッシュを組みます。",
+      "方法1: Net::HTTPで /v1/tokens にPOSTします。AuthorizationヘッダーはBearerとシークレット、接続と読み取りのタイムアウトは短くします。purpleUMeに届かなければ画面には502を返します。",
+      "方法2: コンセプトのページに書かれたとおりにシークレットから署名の鍵を導き、JWT.encodeにEdDSAのアルゴリズムを指定してクレームを署名します。開発中は方法1のトークンと並べて、同じように受け付けられることを確かめます。",
+      "画面ではトークンでRoom.connectを呼び、/tokenにPOSTする関数をgetTokenとして渡します。",
+      "本番はプロキシの後ろでPumaを使って動かし、シークレットはホストのプロセス環境に入れます。コミットした.envには書きません。"
+    ],
+    "notes": [
+      "RESTで頼むほうが短く、署名はすべてpurpleUMe側で済みます。その代わり、トークン1つにつき外向きのリクエストが1回かかります。手元で署名すればそのリクエストも、参加の瞬間にAPIへ届く必要もなくなりますが、鍵の導き方は自分で持ち、コンセプトのページに合わせ続けることになります。",
+      "Sinatraは、トークンのエンドポイントを既存のRackアプリの横に置きたいときに向いています。Rack::URLMapやミドルウェアとしてつなぎ、そのアプリのセッションを使い回します。ルートが返すのはトークンとルーム名だけにして、ブラウザーにほかの秘密が渡らないようにします。"
+    ]
+  }
+}

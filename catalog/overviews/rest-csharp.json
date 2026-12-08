@@ -1,0 +1,81 @@
+{
+  "name": "rest-csharp",
+  "en": {
+    "title": "How to manage purpleUMe rooms and participants from ASP.NET Core",
+    "description": "ASP.NET Core minimal APIs for a job interview platform: purpleUMe rooms per interview, tokens per role, a typed HttpClient, and a hosted service that closes rooms.",
+    "keywords": ["asp.net core video interview api", "purpleume c#", "typed httpclient rest api", "dotnet webrtc room management", "minimal api video call"],
+    "lede": "An interview platform books a slot, sends links to the candidate and the interviewers, and expects the call to end when the slot does. This ASP.NET Core sample handles the room side with minimal APIs and a typed HttpClient for the purpleUMe REST API. Interviewers and the candidate get tokens with different grants from POST /v1/tokens, and a BackgroundService closes rooms whose slot has ended.",
+    "build": [
+      "A room per interview, named after the interview id; it starts when the first person opens the link and joins with a token.",
+      "Tokens per role: interviewers can publish and share the screen for a coding exercise; the candidate publishes camera, microphone and screen; an observer from HR joins with publish set to false.",
+      "A late-joiner check: links stop minting tokens after the slot plus a grace period.",
+      "A lead interviewer button that removes an extra person who should not be in the room.",
+      "A BackgroundService that closes every interview room whose slot ended more than ten minutes ago."
+    ],
+    "flow": [
+      { "from": "Candidate browser", "to": "ASP.NET Core API", "label": "GET /interviews/{id}/token" },
+      { "from": "ASP.NET Core API", "to": "purpleUMe REST API", "label": "POST /v1/tokens (typed HttpClient)" },
+      { "from": "ASP.NET Core API", "to": "Candidate browser", "label": "token for the interview room" },
+      { "from": "ASP.NET Core API", "to": "purpleUMe REST API", "label": "BackgroundService: close ended rooms" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint role-specific tokens from C#, with publish false for the observer." },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "Close the interview room after the slot so nobody stays on after the interview." },
+      { "name": "Participants: list, remove", "doc": "/docs/api/", "use": "Show who has joined and let the lead interviewer remove an extra person." },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "In the browser, tell the interviewers when the candidate has arrived." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The interview page joins with the token and a getToken callback that calls the API again." }
+    ],
+    "steps": [
+      "Create a minimal API project and bind a PurpleumeOptions class (base URL, API key) from configuration; use user secrets locally and environment variables in production.",
+      "Register a typed client with builder.Services.AddHttpClient<PurpleumeClient>, setting the base address, the Bearer Authorization header and a timeout; add a retry policy only for idempotent calls such as listing.",
+      "Write PurpleumeClient methods that send JSON with System.Text.Json and turn error responses into a PurpleumeApiException carrying the error code.",
+      "Map GET /interviews/{id}/token: load the interview, check the signed-in user's role in it, check the time window, and return a token for room interview-{id} with that role's grants.",
+      "Map POST /interviews/{id}/remove/{identity}, restricted by an authorization policy to the lead interviewer.",
+      "Add a BackgroundService with a PeriodicTimer that queries ended interviews and closes their rooms, treating an already-closed room as success.",
+      "Host on Kestrel behind your reverse proxy or in a container, and serve the interview page from wwwroot with @purpleume/rtc in its bundle."
+    ],
+    "notes": [
+      "The typed HttpClient comes from IHttpClientFactory, which reuses connections; do not create a new HttpClient per request. Keep the API key out of appsettings.json in the repository.",
+      "Do not automatically retry a remove call after a timeout without checking first: list the participants, then decide. There is no C# client SDK for the call itself, so the page is JavaScript with the Web SDK even when the rest of the app is .NET."
+    ]
+  },
+  "ja": {
+    "title": "ASP.NET CoreでpurpleUMeのルームと参加者を管理する方法",
+    "description": "採用面接のサービスをASP.NET CoreのMinimal APIで作ります。面接ごとのルーム、役割ごとのトークン、型付きHttpClient、ルームを閉じる常駐サービスです。",
+    "keywords": ["ASP.NET Core ビデオ面接 API", "purpleUMe C#", "型付き HttpClient REST", ".NET WebRTC ルーム管理"],
+    "lede": "面接のサービスは枠を予約し、候補者と面接官にリンクを送り、枠が終われば通話も終わることを前提にしています。このASP.NET Coreのサンプルは、ルームまわりをMinimal APIと、purpleUMeのREST API用の型付きHttpClientで受け持ちます。面接官と候補者はPOST /v1/tokensで権限（grant）の違うトークンを受け取り、枠の終わったルームはBackgroundServiceが閉じます。",
+    "build": [
+      "面接ごとのルーム。名前は面接IDから付け、最初の人がリンクを開いてトークンで入ったときに始まります。",
+      "役割ごとのトークン。面接官は送信とコーディング課題用の画面共有ができ、候補者はカメラ・マイク・画面を送信し、人事の同席者はpublishをfalseにして入ります。",
+      "遅れて来た人の確認。枠に猶予を足した時刻を過ぎると、リンクからはトークンを作りません。",
+      "主担当の面接官が、いるべきでない人を外すボタン。",
+      "枠の終了から10分を過ぎた面接のルームをすべて閉じるBackgroundService。"
+    ],
+    "flow": [
+      { "from": "候補者のブラウザー", "to": "ASP.NET CoreのAPI", "label": "GET /interviews/{id}/token" },
+      { "from": "ASP.NET CoreのAPI", "to": "purpleUMeのREST API", "label": "POST /v1/tokens（型付きHttpClient）" },
+      { "from": "ASP.NET CoreのAPI", "to": "候補者のブラウザー", "label": "面接のルームの接続トークン" },
+      { "from": "ASP.NET CoreのAPI", "to": "purpleUMeのREST API", "label": "BackgroundService：終わったルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "C#から役割に合わせたトークンを作ります。同席者はpublishをfalseにします。" },
+      { "name": "Rooms: close", "doc": "/docs/api/", "use": "枠の後に面接のルームを閉じ、面接が終わっても残る人がいないようにします。" },
+      { "name": "Participants: list, remove", "doc": "/docs/api/", "use": "誰が入ったかを表示し、主担当の面接官が余計な人を外せるようにします。" },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "ブラウザーで、候補者が来たことを面接官に知らせます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "面接のページがトークンで入ります。getTokenのコールバックで、再接続のときにAPIをもう一度呼びます。" }
+    ],
+    "steps": [
+      "Minimal APIのプロジェクトを作り、設定からPurpleumeOptions（URLとAPIキー）を読み込みます。手元ではユーザーシークレット、本番では環境変数を使います。",
+      "builder.Services.AddHttpClient<PurpleumeClient>で型付きのクライアントを登録し、ベースアドレス、BearerのAuthorizationヘッダー、タイムアウトを設定します。再試行は一覧のような何度呼んでも同じ結果になる呼び出しにだけ付けます。",
+      "PurpleumeClientのメソッドはSystem.Text.JsonでJSONを送り、エラーの応答はエラーコード付きのPurpleumeApiExceptionにします。",
+      "GET /interviews/{id}/tokenを作ります。面接を読み、ログイン中の人の役割と時間帯を確かめ、interview-{id}のルームに入れる、その役割の権限のトークンを返します。",
+      "POST /interviews/{id}/remove/{identity}を作り、認可のポリシーで主担当の面接官だけに絞ります。",
+      "PeriodicTimerを使うBackgroundServiceを足し、終わった面接を探してルームを閉じます。すでに閉じているルームは成功として扱います。",
+      "Kestrelをリバースプロキシの後ろかコンテナーで動かし、面接のページは@purpleume/rtcを含むバンドルにしてwwwrootから配ります。"
+    ],
+    "notes": [
+      "型付きHttpClientはIHttpClientFactoryから作られ、接続を使い回します。リクエストのたびに新しいHttpClientを作らないでください。APIキーはリポジトリのappsettings.jsonには書きません。",
+      "参加者の退出の呼び出しは、タイムアウトの後に確かめずに自動で再試行しないでください。まず参加者を一覧し、それから決めます。通話そのものにはC#のクライアントSDKが無いので、アプリの残りが.NETでも、面接のページはWeb SDKを使うJavaScriptにします。"
+    ]
+  }
+}

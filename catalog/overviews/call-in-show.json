@@ -1,0 +1,85 @@
+{
+  "name": "call-in-show",
+  "en": {
+    "title": "How to build a live call-in show with Next.js",
+    "description": "A host takes callers from a screened queue onto a live show watched by an audience, with a producer console in Next.js and rooms on purpleUMe.",
+    "keywords": ["call-in show app", "live show with callers", "next.js live broadcast callers", "radio call-in video"],
+    "lede": "A weekly advice show runs live: the host is on camera, the audience watches, and callers wait in line to be put on air. A producer talks to each caller first in a separate screening room, then sends the good ones to the host. Next.js runs the queue and the producer console; purpleUMe runs two kinds of rooms, one for the show and one per screening.",
+    "build": [
+      "A show page for the audience that plays the host and whoever is on air, with no camera or microphone asked of viewers.",
+      "A Call In button that puts a viewer in the queue with a topic line, then into a short screening call with the producer.",
+      "A producer console listing the queue, the screened callers and the caller on air, with Put on air and Drop buttons.",
+      "A caller on air appears next to the host; when the segment ends the producer drops them and they return to being a viewer.",
+      "A tally light message to the caller's page so they know the moment they are live."
+    ],
+    "flow": [
+      { "from": "Caller browser", "to": "Next.js app", "label": "join the queue, screening token" },
+      { "from": "Producer console", "to": "Next.js app", "label": "Put on air" },
+      { "from": "Next.js app", "to": "Caller browser", "label": "show room token with camera and microphone" },
+      { "from": "Caller browser", "to": "purpleUMe", "label": "join the show room, publish" },
+      { "from": "Next.js app", "to": "purpleUMe", "label": "remove caller at segment end, send on-air message" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint viewer tokens with publish false for the audience, screening tokens for a one-to-one room with the producer, and an on-air token for the show room when a caller is put on air." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Move the caller between the screening room and the show room by disconnecting from one and connecting to the other." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Take the caller off air at the end of the segment from a server action." },
+      { "name": "participants mute a track", "doc": "/docs/api/", "use": "Cut a caller's microphone at once if they say something that must not go out." },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Send the on-air and off-air cues to the caller from the server with sendMessage on a cue topic." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Clear the on-air slot in the console when the caller leaves or loses connection." }
+    ],
+    "steps": [
+      "Model the show in your database: the show room name, the queue of callers with their topic line, and the state of each caller (waiting, screening, ready, on air, done).",
+      "Write app/api/show/token/route.ts for viewers and the host, and a server action that moves a caller to screening by creating a one-to-one room name and minting tokens for the caller and the producer.",
+      "Build the producer console as a client component that joins the current screening room, lists the queue with server-sent events, and calls server actions for Put on air and Drop.",
+      "Put on air mints a show room token for the caller with the camera and microphone; the caller's page disconnects from screening, connects to the show room and waits for the cue message.",
+      "Drop removes the caller from the show room through the REST API; the caller's page catches participantLeft with reason kicked and reconnects as a viewer with a fresh viewer token.",
+      "Lay out the show page: the host's video large, the on-air caller beside it, and a lower third with the caller's first name and topic from your database.",
+      "Add webhooks for participant.left and room.finished to keep the console in step when a caller drops off on their own."
+    ],
+    "notes": [
+      "The queue and the green room are built here from your database and a separate room per screening. Grants are fixed when a token is minted, which is why a caller moves between rooms and tokens rather than being upgraded in place. The REST mute is the producer's dump button; moderation checks video, so for what callers say, the producer's ears are the filter.",
+      "Everyone in the show room counts toward the room size of your plan (Free 10, Pro 25, Business 100 participants), viewers included. For a larger audience, decide how you will reach it, for example a Go program that joins the show room and writes HLS that your own player serves."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsで視聴者参加型のライブ番組を作る方法",
+    "description": "司会者が待ち行列の中から電話出演者を選んで生放送に出す番組を、Next.jsの進行用の画面とpurpleUMeのルームで作ります。",
+    "keywords": ["視聴者参加型 ライブ番組", "電話出演 配信", "Next.js ライブ配信", "コールイン番組 作り方"],
+    "lede": "毎週の相談番組を生放送します。司会者がカメラに映り、視聴者が見ていて、出演したい人は列に並んで出番を待ちます。プロデューサーは別のルームで出演希望者と先に話し、よさそうな人を司会者のところへ送ります。待ち行列とプロデューサーの画面はNext.jsが受け持ち、purpleUMeでは番組のルームと、事前の打ち合わせごとのルームの2種類を使います。",
+    "build": [
+      "視聴者向けの番組の画面。司会者と出演中の人を再生し、視聴者にカメラやマイクは求めません。",
+      "出演希望ボタン。視聴者が話したい内容を一行添えて列に並び、プロデューサーとの短い打ち合わせの通話に進みます。",
+      "プロデューサーの画面。列、打ち合わせを終えた人、出演中の人を並べ、出演と降板のボタンを置きます。",
+      "出演中の人は司会者の横に映ります。コーナーが終わるとプロデューサーが降板させ、その人は視聴者に戻ります。",
+      "出演者の画面に「本番中」の合図を送り、映っている瞬間が分かるようにします。"
+    ],
+    "flow": [
+      { "from": "出演者のブラウザー", "to": "Next.jsのアプリ", "label": "列に並び、打ち合わせのトークン" },
+      { "from": "プロデューサーの画面", "to": "Next.jsのアプリ", "label": "出演させる" },
+      { "from": "Next.jsのアプリ", "to": "出演者のブラウザー", "label": "カメラとマイク付きの番組のトークン" },
+      { "from": "出演者のブラウザー", "to": "purpleUMe", "label": "番組のルームに入り、送信" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "コーナーの終わりに外す、本番の合図を送る" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者にはpublish falseのトークン、打ち合わせにはプロデューサーとの1対1のルームのトークン、出演が決まった人には番組のルームのトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "出演者は一方のルームから切断してもう一方に接続することで、打ち合わせのルームと番組のルームの間を移ります。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "コーナーの終わりにServer Actionから出演者を外します。" },
+      { "name": "participants mute a track", "doc": "/docs/api/", "use": "放送できないことを言いかけたとき、出演者のマイクをすぐに止めます。" },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "本番入りと本番終わりの合図を、サーバーからsendMessageでcueのトピックに送ります。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "出演者が自分で抜けたり回線が切れたりしたとき、プロデューサーの画面の出演枠を空けます。" }
+    ],
+    "steps": [
+      "データベースに番組を作ります。番組のルーム名、話したい内容付きの出演希望者の列、各出演者の状態（待ち・打ち合わせ中・準備完了・出演中・終了）を持たせます。",
+      "視聴者と司会者用にapp/api/show/token/route.tsを書き、出演希望者を打ち合わせへ進めるServer Actionで1対1のルーム名を決めて、出演希望者とプロデューサーのトークンを作ります。",
+      "プロデューサーの画面をクライアントコンポーネントで作ります。今の打ち合わせのルームに入り、列をServer-Sent Eventsで並べ、出演と降板はServer Actionを呼びます。",
+      "出演のボタンは、カメラとマイク付きの番組のルームのトークンを作ります。出演者の画面は打ち合わせのルームから切断し、番組のルームに接続して合図のメッセージを待ちます。",
+      "降板のボタンはREST APIで出演者を番組のルームから外します。出演者の画面はreasonがkickedのparticipantLeftを受け、新しい視聴用のトークンで視聴者として入り直します。",
+      "番組の画面を組みます。司会者の映像を大きく、出演中の人をその横に置き、画面下にはデータベースから名前と話題を出します。",
+      "participant.leftとroom.finishedのWebhookを足し、出演者が自分で抜けたときもプロデューサーの画面が合うようにします。"
+    ],
+    "notes": [
+      "待ち行列と控室にあたる打ち合わせのルームは、ここではデータベースと打ち合わせごとの別のルームで作っています。権限（grant）はトークンを作った時点で決まるので、出演者はその場で権限を上げるのではなく、ルームとトークンを替えて移ります。RESTのミュートはプロデューサーの非常ボタンです。モデレーションが見るのは映像なので、出演者の話す内容はプロデューサーの耳で確かめます。",
+      "番組のルームにいる人は視聴者も含めて、プランのルームの大きさ（Freeは10人、Proは25人、Businessは100人）に数えられます。もっと多くの視聴者に届けるなら、届け方を決めておきます。たとえば番組のルームに入るGoのプログラムがHLSを書き出し、それを自前のプレイヤーで配る方法です。"
+    ]
+  }
+}

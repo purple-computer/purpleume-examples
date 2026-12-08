@@ -1,0 +1,83 @@
+{
+  "name": "webinar-rails",
+  "en": {
+    "title": "How to build a webinar app with Ruby on Rails",
+    "description": "A Rails webinar: has_secure_token join links, tokens from POST /v1/tokens, a Stimulus controller for the Web SDK, Q&A through the REST messages endpoint.",
+    "keywords": ["webinar app rails", "ruby on rails live video", "rails webinar platform", "rails webrtc stimulus", "rails q&a webinar"],
+    "lede": "A Rails app takes registrations, emails each person a join link, and on the day serves the event page. There is no Ruby server SDK, so Rails asks purpleUMe's REST API for each token; a Stimulus controller connects the Web SDK, and approved questions are posted into the room from a background job.",
+    "build": [
+      "A Registration model with has_secure_token :join_token, and an Action Mailer email with the personal link.",
+      "An events#show action that finds the registration by token, decides the role and fetches a purpleUMe token.",
+      "A Stimulus controller that connects to the room, publishes for presenters and attaches the stage for attendees.",
+      "A Turbo-rendered moderator page listing questions submitted through a normal Rails form.",
+      "An Approve button that enqueues a job posting the question to the room.",
+      "An attendance table filled from webhooks, viewable by the organiser."
+    ],
+    "flow": [
+      { "from": "Browser (Rails view)", "to": "Rails app", "label": "GET /e/:join_token" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for the role" },
+      { "from": "Browser (Rails view)", "to": "purpleUMe", "label": "Stimulus connects: present or watch" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages: approved question" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Fetch the token from Rails with the API key as Bearer, passing publish: false for attendees." },
+      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "Understand the claims and grants, or sign the JWT in Ruby instead of calling the API." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a Stimulus controller's connect callback and disconnect in its disconnect callback." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Post approved questions into the event room from an Active Job." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record attendance in a webhooks controller after verifying the signature on request.raw_post." }
+    ],
+    "steps": [
+      "Add a PurpleumeClient service object in app/services that wraps POST /v1/tokens and POST /v1/rooms/{room}/messages with Net::HTTP or Faraday, reading the API key from Rails credentials.",
+      "Generate Event, Registration (with has_secure_token :join_token and a role column), Question and Attendance models.",
+      "In RegistrationsController#create, save the registration and deliver_later a mail with the join URL.",
+      "In EventsController#show, find the registration by join_token, request a token for its role, and render it into a data attribute for the Stimulus controller.",
+      "Install @purpleume/rtc with importmap or jsbundling and write event_controller.js: connect on connect(), publish or subscribe by role, render stage messages, and disconnect on disconnect().",
+      "Questions post through a form to QuestionsController and appear on the moderator page via Turbo Streams; QuestionsController#approve enqueues ApproveQuestionJob, which calls the messages endpoint.",
+      "Add WebhooksController with skip_forgery_protection, verify request.raw_post, store attendance keyed on event id, and deploy with Kamal or your usual host."
+    ],
+    "notes": [
+      "The Stimulus lifecycle maps cleanly onto a room: connect when the element appears, disconnect when Turbo navigates away. Without that cleanup a Turbo visit can leave a room connected in the background with the camera on.",
+      "Turbo Streams update the moderator's queue from the database, and purpleUMe messages carry only approved questions to the audience. Attendees count as participants, so the room size of your plan is the audience limit."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsでウェビナーのアプリを作る方法",
+    "description": "Railsで、has_secure_tokenの参加リンク、POST /v1/tokensで取るトークン、Web SDK用のStimulusのコントローラー、RESTのメッセージで流すQ&Aを作ります。",
+    "keywords": ["ウェビナー Rails", "Ruby on Rails ライブ配信", "Rails ウェビナー 作り方", "Rails Stimulus WebRTC"],
+    "lede": "Railsのアプリが登録を受け、1人ずつ参加リンクをメールで送り、当日はイベントの画面を出します。RubyのサーバーSDKはないので、トークンはそのつどRailsがpurpleUMeのREST APIに求めます。Web SDKへの接続はStimulusのコントローラーが受け持ち、承認した質問はバックグラウンドのジョブがルームに流します。",
+    "build": [
+      "has_secure_token :join_tokenを持つRegistrationのモデルと、個人用のリンクを載せたAction Mailerのメール。",
+      "トークンで登録を探し、役割を決めて、purpleUMeのトークンを取りに行くevents#showのアクション。",
+      "ルームに接続し、登壇者なら送信し、視聴者なら登壇の映像をつなぐStimulusのコントローラー。",
+      "普通のRailsのフォームで送られた質問を並べる、Turboで描く司会の画面。",
+      "質問をルームに流すジョブをキューに入れるApproveボタン。",
+      "Webhookから埋める出席の表。主催者が見られます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Railsのビュー）", "to": "Railsアプリ", "label": "GET /e/:join_token" },
+      { "from": "Railsアプリ", "to": "purpleUMe", "label": "役割に合わせてPOST /v1/tokens" },
+      { "from": "ブラウザー（Railsのビュー）", "to": "purpleUMe", "label": "Stimulusが接続：登壇か視聴" },
+      { "from": "Railsアプリ", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages：承認した質問" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにしてRailsからトークンを受け取ります。視聴者にはpublish: falseを渡します。" },
+      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "クレームと権限（grant）を理解し、APIを呼ぶ代わりにRubyでJWTを署名することもできます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーのconnectで参加し、disconnectで切断します。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "承認した質問をActive Jobからイベントのルームに流します。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "request.raw_postで署名を確かめてから、Webhookのコントローラーで出席を記録します。" }
+    ],
+    "steps": [
+      "app/servicesにPurpleumeClientというサービスオブジェクトを作り、POST /v1/tokensとPOST /v1/rooms/{room}/messagesをNet::HTTPかFaradayで包みます。APIキーはRailsのcredentialsから読みます。",
+      "Event、Registration（has_secure_token :join_tokenとroleの列）、Question、Attendanceのモデルを生成します。",
+      "RegistrationsController#createで登録を保存し、参加URL入りのメールをdeliver_laterで送ります。",
+      "EventsController#showでjoin_tokenから登録を探し、その役割のトークンを求めて、Stimulusのコントローラーが読むdata属性に描き込みます。",
+      "importmapかjsbundlingで@purpleume/rtcを入れ、event_controller.jsを書きます。connect()で接続し、役割に応じて送信か受信をし、stageのメッセージを出し、disconnect()で切断します。",
+      "質問はフォームからQuestionsControllerに送り、Turbo Streamsで司会の画面に出します。QuestionsController#approveはApproveQuestionJobをキューに入れ、ジョブがメッセージのエンドポイントを呼びます。",
+      "skip_forgery_protectionを付けたWebhooksControllerを足し、request.raw_postで確かめて、イベントIDをキーに出席を保存します。そのうえでKamalかいつもの環境にデプロイします。"
+    ],
+    "notes": [
+      "Stimulusのライフサイクルはルームにそのまま重なります。要素が現れたら接続し、Turboで別の画面へ移ったら切断します。この後片付けがないと、Turboの画面遷移のあとも裏でルームにつながったまま、カメラが点き続けることがあります。",
+      "司会の質問の列はTurbo Streamsがデータベースから更新し、聴衆に届くのはpurpleUMeのメッセージで流した承認済みの質問だけです。視聴者も参加者として数えるので、プランのルームの大きさが聴衆の上限です。"
+    ]
+  }
+}

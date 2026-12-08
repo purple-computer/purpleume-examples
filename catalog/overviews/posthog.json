@@ -1,0 +1,79 @@
+{
+  "name": "posthog",
+  "en": {
+    "title": "How to send video call events to PostHog from a React app",
+    "description": "Track joins, leaves, reconnects, call quality and device problems from a React video app in PostHog, and join them with purpleUMe webhooks on the server.",
+    "keywords": ["posthog video call analytics", "react webrtc analytics", "call quality product analytics", "posthog events react sdk", "video app funnel"],
+    "lede": "You want to know where people drop off between opening the call page and talking, and whether bad connections drive churn. The React app captures purpleUMe room events as PostHog events with the posthog-js SDK, and a small server forwards purpleUMe webhooks to PostHog so that sessions are complete even when a tab is closed abruptly.",
+    "build": [
+      "A funnel from page opened, to devices allowed, to room joined, to first remote track, to a call longer than one minute.",
+      "Events for reconnecting, reconnected, disconnected (with reason), playbackBlocked and device permission errors, each with the room and the PurpleumeError code.",
+      "A connection quality property sampled from connectionQuality events and a periodic room.getStats summary.",
+      "Server-side events from participant.joined and participant.left webhooks with the same distinct id, so leaves are counted when the browser never sent one.",
+      "Feature flags in PostHog to try a different pre-join screen for half of the users."
+    ],
+    "flow": [
+      { "from": "React app", "to": "purpleUMe", "label": "Room.connect, room events" },
+      { "from": "React app", "to": "PostHog", "label": "capture: joined, reconnecting, quality" },
+      { "from": "purpleUMe", "to": "Webhook server", "label": "participant.joined, participant.left" },
+      { "from": "Webhook server", "to": "PostHog", "label": "capture server-side events" }
+    ],
+    "apis": [
+      { "name": "React hooks and components", "doc": "/docs/react-sdk/", "use": "Subscribe to room state in components and fire PostHog captures from effects when it changes." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Record the local participant's quality changes as an event property." },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Sample round trip time and packet loss every thirty seconds into a compact quality event." },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Measure how often and how long calls spend reconnecting." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Capture the leave on the server with its reason, using the identity as the PostHog distinct id." }
+    ],
+    "steps": [
+      "Add posthog-js to the React app, initialize it once at the root with your project key, and identify the user with the same id you put in the purpleUMe token identity.",
+      "Write a useCallAnalytics hook that receives the room and registers handlers for participantJoined, trackSubscribed, reconnecting, reconnected, disconnected and playbackBlocked, each calling posthog.capture.",
+      "Wrap getUserMedia and publish calls in try and catch, and capture permission and device errors with the PurpleumeError code.",
+      "Add a timer that reads room.getStats every thirty seconds and captures a summary, not raw stats, to keep event volume down.",
+      "Write a webhook server route that verifies the purpleUMe signature on the raw body and calls PostHog's capture API with posthog-node for joins and leaves.",
+      "Build the funnel, a reconnect-rate insight and a quality breakdown by country and browser in PostHog."
+    ],
+    "notes": [
+      "Use one id everywhere: the purpleUMe identity, the PostHog distinct id and your user id. That is what lets the server-side leave event and the browser's events land on the same person.",
+      "Keep media details out of analytics: send codes, counts and durations, not participant names or message contents. Sampling getStats too often fills PostHog with noise; a summary per call or per half minute is enough for trends."
+    ]
+  },
+  "ja": {
+    "title": "ReactのビデオアプリからPostHogに通話のイベントを送る方法",
+    "description": "Reactのビデオアプリの参加・退出・再接続・通話の品質・端末の問題をPostHogで計測し、サーバーではpurpleUMeのWebhookとつなぎ合わせます。",
+    "keywords": ["PostHog ビデオ通話 分析", "React WebRTC 計測", "通話品質 プロダクト分析", "PostHog React"],
+    "lede": "通話のページを開いてから話し始めるまでのどこで人が離れるか、悪い回線が解約につながっているかを知りたい場面です。Reactのアプリはposthog-jsでpurpleUMeのルームのイベントをPostHogのイベントとして送り、小さなサーバーがpurpleUMeのWebhookをPostHogへ転送します。タブが急に閉じられても、セッションの記録が欠けません。",
+    "build": [
+      "ページを開いた、端末を許可した、ルームに入った、相手のトラックが最初に届いた、1分を超えて話した、というファネル。",
+      "reconnecting・reconnected・disconnected（理由付き）・playbackBlocked・端末の許可のエラーのイベント。どれもルームとPurpleumeErrorのcodeを付けます。",
+      "connectionQualityのイベントと、定期的なroom.getStatsのまとめから取った接続品質のプロパティ。",
+      "participant.joinedとparticipant.leftのWebhookから、同じdistinct idでサーバー側のイベントを送ります。ブラウザーが送れなかった退出も数えられます。",
+      "PostHogの機能フラグで、半分の利用者に別の参加前の画面を試します。"
+    ],
+    "flow": [
+      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "Room.connect、ルームのイベント" },
+      { "from": "Reactのアプリ", "to": "PostHog", "label": "参加・再接続・品質をcapture" },
+      { "from": "purpleUMe", "to": "Webhookのサーバー", "label": "participant.joined、participant.left" },
+      { "from": "Webhookのサーバー", "to": "PostHog", "label": "サーバー側のイベントをcapture" }
+    ],
+    "apis": [
+      { "name": "React hooks and components", "doc": "/docs/react-sdk/", "use": "コンポーネントでルームの状態を受け取り、変わったときにエフェクトからPostHogのcaptureを呼びます。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "自分の接続品質の変化をイベントのプロパティとして記録します。" },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "30秒ごとに往復時間とパケットロスを取り、小さな品質のイベントにまとめます。" },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "通話がどれくらいの頻度で、どれくらいの時間再接続しているかを測ります。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "サーバーで退出を理由付きで記録します。identityをPostHogのdistinct idに使います。" }
+    ],
+    "steps": [
+      "Reactのアプリにposthog-jsを入れ、ルートで1回だけプロジェクトのキーで初期化し、接続トークンのidentityと同じIDで利用者をidentifyします。",
+      "ルームを受け取るuseCallAnalyticsのフックを書き、participantJoined・trackSubscribed・reconnecting・reconnected・disconnected・playbackBlockedのハンドラーを登録して、それぞれposthog.captureを呼びます。",
+      "getUserMediaと送信（publish）の呼び出しをtryとcatchで包み、許可と端末のエラーをPurpleumeErrorのcodeと一緒に送ります。",
+      "30秒ごとにroom.getStatsを読むタイマーを置き、生の統計ではなくまとめを送って、イベントの量を抑えます。",
+      "Webhookのサーバーのルートを書きます。生の本文でpurpleUMeの署名を確かめ、posthog-nodeで参加と退出をPostHogに送ります。",
+      "PostHogでファネル、再接続の割合、国とブラウザーごとの品質の内訳を作ります。"
+    ],
+    "notes": [
+      "IDはどこでも1つにそろえます。purpleUMeのidentity、PostHogのdistinct id、アプリの利用者IDです。そうするとサーバー側の退出のイベントとブラウザーのイベントが同じ人にまとまります。",
+      "分析には通話の中身を入れません。送るのはコード・件数・長さで、参加者の名前やメッセージの本文は送りません。getStatsを細かく取りすぎるとPostHogが雑音で埋まるので、傾向を見るには通話ごとか30秒ごとのまとめで足ります。"
+    ]
+  }
+}

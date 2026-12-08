@@ -1,0 +1,79 @@
+{
+  "name": "token-flask",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Flask",
+    "description": "A Flask route that checks the logged-in user and mints a purpleUMe connection token with the Python server SDK, ready for the Web and mobile SDKs.",
+    "keywords": ["flask webrtc token", "flask video call backend", "python jwt video room", "purpleume python server sdk"],
+    "lede": "Every purpleUMe client joins a room with a connection token that your own server signs. This sample is the smallest useful Flask backend for that: one route that knows who the user is, decides which room they may enter and what they may send, and returns a short-lived token minted with the Python server SDK.",
+    "build": [
+      "A POST /api/token route in a Flask blueprint that only answers logged-in users, using the session Flask-Login already keeps.",
+      "Room and identity chosen on the server: the identity is the user's id from the session, never a value typed into the request body.",
+      "Grants per role: hosts publish camera, microphone and screen; viewers get publish set to false; the message grant only where the page has chat.",
+      "A short ttl, so a leaked token stops working soon; the client asks again through getToken when it reconnects.",
+      "JSON errors with clear status codes (401 when logged out, 403 when the user may not enter the room) that the page can show."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Flask app", "label": "POST /api/token with the session cookie" },
+      { "from": "Flask app", "to": "Browser", "label": "token for one room and identity" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect with the token" },
+      { "from": "purpleUMe", "to": "Browser", "label": "reconnecting: getToken calls /api/token again" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token in the Flask view with the room, identity, ttl and grants for this user." },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Decide publish, subscribe, sources and message per role, and cap the room's picture size." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page with the returned token and a getToken function that fetches /api/token." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Understand when the SDK calls getToken, so the route stays cheap and quick to answer." }
+    ],
+    "steps": [
+      "Install Flask, Flask-Login and the purpleume package into a virtual environment, and load the API key secret (pum_sk_...) from an environment variable with python-dotenv while developing.",
+      "Create a token blueprint with a POST /api/token view decorated with login_required; read the requested room from the JSON body and look up in your database whether this user belongs to it.",
+      "Build the grants from the user's role in that room: publish false for viewers, the sources list for hosts, message only if the room has chat.",
+      "Mint the token with AccessToken from the Python server SDK, passing room, identity (the user id as a string), a ttl of a few minutes and the grants, and return it with jsonify.",
+      "If the page is served from another origin, add Flask-CORS for that origin only and send credentials, or serve the page from Flask itself so the session cookie travels without CORS.",
+      "On the page, call Room.connect with the token and pass getToken as a function that posts to the same route, so reconnects get a fresh token.",
+      "Run it under Gunicorn behind your reverse proxy in production, with the secret set in the service's environment and never in the repository."
+    ],
+    "notes": [
+      "Flask leaves structure to you, so keep the minting in one small function that takes a user and a room and returns grants and a token; the view only does authentication and JSON. The same function then serves a Celery task or a CLI command that issues tokens for a test without going through HTTP.",
+      "The token is the only permission check purpleUMe sees. Whatever your route signs, the client can do, and anything you leave out of grants is allowed, so write the grants out for every role instead of relying on defaults. If you allow 1080p through maxResolution, check the project's plan first."
+    ]
+  },
+  "ja": {
+    "title": "Flaskで接続トークンを発行するエンドポイントを作る方法",
+    "description": "ログイン中のユーザーを確かめ、PythonのサーバーSDKでpurpleUMeの接続トークンを作るFlaskのルートです。Web・モバイルのSDKから使えます。",
+    "keywords": ["Flask WebRTC トークン", "Flask ビデオ通話 バックエンド", "Python JWT ルーム", "purpleUMe Python SDK"],
+    "lede": "purpleUMeのクライアントは、あなたのサーバーが署名した接続トークンでルームに入ります。このサンプルはそのための最小限のFlaskのバックエンドです。ユーザーが誰かを確かめ、入れるルームと送れるものを決め、PythonのサーバーSDKで期限の短いトークンを作って返すルートを1本だけ用意します。",
+    "build": [
+      "FlaskのブループリントにPOST /api/tokenを置きます。Flask-Loginのセッションでログインしている人にだけ答えます。",
+      "ルームと識別子（identity）はサーバーが決めます。identityはセッションのユーザーIDで、リクエストの本文に書かれた値は使いません。",
+      "役割ごとの権限（grant）を付けます。ホストはカメラ・マイク・画面を送信（publish）でき、視聴者はpublishをfalseにします。messageの権限はチャットのある画面だけです。",
+      "ttlを短くし、漏れたトークンがすぐ使えなくなるようにします。再接続のときはクライアントがgetTokenで取り直します。",
+      "ログアウト中は401、入れないルームなら403のように、画面がそのまま表示できるJSONのエラーを返します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Flaskのアプリ", "label": "セッションのCookie付きで POST /api/token" },
+      { "from": "Flaskのアプリ", "to": "ブラウザー", "label": "1つのルームと1人分のトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "トークンでRoom.connect" },
+      { "from": "purpleUMe", "to": "ブラウザー", "label": "再接続中: getTokenがもう一度 /api/token へ" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Flaskのビューで、このユーザーのルーム・identity・ttl・権限を入れてトークンに署名します。" },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "役割ごとにpublish・subscribe・sources・messageを決め、ルームの画質の上限も指定します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "返ってきたトークンと、/api/tokenを呼ぶgetTokenを渡して画面からルームに入ります。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKがいつgetTokenを呼ぶかを確かめ、ルートを軽く速く返せるようにしておきます。" }
+    ],
+    "steps": [
+      "仮想環境にFlask、Flask-Login、purpleumeのパッケージを入れます。APIキーのシークレット（pum_sk_...）は環境変数に置き、開発中はpython-dotenvで読み込みます。",
+      "tokenのブループリントを作り、login_requiredを付けたPOST /api/tokenのビューを書きます。本文のJSONから希望のルームを読み、このユーザーがそのルームに属しているかをデータベースで確かめます。",
+      "そのルームでの役割から権限を組み立てます。視聴者はpublishをfalse、ホストはsourcesを並べ、チャットのあるルームだけmessageを付けます。",
+      "PythonのサーバーSDKのAccessTokenで、ルーム、identity（文字列にしたユーザーID）、数分のttl、権限を渡してトークンを作り、jsonifyで返します。",
+      "画面を別のオリジンから配る場合は、Flask-CORSでそのオリジンだけを許し、Cookieを送るようにします。Flaskから画面も配れば、CORSなしでセッションのCookieが届きます。",
+      "画面ではトークンでRoom.connectを呼び、同じルートへPOSTする関数をgetTokenとして渡します。これで再接続のたびに新しいトークンが届きます。",
+      "本番ではリバースプロキシの後ろでGunicornを使って動かします。シークレットはサービスの環境変数に入れ、リポジトリには置きません。"
+    ],
+    "notes": [
+      "Flaskは構成を決めてくれないので、トークンを作る処理は「ユーザーとルームを受け取り、権限とトークンを返す」小さな関数にまとめ、ビューは認証とJSONだけにします。同じ関数をCeleryのタスクやCLIのコマンドからも呼べるので、HTTPを通さずに試験用のトークンを出せます。",
+      "purpleUMeが見る権限はトークンだけです。ルートが署名した内容はクライアントがそのまま実行でき、grantsで省いた項目は許可扱いになります。既定に頼らず、役割ごとに権限をすべて書き出してください。maxResolutionで1080pを許す場合は、先にプロジェクトのプランを確かめます。"
+    ]
+  }
+}

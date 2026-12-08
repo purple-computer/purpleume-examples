@@ -1,0 +1,79 @@
+{
+  "name": "recipe-rooms-rest-node",
+  "en": {
+    "title": "How to list and close video rooms with Node.js",
+    "description": "Manage purpleUMe rooms from Node.js for a booking app: a room name per appointment, live rooms on a staff dashboard, and each room closed when its slot ends.",
+    "keywords": ["list video rooms node.js", "list rooms rest api nodejs", "close webrtc room server", "purpleume rooms api node"],
+    "lede": "A booking app knows when each video appointment starts and ends, so the server should decide who can enter a room and when it ends. With purpleUMe the room itself starts when the first person joins with a token for its name, so this recipe gives each appointment a room name, mints tokens only inside its time window, shows the rooms that are live right now on a staff dashboard, and closes a room when its slot is over so nobody lingers in it.",
+    "build": [
+      "A room name for each appointment, made from the appointment id so it is never reused.",
+      "Tokens minted only within the appointment's time window, for that room only; the room starts when the first person joins.",
+      "A staff dashboard listing live rooms with participant counts.",
+      "A scheduled job that closes rooms a few minutes after their slot ends.",
+      "Room start and finish times stored from room.started and room.finished webhooks, for billing your own customers or reporting."
+    ],
+    "flow": [
+      { "from": "Your Node.js server", "to": "purpleUMe", "label": "list rooms for the dashboard" },
+      { "from": "purpleUMe", "to": "Your Node.js server", "label": "room.started for appt-8812" },
+      { "from": "purpleUMe", "to": "Your Node.js server", "label": "room.finished webhook" },
+      { "from": "Your Node.js server", "to": "purpleUMe", "label": "close room when the slot ends" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens for the appointment's room name with a ttl that ends with the slot; the first join starts the room." },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "Show the rooms that are live now on the staff dashboard." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End the room for everyone once the slot and a grace period are over." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Record when the room actually began and ended, whether closed by you or emptied." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Warn everyone in the room a few minutes before the job closes it." }
+    ],
+    "steps": [
+      "Install @purpleume/server and create one client at startup with the API key secret from the environment.",
+      "When a booking is confirmed, store a room name such as appt-8812 on the appointment row; nothing needs to be sent to purpleUMe yet.",
+      "In the token route, refuse requests outside the appointment's window, and mint tokens for that room only, with a ttl that runs to the end of the slot.",
+      "Build the dashboard route: call rooms list, join the results with your appointments by room name, and render who is waiting and who is in a call.",
+      "Add a scheduled job (node-cron, a queue's delayed job, or your platform's cron) that sends a warning message and then closes each room a few minutes after its slot ends.",
+      "Receive room.started and room.finished on a webhook route with a raw body, verify the signature, de-duplicate on the event id, and store the times on the appointment."
+    ],
+    "notes": [
+      "Naming rooms after your own ids (appt-8812) means you never need a lookup table between purpleUMe and your data, and a closed room is never reused by accident. Avoid putting personal names in room names; they show up in logs and webhooks.",
+      "Closing a room ends the call for everyone in it at once. Warn participants first with a room message from the server a few minutes before, and give the job a grace period so an appointment that runs over is not cut mid-sentence."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでビデオのルームを一覧・終了する方法",
+    "description": "予約アプリのNode.jsから、purpleUMeのルームを管理します。予約ごとにルーム名を決め、スタッフ画面で進行中のルームを並べ、枠が終わったら閉じます。",
+    "keywords": ["Node.js ルーム一覧 API", "ビデオ通話 ルーム一覧 REST", "WebRTC ルーム 終了 サーバー", "purpleUMe rooms API Node"],
+    "lede": "予約アプリは、ビデオの面談がいつ始まりいつ終わるかを知っています。だから誰がいつ入れるか、いつ終えるかはサーバーが決めるのが自然です。purpleUMeのルームは、その名前のトークンを持つ最初の人が入ったときに始まります。このレシピでは、予約ごとにルーム名を決め、時間帯の中でだけトークンを作り、今進行中のルームをスタッフ画面に出し、枠が終わったらNode.jsからREST APIでルームを閉じて誰も残らないようにします。",
+    "build": [
+      "予約ごとのルーム名。予約IDから付け、使い回しません。",
+      "予約の時間帯の中でだけ、そのルーム専用に発行する接続トークン。最初の人が入るとルームが始まります。",
+      "進行中のルームを参加者の人数付きで並べるスタッフ画面。",
+      "枠の終わりから数分後にルームを閉じる定期のジョブ。",
+      "room.startedとroom.finishedのWebhookから保存する開始・終了の時刻。自分の顧客への請求や集計に使います。"
+    ],
+    "flow": [
+      { "from": "自分のNode.jsサーバー", "to": "purpleUMe", "label": "スタッフ画面用にルームを一覧" },
+      { "from": "purpleUMe", "to": "自分のNode.jsサーバー", "label": "appt-8812のroom.started" },
+      { "from": "purpleUMe", "to": "自分のNode.jsサーバー", "label": "room.finishedのWebhook" },
+      { "from": "自分のNode.jsサーバー", "to": "purpleUMe", "label": "枠が終わったらルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "予約のルーム名のトークンを、枠の終わりで切れるttlで作ります。最初に入った人でルームが始まります。" },
+      { "name": "rooms list", "doc": "/docs/api/", "use": "今進行中のルームをスタッフ画面に出します。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "枠と猶予の時間が過ぎたら、全員についてルームを終わらせます。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "自分で閉じたか、誰もいなくなったかにかかわらず、実際に始まった時刻と終わった時刻を記録します。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "ジョブが閉じる数分前に、ルームの全員に予告を送ります。" }
+    ],
+    "steps": [
+      "@purpleume/serverを入れ、起動時に環境変数のAPIキーのシークレットでクライアントを1つ作ります。",
+      "予約が確定したら、appt-8812のようなルーム名を予約の行に保存します。purpleUMeにはまだ何も送りません。",
+      "トークンのルートでは、予約の時間帯の外のリクエストを断り、そのルームだけに入れるトークンを、枠の終わりまでのttlで作ります。",
+      "スタッフ画面のルートを作ります。rooms listを呼び、ルーム名で予約と突き合わせ、誰が待っていて誰が通話中かを表示します。",
+      "定期のジョブ（node-cron、キューの遅延ジョブ、実行環境のcron）を足し、枠が終わって数分たったら予告のメッセージを送ってからルームを閉じます。",
+      "生の本文を受けるWebhookのルートでroom.startedとroom.finishedを受け、署名を確かめ、イベントIDで重複を除き、時刻を予約に保存します。"
+    ],
+    "notes": [
+      "ルームに自分のID（appt-8812）で名前を付ければ、purpleUMeと自分のデータの対応表が要らず、閉じたルームをうっかり使い回すこともありません。ルーム名に人の名前は入れないようにします。ログやWebhookに残るからです。",
+      "ルームを閉じると、中にいる全員の通話が一度に終わります。数分前にサーバーからルームのメッセージで予告し、ジョブには猶予を持たせて、延びている面談が話の途中で切れないようにします。"
+    ]
+  }
+}

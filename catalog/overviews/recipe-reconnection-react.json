@@ -1,0 +1,83 @@
+{
+  "name": "recipe-reconnection-react",
+  "en": {
+    "title": "How to handle reconnection in a React video call",
+    "description": "Use RoomProvider's getToken, useRoom state and useRoomEvent to show reconnecting and rejoin screens in a React app built on @purpleume/react.",
+    "keywords": ["react webrtc reconnect", "react video call reconnecting", "purpleume react getToken", "useRoom reconnect state"],
+    "lede": "A React call screen that survives network changes without a remount. RoomProvider takes a getToken prop that serves the first join and every token refresh; components read the connection state from useRoom and render a reconnecting overlay or a rejoin screen from it, while purpleUMe and the SDK do the actual reconnecting.",
+    "build": [
+      "A RoomProvider at the top of the call route with getToken calling your API, so no component handles tokens.",
+      "A ConnectionOverlay component that renders over the grid while useRoom reports the reconnecting state.",
+      "An attempt counter fed by useRoomEvent('reconnecting'), shown only after the second attempt so short blips stay quiet.",
+      "A participant grid from useTracks that re-renders by itself when tracks are republished after a non-resumed reconnect.",
+      "A Rejoin screen driven by useRoom's disconnectReason, with a button that calls connect again."
+    ],
+    "flow": [
+      { "from": "React app", "to": "Your API", "label": "getToken() on first join" },
+      { "from": "React app", "to": "purpleUMe", "label": "RoomProvider joins the room" },
+      { "from": "purpleUMe", "to": "React app", "label": "connection lost: state reconnecting" },
+      { "from": "React app", "to": "Your API", "label": "getToken() again for a fresh token" },
+      { "from": "React app", "to": "purpleUMe", "label": "back to connected, overlay unmounts" }
+    ],
+    "apis": [
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Owns the room for the subtree; its getToken prop is called to join and again whenever a reconnect needs a token." },
+      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "Returns state, error, disconnectReason and connect/disconnect, which drive the overlay and the rejoin screen." },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Subscribe to reconnecting and reconnected inside a component without managing listeners by hand." },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "attempt and delayMs for the counter; resumed to log whether the session survived." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short-lived tokens in your API route for the signed-in user's identity." }
+    ],
+    "steps": [
+      "Add @purpleume/react and @purpleume/rtc, and an API route (Express, a Next.js route handler or similar) that mints a token for the signed-in user.",
+      "Wrap the call page in RoomProvider with getToken={() => fetch('/api/token?room=' + id).then(r => r.text())}, defined outside render or with useCallback.",
+      "Write ConnectionOverlay: read state from useRoom and return a translucent layer with a spinner while it is reconnecting.",
+      "Inside the overlay, keep the attempt count in useState updated from useRoomEvent('reconnecting'), and reset it in useRoomEvent('reconnected').",
+      "Render the grid from useTracks and VideoTrack, so republished tracks appear without extra code.",
+      "When state is disconnected, switch on disconnectReason: offer Rejoin (connect) for reconnect_failed, sign-in for unauthorized, and a notice for kicked.",
+      "Test with the browser's offline toggle and with a token ttl of a minute to confirm getToken is called."
+    ],
+    "notes": [
+      "Keep RoomProvider above anything that unmounts during the call, such as a layout switch or a modal; unmounting it leaves the room. In React 18 strict mode effects run twice in development, which is one reason to let the provider own connect and disconnect instead of calling them from your own useEffect.",
+      "A stable getToken reference matters: an inline arrow is fine for the provider, but do not capture state that goes stale, such as an expired session cookie read once at mount. The token must carry the same identity on every call so the user rejoins as themselves."
+    ]
+  },
+  "ja": {
+    "title": "Reactのビデオ通話で再接続を扱う方法",
+    "description": "@purpleume/reactのRoomProviderのgetToken、useRoomの状態、useRoomEventで、再接続中の表示と入り直しの画面を作ります。",
+    "keywords": ["React WebRTC 再接続", "React ビデオ通話 復帰", "purpleUMe React getToken", "useRoom 状態"],
+    "lede": "ネットワークが変わってもアンマウントせずに続くReactの通話画面です。RoomProviderのgetTokenは最初の入室にもトークンの更新にも使われます。コンポーネントはuseRoomで接続の状態を読み、再接続中の重ね表示や入り直しの画面を出します。実際の再接続はpurpleUMeとSDKが行います。",
+    "build": [
+      "通話のルートの一番上に置いたRoomProvider。getTokenがAPIを呼ぶので、個々のコンポーネントはトークンに触れません。",
+      "useRoomが再接続中を返すあいだ、映像の上に出すConnectionOverlayコンポーネント。",
+      "useRoomEvent('reconnecting')で数える試行回数。2回目以降だけ出し、一瞬の途切れでは騒がないようにします。",
+      "useTracksで作る参加者の並び。再開できなかった再接続でトラックが出し直されても、自然に描き直されます。",
+      "useRoomのdisconnectReasonで出し分ける「もう一度入る」の画面。ボタンでconnectを呼び直します。"
+    ],
+    "flow": [
+      { "from": "Reactアプリ", "to": "API", "label": "最初の入室でgetToken()" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "RoomProviderがルームに入る" },
+      { "from": "purpleUMe", "to": "Reactアプリ", "label": "接続が切れて状態がreconnecting" },
+      { "from": "Reactアプリ", "to": "API", "label": "新しいトークンのためにもう一度getToken()" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "connectedに戻り重ね表示が消える" }
+    ],
+    "apis": [
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "配下のルームを持ちます。getTokenは入室時と、再接続でトークンが要るたびに呼ばれます。" },
+      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "state・error・disconnectReason・connect/disconnectを返し、重ね表示と入り直しの画面を動かします。" },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "リスナーを手で管理せずに、コンポーネントの中でreconnectingとreconnectedを受けます。" },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "attemptとdelayMsで回数を数え、resumedでセッションが続いたかを記録します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "APIのルートで、ログイン中の利用者のidentityで短い期限の接続トークンを作ります。" }
+    ],
+    "steps": [
+      "@purpleume/reactと@purpleume/rtcを入れ、ログイン中の利用者のトークンを作るAPIのルート（ExpressやNext.jsのRoute Handlerなど）を用意します。",
+      "通話のページをRoomProviderで包み、getToken={() => fetch('/api/token?room=' + id).then(r => r.text())}を渡します。関数はrenderの外かuseCallbackで定義します。",
+      "ConnectionOverlayを書きます。useRoomのstateを読み、再接続中なら半透明の層とスピナーを返します。",
+      "重ね表示の中で試行回数をuseStateに持ち、useRoomEvent('reconnecting')で更新し、useRoomEvent('reconnected')で戻します。",
+      "並びはuseTracksとVideoTrackで描きます。出し直されたトラックも追加のコードなしで出ます。",
+      "stateがdisconnectedになったらdisconnectReasonで分けます。reconnect_failedなら入り直し（connect）、unauthorizedならログイン、kickedなら案内を出します。",
+      "ブラウザーのオフライン切り替えと、ttlを1分にしたトークンで、getTokenが呼ばれることを確かめます。"
+    ],
+    "notes": [
+      "RoomProviderは、レイアウトの切り替えやモーダルのように通話中にアンマウントされるものより上に置きます。外れるとルームから出てしまいます。React 18のStrictModeでは開発中にエフェクトが2回走るので、自分のuseEffectからconnectやdisconnectを呼ばず、プロバイダーに任せるのが安全です。",
+      "getTokenが古い値をつかまないように注意します。マウント時に一度だけ読んだセッションのような、期限切れになる値を閉じ込めないことです。トークンは毎回同じidentityにして、利用者が本人のまま入り直せるようにします。"
+    ]
+  }
+}

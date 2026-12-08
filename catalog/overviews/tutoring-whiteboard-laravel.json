@@ -1,0 +1,83 @@
+{
+  "name": "tutoring-whiteboard-laravel",
+  "en": {
+    "title": "How to build a tutoring app with a shared whiteboard in Laravel",
+    "description": "A Laravel tutoring site: Lesson models and policies, tokens from the PHP SDK, a Blade lesson page with a whiteboard over room messages, and saved strokes.",
+    "keywords": ["tutoring app laravel", "laravel whiteboard video call", "laravel online lesson webrtc", "php tutoring platform video"],
+    "lede": "Tutors and students book lessons on a Laravel site and meet on a lesson page with two cameras and a shared whiteboard. Laravel authorises the lesson, mints the token with the purpleUMe PHP SDK and stores the strokes in a table; the Blade page's script draws and sends strokes as room messages.",
+    "build": [
+      "Lesson and BoardStroke models, with a LessonPolicy that allows only the lesson's tutor and student to join.",
+      "A Blade lesson view with the two video elements, the board canvas and its toolbar, bundled with Vite.",
+      "Strokes, page changes and the tutor's pointer sent between the two browsers as room messages.",
+      "A strokes endpoint that saves batches of strokes and ignores ids it already has.",
+      "A lesson summary email to the student with a link to the read-only board after the room.finished webhook.",
+      "A tutor dashboard listing today's lessons with a Start button."
+    ],
+    "flow": [
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "GET lesson page, token in the view" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, strokes as messages" },
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST strokes batch" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "room.finished webhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the lesson token in LessonController@show with the PHP SDK after the policy allows the user." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the lesson page's script with the token rendered into the view and getToken calling a Laravel route." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send stroke, page and pointer messages between tutor and student." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the lesson complete and queue the summary email once the room closes." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body before trusting any lesson event, and skip event ids already processed." }
+    ],
+    "steps": [
+      "Install the purpleUMe PHP SDK with Composer and @purpleume/rtc with npm; put the API key secret and the webhook secret in .env and expose them through config/services.php.",
+      "Create the Lesson and BoardStroke migrations (stroke uuid unique, lesson id, page, author, points as JSON) and a LessonPolicy with a join method.",
+      "In LessonController@show, call $this->authorize('join', $lesson), mint the token with the PHP SDK, and pass it with the saved strokes to the Blade view.",
+      "Write resources/js/lesson.js: connect, attach tracks, draw on the canvas, send each finished stroke, and apply incoming ones; load it with the @vite directive.",
+      "Add POST /lessons/{lesson}/strokes that validates the batch and uses upsert on the stroke uuid so repeats after a reconnect are ignored.",
+      "Add a webhook route excluded from CSRF verification; verify with $request->getContent(), then dispatch a queued job that marks the lesson finished and sends a Mailable with the board link.",
+      "Run a queue worker in production and deploy with your usual Laravel setup (Forge, a VM with PHP-FPM, or a container)."
+    ],
+    "notes": [
+      "Laravel keeps the source of truth: who teaches which lesson, the strokes, and when the lesson ended. purpleUMe only carries the live video and the messages in between, so a reload or a different device starts from what Laravel saved.",
+      "The policy runs on every page load and the token is short-lived, so a student removed from a lesson cannot keep joining with an old link. Keep the token route and the strokes route behind the same policy."
+    ]
+  },
+  "ja": {
+    "title": "Laravelでホワイトボード付きの家庭教師サイトを作る方法",
+    "description": "Laravelで、授業のモデルとポリシー、PHP SDKで作るトークン、ルームのメッセージで動くホワイトボード付きのBladeの画面、線の保存を作ります。",
+    "keywords": ["家庭教師 サイト Laravel", "Laravel ホワイトボード ビデオ通話", "PHP オンライン授業", "Laravel WebRTC"],
+    "lede": "先生と生徒はLaravelのサイトで授業を予約し、2人のカメラと共有のホワイトボードがある授業の画面で会います。Laravelは授業への参加を認可し、purpleUMeのPHP SDKでトークンを作り、線を表に保存します。Bladeの画面のスクリプトが線を描き、ルームのメッセージで送ります。",
+    "build": [
+      "LessonとBoardStrokeのモデルと、その授業の先生と生徒だけを通すLessonPolicy。",
+      "2つのvideo要素、板のキャンバス、道具のバーを持つBladeの授業のビュー。Viteでまとめます。",
+      "線、ページの切り替え、先生のポインターを、2つのブラウザーの間でルームのメッセージとして送る仕組み。",
+      "線をまとめて保存し、すでにあるIDは無視する線のエンドポイント。",
+      "room.finishedのWebhookのあと、読み取り専用の板へのリンクを付けて生徒に送る授業のまとめメール。",
+      "今日の授業とStartボタンを並べた先生のダッシュボード。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Bladeの画面）", "to": "Laravelアプリ", "label": "授業の画面を取得、トークンはビューに埋める" },
+      { "from": "ブラウザー（Bladeの画面）", "to": "purpleUMe", "label": "Room.connect、線をメッセージで送る" },
+      { "from": "ブラウザー（Bladeの画面）", "to": "Laravelアプリ", "label": "線をまとめてPOST" },
+      { "from": "purpleUMe", "to": "Laravelアプリ", "label": "room.finished のWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ポリシーが許可したあと、LessonController@showでPHP SDKを使って授業のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ビューに埋めたトークンで授業の画面のスクリプトから参加します。getTokenはLaravelのルートを呼びます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "先生と生徒の間で線、ページ、ポインターのメッセージを送ります。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが閉じたら授業を完了にし、まとめメールをキューに入れます。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "授業のイベントを信じる前に生の本文で署名を確かめ、処理済みのイベントIDは飛ばします。" }
+    ],
+    "steps": [
+      "ComposerでpurpleUMeのPHP SDKを、npmで@purpleume/rtcを入れます。APIキーのシークレットとWebhookのシークレットは.envに置き、config/services.php経由で読みます。",
+      "LessonとBoardStrokeのマイグレーション（線のuuidは一意、授業のID、ページ、書いた人、点の列はJSON）と、joinメソッドを持つLessonPolicyを作ります。",
+      "LessonController@showで$this->authorize('join', $lesson)を呼び、PHP SDKでトークンを作って、保存済みの線と一緒にBladeのビューへ渡します。",
+      "resources/js/lesson.jsを書きます。接続してトラックをつなぎ、キャンバスに描き、書き終わった線を送り、届いた線を反映します。@viteディレクティブで読み込みます。",
+      "POST /lessons/{lesson}/strokesを作り、まとめて届いた線を検証して、線のuuidでupsertします。再接続のあとの重複はこれで無視されます。",
+      "CSRFの検証から外したWebhookのルートを足し、$request->getContent()で署名を確かめてから、授業を終了にしてMailableで板のリンクを送るジョブをキューに入れます。",
+      "本番ではキューのワーカーを動かし、いつものLaravelの構成（Forge、PHP-FPMのVM、コンテナなど）でデプロイします。"
+    ],
+    "notes": [
+      "正しい記録を持つのはLaravelです。どの先生がどの授業を受け持つか、線、授業がいつ終わったか。purpleUMeが運ぶのは生の映像とその間のメッセージだけなので、再読み込みしても別の端末で開いても、Laravelが保存した内容から始まります。",
+      "ポリシーは画面を開くたびに動き、トークンの期限は短いので、授業から外された生徒が古いリンクで入り続けることはできません。トークンのルートと線のルートは同じポリシーの後ろに置きます。"
+    ]
+  }
+}

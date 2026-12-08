@@ -1,0 +1,89 @@
+{
+  "name": "random-chat-sveltekit",
+  "en": {
+    "title": "How to build a random video chat app with SvelteKit",
+    "description": "Pair strangers one to one for video calls with SvelteKit and purpleUMe: a matching queue in server routes, Next, Report and video moderation.",
+    "keywords": ["random video chat sveltekit", "omegle clone svelte", "sveltekit webrtc video call", "svelte video chat app"],
+    "lede": "Visitors press Start, wait a moment, and land in a one-to-one video call with a stranger. SvelteKit server routes run the matching queue and mint a token for each new pair; the browser joins the room with the Web SDK, and purpleUMe checks every video track and blurs or blocks what it flags.",
+    "build": [
+      "A start page with the house rules and a Start button; the camera preview opens before matching so people see themselves first.",
+      "A matching queue kept on the server: the first two waiting visitors are paired, get a new room name and a token for that room only.",
+      "Next leaves the current room and joins the queue again; the pair just split up is kept apart for a few minutes.",
+      "Text chat beside the video, sent as room messages on a chat topic.",
+      "Report removes the other person with a ban and keeps them out of the queue for a day.",
+      "Moderation on every camera: flagged video is blurred for the viewer, and a moderation.flagged webhook can remove the sender without waiting for a report."
+    ],
+    "flow": [
+      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server routes", "label": "POST /match: join the queue" },
+      { "from": "SvelteKit server routes", "to": "Browser (SvelteKit page)", "label": "room name and token for the pair" },
+      { "from": "Browser (SvelteKit page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "SvelteKit server routes", "label": "moderation.flagged webhook" },
+      { "from": "SvelteKit server routes", "to": "purpleUMe", "label": "remove the participant with ban" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per visitor for the pair's room only, with the message grant for chat and a short ttl." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the pair's room from the page, passing getToken so a reconnect asks the server route again." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on a chat topic and render incoming message events in a Svelte store." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged person and keep them out of the room." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Receive flags in a +server.ts endpoint, verify the signature on the raw body, and act once per event id." },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose blur or block for sexual, violence and dangerous video in a random chat." }
+    ],
+    "steps": [
+      "Create a SvelteKit app and add @purpleume/rtc for the browser and @purpleume/server for server routes; keep the API key secret in $env/static/private so it never reaches the client bundle.",
+      "Write src/routes/api/match/+server.ts: put the caller in a queue (in memory while developing, Redis when deployed), and when two are waiting, create a room name and mint one token for each.",
+      "Build the call page as a Svelte component: preview the camera, call Room.connect with the token, attach subscribed tracks to video elements, and clean up in onDestroy.",
+      "Keep the call state (searching, connected, ended) and chat lines in Svelte stores fed by room events and message events.",
+      "Add Next and Report buttons: Next disconnects and calls the match route again; Report posts to a server route that removes the other person with ban and records the ban for the queue.",
+      "Add src/routes/api/webhooks/+server.ts for moderation.flagged: read the raw body with request.text(), verify the signature, then remove and ban the flagged identity.",
+      "Turn on moderation for the project in the dashboard and pick the actions for each category.",
+      "Deploy with the Vercel adapter, set the API key secret and the webhook secret as environment variables, and point the webhook in the dashboard at the deployed URL."
+    ],
+    "notes": [
+      "SvelteKit keeps both halves of this app in one project: the queue, the token minting and the webhook live in +server.ts routes, and the page only ever sees a token for one room. Serverless functions do not share memory between requests, so the queue must move to a shared store such as Redis before you deploy; the in-memory queue is only for running on your own computer.",
+      "A random chat meets people who have never met, so decide the rules before launch: an age gate and rules page, what a report does, and how long a ban lasts. Moderation looks at video only and does not estimate age; chat text and audio are yours to handle."
+    ]
+  },
+  "ja": {
+    "title": "SvelteKitでランダムビデオチャットを作る方法",
+    "description": "SvelteKitとpurpleUMeで、知らない人同士を1対1でつなぐビデオチャットを作ります。マッチングはサーバーのルートで行い、Next・通報・映像のモデレーション付きです。",
+    "keywords": ["ランダムビデオチャット SvelteKit", "Svelte ビデオ通話", "ランダムチャット 作り方", "SvelteKit WebRTC"],
+    "lede": "訪問者がStartを押すと、少し待って知らない人と1対1のビデオ通話になります。マッチングの待ち行列と接続トークンの発行はSvelteKitのサーバーのルートが受け持ち、ブラウザーはWeb SDKでルームに入ります。映像はpurpleUMeがすべてチェックし、引っかかったものをぼかすかブロックします。",
+    "build": [
+      "ルールとStartボタンのある最初の画面。マッチングの前にカメラのプレビューを出し、自分の映り方を先に確かめてもらいます。",
+      "サーバー側の待ち行列。待っている2人を組にし、新しいルーム名と、そのルームだけに入れる接続トークンを渡します。",
+      "Nextで今のルームを出て、もう一度待ち行列に並びます。直前の相手とは数分間組みません。",
+      "映像の横のテキストチャット。ルームのメッセージをchatのトピックで送ります。",
+      "通報すると相手をban付きでルームから外し、1日の間は待ち行列に入れません。",
+      "すべてのカメラにモデレーションをかけます。引っかかった映像は見る側でぼかし、moderation.flaggedのWebhookで通報を待たずに相手を外すこともできます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバーのルート", "label": "POST /match で待ち行列へ" },
+      { "from": "SvelteKitのサーバーのルート", "to": "ブラウザー（SvelteKitのページ）", "label": "組のルーム名と接続トークン" },
+      { "from": "ブラウザー（SvelteKitのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "SvelteKitのサーバーのルート", "label": "moderation.flagged のWebhook" },
+      { "from": "SvelteKitのサーバーのルート", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "訪問者ごとに、組のルームだけに入れる短い期限のトークンを作ります。チャット用にmessageの権限も付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから組のルームに入ります。getTokenを渡しておくと、再接続のときにサーバーのルートへ取り直しに行きます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送り、届いたmessageイベントをSvelteのストアに入れて表示します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された人や引っかかった人をルームから外し、戻れないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "+server.tsで受け、生の本文で署名を確かめ、イベントIDごとに1回だけ処理します。" },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "ランダムチャットに合わせて、sexual・violence・dangerousごとにぼかしかブロックを選びます。" }
+    ],
+    "steps": [
+      "SvelteKitのアプリを作り、ブラウザー用に@purpleume/rtc、サーバーのルート用に@purpleume/serverを入れます。APIキーのシークレットは$env/static/privateに置き、クライアントのバンドルに入らないようにします。",
+      "src/routes/api/match/+server.tsを書きます。呼んだ人を待ち行列に入れ（開発中はメモリー、公開時はRedis）、2人そろったらルーム名を決めて1人ずつトークンを作ります。",
+      "通話の画面をSvelteのコンポーネントで作ります。カメラをプレビューし、トークンでRoom.connectし、受信したトラックをvideo要素につなぎ、onDestroyで後片付けします。",
+      "通話の状態（探し中・通話中・終了）とチャットの行をSvelteのストアに置き、ルームのイベントとmessageイベントで更新します。",
+      "NextとReportのボタンを付けます。Nextは切断してもう一度matchを呼びます。Reportはサーバーのルートに送り、相手をban付きで外して待ち行列のbanにも記録します。",
+      "moderation.flagged用にsrc/routes/api/webhooks/+server.tsを足します。request.text()で生の本文を読んで署名を確かめ、引っかかった相手を外してbanします。",
+      "ダッシュボードでプロジェクトのモデレーションを有効にし、カテゴリーごとの動作を選びます。",
+      "Vercelのアダプターで公開し、APIキーのシークレットとWebhookのシークレットを環境変数に入れ、ダッシュボードのWebhookの宛先を公開先のURLにします。"
+    ],
+    "notes": [
+      "SvelteKitなら、このアプリの両側を1つのプロジェクトに置けます。待ち行列、トークンの発行、Webhookは+server.tsのルートにあり、ページが受け取るのは1つのルームのトークンだけです。サーバーレスの関数はリクエストの間でメモリーを共有しないので、公開する前に待ち行列をRedisなどの共有の保存先に移します。メモリーの待ち行列は手元で動かすときだけに使います。",
+      "ランダムチャットでは初対面の人同士がつながるので、公開前にルールを決めておきます。年齢の確認とルールのページ、通報したら何が起きるか、banの長さです。モデレーションが見るのは映像だけで、年齢は推定しません。チャットの文字と音声はアプリ側で扱います。"
+    ]
+  }
+}

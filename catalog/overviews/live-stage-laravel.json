@@ -1,0 +1,87 @@
+{
+  "name": "live-stage-laravel",
+  "en": {
+    "title": "How to build a live stream with guests on stage using Laravel",
+    "description": "A Laravel live show where viewers ask to come on camera: Eloquent keeps the queue, gates decide who hosts, and the PHP SDK mints view-only and stage tokens.",
+    "keywords": ["laravel live stream", "laravel live broadcast guests", "php raise hand stream", "laravel webrtc stage", "laravel obs whip"],
+    "lede": "A community site on Laravel runs live shows where members watch the host and can ask to join on camera. Laravel keeps members, shows and the queue of raised hands in the database, checks with a gate who may host, and mints tokens with the purpleUMe PHP SDK: view-only for the audience, publishing for the host and the member brought on stage.",
+    "build": [
+      "A Show model with a host user, a status and a StageRequest model for raised hands, so the queue survives a server restart.",
+      "A Blade watch page for signed-in members and a Blade host console, both loading a small Vite script that connects to the room.",
+      "Raise hand creates a StageRequest row; the host console lists pending requests, refreshed by a short poll to a JSON route.",
+      "Bring on stage approves a request; the member's page sees the approval, fetches a stage token and joins again with camera and microphone.",
+      "Send back marks the request done and removes the member's stage identity with ban through the REST API from a queued job.",
+      "A Go live with OBS panel showing the WHIP address and a token for the show's studio identity."
+    ],
+    "flow": [
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /shows/{show}/hand" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "approved: stage token from the PHP SDK" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "rejoin and publish camera" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "job: remove stage identity with ban" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.left webhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The PHP SDK mints a view-only token per member and a stage token for an approved StageRequest, with a stage identity of its own." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "A SendBackFromStage job calls the REST API with Laravel's Http client to take the guest off stage." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The Vite script joins with the token from a data attribute and reconnects through getToken." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Cancel pending StageRequests of members who left the show; verify the signature on $request->getContent()." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "Let the host broadcast from OBS instead of the browser camera." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Check the host's and guests' video, and use moderation.flagged webhooks to send a flagged guest back." }
+    ],
+    "steps": [
+      "Install the PHP SDK with Composer and @purpleume/rtc with npm, and add the API key secret to .env and config/services.php.",
+      "Create the Show and StageRequest models and migrations, and define a host-show gate so only the show's host can approve requests.",
+      "Write a TokenController with one action: it mints a stage token if the member has an approved StageRequest, and a view-only token otherwise.",
+      "Write the Blade views and resources/js/stage.js: connect, render tiles, poll the member's request status, and on approval disconnect and connect with a fresh token.",
+      "Write the host's approve and send-back actions with authorize('host-show', $show), and dispatch the SendBackFromStage job.",
+      "Add the webhook route outside the web middleware group, verify the signature on the raw body, and handle participant.left and moderation.flagged.",
+      "Deploy with your PHP host or Forge, run a queue worker, and build the assets with Vite."
+    ],
+    "notes": [
+      "Keeping raised hands as Eloquent rows means the host can see who asked, when, and what happened to each request after the show, which is useful for community rules. The cost is polling; a few seconds between requests is fine for most shows, and Laravel's rate limiter keeps it in check.",
+      "Grants are fixed for a connection, so approval always means a new token and a new connection under a stage identity. Removing that identity with ban when the guest goes back stops a stale stage token from working until it expires."
+    ]
+  },
+  "ja": {
+    "title": "Laravelでゲストを舞台に上げるライブ配信を作る方法",
+    "description": "Laravelで、会員がカメラで参加を申し出られるライブ番組を作ります。挙手はEloquentで持ち、配信者はゲートで決め、PHPのSDKで視聴用と舞台用のトークンを作ります。",
+    "keywords": ["ライブ配信 Laravel", "Laravel 視聴者参加", "PHP 配信 挙手", "Laravel WebRTC 登壇", "Laravel OBS WHIP"],
+    "lede": "Laravelで作ったコミュニティのサイトでライブ番組を開き、会員は配信者を見ながら、カメラで出たいと申し出られます。会員、番組、挙手の順番はLaravelがデータベースに持ち、誰が配信者になれるかはゲートで確かめます。トークンはpurpleUMeのPHP SDKで作ります。客席には視聴専用、配信者と舞台に呼んだ会員には送信できるトークンです。",
+    "build": [
+      "配信者と状態を持つShowモデルと、挙手を表すStageRequestモデル。サーバーを再起動しても順番が残ります。",
+      "ログインした会員向けのBladeの視聴ページと、Bladeの配信者の管理画面。どちらもルームにつなぐ小さなViteのスクリプトを読み込みます。",
+      "手を挙げるとStageRequestの行ができます。配信者の画面は未処理の申し出を一覧にし、JSONのルートへの短い問い合わせで更新します。",
+      "Bring on stageで申し出を承認すると、会員のページはそれを知って舞台用のトークンを取り、カメラとマイク付きで入り直します。",
+      "Send backは申し出を完了にし、キューのジョブからREST APIで会員の舞台用identityをban付きで外します。",
+      "WHIPのアドレスと番組のstudioのidentityのトークンを表示する、OBSで配信するための欄。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelアプリ", "label": "POST /shows/{show}/hand" },
+      { "from": "Laravelアプリ", "to": "ブラウザー（Bladeのページ）", "label": "承認：PHP SDKの舞台用トークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "入り直してカメラを送信" },
+      { "from": "Laravelアプリ", "to": "purpleUMe", "label": "ジョブ：舞台用identityをban付きで外す" },
+      { "from": "purpleUMe", "to": "Laravelアプリ", "label": "participant.left のWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKで、会員ごとの視聴専用トークンと、承認されたStageRequest用に専用identityの舞台用トークンを作ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "SendBackFromStageのジョブがLaravelのHttpクライアントでREST APIを呼び、ゲストを舞台から下ろします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteのスクリプトがdata属性のトークンで入り、getTokenで再接続します。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "番組を去った会員の未処理の申し出を取り消します。署名は$request->getContent()で確かめます。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者がブラウザーのカメラの代わりにOBSから配信できるようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "配信者とゲストの映像をチェックし、moderation.flaggedのWebhookで引っかかったゲストを客席に戻します。" }
+    ],
+    "steps": [
+      "ComposerでPHP SDKを、npmで@purpleume/rtcを入れ、APIキーのシークレットを.envとconfig/services.phpに足します。",
+      "ShowとStageRequestのモデルとマイグレーションを作り、host-showのゲートを定義して、その番組の配信者だけが申し出を承認できるようにします。",
+      "アクションが1つのTokenControllerを書きます。会員に承認済みのStageRequestがあれば舞台用のトークンを、なければ視聴専用のトークンを作ります。",
+      "Bladeのビューとresources/js/stage.jsを書きます。接続してタイルを出し、会員の申し出の状態を問い合わせ、承認されたら切断して新しいトークンで接続します。",
+      "配信者の承認と戻す操作をauthorize('host-show', $show)付きで書き、SendBackFromStageのジョブをdispatchします。",
+      "Webhookのルートはwebのミドルウェアグループの外に置き、生の本文で署名を確かめ、participant.leftとmoderation.flaggedを処理します。",
+      "いつものPHPのホスティングかForgeで公開し、キューのワーカーを動かし、Viteでアセットをビルドします。"
+    ],
+    "notes": [
+      "挙手をEloquentの行で持つと、誰がいつ申し出て、それぞれがどうなったかを番組の後でも確かめられ、コミュニティのルールを運用するのに役立ちます。その分、問い合わせが必要です。数秒おきなら大半の番組で十分で、Laravelのレートリミッターで回数も抑えられます。",
+      "権限（grant）は接続の間は変わらないので、承認は必ず舞台用identityでの新しいトークンと新しい接続になります。ゲストを戻すときにそのidentityをban付きで外しておけば、古い舞台用のトークンは期限が切れるまで使えません。送信（publish）できるのは承認された会員だけです。"
+    ]
+  }
+}

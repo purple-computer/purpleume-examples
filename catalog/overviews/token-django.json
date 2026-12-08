@@ -1,0 +1,77 @@
+{
+  "name": "token-django",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint with Django",
+    "description": "A Django view that reads room membership from your models and mints a purpleUMe connection token with the Python server SDK for each signed-in user.",
+    "keywords": ["django webrtc token", "django video call api", "django jwt video room", "purpleume django"],
+    "lede": "In a Django project the users, the rooms they belong to and their roles are already in the database. This sample turns that into purpleUMe connection tokens: a view reads a Membership row, maps the role to grants, and signs a short-lived token with the Python server SDK that the client uses to join.",
+    "build": [
+      "A Room model with a unique purpleUMe room name and a Membership model linking a user to a room with a role (host, speaker, viewer).",
+      "A POST view at /api/rooms/<slug>/token/ that answers only authenticated users and returns 404 for rooms the user is not a member of.",
+      "A role-to-grants table in one module, so changing what viewers may do is a one-line change reviewed in a pull request.",
+      "A token with a few minutes of ttl, the user's primary key as identity, and maxResolution set per room.",
+      "Room membership managed in the Django admin, so staff can add a speaker before an event without a deploy."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Django view", "label": "POST /api/rooms/<slug>/token/ with session and CSRF token" },
+      { "from": "Django view", "to": "Browser", "label": "token for this member's role" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish if the role allows" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token inside the view with the room name from the Room model and grants from the Membership role." },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Map host, speaker and viewer to publish, subscribe, sources and message." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the template's script with the token and a getToken function pointing back at the view." },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant from a live room when staff delete their Membership in the admin." }
+    ],
+    "steps": [
+      "Add the purpleume package to requirements, and read the API key secret in settings.py from an environment variable (django-environ works) so it is never in the repository.",
+      "Create the Room and Membership models with a role field using TextChoices, run makemigrations and migrate, and register both in admin.py.",
+      "Write the token view as a function view with login_required and require_POST; fetch the Membership with get_object_or_404 filtered by request.user and the room slug.",
+      "Build the grants from the role, mint the token with AccessToken from the Python server SDK, and return a JsonResponse with the token and the room name.",
+      "Keep Django's CSRF protection on: the page reads the csrftoken cookie and sends it in the X-CSRFToken header with the fetch call. If a mobile app calls the view, add a separate endpoint authenticated by Django REST Framework tokens instead of turning CSRF off.",
+      "Connect a post_delete signal on Membership that calls the REST API to remove that identity from the live room, so taking someone out in the admin takes effect at once.",
+      "Deploy behind Gunicorn or Uvicorn, with the secret in the environment and the token URL served over HTTPS only."
+    ],
+    "notes": [
+      "Django's strength here is that permissions already live next to the data. Keep the role-to-grants mapping in the same app as the models and write a unit test per role that decodes the minted token's grants, so a model change cannot quietly give viewers the right to publish.",
+      "A token stays valid until its ttl ends even if the Membership is deleted, which is why the sample also removes the participant through the REST API. A short ttl and the getToken refresh mean the next reconnect is refused by your view."
+    ]
+  },
+  "ja": {
+    "title": "Djangoで接続トークンを発行するエンドポイントを作る方法",
+    "description": "Djangoのモデルからルームの所属と役割を読み、PythonのサーバーSDKでログイン中のユーザーにpurpleUMeの接続トークンを作るビューです。",
+    "keywords": ["Django WebRTC トークン", "Django ビデオ通話 API", "Django JWT ルーム", "purpleUMe Django"],
+    "lede": "Djangoのプロジェクトでは、ユーザー、所属するルーム、その役割がすでにデータベースにあります。このサンプルはそれをpurpleUMeの接続トークンに変えます。ビューがMembershipの行を読み、役割を権限（grant）に置き換え、PythonのサーバーSDKで期限の短いトークンに署名して返します。",
+    "build": [
+      "purpleUMeのルーム名を一意に持つRoomモデルと、ユーザーとルームを役割（host・speaker・viewer）付きで結ぶMembershipモデル。",
+      "/api/rooms/<slug>/token/ へのPOSTを受けるビュー。ログインしている人にだけ答え、所属していないルームには404を返します。",
+      "役割と権限の対応表を1つのモジュールにまとめます。視聴者にできることを変えるときは1行の変更をプルリクエストで確かめます。",
+      "ttlは数分、identityはユーザーの主キー、maxResolutionはルームごとに決めたトークン。",
+      "ルームの所属はDjangoの管理画面で扱います。イベントの前にスタッフが登壇者を足しても、デプロイは要りません。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Djangoのビュー", "label": "セッションとCSRFトークン付きで POST /api/rooms/<slug>/token/" },
+      { "from": "Djangoのビュー", "to": "ブラウザー", "label": "このメンバーの役割に合わせたトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、役割が許せば送信" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ビューの中で、Roomモデルのルーム名とMembershipの役割から作った権限を入れて署名します。" },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "host・speaker・viewerを、publish・subscribe・sources・messageに対応させます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "テンプレートのスクリプトから、トークンと、このビューを呼ぶgetTokenを渡してルームに入ります。" },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "スタッフが管理画面でMembershipを消したとき、通話中のルームからその参加者を外します。" }
+    ],
+    "steps": [
+      "requirementsにpurpleumeのパッケージを足し、APIキーのシークレットはsettings.pyで環境変数から読みます（django-environが使えます）。リポジトリには入れません。",
+      "RoomとMembershipのモデルを作り、役割はTextChoicesのフィールドにします。makemigrationsとmigrateを流し、admin.pyに両方を登録します。",
+      "トークンのビューは、login_requiredとrequire_POSTを付けた関数ビューにします。request.userとルームのslugで絞り、get_object_or_404でMembershipを取ります。",
+      "役割から権限を組み、PythonのサーバーSDKのAccessTokenでトークンを作り、トークンとルーム名をJsonResponseで返します。",
+      "DjangoのCSRF対策は切りません。画面はcsrftokenのCookieを読み、fetchのX-CSRFTokenヘッダーに入れて送ります。モバイルアプリから呼ぶなら、CSRFを外すのではなく、Django REST Frameworkのトークン認証で別のエンドポイントを用意します。",
+      "Membershipのpost_deleteシグナルで、REST APIを呼んでそのidentityを通話中のルームから外します。管理画面で外した人がすぐに退出します。",
+      "GunicornかUvicornの後ろで公開し、シークレットは環境変数に置き、トークンのURLはHTTPSだけで配ります。"
+    ],
+    "notes": [
+      "Djangoの良さは、権限がデータのすぐ横にあることです。役割と権限の対応はモデルと同じアプリに置き、役割ごとに、作ったトークンの権限を読み戻して確かめる単体テストを書きます。モデルを変えたせいで視聴者が送信できるようになる事故を防げます。",
+      "トークンはMembershipを消してもttlが切れるまで有効です。そのためこのサンプルはREST APIでも参加者を外します。ttlを短くしてgetTokenで取り直す作りにしておけば、次の再接続はあなたのビューが断ります。"
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "name": "online-class-sveltekit",
+  "en": {
+    "title": "How to build an online class app with SvelteKit",
+    "description": "A SvelteKit online class: a layout per class code, form actions for joining and allowing students to speak, screen share for the teacher and chat as room messages.",
+    "keywords": ["sveltekit online class", "svelte virtual classroom", "sveltekit screen share", "svelte teaching app", "sveltekit webrtc classroom"],
+    "lede": "Small-group lessons in the browser: the teacher teaches with camera and screen, students watch, chat, and put a hand up; the teacher picks who speaks. SvelteKit routes the class under /class/[code] with a shared layout that holds the connection, form actions handle joining and the teacher's decisions, and purpleUMe carries the video, audio and messages.",
+    "build": [
+      "A join form handled by a form action that checks the code, stores the student's name and sets a session cookie before redirecting to the class.",
+      "A +layout.svelte under /class/[code] that owns the room connection, so the student can move between the lesson, chat and participants tabs without reconnecting.",
+      "The teacher's screen share shown large for students, with a picture-in-picture of the teacher's camera.",
+      "A hand queue for the teacher, built from hand messages, with Allow to speak and Stop buttons that post to form actions.",
+      "A speaking student shown to everyone with their camera and microphone; stopping mutes them from the server immediately.",
+      "Chat with a per-class history kept on the server, so a student who reconnects sees earlier messages."
+    ],
+    "flow": [
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "form action ?/join with code and name" },
+      { "from": "SvelteKit server", "to": "Browser (Svelte page)", "label": "layout load: listening token" },
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect, watch the teacher" },
+      { "from": "SvelteKit server", "to": "purpleUMe", "label": "teacher allows: message speak, to the student" },
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "rejoin with speaking token and publish" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The class layout's load mints the token from the student's stored role: listening by default, speaking once the teacher allows it." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "The teacher shares a window or a tab next to the camera." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Hands go to the teacher only with to; chat goes to the room on the chat topic." },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "The allow and stop actions tell the student to rejoin; a message from the server has no sender, so classmates cannot fake it." },
+      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stop mutes the student's tracks from the server before they rejoin with a listening token." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Remove a student's hand and tile when they leave, and show the reason if the teacher removed them." }
+    ],
+    "steps": [
+      "Create the SvelteKit app, install the purpleUMe packages, and set up hooks.server.ts to read the session cookie into locals.",
+      "Write src/routes/join/+page.server.ts with a join action that looks up the class by code and stores the student, then redirects to /class/[code].",
+      "Write src/routes/class/[code]/+layout.server.ts that returns the class, the role and a token; mint only on the server.",
+      "In +layout.svelte, connect once with $effect, keep participants, tracks, hands and chat in a shared $state object, and pass it to child pages with setContext.",
+      "Add the teacher's allow and stop actions; each checks that locals is the teacher, updates the stored role, calls the REST API and sends the speak message.",
+      "On the student's side, call invalidate on the layout when the speak message arrives, so load returns a new token, then reconnect with it.",
+      "Add an end action that closes the room, and deploy with the adapter that fits your host and a shared store for classes and chat history."
+    ],
+    "notes": [
+      "A layout that owns the connection is the SvelteKit way to keep a call alive across tabs: child routes change, the layout stays mounted. Calling invalidate after the speak message reruns only the layout's load, which is where the token comes from.",
+      "Room messages are not stored, so chat history for latecomers has to be kept by your server, for example by posting each chat line to an action as well as sending it. The screen share has no audio; a teacher who plays a clip should know students will not hear it through the share."
+    ]
+  },
+  "ja": {
+    "title": "SvelteKitでオンライン授業アプリを作る方法",
+    "description": "SvelteKitでオンライン授業を作ります。クラスコードごとのレイアウト、参加と発言許可のフォームアクション、先生の画面共有、ルームのメッセージのチャットで作ります。",
+    "keywords": ["オンライン授業 SvelteKit", "Svelte オンライン教室", "SvelteKit 画面共有", "Svelte 授業アプリ", "SvelteKit WebRTC 教室"],
+    "lede": "ブラウザーで行う少人数の授業です。先生はカメラと画面で教え、生徒は見ながらチャットし、手を挙げます。誰が話すかは先生が選びます。SvelteKitでは授業を/class/[code]の下に置き、接続を持つ共通のレイアウトを使い、参加と先生の判断はフォームアクションで処理します。映像・音声・メッセージはpurpleUMeが運びます。",
+    "build": [
+      "フォームアクションで受ける参加のフォーム。コードを確かめ、生徒の名前を保存し、セッションのクッキーを付けて授業にリダイレクトします。",
+      "/class/[code]の+layout.svelte。ルームの接続をここで持つので、生徒は授業・チャット・参加者のタブを再接続なしで行き来できます。",
+      "生徒の画面に大きく出す先生の画面共有と、小窓の先生のカメラ。",
+      "handのメッセージから作る先生の挙手の列。Allow to speakとStopのボタンはフォームアクションに送ります。",
+      "話している生徒はカメラとマイクで全員に見えます。止めるとサーバーからすぐにミュートします。",
+      "サーバーに授業ごとの履歴を持つチャット。再接続した生徒もそれまでのやり取りを読めます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitサーバー", "label": "コードと名前でフォームアクション ?/join" },
+      { "from": "SvelteKitサーバー", "to": "ブラウザー（Svelteのページ）", "label": "レイアウトのload：聞くだけのトークン" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connectで先生を見る" },
+      { "from": "SvelteKitサーバー", "to": "purpleUMe", "label": "先生が許可：生徒宛てに speak のメッセージ" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "話せるトークンで入り直して送信" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "授業のレイアウトのloadが、保存した生徒の役割からトークンを作ります。ふだんは聞くだけで、先生が許可したら話せるトークンです。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生がウィンドウかタブをカメラの隣に共有します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手はtoで先生にだけ送り、チャットはchatのトピックでルームに送ります。" },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "allowとstopのアクションが生徒に入り直すよう伝えます。サーバーからのメッセージには送り主がないので、同級生が偽装できません。" },
+      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stopで、生徒が聞くだけのトークンで入り直す前に、サーバーからトラックをミュートします。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "生徒が抜けたら挙手とタイルを消し、先生が外した場合はその理由を出します。" }
+    ],
+    "steps": [
+      "SvelteKitのアプリを作ってpurpleUMeのパッケージを入れ、hooks.server.tsでセッションのクッキーをlocalsに読み込みます。",
+      "src/routes/join/+page.server.tsにjoinのアクションを書きます。コードで授業を引いて生徒を保存し、/class/[code]にリダイレクトします。",
+      "src/routes/class/[code]/+layout.server.tsを書き、授業、役割、トークンを返します。トークンを作るのはサーバーだけです。",
+      "+layout.svelteでは$effectで1回だけ接続し、参加者・トラック・挙手・チャットを共有の$stateのオブジェクトに持ち、setContextで子のページに渡します。",
+      "先生のallowとstopのアクションを足します。どちらもlocalsが先生かを確かめ、保存した役割を更新し、REST APIを呼び、speakのメッセージを送ります。",
+      "生徒の側では、speakのメッセージが来たらレイアウトにinvalidateをかけてloadから新しいトークンを受け取り、それで接続し直します。",
+      "ルームを閉じるendのアクションを足し、ホスティングに合うアダプターと、授業とチャット履歴の共有の保存先を用意して公開します。"
+    ],
+    "notes": [
+      "接続をレイアウトに持たせるのが、タブをまたいで通話を保つSvelteKitのやり方です。子のルートが変わってもレイアウトは残ります。speakのメッセージの後にinvalidateを呼べば、トークンを返すレイアウトのloadだけがもう一度動きます。権限（grant）は接続ごとに決まるので、送信（publish）を許すには入り直しが要ります。",
+      "ルームのメッセージは保存されないので、遅れて来た生徒のためのチャット履歴はサーバーで持ちます。たとえば各チャットを送ると同時にアクションにも送ります。画面共有には音声がありません。動画を流す先生には、共有では生徒に音が聞こえないことを伝えておきます。"
+    ]
+  }
+}

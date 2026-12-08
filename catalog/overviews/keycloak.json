@@ -1,0 +1,83 @@
+{
+  "name": "keycloak",
+  "en": {
+    "title": "How to require Keycloak login before a video call with Express",
+    "description": "Put Keycloak (OpenID Connect) in front of a video call: an Express server checks the login, maps realm roles to grants and mints the purpleUMe token.",
+    "keywords": ["keycloak video call", "keycloak oidc webrtc", "express keycloak token", "openid connect video room", "sso video meeting"],
+    "lede": "Staff sign in through your company's Keycloak realm before they can enter a meeting room. The Express server runs the OpenID Connect login, reads the user's realm roles, and only then mints a purpleUMe connection token whose grants follow those roles; the browser never talks to purpleUMe without that token.",
+    "build": [
+      "A Join button that redirects to the Keycloak login page with the authorization code flow and PKCE, and returns to the room the user asked for.",
+      "An Express session that holds the ID token claims after the callback: the subject, the display name and the realm roles.",
+      "A token route that refuses anyone without a session and mints a token whose identity is the Keycloak subject, so the same person always has the same identity.",
+      "Role mapping: a host role may publish camera, microphone and screen; a guest role may publish camera and microphone; an observer role gets publish set to false.",
+      "Logout that ends the Keycloak session, disconnects the room on the page and removes the participant from the room through the REST API.",
+      "A participant.joined webhook that writes who entered which room into an audit table keyed by the Keycloak subject."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Keycloak", "label": "login (authorization code + PKCE)" },
+      { "from": "Keycloak", "to": "Express server", "label": "callback with code, server gets ID token" },
+      { "from": "Browser", "to": "Express server", "label": "GET /token for a room" },
+      { "from": "Express server", "to": "Browser", "label": "token with grants from realm roles" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token whose identity is the Keycloak subject and whose publish and sources grants come from the realm roles." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the token; getToken calls the Express route again, which still needs a live session, so a logged-out user cannot reconnect." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Take a user out of every room they are in when they log out or an admin disables them in Keycloak." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record entries in an audit table, matching the identity back to the Keycloak user." },
+      { "name": "Concepts: tokens and grants", "doc": "/docs/concepts/", "use": "Decide which grant each role receives and how long a token lives." }
+    ],
+    "steps": [
+      "Create a confidential client in your Keycloak realm with the redirect URI of the Express callback, and define realm roles such as host, guest and observer.",
+      "Add openid-client and express-session to the Express app; on /login build the authorization URL with PKCE, and on /callback exchange the code and store the claims in the session.",
+      "Write GET /token: reject requests without a session, read the room from the query, check the user may enter it, and mint a token with a ttl of a few minutes using the role mapping.",
+      "Serve the call page, load @purpleume/rtc, call Room.connect with the token and a getToken function that fetches /token again, then publish camera and microphone if the grant allows it.",
+      "Add /logout: call the Keycloak end session endpoint, destroy the Express session, and remove the identity from its rooms with the REST API.",
+      "Add the webhook route with express.raw so the signature is checked on the raw body, then store participant.joined and participant.left events once per event id.",
+      "Run behind HTTPS, keep the client secret and the API key secret in environment variables, and set cookie flags for the session."
+    ],
+    "notes": [
+      "Keep the token ttl short. The token is the only thing purpleUMe checks, so a long-lived token would outlast a Keycloak logout. Because the SDK asks getToken for a new token on reconnect, a user whose session ended is stopped at the next reconnect, and the REST removal handles the rest at once.",
+      "Use the Keycloak subject (the sub claim) as the identity, not the email or username, which can change. Put the display name in your own page from the session rather than in the identity."
+    ]
+  },
+  "ja": {
+    "title": "Expressで、Keycloakのログインを通してからビデオ通話に入る方法",
+    "description": "Keycloak（OpenID Connect）でログインした人だけが通話に入れるようにします。Expressがログインを確かめ、ロールから権限を決めて接続トークンを作ります。",
+    "keywords": ["Keycloak ビデオ通話", "Keycloak OIDC 連携", "Express Keycloak", "シングルサインオン 会議"],
+    "lede": "社員は会社のKeycloakのレルムでサインインしてから会議のルームに入ります。ExpressのサーバーがOpenID Connectのログインを受け持ち、レルムのロールを読んでから、そのロールに合わせた権限（grant）付きの接続トークンを作ります。ブラウザーはこのトークンが無いとpurpleUMeにつながりません。",
+    "build": [
+      "Joinボタンを押すと、認可コードフローとPKCEでKeycloakのログイン画面へ移り、終わると入りたかったルームに戻ります。",
+      "コールバックの後、Expressのセッションにsubject・表示名・レルムのロールを持たせます。",
+      "トークンのルートはセッションの無い人を断り、Keycloakのsubjectをidentityにしてトークンを作ります。同じ人はいつも同じidentityになります。",
+      "ロールの対応付け：hostはカメラ・マイク・画面を送信（publish）でき、guestはカメラとマイク、observerはpublishをfalseにして受信（subscribe）だけにします。",
+      "ログアウトではKeycloakのセッションを終わらせ、ページのルームを切断し、REST APIでその参加者をルームから外します。",
+      "participant.joinedのWebhookで、誰がどのルームに入ったかをKeycloakのsubjectと一緒に監査用の表へ書きます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Keycloak", "label": "ログイン（認可コード＋PKCE）" },
+      { "from": "Keycloak", "to": "Expressのサーバー", "label": "コード付きのコールバック、IDトークンを取得" },
+      { "from": "ブラウザー", "to": "Expressのサーバー", "label": "ルームを指定して GET /token" },
+      { "from": "Expressのサーバー", "to": "ブラウザー", "label": "レルムのロールに合わせた接続トークン" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Keycloakのsubjectをidentityにし、publishとsourcesの権限をレルムのロールから決めてトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンでルームに入ります。getTokenはExpressのルートを呼び直し、そこでもセッションが要るので、ログアウトした人は再接続できません。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ログアウトしたときや、管理者がKeycloakで無効にしたときに、その人を入っているルームから外します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "入室を監査用の表に記録し、identityからKeycloakの利用者をたどれるようにします。" },
+      { "name": "Concepts: tokens and grants", "doc": "/docs/concepts/", "use": "ロールごとにどの権限を渡すか、トークンの期限をどれくらいにするかを決めます。" }
+    ],
+    "steps": [
+      "KeycloakのレルムにコンフィデンシャルなクライアントをExpressのコールバックのURIで作り、host・guest・observerなどのレルムのロールを用意します。",
+      "Expressにopenid-clientとexpress-sessionを入れます。/loginでPKCE付きの認可URLを作り、/callbackでコードを交換してクレームをセッションに入れます。",
+      "GET /tokenを書きます。セッションが無ければ断り、クエリのルーム名に入ってよいかを確かめ、ロールの対応付けで期限数分のトークンを作ります。",
+      "通話のページで@purpleume/rtcを読み込み、トークンと、/tokenを呼び直すgetTokenを渡してRoom.connectします。権限があればカメラとマイクを送信します。",
+      "/logoutを足します。Keycloakのend sessionのエンドポイントを呼び、Expressのセッションを消し、REST APIでそのidentityをルームから外します。",
+      "Webhookのルートはexpress.rawで受けて生の本文で署名を確かめ、participant.joinedとparticipant.leftをイベントIDごとに1回だけ保存します。",
+      "HTTPSの後ろで動かし、クライアントのシークレットとAPIキーのシークレットは環境変数に置き、セッションのCookieに必要なフラグを付けます。"
+    ],
+    "notes": [
+      "トークンの期限は短くします。purpleUMeが確かめるのはトークンだけなので、長い期限のトークンはKeycloakでログアウトした後も使えてしまいます。SDKは再接続のときにgetTokenで新しいトークンを取りに行くので、セッションが切れた人は次の再接続で止まり、すぐ外したいときはRESTの削除で対応します。",
+      "identityにはメールアドレスやユーザー名ではなく、変わらないKeycloakのsubject（subクレーム）を使います。表示名はidentityに入れず、セッションから自分のページに出します。"
+    ]
+  }
+}

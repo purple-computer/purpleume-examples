@@ -1,0 +1,85 @@
+{
+  "name": "voice-cartesia",
+  "en": {
+    "title": "How to give a voice agent a Cartesia voice in a purpleUMe room",
+    "description": "Stream Cartesia text-to-speech into a purpleUMe room from a Python participant, sentence by sentence, with barge-in and captions.",
+    "keywords": ["cartesia tts webrtc", "cartesia voice agent python", "streaming tts video call", "cartesia sonic room audio"],
+    "lede": "This sample is the speaking half of a voice agent. A Python participant takes reply text from whatever produces it, streams it to Cartesia over a WebSocket, and pushes the audio chunks into the room as they come back, so the first words play while the rest of the sentence is still being made.",
+    "build": [
+      "A Python participant that publishes one audio track named for the agent and keeps it open for the whole call.",
+      "A Cartesia WebSocket connection opened once per call and reused for every reply, with raw PCM output so nothing has to be decoded.",
+      "A sentence splitter that sends reply text to Cartesia in pieces as the language model streams it, using one context per reply so prosody carries across the pieces.",
+      "A playback queue that writes Cartesia's chunks to the track at real-time pace.",
+      "Barge-in: when the caller speaks, the queue is cleared and the current Cartesia context is cancelled.",
+      "Captions of what the agent says, sent with `send_transcript` at the moment each sentence starts playing."
+    ],
+    "flow": [
+      { "from": "Python participant", "to": "Cartesia", "label": "reply text over WebSocket" },
+      { "from": "Cartesia", "to": "Python participant", "label": "PCM audio chunks" },
+      { "from": "Python participant", "to": "purpleUMe", "label": "publishes the audio and captions" },
+      { "from": "purpleUMe", "to": "Caller app", "label": "agent audio track and transcript" },
+      { "from": "Caller app", "to": "purpleUMe", "label": "caller speaks (barge-in)" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join the call as the agent and publish the audio track that Cartesia's output is written into." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send each spoken sentence as a caption so the caller can read along." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token with publish allowed for the microphone source only and the message grant." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Send a speaking or idle state the app can show next to the agent's tile." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The caller's page joins the room and attaches the agent's audio track like any other participant's." }
+    ],
+    "steps": [
+      "Start from a voice agent that already hears the caller and produces reply text, and add the Cartesia Python client with your Cartesia key in an environment variable.",
+      "Pick a voice and a model in Cartesia, request raw PCM at a fixed sample rate, and resample in the worker only if it differs from what you feed the purpleUMe track.",
+      "Open the Cartesia WebSocket when the agent joins the room and keep it for the call, so each reply skips the connection setup.",
+      "Split the streaming reply at sentence ends and send each piece to the same Cartesia context, marking the last piece so Cartesia flushes the tail.",
+      "Write the returned chunks to the agent's audio track from a queue paced at real time; send each sentence with `send_transcript` when it starts.",
+      "When speech-to-text reports the caller talking, cancel the context, empty the queue and send an idle state message.",
+      "Measure the time from the end of the caller's turn to the first agent audio, and tune the sentence splitter until that number is stable."
+    ],
+    "notes": [
+      "Cartesia is built for streaming, so most of the gain comes from not waiting: send text as soon as a sentence is complete and play audio as soon as the first chunk arrives. Keeping one WebSocket per call avoids a handshake on every reply.",
+      "The room sees an ordinary audio track; swapping Cartesia for another voice later changes only this module. If several agents share one worker process, give each call its own Cartesia context and its own playback queue so cancelling one never cuts another."
+    ]
+  },
+  "ja": {
+    "title": "purpleUMeのルームで音声エージェントにCartesiaの声を付ける方法",
+    "description": "Pythonの参加者からCartesiaの音声合成を1文ずつストリーミングしてルームに流します。割り込みと字幕にも対応します。",
+    "keywords": ["Cartesia 音声合成", "Cartesia 音声エージェント Python", "ストリーミング TTS 通話", "Cartesia WebRTC"],
+    "lede": "このサンプルは音声エージェントの「話す側」です。Pythonの参加者が返事の文章を受け取り、WebSocketでCartesiaに流し、戻ってきた音声のかたまりをそのままルームに送ります。文の残りを合成している間に最初の言葉が再生されます。",
+    "build": [
+      "エージェントの名前で音声トラックを1本送信（publish）し、通話の間ずっと開いておくPythonの参加者。",
+      "通話ごとに1回だけ開いて使い回すCartesiaのWebSocket。出力は生のPCMにして、デコードを挟みません。",
+      "言語モデルが流してくる返事を文ごとに切ってCartesiaへ送る仕組み。1つの返事には1つのcontextを使い、文をまたいでも抑揚がつながるようにします。",
+      "Cartesiaから届いたかたまりを実時間のペースでトラックに書き込む再生キュー。",
+      "割り込み。相手が話し始めたらキューを空にし、今のCartesiaのcontextを取り消します。",
+      "エージェントが話す内容の字幕。各文の再生が始まったときに`send_transcript`で送ります。"
+    ],
+    "flow": [
+      { "from": "Pythonの参加者", "to": "Cartesia", "label": "WebSocketで返事の文章" },
+      { "from": "Cartesia", "to": "Pythonの参加者", "label": "PCMの音声のかたまり" },
+      { "from": "Pythonの参加者", "to": "purpleUMe", "label": "音声と字幕を送信" },
+      { "from": "purpleUMe", "to": "利用者のアプリ", "label": "エージェントの音声トラックと字幕" },
+      { "from": "利用者のアプリ", "to": "purpleUMe", "label": "利用者が話す（割り込み）" }
+    ],
+    "apis": [
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "エージェントとして通話に入り、Cartesiaの出力を書き込む音声トラックを送ります。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "話した文を1つずつ字幕として送り、利用者が文字でも追えるようにします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エージェントの接続トークンを作ります。送信できるソースはマイクだけにし、messageの権限（grant）を付けます。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "「話し中」「待機中」の状態を送り、アプリがエージェントの表示の横に出せるようにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "利用者のページはルームに入り、エージェントの音声トラックをほかの参加者と同じように再生します。" }
+    ],
+    "steps": [
+      "相手の声を聞いて返事の文章を作れる音声エージェントを土台にし、CartesiaのPythonクライアントを加えます。Cartesiaのキーは環境変数に置きます。",
+      "Cartesiaで声とモデルを選び、決まったサンプルレートの生のPCMを指定します。purpleUMeのトラックに渡す形と違う場合だけ、ワーカーでリサンプルします。",
+      "エージェントがルームに入った時点でCartesiaのWebSocketを開き、通話の間保ちます。返事のたびに接続を作り直さずに済みます。",
+      "流れてくる返事を文末で区切り、同じcontextに順に送ります。最後の文には終わりの印を付けて、末尾まで出し切らせます。",
+      "返ってきたかたまりを実時間のペースのキューからエージェントの音声トラックに書き込みます。各文の再生が始まるときに`send_transcript`で送ります。",
+      "音声認識が相手の発話を検出したら、contextを取り消し、キューを空にし、待機中の状態をメッセージで送ります。",
+      "相手が話し終えてからエージェントの最初の音が出るまでの時間を測り、その値が安定するまで文の区切り方を調整します。"
+    ],
+    "notes": [
+      "Cartesiaはストリーミング前提なので、速さの大半は「待たないこと」で得られます。文がそろったらすぐ送り、最初のかたまりが届いたらすぐ再生します。通話ごとにWebSocketを1本保てば、返事のたびのハンドシェイクもなくなります。",
+      "ルームから見ればただの音声トラックなので、後で別の音声合成に替えるときもこのモジュールだけを差し替えます。1つのワーカーで複数のエージェントを動かす場合は、通話ごとにcontextと再生キューを分け、1つを取り消しても別の通話が途切れないようにします。"
+    ]
+  }
+}

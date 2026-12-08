@@ -1,0 +1,89 @@
+{
+  "name": "remote-assist",
+  "en": {
+    "title": "How to build a remote assistance app with React Native",
+    "description": "A React Native app where a field worker streams the rear camera and a remote expert draws arrows on the live picture, sent as purpleUMe room messages.",
+    "keywords": ["remote assistance app react native", "remote expert video annotation", "field service video call app", "draw on live video react native", "see what i see app"],
+    "lede": "A technician in front of a machine points the phone at it, and an expert somewhere else sees the picture, talks them through the fix and draws arrows and circles that appear on the technician's screen. Both sides run the same React Native app in two modes; a small token server on Vercel mints their tokens for the job's room, and every mark the expert draws travels as a room message, not as video.",
+    "build": [
+      "A job screen for the technician: pick the open work order, press Call expert, and the rear camera and microphone go live in the job's room.",
+      "An expert mode in the same app, for a tablet: the technician's video fills the screen and the expert's microphone is the only thing they publish.",
+      "Drawing on the live picture: a drag makes an arrow, a tap makes a circle, and each mark is sent as a small message with coordinates relative to the video frame.",
+      "An overlay on the technician's preview that draws each mark where the expert put it, fades it after a few seconds, and empties on a Clear message.",
+      "A Got it button for the technician that answers the latest mark, so the expert knows the step was understood without asking over a noisy site.",
+      "End call from the expert closes the room, and the job record keeps who helped, how long, and the list of marks."
+    ],
+    "flow": [
+      { "from": "Technician app (React Native)", "to": "Token server (Vercel)", "label": "job id: ask for a token" },
+      { "from": "Token server (Vercel)", "to": "Technician app (React Native)", "label": "token for the job's room" },
+      { "from": "Technician app (React Native)", "to": "purpleUMe", "label": "publish rear camera and microphone" },
+      { "from": "Expert app (React Native)", "to": "purpleUMe", "label": "join, watch the video, publish microphone" },
+      { "from": "Expert app (React Native)", "to": "purpleUMe", "label": "sendMessage on topic annotate: arrow" },
+      { "from": "purpleUMe", "to": "Technician app (React Native)", "label": "message event: draw the arrow" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the technician's token with camera, microphone and the message grant, and the expert's with sources limited to the microphone plus the message grant." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect from both modes, publish the rear camera on the technician's phone, and render the received video on the expert's tablet." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send each arrow, circle, Clear and Got it as a small JSON payload on an annotate topic." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass getToken so a phone that loses signal on site rejoins with a fresh token from the Vercel function." },
+      { "name": "maxResolution", "doc": "/docs/concepts/", "use": "Set the picture size in the technician's token; 1080p for reading small labels needs the Business plan." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End the session for both sides when the expert presses End call." }
+    ],
+    "steps": [
+      "Create the React Native app and add the React Native SDK and react-native-svg; with Expo, use a development build. Add the camera and microphone permissions for iOS and Android and ask for them when the technician presses Call expert.",
+      "Write the token server as a Vercel function with @purpleume/server: check the signed-in user is assigned to the job or is an expert, use the job id as the room name, and mint the token for that role. Keep the API key secret in Vercel's environment variables.",
+      "Build the technician screen: connect with getToken, publish the rear camera and microphone, show the preview full screen, and put an absolutely positioned SVG layer on top of it.",
+      "Build the expert screen: show the technician's video track, and on a pan gesture record the start and end points, convert them to fractions of the video frame (subtracting any letterbox bars), and send them with room.sendMessage on the annotate topic.",
+      "On the technician's side, listen for message events on that topic, scale the fractions back to the preview's size, draw the arrow or circle, and remove it after its lifetime or on Clear.",
+      "Add Got it and End call: Got it sends a reply naming the mark's id; End call asks your server to close the room and saves the session to the job record.",
+      "Test on two real phones over a mobile network, with the technician walking around, since simulators have no rear camera and office Wi-Fi hides the problems of a plant floor."
+    ],
+    "notes": [
+      "A mark is placed on the picture, not on the object: if the technician moves the phone, the arrow stays where it was on the screen. Short lifetimes and a habit of holding the phone still for a moment work for most repairs. Pinning marks to the machine itself would mean adding ARKit or ARCore tracking in the app.",
+      "Sites have weak signal. Simulcast lets the expert's tablet drop to a smaller layer instead of freezing, and on the reconnected event the expert's app can send the marks still on screen again so both overlays match. Keep the app in the foreground during the call, because the camera stops when the technician switches apps, and send manuals or photos through your own backend, since the React Native app shares its camera, not its screen."
+    ]
+  },
+  "ja": {
+    "title": "React Nativeで遠隔支援アプリを作る方法",
+    "description": "React Nativeで、現場の作業者が背面カメラの映像を送り、離れた専門家がその映像に矢印を描き込む遠隔支援アプリを作ります。描き込みはpurpleUMeのルームのメッセージで送ります。",
+    "keywords": ["遠隔支援 アプリ React Native", "遠隔作業支援 ビデオ通話", "映像 描き込み 矢印", "フィールドサービス ビデオ通話", "React Native WebRTC"],
+    "lede": "機械の前にいる作業者がスマートフォンを向けると、別の場所にいる専門家がその映像を見ながら手順を話し、矢印や丸を描き込みます。描いたものは作業者の画面にそのまま重なります。両者は同じReact Nativeのアプリを2つのモードで使い、Vercelに置いた小さなトークンサーバーが作業案件のルームの接続トークンを作ります。専門家の描き込みは映像ではなく、ルームのメッセージとして届きます。",
+    "build": [
+      "作業者用の案件画面。対応中の作業指示を選んで「専門家を呼ぶ」を押すと、背面カメラとマイクが案件のルームに流れ始めます。",
+      "同じアプリの専門家モード（タブレット向け）。作業者の映像を画面いっぱいに出し、専門家が送信（publish）するのはマイクだけです。",
+      "映像への描き込み。ドラッグで矢印、タップで丸を描き、1つずつ、映像のフレームに対する位置を持った小さなメッセージとして送ります。",
+      "作業者のプレビューに重ねる描画の層。専門家が描いた場所に印を出し、数秒で薄れて消え、Clearのメッセージで全部消えます。",
+      "作業者の「了解」ボタン。最新の印に返事を返すので、騒がしい現場で声を張り上げなくても、専門家は手順が伝わったと分かります。",
+      "専門家の「通話を終える」でルームを閉じます。案件の記録には、誰が支援したか、何分かかったか、描いた印の一覧を残します。"
+    ],
+    "flow": [
+      { "from": "作業者のアプリ（React Native）", "to": "トークンサーバー（Vercel）", "label": "案件IDでトークンを頼む" },
+      { "from": "トークンサーバー（Vercel）", "to": "作業者のアプリ（React Native）", "label": "案件のルームの接続トークン" },
+      { "from": "作業者のアプリ（React Native）", "to": "purpleUMe", "label": "背面カメラとマイクを送信" },
+      { "from": "専門家のアプリ（React Native）", "to": "purpleUMe", "label": "参加して映像を見て、マイクを送信" },
+      { "from": "専門家のアプリ（React Native）", "to": "purpleUMe", "label": "annotateのトピックで矢印をsendMessage" },
+      { "from": "purpleUMe", "to": "作業者のアプリ（React Native）", "label": "messageイベントで矢印を描く" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "作業者にはカメラ・マイクとmessageの権限（grant）、専門家にはマイクだけのsourcesとmessageの権限でトークンを作ります。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "両方のモードからルームに入り、作業者のスマートフォンでは背面カメラを送信し、専門家のタブレットでは受信（subscribe）した映像を表示します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "矢印、丸、Clear、了解を、annotateのトピックで小さなJSONとして送ります。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenを渡しておき、現場で電波が切れたスマートフォンがVercelの関数から新しいトークンをもらって入り直せるようにします。" },
+      { "name": "maxResolution", "doc": "/docs/concepts/", "use": "作業者のトークンで画質を決めます。小さなラベルまで読める1080pにはBusinessプランが必要です。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "専門家が「通話を終える」を押したら、両者の通話をまとめて終えます。" }
+    ],
+    "steps": [
+      "React Nativeのアプリを作り、React Native SDKとreact-native-svgを入れます。Expoなら開発ビルドを使います。iOSとAndroidのカメラとマイクの権限を設定し、作業者が「専門家を呼ぶ」を押したときに許可を求めます。",
+      "トークンサーバーを@purpleume/serverを使うVercelの関数として書きます。ログインした人がその案件の担当者か専門家かを確かめ、案件IDをルーム名にして、役割に合うトークンを作ります。APIキーのシークレットはVercelの環境変数に置きます。",
+      "作業者の画面を作ります。getToken付きで接続し、背面カメラとマイクを送信し、プレビューを全画面に出して、その上に絶対配置のSVGの層を重ねます。",
+      "専門家の画面を作ります。作業者の映像のトラックを出し、パンのジェスチャーで始点と終点を記録します。上下や左右の余白を差し引いて映像のフレームに対する割合に直し、room.sendMessageでannotateのトピックに送ります。",
+      "作業者の側では、そのトピックのmessageイベントを受け、割合をプレビューの大きさに戻して矢印や丸を描きます。決めた時間が過ぎるか、Clearが届いたら消します。",
+      "「了解」と「通話を終える」を付けます。了解は印のIDを付けた返事を送ります。通話を終えるは自社のサーバーにルームを閉じさせ、案件の記録に支援の内容を保存します。",
+      "実機2台をモバイル回線でつなぎ、作業者が歩き回る状態で試します。シミュレーターには背面カメラがなく、事務所のWi-Fiでは工場の現場で起きる問題が見えません。"
+    ],
+    "notes": [
+      "印は映像の上に置かれるもので、物に貼り付くわけではありません。作業者がスマートフォンを動かすと、矢印は画面の同じ位置に残ります。たいていの修理では、印の寿命を短くし、描くときに少しの間スマートフォンを止めてもらえば足ります。印を機械そのものに固定したいなら、アプリにARKitやARCoreでの追跡を組み込むことになります。",
+      "現場は電波が弱いものです。サイマルキャストのおかげで、専門家のタブレットは映像が止まる代わりに小さい層に切り替わります。reconnectedのイベントで、専門家のアプリが画面に残っている印を送り直せば、両者の表示がそろいます。通話中はアプリを前面に出しておきます。作業者がほかのアプリに切り替えるとカメラが止まるからです。React Nativeのアプリが送るのはカメラの映像なので、マニュアルや写真は自社のバックエンドを通して渡します。"
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "name": "online-class-express",
+  "en": {
+    "title": "How to build an online class with Express",
+    "description": "An Express server and a static page on purpleUMe: session-checked seat tokens, the teacher's camera and screen, raised hands, chat and attendance.",
+    "keywords": ["express online class", "node js video classroom", "express webrtc live lesson", "raise hand video app node"],
+    "lede": "An Express server with sessions serves a lesson page and hands out seat tokens; the page runs the Web SDK and is plain HTML and a module script, so it fits an existing Node backend without a frontend framework. The teacher shows camera and screen, students raise their hands and speak when allowed, and a sidebar holds the class chat.",
+    "build": [
+      "A small Express app with express-session and a login, where the session carries the user id and whether the user teaches the lesson.",
+      "A seat route that reads the session and mints a token with @purpleume/server: camera, microphone and screen for the teacher, microphone for students.",
+      "A lesson page served from express.static, with a module script that connects, publishes and arranges the teacher, the screen and the students.",
+      "Raised hands in arrival order on a hands topic, and an allow button that lets one student turn on the microphone.",
+      "A time-left notice and the end-of-class message sent from the server with sendMessage on a schedule set when the lesson starts.",
+      "An attendance list built from participant.joined and participant.left webhooks, and a teacher route to remove a student."
+    ],
+    "flow": [
+      { "from": "Browser (lesson page)", "to": "Express server", "label": "POST /api/lessons/:id/seat with session cookie" },
+      { "from": "Express server", "to": "Browser (lesson page)", "label": "seat token" },
+      { "from": "Browser (lesson page)", "to": "purpleUMe", "label": "Room.connect, publish, hands and chat" },
+      { "from": "Express server", "to": "purpleUMe", "label": "sendMessage: time-left notice" },
+      { "from": "purpleUMe", "to": "Express server", "label": "participant.joined and participant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the seat token in the route handler from the session's role, with the message grant and a ttl that covers the lesson." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the module script and pass getToken so a reconnect posts to the seat route again." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the teacher's screen; switch back to the camera layout when the screen track is unpublished." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carry raise hand, allow and chat between browsers on separate topics." },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "Post time-left and class-ended notices from the Express server into the room." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Track attendance; read the raw body for the signature check before any JSON parsing." }
+    ],
+    "steps": [
+      "npm install express, express-session, @purpleume/server and @purpleume/rtc; keep the API key secret and webhook secret in environment variables loaded at startup.",
+      "Add login and a lessons table (SQLite while developing), and store the user id and role in the session.",
+      "Write the seat route: reject without a session, look up the lesson and the user's role, mint a token, and respond with JSON.",
+      "Write the lesson page and module script: connect, publish by role, attach tracks on trackSubscribed, remove tiles on participantLeft, and render hands and chat from message events.",
+      "When the teacher starts the lesson, schedule the time-left and class-ended notices on the server and send them with sendMessage.",
+      "Mount the webhook route with express.raw before express.json is applied to it, verify the signature, de-duplicate on the event id, and write attendance.",
+      "Run the app with a process manager on a VM or on Railway or Render, and keep sessions in a shared store such as Redis when you run more than one process."
+    ],
+    "notes": [
+      "In Express the order of middleware matters for webhooks: if express.json runs first, the raw bytes are gone and the signature cannot be checked. Give the webhook path its own express.raw parser and keep express.json for the rest of the API.",
+      "Timers that send notices live in the server process, so they are lost on restart; store the lesson's end time in the database and reschedule on boot. Node has no server-side participant, so if you later want captions or a recording of the class, add a Go or Python program that joins the room."
+    ]
+  },
+  "ja": {
+    "title": "Expressでオンライン授業のアプリを作る方法",
+    "description": "ExpressのサーバーとただのHTMLのページで、purpleUMeを使ったオンライン授業を作ります。セッションを確かめてトークンを発行し、画面共有・挙手・チャット・出席を扱います。",
+    "keywords": ["Express オンライン授業", "Node.js ビデオ授業", "Express WebRTC", "挙手 ビデオ通話 Node"],
+    "lede": "セッション付きのExpressのサーバーが授業のページを配り、席の接続トークンを渡します。ページはHTMLとモジュールのスクリプトだけでWeb SDKを動かすので、フロントエンドのフレームワークが無い既存のNodeのバックエンドにも足せます。先生はカメラと画面を見せ、生徒は手を挙げて許可されたら話し、横のチャットで会話します。",
+    "build": [
+      "express-sessionとログインのある小さなExpressのアプリ。セッションにはユーザーIDと、その授業の先生かどうかを持たせます。",
+      "セッションを読んで@purpleume/serverでトークンを作る席のルート。先生はカメラ・マイク・画面、生徒はマイクを送信（publish）できます。",
+      "express.staticで配る授業のページ。モジュールのスクリプトが接続と送信を行い、先生、画面、生徒を並べます。",
+      "handsのトピックで手を挙げた順に並ぶ挙手と、1人の生徒にマイクを入れさせる許可のボタン。",
+      "授業の開始時に決めた予定で、サーバーからsendMessageで残り時間と終了のお知らせを送ります。",
+      "participant.joinedとparticipant.leftのWebhookで作る出席の一覧と、先生が生徒を外すルート。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（授業のページ）", "to": "Expressのサーバー", "label": "セッションのCookie付きでPOST /api/lessons/:id/seat" },
+      { "from": "Expressのサーバー", "to": "ブラウザー（授業のページ）", "label": "席のトークン" },
+      { "from": "ブラウザー（授業のページ）", "to": "purpleUMe", "label": "Room.connect、送信、挙手とチャット" },
+      { "from": "Expressのサーバー", "to": "purpleUMe", "label": "sendMessageで残り時間のお知らせ" },
+      { "from": "purpleUMe", "to": "Expressのサーバー", "label": "participant.joinedとparticipant.left" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルートのハンドラーでセッションの役割からトークンを作ります。messageの権限と、授業の長さを覆う期限を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "モジュールのスクリプトから入ります。getTokenを渡し、再接続のときに席のルートへもう一度POSTします。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生の画面を共有します。画面のトラックがなくなったらカメラの並びに戻します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手、許可、チャットをブラウザー同士で別々のトピックで送ります。" },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "Expressのサーバーから残り時間と授業終了のお知らせをルームに送ります。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "出席を記録します。JSONとして読む前に、生の本文で署名を確かめます。" }
+    ],
+    "steps": [
+      "express、express-session、@purpleume/server、@purpleume/rtcをnpmで入れます。APIキーのシークレットとWebhookのシークレットは起動時に環境変数から読みます。",
+      "ログインと授業の表（開発中はSQLite）を足し、ユーザーIDと役割をセッションに入れます。",
+      "席のルートを書きます。セッションが無ければ断り、授業とユーザーの役割を調べ、トークンを作ってJSONで返します。",
+      "授業のページとモジュールのスクリプトを書きます。接続し、役割に応じて送信し、trackSubscribedで受信（subscribe）したトラックをつなぎ、participantLeftでタイルを消し、messageイベントで挙手とチャットを描きます。",
+      "先生が授業を始めたら、サーバーで残り時間と終了のお知らせを予定し、sendMessageで送ります。",
+      "Webhookのパスにはexpress.jsonではなくexpress.rawを付け、署名を確かめ、イベントIDで重複を除いて出席を書きます。",
+      "VMでプロセスマネージャーを使って動かすか、RailwayやRenderで公開します。プロセスが複数になるならセッションはRedisなどの共有の保存先に置きます。"
+    ],
+    "notes": [
+      "ExpressではWebhookのためにミドルウェアの順番が大事です。先にexpress.jsonが動くと生のバイト列が失われ、署名を確かめられません。Webhookのパスだけに専用のexpress.rawを付け、残りのAPIはexpress.jsonのままにします。",
+      "お知らせを送るタイマーはサーバーのプロセスの中にあるので、再起動で消えます。授業の終了時刻をデータベースに残し、起動時に予定し直してください。Nodeにはサーバー側の参加者が無いので、あとで字幕や授業の録画を足すなら、ルームに入るGoかPythonのプログラムを加えます。"
+    ]
+  }
+}

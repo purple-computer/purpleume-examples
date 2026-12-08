@@ -1,0 +1,77 @@
+{
+  "name": "recipe-participant-metadata",
+  "en": {
+    "title": "How to show participant names and roles from the token identity",
+    "description": "Encode a role and a user id in the identity your Node.js server puts in each purpleUMe token, and show names and role badges in the call from it.",
+    "keywords": ["participant name video call", "webrtc participant role badge", "token identity node.js", "video call user metadata"],
+    "lede": "Every participant in a purpleUMe room carries the identity your server wrote into their token, and every client sees it. This recipe uses that one string well: a Node.js server builds identities that contain a role and your user id, mints tokens whose grants match the role, and the page turns identities into names and badges.",
+    "build": [
+      "Identities in the form role:userId, such as host:u_812 or guest:u_903, written by your server only.",
+      "Grants that follow the role: hosts publish and send messages, guests publish, viewers only subscribe.",
+      "A small Node.js endpoint that returns display names and avatars for a list of identities in the room.",
+      "Name labels and role badges on each video tile, and a participant list sorted by role.",
+      "Webhook handling that logs participant.joined and participant.left with your user id, without a lookup table."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Your Node.js server", "label": "signed-in user asks to join" },
+      { "from": "Your Node.js server", "to": "Browser", "label": "token with identity role:userId" },
+      { "from": "Browser", "to": "purpleUMe", "label": "joins; others see the identity" },
+      { "from": "Browser", "to": "Your Node.js server", "label": "GET names for the identities in the room" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Set identity to role:userId and grants that match the role, from the signed-in session only." },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Add and remove names in the participant list, parsing the role from the identity." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record attendance in your database by user id read from the identity." },
+      { "name": "Identities", "doc": "/docs/concepts/", "use": "Check the allowed characters and length of an identity, and what happens when the same identity joins twice." }
+    ],
+    "steps": [
+      "Write a buildIdentity(user, role) helper on your Node.js server that returns role:userId with characters allowed in identities; never accept an identity from the client.",
+      "In the token route, read the signed-in user, decide the role from your database, and call new AccessToken({ apiSecret }).mint with that identity and grants per role.",
+      "Add a GET /people route that takes a list of identities, checks the caller is in the same room, and returns names and avatar URLs from your database.",
+      "On the page, parse each participant's identity into role and user id, fetch names in one batch on join and for each participantJoined, and cache them.",
+      "Render labels and badges on tiles and sort the participant list: hosts, then guests, then viewers.",
+      "In the webhook handler, verify the signature on the raw body, de-duplicate by event id, and store joins and leaves against the user id taken from the identity."
+    ],
+    "notes": [
+      "Do not put personal data such as an email address or full name in the identity: every participant in the room and every webhook receives it. Use your own opaque user id and look up the display name from your server, which can also decide who may see it.",
+      "An identity is unique within a room, and a second join with the same identity replaces the first connection. If the same user may join from a phone and a laptop at once, add a device suffix, such as host:u_812:phone, and strip it when you look up the name."
+    ]
+  },
+  "ja": {
+    "title": "トークンのidentityから参加者の名前と役割を表示する方法",
+    "description": "Node.jsのサーバーがpurpleUMeのトークンに入れるidentityに役割と利用者IDを込め、通話の画面でそこから名前と役割のバッジを出します。",
+    "keywords": ["参加者 名前 表示", "ビデオ通話 役割 バッジ", "トークン identity Node.js", "参加者 情報 表示"],
+    "lede": "purpleUMeのルームの参加者は、サーバーがトークンに書いたidentityを持っていて、すべてのクライアントがそれを見られます。このレシピはこの1つの文字列をうまく使います。Node.jsのサーバーが役割と利用者IDを含むidentityを作り、役割に合った権限（grant）のトークンを発行し、ページはidentityを名前とバッジに変えます。",
+    "build": [
+      "role:userIdの形のidentity。たとえばhost:u_812やguest:u_903で、書くのは自分のサーバーだけです。",
+      "役割に沿った権限。ホストは送信とメッセージ、ゲストは送信、視聴者は受信だけです。",
+      "ルームにいるidentityの一覧に対して、表示名とアバターを返すNode.jsの小さなエンドポイント。",
+      "映像のタイルごとの名前のラベルと役割のバッジ、役割順に並べた参加者の一覧。",
+      "participant.joinedとparticipant.leftを利用者IDで記録するWebhookの処理。対応表は要りません。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Node.jsのサーバー", "label": "ログイン済みの利用者が入室を求める" },
+      { "from": "Node.jsのサーバー", "to": "ブラウザー", "label": "identityがrole:userIdのトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "入室し、他の人にidentityが見える" },
+      { "from": "ブラウザー", "to": "Node.jsのサーバー", "label": "ルームのidentityの名前をGET" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ログイン中のセッションだけをもとに、identityをrole:userIdにし、役割に合った権限を付けます。" },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "identityから役割を読み取り、参加者の一覧に名前を足したり消したりします。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "identityから読んだ利用者IDで、出席をデータベースに記録します。" },
+      { "name": "Identities", "doc": "/docs/concepts/", "use": "identityに使える文字と長さ、同じidentityが2回入ったときの動きを確かめます。" }
+    ],
+    "steps": [
+      "Node.jsのサーバーに、identityに使える文字だけでrole:userIdを返すbuildIdentity(user, role)を書きます。クライアントから届いたidentityは決して受け付けません。",
+      "トークンのルートでログイン中の利用者を読み、データベースから役割を決め、そのidentityと役割ごとの権限でnew AccessToken({ apiSecret }).mintを呼びます。",
+      "identityの一覧を受け取るGET /peopleを足します。呼んだ人が同じルームにいることを確かめ、データベースから名前とアバターのURLを返します。",
+      "ページでは参加者ごとにidentityを役割と利用者IDに分け、入室時とparticipantJoinedのたびに名前をまとめて取り、キャッシュします。",
+      "タイルにラベルとバッジを描き、参加者の一覧をホスト、ゲスト、視聴者の順に並べます。",
+      "Webhookの処理では、生の本文で署名を確かめ、イベントIDで重複を除き、identityから取った利用者IDで入退室を記録します。"
+    ],
+    "notes": [
+      "メールアドレスや本名のような個人情報はidentityに入れません。ルームの全員とすべてのWebhookがそれを受け取ります。自分のサービスの不透明な利用者IDを使い、表示名はサーバーから引きます。誰に見せるかもサーバーで決められます。",
+      "identityはルームの中で1つだけで、同じidentityで2回入ると前の接続が置き換えられます。同じ人がスマートフォンとパソコンから同時に入ってよいなら、host:u_812:phoneのように端末の印を付け、名前を引くときには外します。"
+    ]
+  }
+}

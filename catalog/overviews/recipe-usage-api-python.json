@@ -1,0 +1,81 @@
+{
+  "name": "recipe-usage-api-python",
+  "en": {
+    "title": "How to pull purpleUMe usage into reports with Python",
+    "description": "A Python job reads usage from the purpleUMe REST API every night, stores it in your database, and a FastAPI endpoint serves it to an internal dashboard.",
+    "keywords": ["purpleume usage python", "video usage report fastapi", "webrtc usage export pandas", "daily usage job python"],
+    "lede": "Data teams usually want usage in the same place as the rest of the business numbers, not behind another dashboard. This recipe is a nightly Python job that reads the project's usage from the purpleUMe REST API, writes one row per day into your database, and a small FastAPI endpoint that serves those rows to an internal dashboard or a notebook.",
+    "build": [
+      "A nightly job, run by cron or your scheduler, that fetches the previous day's usage and upserts it into a usage_daily table.",
+      "A backfill command that fills any range of past days, for the first run and for gaps.",
+      "A FastAPI endpoint GET /internal/usage that returns the stored rows as JSON for the dashboard.",
+      "A pandas notebook template that loads the table and plots monthly totals and day-of-week patterns.",
+      "An alert when a day's usage is far above the recent average, posted to your team chat.",
+      "Typed parsing of the API response with pydantic, so an unexpected change fails loudly."
+    ],
+    "flow": [
+      { "from": "Nightly job", "to": "purpleUMe", "label": "usage for yesterday" },
+      { "from": "purpleUMe", "to": "Nightly job", "label": "usage numbers" },
+      { "from": "Nightly job", "to": "Database", "label": "upsert usage_daily row" },
+      { "from": "Database", "to": "Nightly job", "label": "recent average for the alert" }
+    ],
+    "apis": [
+      { "name": "Usage", "doc": "/docs/api/", "use": "Read the project's usage for a given day with the API key as Bearer." },
+      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "Share key handling with your token code; the job calls the REST API with the same key." },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "A same-day signal that the free allowance threshold was reached, to compare with the nightly numbers." },
+      { "name": "Pricing", "doc": "/pricing/", "use": "How usage is measured, for the column names and units in your table." }
+    ],
+    "steps": [
+      "Create a Python project with httpx, pydantic, SQLAlchemy and FastAPI, and read the API key secret from the environment.",
+      "Create a usage_daily table keyed by date, with the measures the API returns as columns.",
+      "Write fetch_usage(day) that calls the usage endpoint with the Bearer key for that UTC day and parses the response with a pydantic model.",
+      "Write upsert(day, usage) with INSERT ... ON CONFLICT so rerunning a day replaces it instead of adding a second row.",
+      "Add a CLI with backfill --from --to and a nightly command, and schedule the nightly one shortly after midnight UTC.",
+      "Add the FastAPI endpoint that reads the table with a date range and returns JSON, behind your internal auth.",
+      "Compute the alert from the last 14 days in SQL and post to chat when a day exceeds it by your chosen factor."
+    ],
+    "notes": [
+      "Run the nightly job a little after midnight UTC and fetch the day before, not the current day, so the numbers are complete. Make every write an upsert; jobs get rerun by hand, and the table should come out the same.",
+      "Keep the raw API response for each day in a JSON column as well as the parsed values. If you later decide to report a measure you did not parse, you can rebuild it from history instead of backfilling from the API again."
+    ]
+  },
+  "ja": {
+    "title": "PythonでpurpleUMeの利用量をレポートに取り込む方法",
+    "description": "Pythonのジョブで毎晩purpleUMeのREST APIから利用量を読んでデータベースに保存し、FastAPIのエンドポイントで社内のダッシュボードに出します。",
+    "keywords": ["利用量 Python purpleUMe", "FastAPI 利用量 レポート", "pandas 利用量 集計", "日次 ジョブ 利用量"],
+    "lede": "データの担当者は、利用量も別のダッシュボードではなく、ほかの事業の数字と同じ場所に置きたいものです。このレシピは、毎晩プロジェクトの利用量をpurpleUMeのREST APIから読み、1日1行で自分のデータベースに書くPythonのジョブと、その行を社内のダッシュボードやノートブックに渡す小さなFastAPIのエンドポイントです。",
+    "build": [
+      "cronやスケジューラーで動き、前日の利用量を取ってusage_dailyの表にupsertする夜間のジョブ。",
+      "過去の任意の期間を埋めるバックフィルのコマンド。初回と抜けの補いに使います。",
+      "保存した行をJSONでダッシュボードに返すFastAPIのGET /internal/usage。",
+      "表を読み込み、月ごとの合計と曜日ごとの傾向を描くpandasのノートブックのひな形。",
+      "ある日の利用量が最近の平均を大きく上回ったとき、チームのチャットに送るお知らせ。",
+      "APIの応答のpydanticでの型付きの解析。思わぬ変化ははっきり失敗として出ます。"
+    ],
+    "flow": [
+      { "from": "夜間ジョブ", "to": "purpleUMe", "label": "前日の利用量" },
+      { "from": "purpleUMe", "to": "夜間ジョブ", "label": "利用量の数字" },
+      { "from": "夜間ジョブ", "to": "データベース", "label": "usage_daily の行を upsert" },
+      { "from": "データベース", "to": "夜間ジョブ", "label": "お知らせ用の最近の平均" }
+    ],
+    "apis": [
+      { "name": "Usage", "doc": "/docs/api/", "use": "APIキーをBearerにして、指定した日のプロジェクトの利用量を読みます。" },
+      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "キーの扱いをトークンのコードとそろえます。ジョブは同じキーでREST APIを呼びます。" },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "無料枠のしきい値に届いたことを当日のうちに知らせる合図。夜間の数字と見比べます。" },
+      { "name": "Pricing", "doc": "/pricing/", "use": "表の列名と単位を決めるために、利用量の測り方を確かめます。" }
+    ],
+    "steps": [
+      "httpx、pydantic、SQLAlchemy、FastAPIでPythonのプロジェクトを作り、APIキーのシークレットを環境変数から読みます。",
+      "日付をキーにし、APIが返す量を列にしたusage_dailyの表を作ります。",
+      "fetch_usage(day)を書きます。Bearerのキーでその日（UTC）の利用量のエンドポイントを呼び、応答をpydanticのモデルで解析します。",
+      "INSERT ... ON CONFLICTでupsert(day, usage)を書き、同じ日をやり直しても2行目が増えず置き換わるようにします。",
+      "backfill --from --toと夜間のコマンドを持つCLIを作り、夜間のほうはUTCの0時を少し過ぎた時刻に動かします。",
+      "社内の認証の後ろに、日付の範囲で表を読んでJSONを返すFastAPIのエンドポイントを足します。",
+      "直近14日からSQLでお知らせの基準を出し、決めた倍率を越えた日にチャットへ送ります。"
+    ],
+    "notes": [
+      "夜間のジョブはUTCの0時を少し過ぎてから動かし、当日ではなく前日を取ります。そのほうが数字がそろっています。書き込みはすべてupsertにします。ジョブは手でやり直されるものなので、何度動いても表が同じになるようにします。",
+      "解析した値と一緒に、その日のAPIの応答をそのままJSONの列にも残します。後から解析していなかった量を報告したくなっても、APIからもう一度バックフィルせずに履歴から作り直せます。"
+    ]
+  }
+}

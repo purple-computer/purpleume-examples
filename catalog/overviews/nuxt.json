@@ -1,0 +1,81 @@
+{
+  "name": "nuxt",
+  "en": {
+    "title": "How to build a video call in Nuxt 3 with a token server route",
+    "description": "A Nuxt 3 video call where a Nitro server route mints purpleUMe tokens from private runtime config and the call component renders only in the browser.",
+    "keywords": ["nuxt 3 video call", "nuxt webrtc", "nitro server route token", "nuxt video chat app"],
+    "lede": "A Nuxt 3 app holds both halves of a video call: server/api/token.post.ts mints the connection token on the Nitro server, and a client-only call component joins the room with the Web SDK. The API key secret lives in private runtime config, so it never reaches the browser, and the whole thing deploys as one project.",
+    "build": [
+      "A pages/call/[room].vue page that reads the room from the route and shows the call.",
+      "A Nitro server route that checks the signed-in user and mints a token for the requested room.",
+      "A call component that runs only in the browser, inside ClientOnly, so server rendering never imports the SDK.",
+      "A grid of participants, local controls and a reconnecting banner, with state kept in a composable.",
+      "A webhook route on the same Nitro server for participant.joined and participant.left."
+    ],
+    "flow": [
+      { "from": "Nuxt page (browser)", "to": "Nitro server route", "label": "$fetch POST /api/token" },
+      { "from": "Nitro server route", "to": "Nuxt page (browser)", "label": "connection token" },
+      { "from": "Nuxt page (browser)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Nitro server route", "label": "participant webhooks" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token inside defineEventHandler with the secret read from useRuntimeConfig on the server." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the client-only component, with getToken calling $fetch on the same server route." },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the camera and the microphone once the user presses Join." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Receive participant events in server/api/webhooks.post.ts and verify the signature on readRawBody." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show a banner while the SDK reconnects and fetches a fresh token from the server route." }
+    ],
+    "steps": [
+      "Create a Nuxt 3 app, add @purpleume/rtc and @purpleume/server, and declare apiSecret and webhookSecret under runtimeConfig (not under public), set from NUXT_API_SECRET and NUXT_WEBHOOK_SECRET.",
+      "Write server/api/token.post.ts: read the body with readBody, check the user from your session (for example nuxt-auth-utils or your own cookie), and return a token minted with the room and the user's id as identity.",
+      "Write components/CallRoom.client.vue (or wrap it in ClientOnly) so the SDK is imported only in the browser.",
+      "Put the room state in composables/useCall.ts: connect with the token from $fetch and a getToken that calls the route again, track participants in refs, and disconnect in onBeforeUnmount.",
+      "Write pages/call/[room].vue: read the room from useRoute, render CallRoom with the room name, and add the controls.",
+      "Write server/api/webhooks.post.ts: read the body with readRawBody, verify the signature, de-duplicate on the event id, and record joins and leaves.",
+      "Choose a Nitro preset for your host (Node server, Vercel, Netlify or others), set the runtime config variables there, and deploy."
+    ],
+    "notes": [
+      "Nuxt renders pages on the server first, and the SDK needs browser APIs such as getUserMedia, so the call component must run only on the client. The .client.vue suffix or ClientOnly does that; a top-level import of the SDK in a normal page would break server rendering.",
+      "Anything under runtimeConfig.public is sent to the browser. Keep the API key secret at the top level of runtimeConfig, where only server routes can read it, and check with the built output that it does not appear in the client bundle."
+    ]
+  },
+  "ja": {
+    "title": "Nuxt 3でトークンのサーバールート付きビデオ通話を作る方法",
+    "description": "Nitroのサーバールートが非公開のruntimeConfigからpurpleUMeのトークンを作り、通話の部品はブラウザーでだけ描く、Nuxt 3のビデオ通話です。",
+    "keywords": ["Nuxt 3 ビデオ通話", "Nuxt WebRTC", "Nitro サーバールート トークン", "Nuxt ビデオチャット"],
+    "lede": "Nuxt 3のアプリがビデオ通話の両側を持ちます。server/api/token.post.tsがNitroのサーバーで接続トークンを作り、ブラウザーでだけ動く通話のコンポーネントがWeb SDKでルームに入ります。APIキーのシークレットは非公開のruntimeConfigに置くのでブラウザーに届かず、全体を1つのプロジェクトとして公開できます。",
+    "build": [
+      "ルートからルーム名を読み、通話を出すpages/call/[room].vueのページ。",
+      "ログイン中のユーザーを確かめ、求められたルームのトークンを作るNitroのサーバールート。",
+      "ClientOnlyの中でブラウザーでだけ動く通話のコンポーネント。サーバーでの描画がSDKを読み込むことはありません。",
+      "参加者のグリッド、自分の操作、再接続中の帯。状態はコンポーザブルに持ちます。",
+      "同じNitroのサーバーに置く、participant.joinedとparticipant.left用のWebhookのルート。"
+    ],
+    "flow": [
+      { "from": "Nuxtのページ（ブラウザー）", "to": "Nitroのサーバールート", "label": "$fetch で POST /api/token" },
+      { "from": "Nitroのサーバールート", "to": "Nuxtのページ（ブラウザー）", "label": "接続トークン" },
+      { "from": "Nuxtのページ（ブラウザー）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "参加者のWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "defineEventHandlerの中で、サーバー側のuseRuntimeConfigから読んだシークレットでトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザー専用のコンポーネントから参加し、getTokenは同じサーバールートを$fetchで呼びます。" },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "ユーザーが参加を押したら、カメラとマイクを送信（publish）します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "server/api/webhooks.post.tsで参加者のイベントを受け、readRawBodyの本文で署名を確かめます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKが再接続してサーバールートから新しいトークンを取り直す間、帯を出します。" }
+    ],
+    "steps": [
+      "Nuxt 3のアプリを作って@purpleume/rtcと@purpleume/serverを入れ、apiSecretとwebhookSecretをruntimeConfigの直下（publicの下ではなく）に宣言し、NUXT_API_SECRETとNUXT_WEBHOOK_SECRETから設定します。",
+      "server/api/token.post.tsを書きます。readBodyで本文を読み、セッション（nuxt-auth-utilsや独自のCookieなど）からユーザーを確かめ、ルームとユーザーIDをidentityにしたトークンを返します。",
+      "components/CallRoom.client.vueを書くか、ClientOnlyで包み、SDKがブラウザーでだけ読み込まれるようにします。",
+      "ルームの状態はcomposables/useCall.tsに置きます。$fetchで得たトークンと、ルートをもう一度呼ぶgetTokenで接続し、参加者をrefで追い、onBeforeUnmountで切断します。",
+      "pages/call/[room].vueを書きます。useRouteでルーム名を読み、CallRoomに渡して描き、操作を足します。",
+      "server/api/webhooks.post.tsを書きます。readRawBodyで本文を読んで署名を確かめ、イベントIDで重複を除き、参加と退出を記録します。",
+      "ホスティングに合うNitroのプリセット（Nodeのサーバー、Vercel、Netlifyなど）を選び、そこにruntimeConfigの変数を設定して公開します。"
+    ],
+    "notes": [
+      "Nuxtはまずサーバーでページを描きますが、SDKはgetUserMediaのようなブラウザーのAPIを必要とするので、通話のコンポーネントはクライアントでだけ動かします。.client.vueの接尾辞かClientOnlyがそれを受け持ちます。普通のページの先頭でSDKを読み込むと、サーバーでの描画が壊れます。",
+      "runtimeConfig.publicの下に置いたものはブラウザーに送られます。APIキーのシークレットはruntimeConfigの直下に置いてサーバールートだけが読めるようにし、ビルドの出力を見てクライアントのバンドルに入っていないことを確かめます。"
+    ]
+  }
+}
