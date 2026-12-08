@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OVERVIEWS = join(HERE, 'overviews');
+// An example has code when its folder (with a README) is in this repository.
+const hasCode = (name) => existsSync(join(HERE, '..', name, 'README.md'));
 
 // --- categories --------------------------------------------------------------
 
@@ -514,13 +516,13 @@ export function build() {
       category: e.category,
       stack: e.stack,
       stackLabel: STACKS[e.stack].label,
-      status: e.existing ? 'code' : 'overview',
+      status: e.existing || hasCode(e.name) ? 'code' : 'overview',
       brief: e.brief,
       deploy: deployOf(e.stack, { redis: !!e.redis }),
       related: relatedOf(e),
     };
     if (e.portOf) out.portOf = e.portOf;
-    if (e.existing) out.path = e.name;
+    if (e.existing || hasCode(e.name)) out.path = e.name;
     if (ov) {
       out.title = { en: ov.en.title, ja: ov.ja.title };
       out.summary = { en: ov.en.description, ja: ov.ja.description };

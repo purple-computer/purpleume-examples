@@ -2,86 +2,86 @@
   "name": "fortune-telling",
   "en": {
     "title": "How to build a pay-per-minute video reading app with Next.js",
-    "description": "Sell video readings billed by the minute with Next.js and purpleUMe: join and leave webhooks give each session's minutes, and your app charges for them.",
-    "keywords": ["pay per minute video call nextjs", "psychic reading video app", "per minute billing webrtc", "paid video consultation app"],
-    "lede": "A customer picks a reader who is online, starts a video session, and pays for the minutes they spend talking. Next.js lists readers, mints tokens and charges the customer; the minutes come from the participant.joined and participant.left webhooks that purpleUMe sends for each session room.",
+    "description": "Sell video readings by the minute with Next.js, Stripe and purpleUMe: a hold on the card first, then a charge for the minutes counted from join and leave webhooks.",
+    "keywords": ["pay per minute video call nextjs", "psychic reading video app", "per minute billing webrtc", "stripe manual capture video call"],
+    "lede": "A reader goes online, a client picks the longest the reading may last and lets Stripe hold that amount on their card, and the two meet in a one-to-one video call. After the call the app charges only the minutes both of them spent in the room, counted from the participant.joined and participant.left webhooks that purpleUMe sends, and releases the rest of the hold.",
     "build": [
-      "A reader directory that shows who is available now, set by each reader with an Online switch on their own dashboard.",
-      "A Start session button that checks the customer has a saved card or prepaid balance, picks a room name for the pair and mints two tokens.",
-      "A running timer on both screens, so the customer sees the minutes that will be charged while they talk.",
-      "A per-minute charge computed after the session from the time both people were in the room, not from button presses in the browser.",
-      "A balance cut-off: when a prepaid balance runs out, the server removes the customer from the room.",
-      "Session history for both sides with length and amount, built from the stored webhook events."
+      "A reader page with a sign-in and an Available switch that the page refreshes every few seconds, and a list of clients who have paid and are waiting.",
+      "A start page where the client enters a name and chooses 10, 20 or 30 minutes, then goes to Stripe Checkout with capture_method set to manual, so the card is authorized but not charged.",
+      "A reading page for both sides that joins the room with Room.connect and shows the seconds together, the minutes so far and the time left, as the server counts them.",
+      "A webhook route that stores, for each connection sid, when it joined and when it left, so repeated and out-of-order deliveries give the same count.",
+      "Pure billing rules: the time both identities overlapped, the first 30 seconds free, every started minute after that, capped at the minutes bought.",
+      "An end that closes the room with rooms.close, then a capture of the minutes used, or a cancellation that releases the whole hold when nothing is owed."
     ],
     "flow": [
-      { "from": "Customer browser", "to": "Next.js app", "label": "start a session with a reader" },
-      { "from": "Next.js app", "to": "Customer browser", "label": "room name and token" },
-      { "from": "Customer browser", "to": "purpleUMe", "label": "join the session room" },
+      { "from": "Client's browser", "to": "Next.js app", "label": "choose the minutes, pay a hold with Stripe" },
+      { "from": "Next.js app", "to": "Client's browser", "label": "token for the reading's room" },
+      { "from": "Client's browser", "to": "purpleUMe", "label": "join the room with the reader" },
       { "from": "purpleUMe", "to": "Next.js app", "label": "participant.joined and participant.left" },
-      { "from": "Next.js app", "to": "purpleUMe", "label": "remove the customer when balance runs out" }
+      { "from": "Next.js app", "to": "purpleUMe", "label": "rooms.close when the minutes run out" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the customer's and the reader's tokens for the session room, with a ttl no longer than the minutes the customer can pay for." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record the exact join and leave times of both identities and compute the billable overlap." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on join and leave events your webhook route missed during a deploy, so no session goes unbilled." },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "Take the customer out of the room when their prepaid balance reaches zero." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with camera and microphone; getToken lets a dropped connection come back into the same session." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short token for the reading's room with the identity reader or client, only while the reading is paid for and has not ended." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record each connection's join and leave times by sid and count the seconds when the reader and the client overlapped." },
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "Check the signature on the raw body in the route handler before any event is counted, and skip event ids already handled." },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "Disconnect both people when a reading ends, by a button or because its minutes are used up, so no time after the end is counted." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with camera and microphone; getToken asks the server for a new token on a reconnect and gets none once the reading has ended." }
     ],
     "steps": [
-      "Set up a Next.js App Router project with @purpleume/server in route handlers and @purpleume/rtc in client components, and add your payment provider's SDK on the server.",
-      "Create tables for readers, sessions and session events; a session row holds the room name, the two identities and the price per minute at the time it started.",
-      "Write the start-session route: check the customer's payment method or balance, mark the reader busy, create the session row and mint both tokens.",
-      "Build the session page with Room.connect, camera and microphone, and a timer that starts on the participantJoined event of the other person.",
-      "Write the webhook route handler: verify the signature on the raw body, store each event once by its id, and when the reader or customer leaves, close the session and compute minutes from the overlap of both people's presence.",
-      "Charge the customer with your payment provider from that computed number, rounding up to whole minutes if your terms say so.",
-      "Run a scheduled job that calls GET /v1/events to fill gaps, and that removes customers whose prepaid balance has run out mid-session.",
-      "Deploy, set the API key secret, webhook secret and payment keys as environment variables, and register the webhook URL."
+      "Create a Next.js App Router project with @purpleume/server and stripe in route handlers, @purpleume/rtc in a client component, and a store for readings in memory for development and Upstash Redis for Vercel.",
+      "Write the start route: check that the reader is available, save a pending reading with its own room name, and create a Checkout Session for the chosen minutes with capture_method manual and the reading id in the PaymentIntent's metadata.",
+      "Write the Stripe webhook route: verify the signature on the raw body and mark the reading paid for only on payment_intent.amount_capturable_updated with status requires_capture and the full amount.",
+      "Write the token route and the reading page: tokens only for a paid, unfinished reading, with the room and identity chosen by the server.",
+      "Write the purpleUMe webhook route for participant.joined and participant.left: verify, skip seen event ids, and save the join time, the leave time and created minus durationSeconds as separate fields of each sid.",
+      "Put the billing rules in one module without I/O and test them: overlap of the two identities, reconnects counted once, the free seconds, rounding up, the cap.",
+      "Add a sweep that runs after page requests, from a cron route and on a timer on long-running servers: end readings, close their rooms, wait for the last leave events, then capture or cancel once.",
+      "Deploy, register both webhook endpoints, and set the API key secret, the webhook secrets, the Stripe key and the price per minute as environment variables."
     ],
     "notes": [
-      "Bill from server events, not from the browser. A timer in the page is for display; the amount comes from participant.joined and participant.left stored in your database, so closing a tab or losing network still produces the right number. Count only the time both identities were present, so a customer waiting for a reader who never arrives pays nothing.",
-      "Reconnection matters for money: a short network drop produces a leave and a join. Decide whether a gap of a few seconds splits the session or is merged, and apply the same rule in billing and in the history the customer sees."
+      "The webhook deliveries can repeat and arrive in any order, so each event writes only fields that belong to its own connection and no other event writes. A leave that arrives before its join still gives the join time through durationSeconds. The charge is fixed the first time it is decided, so a retry after a network error captures the same amount.",
+      "A card hold lasts about a week, which is far longer than a reading here can stay open. Decide your own rules for the free seconds, a reading ended early and refunds, and set the price per minute at or above Stripe's minimum charge in your currency."
     ]
   },
   "ja": {
     "title": "Next.jsで分単位課金のビデオ鑑定アプリを作る方法",
-    "description": "Next.jsとpurpleUMeで、話した分数で料金を取るビデオ鑑定を作ります。入退室のWebhookから分数を出し、課金はアプリが行います。",
-    "keywords": ["分単位課金 ビデオ通話", "占い ビデオ通話 アプリ 作り方", "Next.js 従量課金 通話", "有料ビデオ相談"],
-    "lede": "お客様はいまオンラインの鑑定師を選んでビデオで相談を始め、話した分だけ支払います。鑑定師の一覧、接続トークンの発行、お客様への課金はNext.jsが受け持ちます。分数は、相談ごとのルームについてpurpleUMeが送るparticipant.joinedとparticipant.leftのWebhookから出します。",
+    "description": "Next.jsとStripeとpurpleUMeで、分単位のビデオ鑑定を作ります。先にカードの与信を取り、入退室のWebhookで数えた分数だけを確定請求します。",
+    "keywords": ["分単位課金 ビデオ通話", "占い ビデオ通話 アプリ 作り方", "Next.js 従量課金 通話", "Stripe 与信 確定 通話"],
+    "lede": "鑑定師が待機に入り、お客様は鑑定の最長の分数を選んで、その金額の与信をStripeでカードに取ります。2人は1対1のビデオ通話で話し、終わった後にアプリは、2人がそろってルームにいた分だけを請求して、残りの与信を解放します。分数はpurpleUMeが送るparticipant.joinedとparticipant.leftのWebhookから数えます。",
     "build": [
-      "いま相談できる鑑定師の一覧。鑑定師が自分の画面のオンライン切り替えで出し入れします。",
-      "相談開始ボタン。カードの登録か前払いの残高を確かめてから、2人用のルーム名を決め、トークンを2つ作ります。",
-      "両方の画面に出る経過時間。お客様は話しながら課金される分数を確かめられます。",
-      "相談の後に、2人がそろってルームにいた時間から分単位の料金を計算します。ブラウザーのボタン操作は根拠にしません。",
-      "残高切れの処理。前払いの残高がなくなったら、サーバーがお客様をルームから外します。",
-      "保存したWebhookから作る、双方の相談履歴（時間と金額）。"
+      "鑑定師の画面。ログインと「受付中」の切り替えがあり、開いている間は数秒ごとにサーバーへ知らせます。支払いを済ませて待っているお客様の一覧も出します。",
+      "お客様の最初の画面。名前を入れて10分・20分・30分から選び、capture_methodをmanualにしたStripe Checkoutへ進みます。カードは与信だけで、まだ請求されません。",
+      "双方の鑑定の画面。Room.connectでルームに入り、サーバーが数えた「一緒にいた時間」「ここまでの分数」「残り時間」を表示します。",
+      "Webhookのルート。接続（sid）ごとに入室と退室の時刻を残すので、同じ配信が2回届いても、順番が入れ替わっても、数え方は変わりません。",
+      "I/Oを持たない課金の規則。2人の時間の重なり、最初の30秒は無料、その後は始まった1分ごとに1分、買った分数が上限です。",
+      "鑑定の終わりにrooms.closeでルームを閉じ、使った分だけを確定請求します。請求がなければ与信を取り消して全額を解放します。"
     ],
     "flow": [
-      { "from": "お客様のブラウザー", "to": "Next.jsのアプリ", "label": "鑑定師との相談を始める" },
-      { "from": "Next.jsのアプリ", "to": "お客様のブラウザー", "label": "ルーム名と接続トークン" },
-      { "from": "お客様のブラウザー", "to": "purpleUMe", "label": "相談ルームに入る" },
+      { "from": "お客様のブラウザー", "to": "Next.jsのアプリ", "label": "分数を選び、Stripeで与信" },
+      { "from": "Next.jsのアプリ", "to": "お客様のブラウザー", "label": "鑑定のルームの接続トークン" },
+      { "from": "お客様のブラウザー", "to": "purpleUMe", "label": "鑑定師と同じルームに入る" },
       { "from": "purpleUMe", "to": "Next.jsのアプリ", "label": "participant.joined と participant.left" },
-      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "残高切れでお客様を外す" }
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "分数を使い切ったら rooms.close" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "お客様と鑑定師のトークンを相談ルーム用に作ります。ttlはお客様が払える分数より長くしません。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "2人それぞれの入室と退室の時刻を記録し、重なっていた時間を課金の対象にします。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイ中などにWebhookのルートが受け損ねた入退室を後から取り込み、課金漏れを防ぎます。" },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "前払いの残高が0になったお客様をルームから外します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーからカメラとマイクで入ります。getTokenがあるので、切れても同じ相談に戻れます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "鑑定のルーム用に、identityがreaderかclientの短い接続トークンを作ります。支払い済みで終わっていない鑑定にだけ出します。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "接続ごと（sid）の入室と退室の時刻を残し、鑑定師とお客様が重なっていた秒数を数えます。" },
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "数える前に、ルートハンドラーで生の本文の署名を確かめます。処理済みのイベントIDは飛ばします。" },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "ボタンで、または分数を使い切って鑑定が終わったら2人を切断し、終わった後の時間を数えないようにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーからカメラとマイクで入ります。つなぎ直しのときはgetTokenでサーバーに新しいトークンを求め、終わった鑑定には出ません。" }
     ],
     "steps": [
-      "App RouterのNext.jsプロジェクトを作り、ルートハンドラーに@purpleume/server、クライアントコンポーネントに@purpleume/rtcを入れ、サーバー側に決済サービスのSDKを加えます。",
-      "鑑定師、相談、相談のイベントの表を作ります。相談の行には、ルーム名、2人のidentity、開始時点の1分あたりの単価を持たせます。",
-      "相談開始のルートを書きます。お客様の支払い手段か残高を確かめ、鑑定師を相談中にし、相談の行を作って2人分のトークンを作ります。",
-      "相談の画面をRoom.connect、カメラ、マイクで作り、相手のparticipantJoinedイベントで経過時間を動かし始めます。",
-      "Webhookのルートハンドラーを書きます。生の本文で署名を確かめ、イベントIDごとに1回だけ保存し、どちらかが退室したら相談を閉じて、2人がそろっていた時間から分数を出します。",
-      "その分数をもとに決済サービスで課金します。規約で決めていれば1分未満を切り上げます。",
-      "定期処理を用意し、GET /v1/eventsで抜けを埋め、相談中に前払いの残高が尽きたお客様を外します。",
-      "公開して、APIキーのシークレット、Webhookのシークレット、決済のキーを環境変数に入れ、Webhookの宛先を登録します。"
+      "App RouterのNext.jsプロジェクトを作り、ルートハンドラーに@purpleume/serverとstripe、クライアントコンポーネントに@purpleume/rtcを入れます。鑑定の保存先は、開発中はメモリ、VercelではUpstash Redisにします。",
+      "開始のルートを書きます。鑑定師が受付中かを確かめ、専用のルーム名を持つ支払い待ちの鑑定を保存し、選んだ分数のCheckout Sessionをcapture_method manualで作ります。PaymentIntentのmetadataに鑑定のIDを入れます。",
+      "StripeのWebhookのルートを書きます。生の本文で署名を確かめ、payment_intent.amount_capturable_updatedで状態がrequires_captureかつ金額が全額のときだけ、鑑定を支払い済みにします。",
+      "トークンのルートと鑑定の画面を作ります。トークンは支払い済みで終わっていない鑑定にだけ出し、ルームとidentityはサーバーが決めます。",
+      "participant.joinedとparticipant.leftを受けるpurpleUMeのWebhookのルートを書きます。署名を確かめ、見たイベントIDは飛ばし、入室の時刻・退室の時刻・createdからdurationSecondsを引いた時刻を、sidごとの別々の項目として保存します。",
+      "課金の規則をI/Oのない1つのモジュールにまとめて試験を書きます。2人の重なり、つなぎ直しを1回と数えること、無料の秒数、切り上げ、上限です。",
+      "鑑定を進める処理を加えます。画面からの問い合わせの後、cronのルート、常駐するサーバーではタイマーから動かし、鑑定を終え、ルームを閉じ、最後の退室を待ってから、確定請求か取り消しを1回だけ行います。",
+      "公開して両方のWebhookの宛先を登録し、APIキーのシークレット、2つのWebhookのシークレット、Stripeのキー、1分の単価を環境変数に入れます。"
     ],
     "notes": [
-      "課金はブラウザーではなくサーバーのイベントで行います。画面の経過時間は表示用で、金額はデータベースに保存したparticipant.joinedとparticipant.leftから出します。タブを閉じても回線が切れても、正しい数字になります。2人がそろっていた時間だけを数えるので、来ない鑑定師を待っていたお客様には課金されません。",
-      "再接続はお金に関わります。短い切断があると退室と入室が1回ずつ記録されます。数秒の切れ目で相談を分けるのかつなげるのかを決め、課金とお客様が見る履歴で同じ規則を使ってください。"
+      "Webhookの配信は重なることも、順番が入れ替わることもあります。そこで各イベントは自分の接続の、ほかのイベントが書かない項目だけを書きます。入室より先に退室が届いても、durationSecondsから入室の時刻が分かります。請求の分数は最初に決めたときに固定するので、通信の失敗の後にやり直しても同じ金額になります。",
+      "カードの与信はおよそ1週間もち、ここでの鑑定が開いていられる時間よりずっと長いです。無料の秒数、途中で終えた鑑定、返金の決まりは自分で決め、1分の単価はその通貨でのStripeの最低請求額以上にします。"
     ]
   }
 }

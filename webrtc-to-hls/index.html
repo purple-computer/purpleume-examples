@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live stream</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 960px; }
+  video { width: 100%; aspect-ratio: 16 / 9; background: #000; }
+  #state { color: #555; }
+</style>
+<!-- hls.js for browsers without HLS of their own. The version is fixed and
+     the file is checked against its hash. -->
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"
+        integrity="sha384-p9vgU/7IYJWd3I4STrtqxqR/2cAQlhIX7D/HrTnIMEjjcUox165b7se7sxmm3zDg"
+        crossorigin="anonymous"></script>
+</head>
+<body>
+<h1>Live stream</h1>
+<video id="video" playsinline controls muted></video>
+<p id="state">Connecting...</p>
+<script>
+const SRC = 'hls/index.m3u8';
+const video = document.querySelector('#video');
+const state = document.querySelector('#state');
+// Safari on macOS and every browser on iOS and iPadOS play HLS themselves.
+const native = /Apple/.test(navigator.vendor) && video.canPlayType('application/vnd.apple.mpegurl') !== '';
+let hls = null;
+let loaded = false;
+let onAirSince = ''; // a new run of the stream is loaded again
+let retry = 0;
+
+function say(text) { state.textContent = text; }
+
+function load() {
+  clearTimeout(retry);
+  retry = 0;
+  loaded = true;
+  if (native) {
+    video.src = SRC;
+  } else if (window.Hls && Hls.isSupported()) {
+    if (hls) hls.destroy();
+    hls = new Hls({ liveDurationInfinity: true });
+    hls.on(Hls.Events.ERROR, (_, data) => {
+      // After a gap in the stream the playlist can be missing for a moment.
+      if (data.fatal) again();
+    });
+    hls.loadSource(SRC);
+    hls.attachMedia(video);
+  } else {
+    say('This browser cannot play HLS.');
+    return;
+  }
+  video.play().catch(() => say('Press play to start.'));
+}
+
+function again() {
+  if (!retry) retry = setTimeout(load, 2000);
+}
+
+video.addEventListener('error', () => { if (native && loaded) again(); });
+video.addEventListener('ended', () => say('The stream has ended.'));
+
+// The server says whether it is in the room and on air.
+async function poll() {
+  try {
+    const res = await fetch('status', { cache: 'no-store' });
+    const s = await res.json();
+    if (s.onAir) {
+      say(`Live: ${s.showing}`);
+      if (!loaded || s.since !== onAirSince) {
+        onAirSince = s.since;
+        load();
+      }
+    } else if (s.state === 'in_room') {
+      say('Waiting for video in the room...');
+    } else if (s.ended && loaded) {
+      // Played to the end of the complete playlist; nothing more comes.
+    } else if (s.state === 'waiting') {
+      say(`Nobody is in the room "${s.room}" yet.`);
+      loaded = false;
+    } else {
+      say(`Not streaming (${s.state}). See the log of the server.`);
+    }
+  } catch {
+    say('The server cannot be reached.');
+  }
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

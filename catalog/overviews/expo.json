@@ -2,80 +2,78 @@
   "name": "expo",
   "en": {
     "title": "How to build a video call app with Expo and a development build",
-    "description": "A video call in an Expo app with Expo Router: the React Native SDK runs in a development build, and an Expo Router API route mints the purpleUMe token.",
-    "keywords": ["expo video call", "expo webrtc development build", "expo router video chat", "react native expo video call"],
-    "lede": "An Expo app with file-based routes where people join a video call by room name. The purpleUMe React Native SDK contains native code, so the app runs in a development build instead of Expo Go, and an Expo Router API route keeps the token minting next to the screens.",
+    "description": "A video call in an Expo app: the React Native SDK runs in a development build, and a Vercel Function next to the app mints the purpleUMe token.",
+    "keywords": ["expo video call", "expo webrtc development build", "expo prebuild webrtc permissions", "react native expo video call"],
+    "lede": "An Expo app where people enter a name and a room and join a video call. The purpleUMe React Native SDK and react-native-webrtc contain native code, so the app runs in a development build instead of Expo Go, with the same dev server and fast refresh. The token is minted by a small Vercel Function kept in the same folder as the app.",
     "build": [
-      "Screens under app/ with Expo Router: a home screen with a room field and app/call/[room].tsx for the call.",
-      "A development build made with expo-dev-client and EAS Build, installed on the phone in place of Expo Go.",
-      "Camera and microphone permission text set in app.json, so prebuild writes it to Info.plist and AndroidManifest.xml.",
-      "An API route at app/api/token+api.ts that mints a token with @purpleume/server on the server output of Expo Router.",
-      "A call screen with remote video in a grid, a local preview, mute buttons and a camera switch.",
-      "A chat drawer that sends and receives room messages."
+      "A home screen with your name, the room and a passcode, and a call screen, switched by state in App.tsx.",
+      "A development build made with npx expo run:android or run:ios on your computer, or with EAS Build in the cloud, installed in place of Expo Go.",
+      "Camera, microphone and network permissions declared in app.json, which expo prebuild writes into Info.plist and AndroidManifest.xml, with the Expo template's unused permissions blocked.",
+      "A token server in server/: a Vercel Function at /api/token that checks a passcode and signs the token with @purpleume/server, and the same handler on your computer for development.",
+      "A call screen with everyone's video in a grid, Mute, Camera off and Leave, and a note on a video hidden by moderation."
     ],
     "flow": [
-      { "from": "Expo app (development build)", "to": "Expo Router API route", "label": "POST /api/token" },
-      { "from": "Expo Router API route", "to": "Expo app (development build)", "label": "connection token" },
+      { "from": "Expo app (development build)", "to": "Token server (Vercel Function)", "label": "POST /api/token with the passcode" },
+      { "from": "Token server (Vercel Function)", "to": "Expo app (development build)", "label": "connection token and identity" },
       { "from": "Expo app (development build)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Expo app (development build)", "label": "participant, track and message events" }
+      { "from": "purpleUMe", "to": "Expo app (development build)", "label": "participant and track events" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the Expo Router API route with the message grant for chat." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect, publish the camera and microphone, and render remote video in native views." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send chat lines on a chat topic and show incoming ones in the drawer." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass a function that calls the API route so the SDK can fetch a fresh token after a network change." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token in the Vercel Function for the room the app asked for, with camera and microphone only." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect, publish the camera and microphone, and render each camera in a VideoView." },
+      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "Mute the microphone or turn the camera off while the track stays published." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass getToken, which asks the token server again with the same identity, so the SDK can rejoin after a network change." }
     ],
     "steps": [
-      "Create the app with create-expo-app, install expo-dev-client and the purpleUMe React Native SDK, and run npx expo prebuild to generate the native projects.",
-      "Set ios.infoPlist with NSCameraUsageDescription and NSMicrophoneUsageDescription, and android.permissions with CAMERA and RECORD_AUDIO, in app.json.",
-      "Build a development client with eas build --profile development (or npx expo run:ios and run:android locally) and install it on a device.",
-      "Set web.output to server in app.json and write app/api/token+api.ts exporting POST; read the API key secret from a variable without the EXPO_PUBLIC_ prefix.",
-      "Build app/call/[room].tsx: read the room with useLocalSearchParams, fetch the token, connect, publish, and render tracks with the SDK's video view.",
-      "Disconnect in the screen's cleanup and when the user navigates back, and handle the AppState change to background.",
-      "Deploy the API routes to a host that runs Expo Router server output, point the app at that URL, and build release binaries with EAS."
+      "Create the app with create-expo-app, then install expo-dev-client, the purpleUMe React Native SDK and react-native-webrtc at exact versions.",
+      "In app.json, set ios.infoPlist with NSCameraUsageDescription and NSMicrophoneUsageDescription, android.permissions with CAMERA, RECORD_AUDIO, MODIFY_AUDIO_SETTINGS and ACCESS_NETWORK_STATE, and android.blockedPermissions for the template's permissions a call does not use.",
+      "Run npx expo run:android or npx expo run:ios: prebuild writes the native projects, autolinking adds the native modules, and the development build is installed and connected to the dev server.",
+      "Write the token handler against the web's Request and Response, export it as POST from server/api/token.ts for Vercel, and run the same handler with Node's HTTP server on your computer.",
+      "Check the passcode, the room name and the identity on the server, and return the identity with the token so the app can send it back for a fresh token.",
+      "Build the call screen: request the Android permissions, connect with the token and getToken, publish, and draw each camera with VideoView; disconnect when the screen closes.",
+      "Deploy server/ to Vercel, put its address in EXPO_PUBLIC_TOKEN_SERVER, and make release builds with EAS Build."
     ],
     "notes": [
-      "Expo Go only contains the native modules Expo ships, so the SDK will not load there; everyone on the team needs the development build. Rebuild it whenever you add or upgrade a package with native code, but JavaScript changes still reload instantly with the dev server.",
-      "Anything named EXPO_PUBLIC_ is compiled into the app and can be read from the binary, so the API key secret must stay on the API route's server. In development the phone reaches the API route on your computer's LAN address; in production set the app's base URL to the deployed server and build again."
+      "Expo Go only contains the native modules Expo ships, so the SDK loads in a development build. Rebuild it whenever you add or upgrade a package with native code; JavaScript changes still reload at once from the dev server. No config plugin is needed for react-native-webrtc: autolinking links it, and the permissions are plain app.json settings.",
+      "Anything named EXPO_PUBLIC_ is compiled into the app and can be read from it, so only the token server's address goes there; the API key secret stays in the Vercel project's environment variables. The passcode stands in for your sign-in; replace it with your own authentication before you publish the app."
     ]
   },
   "ja": {
     "title": "Expoの開発ビルドでビデオ通話アプリを作る方法",
-    "description": "Expo Routerを使うExpoのアプリでビデオ通話を作ります。React NativeのSDKは開発ビルドで動かし、トークンはExpo RouterのAPIルートで発行します。",
-    "keywords": ["Expo ビデオ通話", "Expo 開発ビルド WebRTC", "Expo Router 通話", "React Native Expo ビデオチャット"],
-    "lede": "ルーム名を入れてビデオ通話に入る、ファイルベースのルーティングのExpoアプリです。purpleUMeのReact NativeのSDKにはネイティブのコードが含まれるため、アプリはExpo Goではなく開発ビルドで動かします。トークンを作る処理はExpo RouterのAPIルートに置き、画面のコードのすぐ隣で管理します。",
+    "description": "Expoのアプリでビデオ通話を作ります。React NativeのSDKは開発ビルドで動かし、トークンはアプリと同じフォルダーに置くVercelの関数で発行します。",
+    "keywords": ["Expo ビデオ通話", "Expo 開発ビルド WebRTC", "Expo prebuild 権限", "React Native Expo ビデオチャット"],
+    "lede": "名前とルーム名を入れてビデオ通話に入るExpoのアプリです。purpleUMeのReact NativeのSDKとreact-native-webrtcにはネイティブのコードが含まれるため、アプリはExpo Goではなく開発ビルドで動かします。開発サーバーとすぐに反映される再読み込みはそのまま使えます。接続トークンは、アプリと同じフォルダーに置いた小さなVercelの関数で作ります。",
     "build": [
-      "Expo Routerでapp/の下に置く画面。ルーム名を入れるホーム画面と、通話のapp/call/[room].tsxです。",
-      "expo-dev-clientとEAS Buildで作り、Expo Goの代わりに端末に入れる開発ビルド。",
-      "app.jsonに書くカメラとマイクの許可の説明文。prebuildがInfo.plistとAndroidManifest.xmlに書き出します。",
-      "Expo Routerのサーバー出力で動き、@purpleume/serverでトークンを作るapp/api/token+api.tsのAPIルート。",
-      "相手の映像のグリッド、自分のプレビュー、ミュートのボタン、カメラの切り替えがある通話画面。",
-      "ルームのメッセージを送受信するチャットの引き出し。"
+      "名前、ルーム、合言葉を入れるホーム画面と通話の画面。App.tsxの状態で切り替えます。",
+      "手元のnpx expo run:androidやrun:ios、またはクラウドのEAS Buildで作り、Expo Goの代わりに入れる開発ビルド。",
+      "app.jsonに書くカメラ、マイク、ネットワークの権限。expo prebuildがInfo.plistとAndroidManifest.xmlに書き出し、Expoのテンプレートの使わない権限は外します。",
+      "server/のトークンサーバー。合言葉を確かめて@purpleume/serverでトークンに署名する/api/tokenのVercelの関数と、開発用に同じ処理を手元で動かすサーバーです。",
+      "全員の映像を並べ、ミュート、カメラのオフ、退出のボタンがあり、モデレーションで隠れた映像にはその旨を書く通話の画面。"
     ],
     "flow": [
-      { "from": "Expoのアプリ（開発ビルド）", "to": "Expo RouterのAPIルート", "label": "POST /api/token" },
-      { "from": "Expo RouterのAPIルート", "to": "Expoのアプリ（開発ビルド）", "label": "接続トークン" },
+      { "from": "Expoのアプリ（開発ビルド）", "to": "トークンサーバー（Vercelの関数）", "label": "合言葉付きで POST /api/token" },
+      { "from": "トークンサーバー（Vercelの関数）", "to": "Expoのアプリ（開発ビルド）", "label": "接続トークンとidentity" },
       { "from": "Expoのアプリ（開発ビルド）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Expoのアプリ（開発ビルド）", "label": "参加者・トラック・メッセージのイベント" }
+      { "from": "purpleUMe", "to": "Expoのアプリ（開発ビルド）", "label": "参加者とトラックのイベント" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Expo RouterのAPIルートでトークンを作ります。チャット用にmessageの権限（grant）を付けます。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "接続し、カメラとマイクを送信（publish）して、相手の映像をネイティブのビューに表示します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送り、届いたものを引き出しに表示します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "APIルートを呼ぶ関数を渡し、回線が変わったあとSDKが新しいトークンを取れるようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Vercelの関数で、アプリが頼んだルームのトークンに署名します。権限（grant）はカメラとマイクだけです。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "接続し、カメラとマイクを送信（publish）して、それぞれのカメラをVideoViewに描きます。" },
+      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "トラックを送信したまま、マイクをミュートしたりカメラをオフにしたりします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "同じidentityでトークンサーバーに頼み直すgetTokenを渡し、回線が変わったあともSDKが入り直せるようにします。" }
     ],
     "steps": [
-      "create-expo-appでアプリを作り、expo-dev-clientとpurpleUMeのReact NativeのSDKを入れて、npx expo prebuildでネイティブのプロジェクトを作ります。",
-      "app.jsonのios.infoPlistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを、android.permissionsにCAMERAとRECORD_AUDIOを書きます。",
-      "eas build --profile developmentで開発ビルドを作り（手元ならnpx expo run:iosとrun:android）、端末に入れます。",
-      "app.jsonのweb.outputをserverにし、POSTをexportするapp/api/token+api.tsを書きます。APIキーのシークレットはEXPO_PUBLIC_の付かない変数から読みます。",
-      "app/call/[room].tsxを作ります。useLocalSearchParamsでルーム名を読み、トークンを取得して接続し、送信して、SDKのビデオのビューでトラックを表示します。",
-      "画面の後片付けと、ユーザーが戻る操作をしたときに切断し、AppStateがバックグラウンドに変わったときの扱いも書きます。",
-      "Expo Routerのサーバー出力を動かせるホスティングにAPIルートを公開し、アプリの接続先をそのURLにして、EASでリリース用のビルドを作ります。"
+      "create-expo-appでアプリを作り、expo-dev-client、purpleUMeのReact NativeのSDK、react-native-webrtcを版を固定して入れます。",
+      "app.jsonのios.infoPlistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを、android.permissionsにCAMERA、RECORD_AUDIO、MODIFY_AUDIO_SETTINGS、ACCESS_NETWORK_STATEを書き、通話に使わないテンプレートの権限はandroid.blockedPermissionsで外します。",
+      "npx expo run:androidかnpx expo run:iosを実行します。prebuildがネイティブのプロジェクトを書き出し、autolinkingがネイティブモジュールをつなぎ、開発ビルドが入って開発サーバーにつながります。",
+      "トークンの処理をWebのRequestとResponseで書き、Vercel用にserver/api/token.tsからPOSTとしてexportし、手元ではNodeのHTTPサーバーで同じ処理を動かします。",
+      "サーバーで合言葉、ルーム名、identityを確かめ、トークンと一緒にidentityを返します。アプリは新しいトークンを頼むときにそのidentityを送り返します。",
+      "通話の画面を作ります。Androidの許可を求め、トークンとgetTokenで接続し、送信して、それぞれのカメラをVideoViewで描き、画面を閉じたら切断します。",
+      "server/をVercelに公開し、そのアドレスをEXPO_PUBLIC_TOKEN_SERVERに入れ、EAS Buildでリリース用のビルドを作ります。"
     ],
     "notes": [
-      "Expo GoにはExpoが用意したネイティブモジュールしか入っていないので、SDKは読み込めません。チーム全員が開発ビルドを使います。ネイティブのコードを含むパッケージを足したり上げたりしたときは開発ビルドを作り直しますが、JavaScriptの変更はこれまでどおり開発サーバーですぐ反映されます。",
-      "EXPO_PUBLIC_の付く値はアプリに埋め込まれ、バイナリーから読み出せます。APIキーのシークレットはAPIルートのサーバーから出しません。開発中は、端末からあなたのパソコンのLANのアドレスでAPIルートに届きます。本番ではアプリの接続先を公開したサーバーにしてビルドし直します。"
+      "Expo GoにはExpoが用意したネイティブモジュールしか入っていないので、SDKは開発ビルドで読み込みます。ネイティブのコードを含むパッケージを足したり上げたりしたときは開発ビルドを作り直しますが、JavaScriptの変更はこれまでどおり開発サーバーからすぐ反映されます。react-native-webrtcのためのconfig pluginは要りません。autolinkingがつなぎ、権限はapp.jsonの設定だけで済みます。",
+      "EXPO_PUBLIC_の付く値はアプリに埋め込まれ、アプリから読み出せます。そこに入れるのはトークンサーバーのアドレスだけで、APIキーのシークレットはVercelのプロジェクトの環境変数に置きます。合言葉はサインインの代わりです。アプリを公開する前に、自分の認証に置き換えます。"
     ]
   }
 }
