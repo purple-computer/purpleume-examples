@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Prints folders=<JSON list> to $GITHUB_OUTPUT: the example folders to check.
+# workflow_dispatch: every example folder. Otherwise: the folders with changes
+# between BASE and HEAD (a new branch or a forced push: every folder).
+set -euo pipefail
+
+all() {
+  for d in */; do
+    d=${d%/}
+    case "$d" in catalog|node_modules) continue ;; esac
+    [ -f "$d/README.md" ] && echo "$d"
+  done
+}
+
+if [ "${EVENT:-}" = workflow_dispatch ] || [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+  list=$(all)
+else
+  list=$(git diff --name-only "$BASE" HEAD | awk -F/ 'NF > 1 { print $1 }' | sort -u |
+    while read -r d; do
+      case "$d" in .github|catalog) continue ;; esac
+      [ -f "$d/README.md" ] && echo "$d"
+    done)
+fi
+
+json=$(printf '%s\n' $list | jq -R . | jq -cs 'map(select(length > 0))')
+echo "folders: $json"
+echo "folders=$json" >> "$GITHUB_OUTPUT"
