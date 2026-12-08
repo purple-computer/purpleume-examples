@@ -2,78 +2,156 @@
   "name": "token-without-sdk",
   "en": {
     "title": "How to mint a purpleUMe token with curl, or sign one in any language",
-    "description": "Get a purpleUMe connection token from a terminal with curl and POST /v1/tokens, and the steps to sign the same Ed25519 JWT locally in a language with no SDK.",
-    "keywords": ["purpleume token curl", "webrtc jwt without sdk", "ed25519 jwt any language", "post /v1/tokens"],
-    "lede": "Before writing any backend, you can get a working connection token from a terminal: one curl command to POST /v1/tokens with your API key returns a token you can paste into a test page. This sample shows that command, how to script it for tests, and the steps to produce the same Ed25519-signed JWT in any language that has no purpleUMe SDK.",
+    "description": "Get a purpleUMe connection token from a terminal with curl and POST /v1/tokens, or sign the same Ed25519 JWT yourself in Node, Python, Go, PHP, Ruby or C#.",
+    "keywords": [
+      "purpleume token curl",
+      "webrtc jwt without sdk",
+      "ed25519 jwt any language",
+      "post /v1/tokens",
+      "sign jwt ruby c#"
+    ],
+    "lede": "Before writing any backend, you can get a working connection token from a terminal: one curl call to POST /v1/tokens with your API key returns a token you can paste into a test page. This sample shows that call as a script, and the same Ed25519-signed JWT produced locally in six languages without a purpleUMe SDK, each checked byte for byte against the SDK test vectors.",
     "build": [
-      "A curl command that posts a room, an identity, a ttl and grants to /v1/tokens with the API key as a Bearer header, and prints the token with jq.",
-      "A small shell script that mints two tokens, a host and a viewer, for the same room, for trying a call in two browser tabs.",
-      "A checklist for local signing in any language: key derivation, JWT header, claims, base64url, Ed25519 signature.",
-      "A way to compare a locally signed token with one from POST /v1/tokens, so you know your implementation is accepted before using it in production.",
-      "A test page that takes a pasted token and calls Room.connect, to see the grants in action."
+      "A shell script that posts a room, an identity, a ttl and grants to /v1/tokens with the API key as a Bearer header, and prints the token with jq; a second script mints a host and a viewer token for one room.",
+      "Local signing in Node (node:crypto), Python (cryptography), Go (standard library), PHP (sodium), Ruby (OpenSSL) and C# (BouncyCastle), written step by step in the same order in each language.",
+      "Unit tests in every language that sign the claims of the SDK test vectors and expect exactly the same token, down to the JSON escaping of unusual characters.",
+      "A token server in each language with POST /token and GET /healthz: it checks a passcode, picks the identity itself and signs a ten-minute token.",
+      "A Dockerfile for the Go server, on a distroless image, as the one to deploy.",
+      "A test page that takes a pasted token, shows its room, identity and grants, and calls Room.connect."
     ],
     "flow": [
-      { "from": "Terminal (curl)", "to": "purpleUMe", "label": "POST /v1/tokens with Bearer pum_sk_..." },
-      { "from": "purpleUMe", "to": "Terminal (curl)", "label": "signed connection token" },
-      { "from": "Terminal (curl)", "to": "Test page", "label": "paste the token" },
-      { "from": "Test page", "to": "purpleUMe", "label": "Room.connect with the token" }
+      {
+        "from": "Terminal (curl)",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens with Bearer pum_sk_..."
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Terminal (curl)",
+        "label": "signed connection token"
+      },
+      {
+        "from": "Your server",
+        "to": "Test page",
+        "label": "token signed locally with the derived Ed25519 key"
+      },
+      {
+        "from": "Test page",
+        "to": "purpleUMe",
+        "label": "Room.connect with either token"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint a token from any HTTP client; the request body carries room, identity, ttl and grants." },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "The reference for deriving the Ed25519 key from the secret and for the claims a token must carry." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the test page with the pasted token to confirm it is accepted and the grants apply." },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Try publish false, a narrow sources list and a maxResolution to see what each changes." }
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "Mint a token from any HTTP client; the body carries room, identity, ttl and grants, the answer the token and its expiry."
+      },
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "The reference for deriving the Ed25519 key from the secret; the SDK sources and test vectors pin the exact header and claims."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the test page with a pasted token to confirm that purpleUMe accepts it."
+      },
+      {
+        "name": "Grants and maxResolution",
+        "doc": "/docs/concepts/",
+        "use": "The optional claims: publish, subscribe, sources and message in grants, and the room maximum resolution."
+      }
     ],
     "steps": [
-      "Export the API key secret into an environment variable in your shell rather than typing it into the command, so it stays out of your shell history.",
-      "Run curl with -X POST against /v1/tokens, the header Authorization: Bearer followed by the variable, Content-Type application/json, and a JSON body with the room, an identity, a ttl of a few minutes and the grants; pipe the output to jq to extract the token.",
-      "Wrap the command in a script that takes the room and the role as arguments, sets publish false for viewer, and prints a token per call.",
-      "Open the test page in two tabs, paste a host token in one and a viewer token in the other, and check that only the host can turn on the camera.",
-      "To sign locally in another language, derive the Ed25519 key from the secret exactly as the concepts page describes, write the JWT header with alg EdDSA, and build the claims the page lists.",
-      "Base64url-encode header and claims without padding, join them with a dot, sign those bytes with the Ed25519 key, and append the base64url signature.",
-      "Decode one locally signed token and one from POST /v1/tokens side by side and compare the claims; then join with the local one on the test page."
+      "Export the API key secret into an environment variable in your shell rather than typing it into the command, so it stays out of your shell history; the script also passes the header to curl on standard input, out of the process list.",
+      "Call POST /v1/tokens with the header Authorization: Bearer and a JSON body with the room, an identity, a ttl of ten minutes and the grants; build the body with jq so that no name can break the JSON, and read the token from the 201 answer.",
+      "For local signing, take the key id from the secret: the part after pum_sk_ up to the next underscore, prefixed with key_. It goes in the header as kid and in the claims as iss.",
+      "Derive the signing key: HMAC-SHA256 with the secret as key over rtc-token-v1, then HMAC-SHA256 with that result as key over rtc-token-ed25519-v1. The 32 bytes are the Ed25519 seed.",
+      "Write the header and the claims as compact JSON in a fixed member order, leaving out the optional members that are not set, and escape strings the way the SDKs do. Writing the JSON by hand keeps the bytes the same in every language.",
+      "Base64url-encode header and claims without padding, join them with a dot, sign those bytes with Ed25519 and append the base64url signature.",
+      "Run the tests against the test vectors until every token matches, then put the signing behind your own sign-in and join with a minted token on the test page."
     ],
     "notes": [
       "A token minted from a terminal is a real credential for its ttl: keep ttls short in scripts, and never paste a host token into a ticket or chat. The API key secret itself should only ever live on servers and in your own shell, never in a page or an app.",
-      "Choose between the two methods by where the cost is: POST /v1/tokens needs one outbound call per token but no cryptography code in your service, while local signing needs a correct key derivation and no network call. Languages with a server SDK (Node, Python, Go, PHP) already do the local signing for you."
+      "Choose between the two methods by where the cost is: POST /v1/tokens needs one outbound call per token and counts against a per-key rate limit, while local signing needs a correct key derivation and no network call. Node, Python, Go and PHP have server SDKs that sign for you; this sample is for the other languages, and for reading what those SDKs do."
     ]
   },
   "ja": {
     "title": "curlで接続トークンを作る方法と、どの言語でも署名する手順",
-    "description": "curlとPOST /v1/tokensで端末からpurpleUMeの接続トークンを取り、SDKのない言語で同じEd25519のJWTを手元で署名する手順です。",
-    "keywords": ["purpleUMe トークン curl", "WebRTC JWT SDKなし", "Ed25519 JWT 署名 手順", "POST /v1/tokens"],
-    "lede": "バックエンドを書く前でも、端末から使える接続トークンを手に入れられます。APIキーを付けてPOST /v1/tokensを呼ぶcurlのコマンド1本で、試験用のページに貼れるトークンが返ってきます。このサンプルでは、そのコマンド、試験用にスクリプトにする方法、そしてpurpleUMeのSDKがない言語で同じEd25519署名のJWTを作る手順を示します。",
+    "description": "curlとPOST /v1/tokensで端末から接続トークンを取る方法と、同じEd25519のJWTをNode・Python・Go・PHP・Ruby・C#で手元で署名する方法です。",
+    "keywords": [
+      "purpleUMe トークン curl",
+      "WebRTC JWT SDKなし",
+      "Ed25519 JWT 署名 手順",
+      "POST /v1/tokens",
+      "JWT 署名 Ruby C#"
+    ],
+    "lede": "バックエンドを書く前でも、端末から使える接続トークンを手に入れられます。APIキーを付けてPOST /v1/tokensを呼ぶcurlの呼び出し1回で、試験用のページに貼れるトークンが返ってきます。このサンプルでは、その呼び出しをスクリプトにしたものと、purpleUMeのSDKを使わずに同じEd25519署名のJWTを6つの言語で手元で作る方法を示します。どの言語も、SDKのテストベクトルと1バイトも違わないことをテストで確かめています。",
     "build": [
-      "APIキーをBearerのヘッダーにして、ルーム・identity・ttl・権限（grant）を /v1/tokens にPOSTし、jqでトークンを取り出すcurlのコマンド。",
-      "同じルームのホストと視聴者のトークンを2つ作る小さなシェルスクリプト。ブラウザーの2つのタブで通話を試せます。",
-      "どの言語でも使える手元の署名のチェックリスト。鍵の導き方、JWTのヘッダー、クレーム、base64url、Ed25519の署名です。",
-      "手元で署名したトークンとPOST /v1/tokensのトークンを比べる方法。本番で使う前に、自分の実装が受け付けられることを確かめられます。",
-      "貼り付けたトークンでRoom.connectを呼ぶ試験用のページ。権限が実際にどう効くかを見られます。"
+      "APIキーをBearerのヘッダーにして、ルーム・identity・ttl・権限（grant）を /v1/tokens にPOSTし、jqでトークンを取り出すシェルスクリプト。同じルームのホストと視聴者のトークンを2つ作るスクリプトも付きます。",
+      "Node（node:crypto）、Python（cryptography）、Go（標準ライブラリ）、PHP（sodium）、Ruby（OpenSSL）、C#（BouncyCastle）での手元の署名。どの言語も同じ順の手順で書いています。",
+      "各言語の単体テスト。SDKのテストベクトルのクレームを署名し、珍しい文字のJSONのエスケープまで含めて、まったく同じトークンになることを確かめます。",
+      "各言語のトークンサーバー。POST /token と GET /healthz を持ち、合言葉を確かめ、identityをサーバーが決めて、10分のトークンに署名します。",
+      "デプロイ用の代表として、GoのサーバーをdistrolessのイメージにするDockerfile。",
+      "貼り付けたトークンのルーム・identity・権限を表示して、Room.connectを呼ぶ試験用のページ。"
     ],
     "flow": [
-      { "from": "端末（curl）", "to": "purpleUMe", "label": "Bearer pum_sk_... で POST /v1/tokens" },
-      { "from": "purpleUMe", "to": "端末（curl）", "label": "署名済みの接続トークン" },
-      { "from": "端末（curl）", "to": "試験用のページ", "label": "トークンを貼り付け" },
-      { "from": "試験用のページ", "to": "purpleUMe", "label": "トークンでRoom.connect" }
+      {
+        "from": "端末（curl）",
+        "to": "purpleUMe",
+        "label": "Bearer pum_sk_... で POST /v1/tokens"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "端末（curl）",
+        "label": "署名済みの接続トークン"
+      },
+      {
+        "from": "自分のサーバー",
+        "to": "試験用のページ",
+        "label": "導いたEd25519の鍵で手元で署名したトークン"
+      },
+      {
+        "from": "試験用のページ",
+        "to": "purpleUMe",
+        "label": "どちらかのトークンでRoom.connect"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "どのHTTPクライアントからでもトークンを作れます。本文にルーム・identity・ttl・権限を入れます。" },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "シークレットからEd25519の鍵を導く方法と、トークンに入れるクレームの正本です。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "試験用のページで貼ったトークンを使って入り、受け付けられることと権限が効くことを確かめます。" },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "publish false、狭いsourcesのリスト、maxResolutionを試し、それぞれで何が変わるかを見ます。" }
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "どのHTTPクライアントからでもトークンを作れます。本文にルーム・identity・ttl・権限を入れ、トークンと有効期限が返ります。"
+      },
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "シークレットからEd25519の鍵を導く方法の正本です。ヘッダーとクレームの正確な形は、SDKのソースとテストベクトルで決まっています。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "試験用のページで貼ったトークンを使って入り、purpleUMeが受け付けることを確かめます。"
+      },
+      {
+        "name": "Grants and maxResolution",
+        "doc": "/docs/concepts/",
+        "use": "省略できるクレームです。grantsのpublish・subscribe・sources・messageと、ルームの最大解像度です。"
+      }
     ],
     "steps": [
-      "APIキーのシークレットはコマンドに直接打たず、シェルの環境変数にexportします。シェルの履歴に残らないようにするためです。",
-      "curlで /v1/tokens に-X POSTを送ります。ヘッダーはAuthorization: Bearerに続けて変数、Content-Typeはapplication/json、本文のJSONにはルーム、identity、数分のttl、権限を入れます。出力はjqに渡してトークンを取り出します。",
-      "コマンドをスクリプトにまとめ、ルームと役割を引数で受け取り、viewerならpublishをfalseにして、呼ぶたびにトークンを1つ出すようにします。",
-      "試験用のページを2つのタブで開き、片方にホスト、もう片方に視聴者のトークンを貼って、カメラを点けられるのがホストだけであることを確かめます。",
-      "ほかの言語で手元で署名するなら、コンセプトのページのとおりにシークレットからEd25519の鍵を導き、algをEdDSAにしたJWTのヘッダーを書き、ページにあるクレームを組みます。",
-      "ヘッダーとクレームをパディングなしのbase64urlにしてドットでつなぎ、そのバイト列をEd25519の鍵で署名し、署名をbase64urlにして後ろに付けます。",
-      "手元で署名したトークンとPOST /v1/tokensのトークンを並べて読み、クレームを比べます。そのあと、試験用のページで手元のトークンを使って入ってみます。"
+      "APIキーのシークレットはコマンドに直接打たず、シェルの環境変数にexportします。シェルの履歴に残らないようにするためです。スクリプトはヘッダーを標準入力からcurlに渡すので、プロセスの一覧にも出ません。",
+      "POST /v1/tokens をAuthorization: Bearerのヘッダー付きで呼び、本文のJSONにルーム、identity、10分のttl、権限を入れます。本文はjqで組み立てて、名前にどんな文字が入ってもJSONが壊れないようにし、201の応答からトークンを読みます。",
+      "手元で署名するときは、まずシークレットから鍵のIDを取り出します。pum_sk_ の後ろから次のアンダースコアまでの部分に key_ を付けたものです。ヘッダーのkidとクレームのissに入れます。",
+      "署名の鍵を導きます。シークレットを鍵にしてrtc-token-v1のHMAC-SHA256を取り、その結果を鍵にしてrtc-token-ed25519-v1のHMAC-SHA256を取ります。この32バイトがEd25519のシードです。",
+      "ヘッダーとクレームを、決まったメンバーの順の詰めたJSONにします。値のない省略できるメンバーは書かず、文字列はSDKと同じ規則でエスケープします。JSONを手で書くと、どの言語でもバイト列がそろいます。",
+      "ヘッダーとクレームをパディングなしのbase64urlにしてドットでつなぎ、そのバイト列をEd25519で署名し、署名をbase64urlにして後ろに付けます。",
+      "テストベクトルのトークンがすべて一致するまでテストを回します。そのあと、署名を自分のログインの後ろに置き、作ったトークンで試験用のページから入ってみます。"
     ],
     "notes": [
       "端末で作ったトークンも、ttlの間は本物の資格情報です。スクリプトではttlを短くし、ホストのトークンをチケットやチャットに貼らないでください。APIキーのシークレットそのものは、サーバーと自分のシェルの中だけに置き、ページやアプリには入れません。",
-      "2つの方法は、手間がどこにかかるかで選びます。POST /v1/tokensはトークンごとに外向きの呼び出しが1回要りますが、サービスに暗号の処理を書かずに済みます。手元の署名は正しい鍵の導き方が要る代わりに、ネットワークを使いません。サーバーSDKのある言語（Node・Python・Go・PHP）では、SDKが手元の署名を済ませてくれます。"
+      "2つの方法は、手間がどこにかかるかで選びます。POST /v1/tokensはトークンごとに外向きの呼び出しが1回要り、APIキーごとのレート制限に数えられます。手元の署名は正しい鍵の導き方が要る代わりに、ネットワークを使いません。Node・Python・Go・PHPにはサーバーSDKがあり、署名を済ませてくれます。このサンプルはそれ以外の言語のため、そしてSDKが中で何をしているかを読むためのものです。"
     ]
   }
 }
