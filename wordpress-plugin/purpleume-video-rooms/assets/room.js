@@ -73,6 +73,10 @@ function setUp(root) {
     const words = [participant.isLocal ? t('you') : participant.name || participant.identity];
     if (flagged) words.push(participant.isLocal ? t('yourVideoHidden') : t('hidden'));
     else if (!camera || camera.muted) words.push(t('cameraOff'));
+    // The account's moderation is paused (for example the Free plan's monthly
+    // limit): the video plays without being checked. A track that the
+    // project's settings stopped moderating is 'off' and plays as usual.
+    else if (camera.moderation === 'paused') words.push(t('notChecked'));
     if (!microphone || microphone.muted) words.push(t('microphoneOff'));
     tile.caption.textContent = words.join(' - ');
     tile.figure.classList.toggle('is-flagged', flagged);
@@ -80,13 +84,23 @@ function setUp(root) {
     if (participant.isLocal) updateButtons();
   }
 
+  // Only the server can lift a mute it set (for example a host, through the
+  // REST API), so such a button is disabled and says so.
   function updateButtons() {
     const local = room?.localParticipant;
-    const microphoneMuted = Boolean(local?.getPublication('microphone')?.muted);
-    const cameraMuted = Boolean(local?.getPublication('camera')?.muted);
-    button('microphone').textContent = microphoneMuted ? t('unmuteMicrophone') : t('muteMicrophone');
+    const microphone = local?.getPublication('microphone');
+    const camera = local?.getPublication('camera');
+    const microphoneMuted = Boolean(microphone?.muted);
+    const cameraMuted = Boolean(camera?.muted);
+    button('microphone').textContent = microphone?.mutedByServer
+      ? t('microphoneMutedByServer')
+      : microphoneMuted ? t('unmuteMicrophone') : t('muteMicrophone');
+    button('microphone').disabled = Boolean(microphone?.mutedByServer);
     button('microphone').setAttribute('aria-pressed', String(microphoneMuted));
-    button('camera').textContent = cameraMuted ? t('cameraOnButton') : t('cameraOffButton');
+    button('camera').textContent = camera?.mutedByServer
+      ? t('cameraMutedByServer')
+      : cameraMuted ? t('cameraOnButton') : t('cameraOffButton');
+    button('camera').disabled = Boolean(camera?.mutedByServer);
     button('camera').setAttribute('aria-pressed', String(cameraMuted));
   }
 
@@ -124,10 +138,11 @@ function setUp(root) {
       });
       r.on('reconnecting', () => show(t('reconnecting')));
       r.on('reconnected', here);
-      r.on('disconnected', ({ reason }) => {
+      r.on('disconnected', ({ reason, error }) => {
         if (room !== r) return;
         if (reason === 'client_initiated') reset(t('left'));
         else if (reason === 'kicked') reset(t('removed'));
+        else if (error?.reason === 'spending_limit') reset(t('spendingLimit'));
         else reset(`${t('left')}: ${reason}`);
       });
       // Some browsers do not play sound until the user clicks something.
@@ -165,16 +180,21 @@ function setUp(root) {
 
   // Muted tracks stay published and send nothing; the browser's camera
   // indicator stays on.
-  button('microphone').onclick = async () => {
-    const muted = Boolean(room?.localParticipant.getPublication('microphone')?.muted);
-    await room?.localParticipant.setMuted('microphone', !muted);
-    update(room.localParticipant);
-  };
-  button('camera').onclick = async () => {
-    const muted = Boolean(room?.localParticipant.getPublication('camera')?.muted);
-    await room?.localParticipant.setMuted('camera', !muted);
-    update(room.localParticipant);
-  };
+  // Unmuting fails with `forbidden` if the server muted the track meanwhile;
+  // the button then shows the server's mute instead.
+  async function toggleMute(source) {
+    const r = room;
+    if (!r) return;
+    const muted = Boolean(r.localParticipant.getPublication(source)?.muted);
+    try {
+      await r.localParticipant.setMuted(source, !muted);
+    } catch (err) {
+      if (!(err instanceof PurpleumeError) || err.code !== 'forbidden') console.warn(err);
+    }
+    update(r.localParticipant);
+  }
+  button('microphone').onclick = () => toggleMute('microphone');
+  button('camera').onclick = () => toggleMute('camera');
 
   button('sound').onclick = async () => {
     await room?.resumePlayback();

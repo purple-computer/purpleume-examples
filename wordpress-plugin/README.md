@@ -38,18 +38,18 @@ You need a WordPress site (6.7 or later) on PHP 8.3 or later with the `sodium`, 
 2. **Which room.** The token route mints tokens only for room names that come with a valid signature: an HMAC of the name with the site's `AUTH_SALT`. Only the site can make one, and it does so only when it renders a room, so a user cannot ask for a token for any other room. The signature is the same for every user, so pages with a room can still be cached.
 3. **The token.** The page posts the room name and the signature to `/wp-json/purpleume/v1/token` with the `wp_rest` nonce, which is what lets the REST API use the login cookie. The server takes everything else from the logged-in user: the identity `wp-<user id>`, the display name, and grants written out from the role settings. Tokens last 600 seconds; people already in the call stay connected. Each user can get 10 tokens a minute.
 4. **Watch only.** A user whose roles only watch gets a token with `publish: false` and no sources, so they could not publish even with their own code. The page shows them everyone who publishes, and no camera of their own.
-5. **Moderation.** With moderation on, the token turns it on for each participant's video. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the tile says that it was hidden by moderation.
-6. **Mute and camera off.** Both use `setMuted`: the track stays published and sends nothing, and the others see "muted" or "camera off" under the tile. The browser's camera indicator stays on.
+5. **Moderation.** With moderation on, the token turns it on for each participant's video. When purpleUMe flags a video, the SDK blurs it or replaces it with black for everyone watching, and the tile says that it was hidden by moderation. While the account's moderation is paused, the tile says that the video is not checked by moderation.
+6. **Mute and camera off.** Both use `setMuted`: the track stays published and sends nothing, and the others see "muted" or "camera off" under the tile. The browser's camera indicator stays on. When the server mutes someone (your code calling the REST API, for example), their button is disabled and says so: only the server can lift that mute.
 7. **The SDK.** `@purpleume/rtc` is bundled in the plugin (`assets/vendor/purpleume-rtc/`, with its licence), registered as a script module, and WordPress's import map points `@purpleume/rtc` at it. No CDN.
 
 ## Webhooks (optional)
 
-purpleUMe can tell your site when people join and leave, and when moderation flags a video.
+purpleUMe can tell your site when people join and leave, when moderation flags a video, and when the account's moderation is paused or resumes.
 
 1. In the dashboard, add a webhook endpoint with the address shown under **Webhook signing secret** in Settings → purpleUMe: `https://<your site>/wp-json/purpleume/v1/webhook` (or `https://<your site>/?rest_route=/purpleume/v1/webhook` without pretty permalinks).
 2. Paste the endpoint's signing secret (`whsec_...`) into the settings and save.
 
-The route verifies the signature over the raw request body, skips event ids it has already handled (for a day), and accepts event types it does not know. Every event fires `purpleume_webhook_event`. A `moderation.flagged` event also writes a line to the PHP error log and fires `purpleume_moderation_flagged`:
+The route verifies the signature over the raw request body, skips event ids it has already handled (for a day), and accepts event types it does not know. Every event fires `purpleume_webhook_event`. `moderation.paused` and `moderation.resumed` write a line to the PHP error log. A `moderation.flagged` event also writes a line to the PHP error log and fires `purpleume_moderation_flagged`:
 
 ```php
 // In your theme's functions.php or your own plugin.
@@ -78,6 +78,7 @@ To also remove the person from the room, call the REST API from that action: `( 
 - **Signatures and salts.** Changing `AUTH_SALT` changes every signature: pages cached before the change get `room_not_allowed` until the cache is cleared.
 - **Caching.** The page carries a REST nonce that lasts up to a day. Do not serve cached pages with a room to logged-in users (most caching plugins already skip them). Someone who keeps a page open for more than a day and loses the connection has to reload it.
 - **De-duplication and limits.** Webhook event ids and the token limit are kept in transients. Two copies of a delivery that arrive at the same instant can both be handled; if that matters, store the ids in a table with a unique index.
+- **Paused moderation.** On the Free plan, moderation pauses when the account uses up its monthly moderation minutes or free allowance ([Free plan limit](https://purpleume.com/docs/moderation/#free-plan-limit)), and it can pause while a sign-up is under review. Nothing is analysed meanwhile: with fail mode `open` video keeps flowing unchecked, with `closed` the server holds moderated video back ([fail modes](https://purpleume.com/docs/moderation/#fail-modes)). The tiles say so; choose the fail mode that suits a public site.
 - **Moderation off.** Turning moderation off in the settings takes effect only if your project allows tokens to override moderation.
 - **Libraries are not prefixed.** The zip ships the PHP SDK in `vendor/` under its own namespace, `Purpleume\`. If another plugin on the same site bundles a different version of the SDK, whichever plugin loads first provides the classes for both. A tool such as [Strauss](https://github.com/BrianHenryIE/strauss) or [PHP-Scoper](https://github.com/humbug/php-scoper) can move the SDK into a namespace of your own if you distribute your plugin widely.
 - **Licence.** The plugin is under the Apache License 2.0, which the Free Software Foundation considers compatible with version 3 of the GPL, so it can be combined with WordPress (GPLv2 or later) under GPLv3. The zip includes `LICENSE` and `NOTICE`, and the bundled SDKs keep their own.

@@ -117,6 +117,23 @@ final class Webhook_Route {
 			 */
 			do_action( 'purpleume_moderation_flagged', $data, $user_id, $event );
 		}
+
+		// The account's moderation stopped (reason quota: the Free plan's
+		// monthly limit or free allowance is used up; review: the sign-up is
+		// under review) or runs again. While it is paused, video follows the
+		// project's fail mode without being checked. room is null when no room
+		// was open.
+		if ( 'moderation.paused' === $event->type || 'moderation.resumed' === $event->type ) {
+			error_log( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+				sprintf(
+					'purpleUMe %s room=%s reason=%s resumes=%s',
+					$event->type,
+					self::text( $data['room']['name'] ?? null ),
+					self::text( $data['reason'] ?? null ),
+					self::text( $data['resumesAt'] ?? null )
+				)
+			);
+		}
 	}
 
 	/**
