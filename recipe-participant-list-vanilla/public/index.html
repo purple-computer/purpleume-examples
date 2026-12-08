@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Participant list</title>
+  <!--
+    The browser SDK comes from a CDN, pinned to one version, and "integrity"
+    makes the browser refuse it if a single byte differs from the published
+    package. See the README to move to a new version.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    main { display: grid; grid-template-columns: 1fr 18rem; gap: 1rem; align-items: start; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    aside { background: #fff; border: 1px solid #e3e1f0; border-radius: 8px; padding: .75rem 1rem; }
+    aside h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    aside.stale #people { opacity: .5; }
+    #people { list-style: none; margin: 0; padding: 0; }
+    #people li { display: flex; align-items: center; gap: .5rem; padding: .3rem 0; border-bottom: 1px solid #f0eff7; }
+    #people .who { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dot { width: .6rem; height: .6rem; border-radius: 50%; flex: none; }
+    .dot.excellent, .dot.good { background: #2e9e5b; }
+    .dot.poor { background: #e0a100; }
+    .dot.lost { background: #c9372c; }
+    .media { font-size: .75rem; padding: 0 .35rem; border-radius: 4px; background: #e3e1f0; }
+    .media.muted, .media.off { background: #f6d5d2; text-decoration: line-through; }
+    #notices { margin: .75rem 0 0; padding: 0; list-style: none; font-size: .85rem; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Participant list</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute">Mute</button>
+    <button class="secondary" id="camera">Camera off</button>
+    <button class="secondary" id="unmute" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <main>
+    <div id="grid"></div>
+    <aside id="panel" hidden>
+      <h2>In the call (<span id="count">0</span>)</h2>
+      <ul id="people"></ul>
+      <ul id="notices" aria-live="polite"></ul>
+    </aside>
+  </main>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { Roster, sourceState, displayName, leftNotice, QUALITY } from './roster.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    const roster = new Roster();
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    // ---- The list ---------------------------------------------------------
+
+    function badge(label, state) {
+      const el = document.createElement('span');
+      el.className = `media ${state}`;
+      el.dataset.state = state;
+      el.textContent = label;
+      el.title = `${label}: ${state}`;
+      return el;
+    }
+
+    /** Draws the whole list from the roster. Called on every event. */
+    function render() {
+      $('count').textContent = String(roster.size);
+      $('people').replaceChildren(...roster.list().map((p) => {
+        const li = document.createElement('li');
+        li.dataset.identity = p.identity;
+        const dot = document.createElement('span');
+        dot.className = `dot ${p.connectionQuality}`;
+        dot.title = QUALITY[p.connectionQuality] ?? p.connectionQuality;
+        dot.setAttribute('aria-label', dot.title);
+        const who = document.createElement('span');
+        who.className = 'who';
+        who.textContent = p.isLocal ? `${displayName(p)} (you)` : displayName(p); // text, never HTML
+        li.append(dot, who,
+          badge('Mic', sourceState(p, 'microphone')),
+          badge('Cam', sourceState(p, 'camera')));
+        return li;
+      }));
+    }
+
+    function notice(text) {
+      const li = document.createElement('li');
+      li.textContent = text;
+      $('notices').prepend(li);
+      while ($('notices').children.length > 5) $('notices').lastChild.remove();
+    }
+
+    // ---- The video, kept small: the list is the point here ----------------
+
+    function tileFor(identity) {
+      let tile = document.querySelector(`.tile[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      roster.clear();
+      $('grid').replaceChildren();
+      $('people').replaceChildren();
+      $('notices').replaceChildren();
+      $('controls').hidden = true;
+      $('panel').hidden = true;
+      $('unmute').hidden = true;
+      $('mute').textContent = 'Mute';
+      $('camera').textContent = 'Camera off';
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        // The starting state: you and whoever is already there.
+        // participantJoined fires only for people who come later.
+        roster.seed(room.localParticipant, room.remoteParticipants.values());
+        room.on('participantJoined', ({ participant }) => {
+          roster.add(participant);
+          render();
+        });
+        room.on('participantLeft', ({ participant, reason }) => {
+          roster.remove(participant.identity);
+          notice(leftNotice(displayName(participant), reason));
+          tileFor(participant.identity).remove();
+          render();
+        });
+        // Microphone and camera: published, unpublished, muted, unmuted.
+        for (const name of ['trackPublished', 'trackUnpublished', 'trackMuted', 'connectionQuality']) room.on(name, render);
+
+        // During a reconnect the list may be out of date: grey it out. After
+        // it, the SDK has caught up with the room: compare and redraw.
+        room.on('reconnecting', () => {
+          $('panel').classList.add('stale');
+          show('Reconnecting...');
+        });
+        room.on('reconnected', () => {
+          $('panel').classList.remove('stale');
+          for (const p of roster.reconcile(room.localParticipant, room.remoteParticipants.values())) {
+            notice(leftNotice(displayName(p), 'reconnect'));
+          }
+          render();
+          show(`In room ${$('room').value}`);
+        });
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        $('panel').hidden = false;
+        render();
+        show(`In room ${$('room').value}`);
+
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    // Mute keeps the track published and sends nothing; the others see "muted".
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Mute';
+      await room.localParticipant.setMuted('microphone', muted);
+      $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    };
+    $('camera').onclick = async () => {
+      const off = $('camera').textContent === 'Camera off';
+      await room.localParticipant.setMuted('camera', off);
+      $('camera').textContent = off ? 'Camera on' : 'Camera off';
+    };
+    $('leave').onclick = () => room.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

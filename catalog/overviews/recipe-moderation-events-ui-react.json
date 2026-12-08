@@ -2,82 +2,82 @@
   "name": "recipe-moderation-events-ui-react",
   "en": {
     "title": "How to show moderation state on video tiles in React",
-    "description": "A React tile component that subscribes to purpleUMe moderation events and renders checked, blurred and blocked states from component state.",
+    "description": "A React tile that reads the moderation state of each purpleUMe video track and shows checked, blurred and blocked states, with a log of the events.",
     "keywords": ["react video moderation ui", "purpleume react moderation", "blur flagged video react", "webrtc tile component react"],
-    "lede": "In a React call screen each video tile is a component, so moderation state belongs in that component's state. This recipe builds a VideoTile with @purpleume/react that subscribes to the SDK's moderation events for its own track, renders a badge and an overlay from them, and cleans up when the track goes away.",
+    "lede": "In a React call screen each video tile is a component, and @purpleume/react already keeps the moderation state on each track. This recipe builds a VideoTile that turns that state into a caption, a card or a badge, a banner for your own camera, and a side panel that lists the moderation events of the call.",
     "build": [
-      "A VideoTile component that takes a track, attaches it to a video element through a ref, and owns its moderation state.",
-      "A useTrackModeration custom hook that listens to trackModerationStatus and moderation events for one track and returns its current state.",
-      "A badge and an overlay rendered from that state: a caption over blurred video, a name card in place of blocked video.",
-      "A banner at the top of the call when the local camera is the one flagged.",
-      "A list in a side panel of tracks that were acted on during the call, kept in a context so any component can read it.",
-      "Effects that remove their listeners on unmount, so tiles that come and go do not leak handlers."
+      "A VideoTile component that reads moderation and flag from the camera's TrackState and renders what they mean.",
+      "A caption over a blurred video and a card with the name over a blocked one, on top of what the SDK already does to the video.",
+      "Small badges for checked, flagged with notify, not analysed right now, and paused moderation.",
+      "A banner at the top of the call when your own camera is the one flagged.",
+      "A side panel that lists moderation, trackModerationStatus and moderationStatus events, kept in a context so any component can read it.",
+      "A status line from useModeration that says whether your own video is being checked."
     ],
     "flow": [
       { "from": "React app", "to": "Your server", "label": "fetch token" },
       { "from": "React app", "to": "purpleUMe", "label": "connect with @purpleume/react" },
-      { "from": "purpleUMe", "to": "React app", "label": "trackModerationStatus and moderation events" },
+      { "from": "purpleUMe", "to": "React app", "label": "moderation events update the track state" },
       { "from": "purpleUMe", "to": "Your server", "label": "moderation.flagged webhook for staff logs" }
     ],
     "apis": [
-      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "Get the room and the list of tracks from hooks, and render tiles per subscribed video track." },
-      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "Feed the status of one track into the tile's state through the custom hook." },
-      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "Switch the tile between caption, placeholder and own-camera banner depending on the action." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Pick the action per category; blur is shown by the receiving SDK, block and disconnect are done by the server." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Optional: log the same flags on your server for staff, separate from what users see." }
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "One tile per participant; a verdict on one track makes only that participant a new object." },
+      { "name": "TrackState.moderation", "doc": "/docs/react-sdk/", "use": "The state of each video track, with flag for the category and the action, and moderationPause." },
+      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "Flagged, cleared, paused and resumed, listened to once with useRoomEvent for the side panel." },
+      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "One track not analysed, or analysed again, with the reason and the fail mode." },
+      { "name": "useModeration", "doc": "/docs/react-sdk/", "use": "Whether your own video is analysed and whether moderation is available in the room." },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Pick the action per category; blur is shown by the receiving SDK, block and disconnect are done by the server." }
     ],
     "steps": [
-      "Add @purpleume/react and wrap the call screen in its room provider with a token from your server.",
-      "Write useTrackModeration(track): in a useEffect register room.on('trackModerationStatus') and room.on('moderation'), keep only events for this track, store the latest in useState, and remove both listeners in the cleanup.",
-      "Write VideoTile: attach the track to a video element in a ref effect, call the hook, and render the badge and overlay from its value.",
-      "Render a placeholder card for block and a caption for blur; check whether the track belongs to the local participant to show the own-camera banner instead.",
-      "Add a ModerationLog context that tiles push into, and a side panel that lists entries for hosts.",
-      "Test with StrictMode on: effects run twice in development, so make sure listeners are not registered twice.",
-      "Turn on moderation for the project with notify or blur and check each state on two browsers."
+      "Wrap the call screen in RoomProvider with a token from your server, and turn on moderation for the project.",
+      "Write moderationView(track): blur gives a caption, block and disconnect a card, and notify, unavailable, paused and clear a badge.",
+      "Write VideoTile: VideoTrack for the camera, then the caption or the card in an element on top, and the badge under it; wrap it in memo.",
+      "Read your own camera's state from useCamera and show a banner while it is flagged.",
+      "Add a ModerationLogProvider that listens to the three moderation events with useRoomEvent and keeps the newest lines in a context, and a panel that lists them.",
+      "Test with StrictMode on and with events in the shapes of @purpleume/rtc, so each state renders as expected before you try it on two browsers."
     ],
     "notes": [
-      "Keep the moderation state inside the tile or a hook rather than in one big object at the top of the app. Moderation events arrive per track, and a top-level object re-renders every tile whenever any one of them changes.",
-      "The SDK applies the blur on the receiving side, so your overlay only adds words; do not add a second CSS blur, which hides the caption and makes the state harder to read. Moderation covers video only; audio and chat are not checked."
+      "Keep the tiles free of listeners. The state of each track is already in TrackState, so a tile only reads it, and the events go to one provider for the whole call. Tiles that come and go then leave no handlers behind, and a verdict redraws only the tile it concerns.",
+      "The SDK blurs or blacks out the video element with a CSS filter, and VideoTrack does not let you set one, so put your caption in a separate element on top instead of adding a second blur. Moderation checks video in three categories; audio and chat are not checked. For what staff review, use the moderation.flagged webhook and the incidents of the REST API."
     ]
   },
   "ja": {
     "title": "Reactで映像タイルにモデレーションの状態を出す方法",
-    "description": "purpleUMeのモデレーションのイベントを購読するReactのタイル部品を作り、確認済み・ぼかし・ブロックをstateから描きます。",
+    "description": "purpleUMeの各映像トラックのモデレーションの状態を読むReactのタイル部品を作り、確認済み・ぼかし・ブロックとイベントの記録を出します。",
     "keywords": ["React モデレーション 表示", "purpleUMe React SDK", "映像 ぼかし React", "ビデオ通話 タイル 部品"],
-    "lede": "Reactの通話画面では映像のタイルが1つずつの部品なので、モデレーションの状態もその部品のstateに置くのが自然です。このレシピでは@purpleume/reactでVideoTileを作り、自分のトラックについてのSDKのモデレーションのイベントを購読し、そこからバッジと重ねる説明を描き、トラックがなくなったら後片付けします。",
+    "lede": "Reactの通話画面では映像のタイルが1つずつの部品で、@purpleume/reactはトラックごとにモデレーションの状態を持っています。このレシピでは、その状態を説明の帯・カード・バッジに変えるVideoTileと、自分のカメラ向けの帯、通話中のモデレーションのイベントを並べる横のパネルを作ります。",
     "build": [
-      "トラックを受け取り、refでvideo要素につなぎ、自分のモデレーションの状態を持つVideoTile部品。",
-      "1つのトラックについてtrackModerationStatusとmoderationのイベントを受け、今の状態を返すカスタムフックuseTrackModeration。",
-      "その状態から描くバッジと重ねる表示。ぼかした映像には説明を、ブロックした映像の代わりには名前のカードを出します。",
-      "引っかかったのが自分のカメラのときに通話画面の上に出す帯。",
-      "通話中に動作のかかったトラックを並べるサイドパネル。contextに持ち、どの部品からも読めます。",
-      "アンマウントでリスナーを外すeffect。出入りの多いタイルでもハンドラーが残りません。"
+      "カメラのTrackStateからmoderationとflagを読み、その意味を描くVideoTileコンポーネント。",
+      "ぼかされた映像には説明の帯、ブロックされた映像には名前入りのカード。SDKが映像にすることの上に重ねます。",
+      "確認済み、notifyでの判定、今は見られていない、一時停止中を表す小さなバッジ。",
+      "判定されたのが自分のカメラのとき、通話の上に出す帯。",
+      "moderation・trackModerationStatus・moderationStatusのイベントを並べる横のパネル。コンテキストに持つので、どの部品からも読めます。",
+      "自分の映像が確認されているかを示す、useModerationからの状態の行。"
     ],
     "flow": [
-      { "from": "Reactのアプリ", "to": "自分のサーバー", "label": "トークンを取得" },
-      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "@purpleume/react で接続" },
-      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "trackModerationStatus と moderation" },
-      { "from": "purpleUMe", "to": "自分のサーバー", "label": "スタッフ用記録の moderation.flagged" }
+      { "from": "Reactのアプリ", "to": "自社のサーバー", "label": "トークンを取得" },
+      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "@purpleume/reactで接続" },
+      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "モデレーションのイベントでトラックの状態が変わる" },
+      { "from": "purpleUMe", "to": "自社のサーバー", "label": "スタッフ向けにmoderation.flaggedのWebhook" }
     ],
     "apis": [
-      { "name": "React SDK", "doc": "/docs/react-sdk/", "use": "フックからルームとトラックの一覧を取り、受信した映像のトラックごとにタイルを描きます。" },
-      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "カスタムフックを通して、1つのトラックの状態をタイルのstateに入れます。" },
-      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "動作に応じて、説明・プレースホルダー・自分のカメラの帯を切り替えます。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーごとに動作を選びます。ぼかしは受信側のSDKが、ブロックと切断はサーバーが行います。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "任意。利用者の表示とは別に、スタッフ向けに同じ検知をサーバーで記録します。" }
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "参加者ごとにタイルを作ります。あるトラックに判定が出ても、新しいオブジェクトになるのはその参加者だけです。" },
+      { "name": "TrackState.moderation", "doc": "/docs/react-sdk/", "use": "映像トラックごとの状態です。カテゴリーと動作はflag、一時停止はmoderationPauseで読めます。" },
+      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "判定・解除・一時停止・再開を、横のパネルのためにuseRoomEventで一度だけ聞きます。" },
+      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "1つのトラックが見られなくなった、またはまた見られるようになったことを、理由とフェイルモードとともに伝えます。" },
+      { "name": "useModeration", "doc": "/docs/react-sdk/", "use": "自分の映像が見られているか、ルームでモデレーションが使えるかを読みます。" },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーごとに動作を選びます。ぼかしは受け取る側のSDKが行い、ブロックと切断はサーバーが行います。" }
     ],
     "steps": [
-      "@purpleume/reactを入れ、自分のサーバーから受け取ったトークンで通話画面をルームのproviderで包みます。",
-      "useTrackModeration(track)を書きます。useEffectでroom.on('trackModerationStatus')とroom.on('moderation')を登録し、このトラックのイベントだけを残してuseStateに入れ、cleanupで両方のリスナーを外します。",
-      "VideoTileを書きます。refのeffectでトラックをvideo要素につなぎ、フックを呼び、その値からバッジと重ねる表示を描きます。",
-      "blockにはプレースホルダーのカード、blurには説明を出します。トラックが自分のものなら、代わりに自分のカメラの帯を出します。",
-      "タイルが書き込むModerationLogのcontextと、主催者向けにその記録を並べるサイドパネルを足します。",
-      "StrictModeを有効にして試します。開発中はeffectが2回動くので、リスナーが二重に登録されないことを確かめます。",
-      "プロジェクトのモデレーションをnotifyかblurで有効にし、2つのブラウザーでそれぞれの状態を確かめます。"
+      "自社のサーバーから受け取ったトークンで通話の画面をRoomProviderで包み、プロジェクトのモデレーションを有効にします。",
+      "moderationView(track)を書きます。blurは説明の帯、blockとdisconnectはカード、notify・unavailable・paused・clearはバッジにします。",
+      "VideoTileを書きます。カメラはVideoTrackで描き、その上の別の要素に帯かカードを重ね、下にバッジを出し、memoで包みます。",
+      "useCameraから自分のカメラの状態を読み、判定されている間は帯を出します。",
+      "3つのモデレーションのイベントをuseRoomEventで聞き、新しい行をコンテキストに持つModerationLogProviderと、それを並べるパネルを足します。",
+      "StrictModeを有効にし、@purpleume/rtcの形のイベントを使ってテストします。どの状態も思いどおりに描けることを確かめてから、2つのブラウザーで試します。"
     ],
     "notes": [
-      "モデレーションの状態は、アプリの一番上の大きなオブジェクトではなく、タイルかフックの中に置きます。イベントはトラックごとに届くので、上に置くと1つ変わるたびにすべてのタイルが描き直されます。",
-      "ぼかしは受信側のSDKがかけるので、重ねる表示は言葉を足すだけにします。CSSでさらにぼかすと説明まで読めなくなります。モデレーションの対象は映像だけで、音声とチャットは見ません。"
+      "タイルにはイベントの購読を持たせません。トラックごとの状態はすでにTrackStateにあるので、タイルは読むだけにし、イベントは通話全体で1つのプロバイダーが受けます。タイルが増えたり減ったりしても購読が残らず、判定で描き直すのも関係するタイルだけです。",
+      "SDKは映像の要素をCSSのfilterでぼかしたり黒くしたりし、VideoTrackではfilterを指定できません。2つ目のぼかしは足さず、説明は上に重ねた別の要素に書きます。モデレーションが見るのは3つのカテゴリーの映像で、音声とチャットは見ません。スタッフが確かめる記録には、moderation.flaggedのWebhookとREST APIのインシデントを使います。"
     ]
   }
 }

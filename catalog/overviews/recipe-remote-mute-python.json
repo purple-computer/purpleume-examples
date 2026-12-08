@@ -2,160 +2,160 @@
   "name": "recipe-remote-mute-python",
   "en": {
     "title": "How to mute a participant's track from Python",
-    "description": "Mute a participant's microphone or camera in a purpleUMe room from Python: a moderator console for live panels built with FastAPI, plus an audit of who muted whom.",
+    "description": "A FastAPI moderator page that mutes one microphone or camera in a purpleUMe room, lifts the mute again, and tells the speaker it happened.",
     "keywords": [
-      "mute participant python webrtc",
-      "fastapi moderator mute",
-      "python remote mute video call",
-      "purpleume mute track python"
+      "mute participant python",
+      "remote mute webrtc fastapi",
+      "moderator mute microphone api",
+      "purpleume participants mute"
     ],
-    "lede": "In a live panel or a community stage, a moderator sits apart from the speakers and needs to cut a microphone or a camera quickly. This recipe builds a small moderator console on a Python backend: it lists the live participants and their tracks from the purpleUMe REST API, and a click mutes one track. The speaker's own app learns about it from the trackMuted event.",
+    "lede": "On a panel or a community stage, a moderator who is not speaking needs to cut a microphone or a camera quickly. This recipe builds that moderator page on a Python backend: it lists every track in the room from the purpleUMe REST API, mutes one source of one person with a click, and gives it back with Unmute. The speaker's own page learns about it from trackMuted and says a moderator did it.",
     "build": [
-      "A moderator console page that lists the room's participants with their microphone and camera tracks.",
-      "Mute buttons per track, so the moderator can cut a camera without cutting the voice.",
-      "A note in the speaker's app saying a moderator muted them.",
-      "An audit table recording the moderator, the participant, the track kind and the time.",
-      "Console data that refreshes from participant webhooks, so the moderator sees joins without reloading."
+      "A mute_track(room, identity, source, muted) function that calls participants.mute for that one source and logs the moderator.",
+      "A moderator page listing each participant's microphone and camera with Mute or Unmute, refreshed every few seconds.",
+      "An Unmute button, because a server mute holds until the room closes and only the server can lift it.",
+      "A note on the speaker's page when mutedByServer turns on, and a refused self-unmute while it lasts.",
+      "A FastAPI dependency that checks the moderator before any REST call."
     ],
     "flow": [
       {
-        "from": "Moderator console",
-        "to": "Your Python server",
-        "label": "mute camera of speaker-3"
+        "from": "Moderator page",
+        "to": "FastAPI server",
+        "label": "mute speaker-3's camera"
       },
       {
-        "from": "Your Python server",
+        "from": "FastAPI server",
         "to": "purpleUMe",
-        "label": "participants mute a track"
+        "label": "participants.mute with sources camera"
       },
       {
         "from": "purpleUMe",
-        "to": "Speaker's app",
-        "label": "trackMuted"
+        "to": "Speaker's page",
+        "label": "trackMuted, mutedByServer true"
       },
       {
-        "from": "purpleUMe",
-        "to": "Your Python server",
-        "label": "participant.joined, track.published webhooks"
+        "from": "Moderator page",
+        "to": "FastAPI server",
+        "label": "Unmute: muted false"
       }
     ],
     "apis": [
       {
-        "name": "participants list",
+        "name": "participants.mute",
         "doc": "/docs/api/",
-        "use": "Fill the console with everyone in the room and their tracks when it opens."
+        "use": "Stops or resumes forwarding one source of one identity; muted=False is the only way to lift it."
       },
       {
-        "name": "participants mute a track",
+        "name": "participants.list_all",
         "doc": "/docs/api/",
-        "use": "Mute the selected microphone or camera track."
-      },
-      {
-        "name": "track.published",
-        "doc": "/docs/webhooks/",
-        "use": "Add new tracks to the console as speakers turn on a camera or start sharing."
+        "use": "Fills the moderator page with everyone in the room and their tracks."
       },
       {
         "name": "trackMuted",
         "doc": "/docs/web-sdk/",
-        "use": "The speaker's app shows that a moderator muted the track."
+        "use": "Fires on the speaker's page and on everyone else's when the track is muted and unmuted."
       },
       {
-        "name": "purpleume (Python server SDK)",
+        "name": "mutedByServer",
+        "doc": "/docs/web-sdk/",
+        "use": "Tells the speaker's page that the moderator holds the mute, so it can say so and explain why unmuting is refused."
+      },
+      {
+        "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "Make the REST calls with the API key from the environment."
+        "use": "Mints the join page's tokens with an identity made from the name, so the mute is still there after a rejoin."
       }
     ],
     "steps": [
-      "Install the purpleume package, and give moderators a role in your own user table that the console checks on every request.",
-      "Build GET /console/{room} in FastAPI: call participants list, and render the participants and their tracks with a Jinja template or return JSON for a small front end.",
-      "Add POST /console/{room}/mute with the identity and track: check the moderator role, call participants mute a track, and write the audit row.",
-      "Receive participant.joined, participant.left and track.published webhooks: verify the signature on the raw body, de-duplicate by event id, and push the change to open consoles over Server-Sent Events or a WebSocket.",
-      "In the speakers' app, handle trackMuted on their own tracks with a visible note, so they do not think their device failed.",
-      "Show the audit table on a separate page for later review of a session."
+      "Install purpleume and FastAPI and read the API key secret from the environment; create the Client when a request first needs it.",
+      "Add a moderator dependency that checks the caller, in your app by their moderator role, before the route runs.",
+      "Build GET /api/rooms/{room}/participants: call participants.list_all and return each person's tracks with their source and muted state.",
+      "Add POST /api/rooms/{room}/mute with the identity, the source and muted: call participants.mute(room, identity, muted=muted, sources=[source]) and write an audit line.",
+      "Build the moderator page with one row per track and a button that sends the opposite of its current state, polling every 3 seconds.",
+      "On the speakers' page, handle trackMuted for their own publication: when mutedByServer is true, show that a moderator muted it, and catch forbidden from setMuted(false)."
     ],
     "notes": [
-      "A console that only polls the REST API lags behind the room; webhooks keep it current, and a fresh participants list when a moderator opens the page corrects anything missed. Keep both.",
-      "A server mute holds for that speaker and source until the room closes, even if they publish again or rejoin, and only the server can lift it, so the console needs an Unmute button of its own. For a stage where only invited speakers may use a microphone, give audience members tokens with publish set to false, and promote someone by giving them a new token with publish allowed."
+      "A server mute holds for that identity and source while the room is open, even if the speaker publishes again or rejoins, and only another call with muted set to false lifts it. Keep Unmute on the moderator page, and log both directions so a session can be reviewed.",
+      "The REST list catches up a few seconds after a mute, while the speaker's page sees it at once. For a stage where only invited people may talk, give the audience tokens with publish set to false and give a new token to someone you bring on stage; mute is for a speaker who should stop for now."
     ]
   },
   "ja": {
     "title": "Pythonから参加者のトラックをミュートする方法",
-    "description": "Pythonから、purpleUMeのルームの参加者のマイクやカメラをミュートします。FastAPIで作るパネル討論向けのモデレーターの画面と、誰が誰をミュートしたかの記録です。",
+    "description": "FastAPIのモデレーター用ページから、purpleUMeのルームのマイクかカメラを1つだけミュートし、解除もでき、本人にも知らせます。",
     "keywords": [
-      "Python 参加者 ミュート",
-      "FastAPI モデレーター 画面",
-      "リモートミュート Python",
-      "purpleUMe トラック ミュート Python"
+      "参加者 ミュート Python",
+      "リモートミュート FastAPI",
+      "モデレーター マイク API",
+      "purpleUMe participants mute"
     ],
-    "lede": "ライブのパネル討論やコミュニティのステージでは、モデレーターは登壇者とは別の場所にいて、マイクやカメラをすぐ切れる必要があります。このレシピでは、Pythonのバックエンドに小さなモデレーター用の画面を作ります。purpleUMeのREST APIから今の参加者とトラックを並べ、クリックで1つのトラックをミュートします。登壇者のアプリはtrackMutedのイベントで知ります。",
+    "lede": "パネル討論やコミュニティのステージでは、話していないモデレーターが、マイクやカメラをすぐに止められる必要があります。このレシピでは、そのモデレーター用ページをPythonのバックエンドで作ります。purpleUMeのREST APIでルームのすべてのトラックを並べ、1人の1つのソースをクリックでミュートし、「解除」で戻します。話し手のページはtrackMutedで気づき、モデレーターが止めたことを表示します。",
     "build": [
-      "ルームの参加者を、マイクとカメラのトラック付きで並べるモデレーター用の画面。",
-      "トラックごとのミュートボタン。声は残したままカメラだけを切れます。",
-      "登壇者のアプリに出す、モデレーターがミュートしたというお知らせ。",
-      "モデレーター・参加者・トラックの種類・時刻を残す記録のテーブル。",
-      "参加者のWebhookで更新されるので、モデレーターは再読み込みしなくても入室が分かります。"
+      "participants.muteでそのソースだけを止め、モデレーターを記録するmute_track(room, identity, source, muted)関数。",
+      "参加者ごとのマイクとカメラを並べ、「ミュート」か「解除」を押せるモデレーター用ページ。数秒ごとに更新します。",
+      "サーバーからのミュートはルームが閉じるまで続き、解除できるのはサーバーだけなので、「解除」のボタン。",
+      "mutedByServerがtrueになったときの話し手のページの表示と、そのあいだ自分では解除できないこと。",
+      "REST APIを呼ぶ前にモデレーターかどうかを確かめるFastAPIの依存関係。"
     ],
     "flow": [
       {
-        "from": "モデレーターの画面",
-        "to": "自分のPythonサーバー",
+        "from": "モデレーター用ページ",
+        "to": "FastAPIのサーバー",
         "label": "speaker-3のカメラをミュート"
       },
       {
-        "from": "自分のPythonサーバー",
+        "from": "FastAPIのサーバー",
         "to": "purpleUMe",
-        "label": "participants mute a track"
+        "label": "sources cameraでparticipants.mute"
       },
       {
         "from": "purpleUMe",
-        "to": "登壇者のアプリ",
-        "label": "trackMuted"
+        "to": "話し手のページ",
+        "label": "trackMuted（mutedByServerがtrue）"
       },
       {
-        "from": "purpleUMe",
-        "to": "自分のPythonサーバー",
-        "label": "participant.joined・track.publishedのWebhook"
+        "from": "モデレーター用ページ",
+        "to": "FastAPIのサーバー",
+        "label": "解除：muted false"
       }
     ],
     "apis": [
       {
-        "name": "participants list",
+        "name": "participants.mute",
         "doc": "/docs/api/",
-        "use": "画面を開いたときに、ルームの全員とそのトラックで埋めます。"
+        "use": "1人の1つのソースの転送を止める・再開します。解除できるのはmuted=Falseだけです。"
       },
       {
-        "name": "participants mute a track",
+        "name": "participants.list_all",
         "doc": "/docs/api/",
-        "use": "選んだマイクかカメラのトラックをミュートします。"
-      },
-      {
-        "name": "track.published",
-        "doc": "/docs/webhooks/",
-        "use": "登壇者がカメラを入れたり画面を共有したりしたら、新しいトラックを画面に足します。"
+        "use": "ルームにいる全員とそのトラックをモデレーター用ページに並べます。"
       },
       {
         "name": "trackMuted",
         "doc": "/docs/web-sdk/",
-        "use": "登壇者のアプリで、モデレーターがトラックをミュートしたことを示します。"
+        "use": "トラックがミュート・解除されたとき、話し手のページとほかの全員のページで発生します。"
       },
       {
-        "name": "purpleume (Python server SDK)",
+        "name": "mutedByServer",
+        "doc": "/docs/web-sdk/",
+        "use": "モデレーターがミュートしていることを話し手のページに伝え、自分で解除できない理由を表示できます。"
+      },
+      {
+        "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "環境変数のAPIキーでREST APIを呼びます。"
+        "use": "参加用ページの接続トークンを、名前から作ったidentityで作ります。入り直してもミュートが残ります。"
       }
     ],
     "steps": [
-      "purpleumeのパッケージを入れ、自分のユーザーのテーブルにモデレーターの役割を持たせて、画面へのリクエストごとに確かめます。",
-      "FastAPIでGET /console/{room}を作ります。participants listを呼び、参加者とトラックをJinjaのテンプレートで描くか、小さなフロントエンド向けにJSONで返します。",
-      "IDとトラックを受け取るPOST /console/{room}/muteを足します。モデレーターの役割を確かめ、participants mute a trackを呼び、記録の行を書きます。",
-      "participant.joined・participant.left・track.publishedのWebhookを受けます。生の本文で署名を確かめ、イベントIDで重複を除き、開いている画面にServer-Sent EventsかWebSocketで変化を送ります。",
-      "登壇者のアプリでは、自分のトラックのtrackMutedで目に見えるお知らせを出し、機器の故障と思われないようにします。",
-      "記録のテーブルは別のページで見られるようにし、後から回を振り返れるようにします。"
+      "purpleumeとFastAPIを入れ、APIキーのシークレットを環境変数から読みます。Clientは最初に必要になったリクエストで作ります。",
+      "ルートの前に呼び出し元を確かめるモデレーターの依存関係を足します。アプリではモデレーターの役割で確かめます。",
+      "GET /api/rooms/{room}/participantsを作ります。participants.list_allを呼び、参加者ごとのトラックをソースとミュートの状態と一緒に返します。",
+      "identity・ソース・mutedを受けるPOST /api/rooms/{room}/muteを足します。participants.mute(room, identity, muted=muted, sources=[source])を呼び、記録を1行残します。",
+      "トラックごとに1行並べ、いまの状態と逆を送るボタンを置いたモデレーター用ページを作り、3秒ごとに読み直します。",
+      "話し手のページでは、自分のトラックのtrackMutedを受けます。mutedByServerがtrueならモデレーターがミュートしたと表示し、setMuted(false)のforbiddenを受け止めます。"
     ],
     "notes": [
-      "REST APIを定期的に読むだけの画面は、ルームの変化に遅れます。Webhookで最新に保ち、モデレーターが画面を開いたときのparticipants listで取りこぼしを直します。両方を残します。",
-      "サーバーからのミュートは、送り直しても入り直しても、ルームが閉じるまでその登壇者の音源に効き続け、解除できるのはサーバーだけです。そのため管理画面にミュート解除のボタンを用意します。招いた登壇者だけがマイクを使えるステージにするなら、観客のトークンはpublishをfalseにし、登壇してもらう人にはpublishを許した新しいトークンを渡します。"
+      "サーバーからのミュートは、ルームが開いているあいだ、そのidentityとソースに対して続きます。話し手が送信（publish）し直しても、入り直しても同じで、解除はmutedをfalseにしたもう一度の呼び出しだけです。モデレーター用ページに「解除」を置き、両方向を記録して、あとで振り返れるようにします。",
+      "RESTの一覧はミュートの数秒後に追いつき、話し手のページにはすぐに届きます。招いた人だけが話すステージでは、聞き手の接続トークンをpublishがfalseの権限（grant）にし、ステージに上げる人には新しい接続トークンを渡します。ミュートは、いったん止めたい話し手のためのものです。"
     ]
   }
 }

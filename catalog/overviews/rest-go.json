@@ -2,82 +2,82 @@
   "name": "rest-go",
   "en": {
     "title": "How to manage purpleUMe rooms and participants from Go",
-    "description": "A Go command-line tool and HTTP handler set for operators: list and close live purpleUMe rooms, list and remove participants, mute tracks, with the Go server SDK.",
-    "keywords": ["purpleume go sdk", "golang video room api", "go rest client rooms participants", "golang webrtc admin cli"],
-    "lede": "Operators often want to act on rooms from a terminal or wire room actions into an existing Go backend. This sample does both with one package: a roomctl command for people on call, and the same functions behind net/http handlers for your own back office. It uses the Go server SDK's client with the API key, so every call has typed requests, a context with a deadline and errors you can switch on.",
+    "description": "An operator console in Go with net/http and the Go server SDK: list open rooms, see participants, remove, ban, mute, announce, close rooms and mint tokens.",
+    "keywords": ["purpleume go sdk", "golang video room api", "go rest client rooms participants", "golang webrtc moderation console"],
+    "lede": "Support and trust-and-safety staff need to act on a live room while it is happening. This sample is a single Go binary: JSON routes behind an operator passcode, each one a single call of the Go server SDK, and an embedded page that lists the open rooms and offers the buttons. The API key secret stays in the process; the browser only ever holds the passcode.",
     "build": [
-      "roomctl rooms list and roomctl rooms close <room>, printing a table or JSON for scripts.",
-      "roomctl participants list <room>, remove <room> <identity> and remove --ban, for removing someone who is disrupting a session.",
-      "roomctl mute <room> <identity> to silence a microphone track during a live event.",
-      "roomctl say <room> <text>, which sends a message to everyone in the room with client.Rooms.SendMessage.",
-      "The same operations exposed as net/http handlers for an internal dashboard, sharing one client and one timeout policy.",
-      "A cleanup mode that closes rooms open longer than a limit you set, run from cron."
+      "GET /api/rooms and GET /api/rooms/{room}, which return the open rooms, then one room with its participants and their camera, microphone and screen tracks.",
+      "DELETE on a participant to remove them, with ?ban=true so the identity cannot rejoin the room with the tokens it still holds.",
+      "A microphone mute and unmute from the server, which holds even if the participant publishes again or rejoins.",
+      "An announcement to everyone in the room on the topic announcements, and DELETE on a room to close it and disconnect everyone.",
+      "POST /api/tokens, which signs a 10-minute token locally, watch-only unless publish is asked for.",
+      "A passcode compared in constant time with a lockout after 10 wrong tries per minute, an audit line per action, and a distroless image for Render and Railway."
     ],
     "flow": [
-      { "from": "Operator terminal (roomctl)", "to": "Go client", "label": "participants remove --ban" },
-      { "from": "Go client", "to": "purpleUMe REST API", "label": "remove participant with ban, context deadline" },
-      { "from": "purpleUMe REST API", "to": "Go client", "label": "done or error code" },
-      { "from": "Go client", "to": "Operator terminal (roomctl)", "label": "table or JSON output" }
+      { "from": "Operator page", "to": "Go server (net/http)", "label": "DELETE participant ?ban=true, Bearer passcode" },
+      { "from": "Go server (net/http)", "to": "purpleUMe", "label": "Participants.Remove with Ban" },
+      { "from": "purpleUMe", "to": "Go server (net/http)", "label": "done, or APIError with a code" },
+      { "from": "Go server (net/http)", "to": "Operator page", "label": "204, or the same status and code" }
     ],
     "apis": [
-      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "List live rooms, look at one room before acting on it, and close rooms that should end." },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "See who is in a room and take a disruptive person out." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Silence one microphone without ending that person's session." },
-      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "Send an operator announcement to everyone in a room." },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "One client for REST calls and token minting, configured with the API key secret." }
+      { "name": "client.Rooms.ListAll / Get / Close", "doc": "/docs/api/", "use": "List the open rooms, read one before acting on it, and close it to disconnect everyone." },
+      { "name": "client.Participants.ListAll / Remove / Mute", "doc": "/docs/api/", "use": "See who is in a room, remove or ban one identity, and mute or unmute a microphone." },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "Sends an operator announcement that clients connected with messages receive without a sender." },
+      { "name": "NewTokenMinter", "doc": "/docs/server-sdks/", "use": "Signs a short token for an operator who wants to look into a room, with no network call." },
+      { "name": "Rooms and participants", "doc": "/docs/concepts/", "use": "Explains why a room cannot be created here: it exists while someone is in it." }
     ],
     "steps": [
-      "Start a module with the Go server SDK and a CLI library such as cobra or the standard flag package; read the API key secret from an environment variable.",
-      "Create one client in main and pass it to every command; wrap each call in context.WithTimeout so a stuck network call cannot hang an operator's terminal.",
-      "Write the list commands with a --json flag, printing a text/tabwriter table by default so the output is readable and also usable in shell pipes.",
-      "Write remove, ban, mute and close with a confirmation prompt unless --yes is given, and log who ran the command to standard error.",
-      "Use errors.As on the SDK's error type to branch on the error code, so a room that is already closed is reported as such and not as a failure.",
-      "Mount the same functions on an http.ServeMux for the internal dashboard, behind your authentication middleware.",
-      "Build a static binary with CGO_ENABLED=0, ship it to the operators' machines or a bastion host, and add roomctl rooms cleanup --older-than 6h to cron."
+      "Start a module with the Go server SDK, read PURPLEUME_API_SECRET and ADMIN_PASSCODE from the environment, and create one client and one token minter in main.",
+      "Register the routes on an http.ServeMux with method and path patterns such as DELETE /api/rooms/{room}/participants/{identity}, wrapped in the passcode check.",
+      "Give each handler a context.WithTimeout of ten seconds and make exactly one SDK call; ListAll walks the pages of rooms and participants for you.",
+      "Use errors.As to get the SDK's APIError and answer with its status and code, so a room that has ended shows up as not_found and not as a server error.",
+      "Write the page as one HTML file embedded with go:embed; it keeps the passcode in sessionStorage and sends it as a Bearer header.",
+      "Test every route with httptest against a stand-in for the REST API, checking the exact method, path and body sent.",
+      "Build with CGO_ENABLED=0 into a distroless nonroot image that serves /healthz, and deploy it to Render or Railway with the two variables."
     ],
     "notes": [
-      "Keep the API key on the machine that runs roomctl, not in shell history: read it from a file with restricted permissions or from your secret manager when the command starts.",
-      "Go can also join rooms as a participant with the rtc package of the same SDK. That is a separate program with media; this sample only manages rooms, so it stays a short-lived process that makes a few calls and exits."
+      "A passcode in a header, not a cookie, means another site cannot make the browser send it. For production, put the routes behind your company sign-in so each action is tied to a person, and keep the audit lines in a database.",
+      "Closing a room disconnects everyone, but the room starts again when someone joins with a valid token. To keep a person out, ban the identity and stop minting tokens for them in your application."
     ]
   },
   "ja": {
     "title": "GoでpurpleUMeのルームと参加者を管理する方法",
-    "description": "運用担当向けのGoのコマンドとHTTPハンドラーです。GoのサーバーSDKで進行中のルームの一覧・終了、参加者の一覧・退出、トラックのミュートを行います。",
-    "keywords": ["purpleUMe Go SDK", "Go ビデオルーム API", "Go 参加者 退出 CLI", "Go WebRTC 運用"],
-    "lede": "運用の担当者は、端末からルームを操作したり、既存のGoのバックエンドにルームの操作を組み込んだりしたいものです。このサンプルは1つのパッケージで両方に応えます。当番の人が使うroomctlコマンドと、同じ関数を載せた社内向けのnet/httpのハンドラーです。APIキーで作ったGoのサーバーSDKのクライアントを使うので、要求には型があり、呼び出しには期限付きのcontextが付き、エラーはコードで分けられます。",
+    "description": "net/httpとGoのサーバーSDKで作る運用コンソールです。開いているルームと参加者を見て、退出・ban・ミュート・お知らせ・ルームの終了・トークンの発行を行います。",
+    "keywords": ["purpleUMe Go SDK", "Go ビデオルーム API", "Go 参加者 退出 ban", "Go WebRTC 運用コンソール"],
+    "lede": "サポートや安全対策の担当者は、進行中のルームにその場で手を打つ必要があります。このサンプルは1つのGoのバイナリです。運用者のパスコードで守ったJSONのルートが、それぞれGoのサーバーSDKを1回だけ呼び、埋め込んだページが開いているルームの一覧と操作のボタンを出します。APIキーのシークレットはプロセスの中にとどまり、ブラウザーが持つのはパスコードだけです。",
     "build": [
-      "roomctl rooms listとroomctl rooms close <room>。表か、スクリプト向けのJSONで出力します。",
-      "roomctl participants list <room>とremove <room> <identity>、それにremove --ban。セッションを乱す人を外すのに使います。",
-      "roomctl mute <room> <identity>。ライブ中に1人のマイクのトラックを止めます。",
-      "roomctl say <room> <text>。client.Rooms.SendMessageでルームの全員にメッセージを送ります。",
-      "同じ操作を社内の管理画面向けにnet/httpのハンドラーとしても出します。クライアントとタイムアウトの方針は共通です。",
-      "決めた時間より長く開いているルームを閉じる後片付けのモード。cronから動かします。"
+      "GET /api/roomsとGET /api/rooms/{room}。開いているルームの一覧と、1つのルームの参加者、それぞれのカメラ・マイク・画面のトラックを返します。",
+      "参加者へのDELETEで退出させます。?ban=trueを付けると、そのidentityは手元に残った接続トークンではルームに戻れません。",
+      "サーバーからのマイクのミュートと解除。参加者が送信（publish）し直しても、入り直しても続きます。",
+      "announcementsのトピックでルームの全員に送るお知らせと、ルームへのDELETEで全員を切断して終了する操作。",
+      "POST /api/tokens。10分の接続トークンを手元で署名します。publishを求めない限り、見る・聞くだけです。",
+      "定数時間で比べるパスコードと、1分に10回間違えたときの締め出し。操作ごとの監査ログと、RenderとRailway向けのdistrolessのイメージ。"
     ],
     "flow": [
-      { "from": "担当者の端末（roomctl）", "to": "Goのクライアント", "label": "participants remove --ban" },
-      { "from": "Goのクライアント", "to": "purpleUMeのREST API", "label": "ban付きで退出、contextの期限付き" },
-      { "from": "purpleUMeのREST API", "to": "Goのクライアント", "label": "完了かエラーコード" },
-      { "from": "Goのクライアント", "to": "担当者の端末（roomctl）", "label": "表かJSONで出力" }
+      { "from": "運用ページ", "to": "Goのサーバー（net/http）", "label": "参加者をDELETE ?ban=true、Bearerでパスコード" },
+      { "from": "Goのサーバー（net/http）", "to": "purpleUMe", "label": "BanありでParticipants.Remove" },
+      { "from": "purpleUMe", "to": "Goのサーバー（net/http）", "label": "完了か、コード付きのAPIError" },
+      { "from": "Goのサーバー（net/http）", "to": "運用ページ", "label": "204か、同じステータスとコード" }
     ],
     "apis": [
-      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "進行中のルームを一覧し、操作の前に1つのルームの様子を確かめ、終わるべきルームを閉じます。" },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "ルームに誰がいるかを見て、乱す人を外します。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "その人の通話は続けたまま、マイクだけを止めます。" },
-      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "運用からのお知らせをルームの全員に送ります。" },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "APIキーのシークレットで作る1つのクライアントで、RESTの呼び出しもトークンの発行も行います。" }
+      { "name": "client.Rooms.ListAll / Get / Close", "doc": "/docs/api/", "use": "開いているルームを一覧し、操作の前に1つを読み、終了して全員を切断します。" },
+      { "name": "client.Participants.ListAll / Remove / Mute", "doc": "/docs/api/", "use": "ルームに誰がいるかを見て、1人を退出かbanにし、マイクをミュートまたは解除します。" },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "運用からのお知らせを送ります。messagesを有効にして接続したクライアントに、送り主なしで届きます。" },
+      { "name": "NewTokenMinter", "doc": "/docs/server-sdks/", "use": "ルームをのぞきたい運用者のために、通信なしで短い接続トークンを署名します。" },
+      { "name": "Rooms and participants", "doc": "/docs/concepts/", "use": "ここでルームを作れない理由を確かめます。ルームは誰かがいる間だけ存在します。" }
     ],
     "steps": [
-      "GoのサーバーSDKと、cobraか標準のflagパッケージでモジュールを始めます。APIキーのシークレットは環境変数から読みます。",
-      "mainでクライアントを1つだけ作り、すべてのコマンドに渡します。呼び出しはcontext.WithTimeoutで包み、通信が止まっても担当者の端末が固まらないようにします。",
-      "一覧のコマンドには--jsonのフラグを付け、普段はtext/tabwriterの表で出します。読みやすく、シェルのパイプにも使えます。",
-      "退出・ban・ミュート・終了は、--yesが無ければ確認を求めます。誰がコマンドを動かしたかは標準エラーにログで出します。",
-      "SDKのエラーの型をerrors.Asで取り出してエラーコードで分けます。すでに閉じたルームは失敗ではなく、閉じていると表示します。",
-      "社内の管理画面には、同じ関数をhttp.ServeMuxに載せ、認証のミドルウェアの後ろに置きます。",
-      "CGO_ENABLED=0で静的なバイナリを作り、担当者の端末か踏み台のホストに置きます。cronにはroomctl rooms cleanup --older-than 6hを登録します。"
+      "GoのサーバーSDKでモジュールを始め、PURPLEUME_API_SECRETとADMIN_PASSCODEを環境変数から読みます。mainでクライアントとトークンの発行器を1つずつ作ります。",
+      "http.ServeMuxに、DELETE /api/rooms/{room}/participants/{identity}のようなメソッドとパスのパターンでルートを登録し、パスコードの検査で包みます。",
+      "各ハンドラーには10秒のcontext.WithTimeoutを付け、SDKの呼び出しは1回だけにします。ListAllはルームと参加者のページを順にたどってくれます。",
+      "errors.AsでSDKのAPIErrorを取り出し、そのステータスとコードで答えます。終わったルームはサーバーのエラーではなくnot_foundとして見えます。",
+      "ページは1つのHTMLファイルにしてgo:embedで埋め込みます。パスコードはsessionStorageに置き、Bearerのヘッダーで送ります。",
+      "httptestでREST APIの代役を立て、すべてのルートについて送ったメソッド、パス、本文をそのまま確かめます。",
+      "CGO_ENABLED=0でビルドし、/healthzを返すdistrolessのnonrootのイメージにします。2つの変数を設定して、RenderかRailwayに配備します。"
     ],
     "notes": [
-      "APIキーはroomctlを動かすマシンに置き、シェルの履歴に残さないようにします。権限を絞ったファイルか、シークレットの管理の仕組みから、コマンドの起動時に読みます。",
-      "同じSDKのrtcパッケージを使えば、Goは参加者としてルームに入ることもできます。ただしそれは映像や音声を扱う別のプログラムです。このサンプルはルームの管理だけなので、いくつか呼び出して終わる短命のプロセスのままにします。"
+      "パスコードをクッキーではなくヘッダーで送るので、ほかのサイトがブラウザーに送らせることはできません。本番では、操作が人と結び付くように社内のサインインの後ろにルートを置き、監査ログはデータベースに残します。",
+      "ルームを終了すると全員が切断されますが、有効な接続トークンで誰かが入れば、ルームはまた始まります。特定の人を入れないなら、そのidentityをbanし、アプリでその人の接続トークンを発行しないようにします。"
     ]
   }
 }

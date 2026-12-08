@@ -1,81 +1,151 @@
 {
   "name": "recipe-usage-api-python",
   "en": {
-    "title": "How to pull purpleUMe usage into reports with Python",
-    "description": "A Python job reads usage from the purpleUMe REST API every night, stores it in your database, and a FastAPI endpoint serves it to an internal dashboard.",
-    "keywords": ["purpleume usage python", "video usage report fastapi", "webrtc usage export pandas", "daily usage job python"],
-    "lede": "Data teams usually want usage in the same place as the rest of the business numbers, not behind another dashboard. This recipe is a nightly Python job that reads the project's usage from the purpleUMe REST API, writes one row per day into your database, and a small FastAPI endpoint that serves those rows to an internal dashboard or a notebook.",
+    "title": "How to read purpleUMe usage into your own reports with Python",
+    "description": "A FastAPI page and JSON and CSV endpoints that read participant and moderation minutes per day or month, and the free allowance used this period.",
+    "keywords": [
+      "webrtc usage api python",
+      "purpleume usage report",
+      "video minutes dashboard fastapi",
+      "free allowance usage csv"
+    ],
+    "lede": "Finance and data teams want call minutes next to the rest of the business numbers, not behind another dashboard. This recipe reads the project's usage from the purpleUMe REST API with the Python SDK and serves it three ways from FastAPI: a page with the free allowance of the current billing period, a JSON endpoint for your own dashboard or notebook, and a CSV for spreadsheets and loaders.",
     "build": [
-      "A nightly job, run by cron or your scheduler, that fetches the previous day's usage and upserts it into a usage_daily table.",
-      "A backfill command that fills any range of past days, for the first run and for gaps.",
-      "A FastAPI endpoint GET /internal/usage that returns the stored rows as JSON for the dashboard.",
-      "A pandas notebook template that loads the table and plots monthly totals and day-of-week patterns.",
-      "An alert when a day's usage is far above the recent average, posted to your team chat.",
-      "Typed parsing of the API response with pydantic, so an unexpected change fails loudly."
+      "A read_usage(start, end, granularity) function on usage.get, with dates checked before anything is sent.",
+      "GET /api/usage returning rows, totals and the free allowance as JSON for your own tools.",
+      "GET /api/usage.csv with one line per day or month for spreadsheets and database loaders.",
+      "A page with a progress bar of the free allowance used, the period's end, and a table by day or month.",
+      "An admin check in a FastAPI dependency, so the API key secret stays on the server."
     ],
     "flow": [
-      { "from": "Nightly job", "to": "purpleUMe", "label": "usage for yesterday" },
-      { "from": "purpleUMe", "to": "Nightly job", "label": "usage numbers" },
-      { "from": "Nightly job", "to": "Database", "label": "upsert usage_daily row" },
-      { "from": "Database", "to": "Nightly job", "label": "recent average for the alert" }
+      {
+        "from": "Dashboard or script",
+        "to": "FastAPI server",
+        "label": "GET /api/usage?from=...&to=..."
+      },
+      {
+        "from": "FastAPI server",
+        "to": "purpleUMe",
+        "label": "usage.get by day or month"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "FastAPI server",
+        "label": "minutes per period and freeTier"
+      },
+      {
+        "from": "FastAPI server",
+        "to": "Dashboard or script",
+        "label": "JSON or CSV"
+      }
     ],
     "apis": [
-      { "name": "Usage", "doc": "/docs/api/", "use": "Read the project's usage for a given day with the API key as Bearer." },
-      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "Share key handling with your token code; the job calls the REST API with the same key." },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "A same-day signal that the free allowance threshold was reached, to compare with the nightly numbers." },
-      { "name": "Pricing", "doc": "/pricing/", "use": "How usage is measured, for the column names and units in your table." }
+      {
+        "name": "usage.get",
+        "doc": "/docs/api/",
+        "use": "GET /v1/usage for inclusive UTC dates, at most 92 days, by day or month."
+      },
+      {
+        "name": "freeTier",
+        "doc": "/docs/concepts/",
+        "use": "usedUsd of allowanceUsd for the account's current billing period, with its start and end and the plan."
+      },
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "A same-day signal when 80 percent of the allowance is used and when all of it is, next to the numbers you pull."
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "How participant minutes and moderation minutes are counted and priced."
+      }
     ],
     "steps": [
-      "Create a Python project with httpx, pydantic, SQLAlchemy and FastAPI, and read the API key secret from the environment.",
-      "Create a usage_daily table keyed by date, with the measures the API returns as columns.",
-      "Write fetch_usage(day) that calls the usage endpoint with the Bearer key for that UTC day and parses the response with a pydantic model.",
-      "Write upsert(day, usage) with INSERT ... ON CONFLICT so rerunning a day replaces it instead of adding a second row.",
-      "Add a CLI with backfill --from --to and a nightly command, and schedule the nightly one shortly after midnight UTC.",
-      "Add the FastAPI endpoint that reads the table with a date range and returns JSON, behind your internal auth.",
-      "Compute the alert from the last 14 days in SQL and post to chat when a day exceeds it by your chosen factor."
+      "Install purpleume and FastAPI, read the API key secret and an admin passcode from the environment, and create the Client when it is first needed.",
+      "Write date_range: default to the last 30 days, refuse a start after the end and more than 92 days, and do it before any request.",
+      "Write read_usage with client.usage.get(from_date=..., to_date=..., granularity=...) and turn the UsageReport into rows, totals and the freeTier fields.",
+      "Add GET /api/usage and GET /api/usage.csv behind an admin dependency, both with Cache-Control no-store.",
+      "Build the page: the allowance line and bar from usedUsd and allowanceUsd, the table, and a CSV download that sends the passcode header.",
+      "For history, run a job shortly after midnight UTC that fetches the day before and upserts one row per date into your database."
     ],
     "notes": [
-      "Run the nightly job a little after midnight UTC and fetch the day before, not the current day, so the numbers are complete. Make every write an upsert; jobs get rerun by hand, and the table should come out the same.",
-      "Keep the raw API response for each day in a JSON column as well as the parsed values. If you later decide to report a measure you did not parse, you can rebuild it from history instead of backfilling from the API again."
+      "Participant minutes are all room classes together, and today's row keeps growing until the day ends in UTC. Fetch yesterday for reports and make every write an upsert, so a rerun gives the same table.",
+      "The free allowance is the account's, across all its projects, while the minutes are the key's project. Show the dollar amounts as the API sends them rather than computing them from minutes, since each room class has its own price."
     ]
   },
   "ja": {
-    "title": "PythonでpurpleUMeの利用量をレポートに取り込む方法",
-    "description": "Pythonのジョブで毎晩purpleUMeのREST APIから利用量を読んでデータベースに保存し、FastAPIのエンドポイントで社内のダッシュボードに出します。",
-    "keywords": ["利用量 Python purpleUMe", "FastAPI 利用量 レポート", "pandas 利用量 集計", "日次 ジョブ 利用量"],
-    "lede": "データの担当者は、利用量も別のダッシュボードではなく、ほかの事業の数字と同じ場所に置きたいものです。このレシピは、毎晩プロジェクトの利用量をpurpleUMeのREST APIから読み、1日1行で自分のデータベースに書くPythonのジョブと、その行を社内のダッシュボードやノートブックに渡す小さなFastAPIのエンドポイントです。",
+    "title": "PythonでpurpleUMeの利用量を自社のレポートに取り込む方法",
+    "description": "参加者分数とモデレーション分数を日別・月別に、今期の無料枠の使用額と一緒に読むFastAPIのページとJSON・CSVの口です。",
+    "keywords": [
+      "WebRTC 利用量 API Python",
+      "purpleUMe usage レポート",
+      "通話 分数 ダッシュボード FastAPI",
+      "無料枠 使用量 CSV"
+    ],
+    "lede": "経理やデータの担当は、通話の分数を、別のダッシュボードではなくほかの業務の数字と同じ場所で見たいものです。このレシピでは、PythonのSDKでpurpleUMeのREST APIからプロジェクトの利用量を読み、FastAPIから3つの形で出します。今の請求期間の無料枠を示すページ、自社のダッシュボードやノートブック向けのJSON、表計算や取り込み用のCSVです。",
     "build": [
-      "cronやスケジューラーで動き、前日の利用量を取ってusage_dailyの表にupsertする夜間のジョブ。",
-      "過去の任意の期間を埋めるバックフィルのコマンド。初回と抜けの補いに使います。",
-      "保存した行をJSONでダッシュボードに返すFastAPIのGET /internal/usage。",
-      "表を読み込み、月ごとの合計と曜日ごとの傾向を描くpandasのノートブックのひな形。",
-      "ある日の利用量が最近の平均を大きく上回ったとき、チームのチャットに送るお知らせ。",
-      "APIの応答のpydanticでの型付きの解析。思わぬ変化ははっきり失敗として出ます。"
+      "usage.getを呼ぶread_usage(start, end, granularity)関数。日付は送る前に確かめます。",
+      "行・合計・無料枠をJSONで返すGET /api/usage。自社のツールから使います。",
+      "日か月ごとに1行のGET /api/usage.csv。表計算やデータベースへの取り込みに使います。",
+      "無料枠の使用額の進み具合、期間の終わり、日別・月別の表を出すページ。",
+      "FastAPIの依存関係による管理者の確認。APIキーのシークレットはサーバーに置いたままです。"
     ],
     "flow": [
-      { "from": "夜間ジョブ", "to": "purpleUMe", "label": "前日の利用量" },
-      { "from": "purpleUMe", "to": "夜間ジョブ", "label": "利用量の数字" },
-      { "from": "夜間ジョブ", "to": "データベース", "label": "usage_daily の行を upsert" },
-      { "from": "データベース", "to": "夜間ジョブ", "label": "お知らせ用の最近の平均" }
+      {
+        "from": "ダッシュボードかスクリプト",
+        "to": "FastAPIのサーバー",
+        "label": "GET /api/usage?from=...&to=..."
+      },
+      {
+        "from": "FastAPIのサーバー",
+        "to": "purpleUMe",
+        "label": "日別か月別でusage.get"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "FastAPIのサーバー",
+        "label": "期間ごとの分数とfreeTier"
+      },
+      {
+        "from": "FastAPIのサーバー",
+        "to": "ダッシュボードかスクリプト",
+        "label": "JSONかCSV"
+      }
     ],
     "apis": [
-      { "name": "Usage", "doc": "/docs/api/", "use": "APIキーをBearerにして、指定した日のプロジェクトの利用量を読みます。" },
-      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "キーの扱いをトークンのコードとそろえます。ジョブは同じキーでREST APIを呼びます。" },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "無料枠のしきい値に届いたことを当日のうちに知らせる合図。夜間の数字と見比べます。" },
-      { "name": "Pricing", "doc": "/pricing/", "use": "表の列名と単位を決めるために、利用量の測り方を確かめます。" }
+      {
+        "name": "usage.get",
+        "doc": "/docs/api/",
+        "use": "UTCの日付（両端を含み最大92日）でGET /v1/usageを、日別か月別で呼びます。"
+      },
+      {
+        "name": "freeTier",
+        "doc": "/docs/concepts/",
+        "use": "アカウントの今の請求期間について、allowanceUsdのうちusedUsdを、期間の始まりと終わり、プランと一緒に返します。"
+      },
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "無料枠の8割に達したときと使い切ったときに当日のうちに知らせ、取り込んだ数字と並べられます。"
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "参加者分数とモデレーション分数の数え方と単価です。"
+      }
     ],
     "steps": [
-      "httpx、pydantic、SQLAlchemy、FastAPIでPythonのプロジェクトを作り、APIキーのシークレットを環境変数から読みます。",
-      "日付をキーにし、APIが返す量を列にしたusage_dailyの表を作ります。",
-      "fetch_usage(day)を書きます。Bearerのキーでその日（UTC）の利用量のエンドポイントを呼び、応答をpydanticのモデルで解析します。",
-      "INSERT ... ON CONFLICTでupsert(day, usage)を書き、同じ日をやり直しても2行目が増えず置き換わるようにします。",
-      "backfill --from --toと夜間のコマンドを持つCLIを作り、夜間のほうはUTCの0時を少し過ぎた時刻に動かします。",
-      "社内の認証の後ろに、日付の範囲で表を読んでJSONを返すFastAPIのエンドポイントを足します。",
-      "直近14日からSQLでお知らせの基準を出し、決めた倍率を越えた日にチャットへ送ります。"
+      "purpleumeとFastAPIを入れ、APIキーのシークレットと管理者の合言葉を環境変数から読み、Clientは最初に必要になったときに作ります。",
+      "date_rangeを書きます。指定がなければ直近30日にし、始まりが終わりより後のものと92日を超えるものは、リクエストの前に断ります。",
+      "client.usage.get(from_date=..., to_date=..., granularity=...)を呼ぶread_usageを書き、UsageReportを行・合計・freeTierの項目に直します。",
+      "管理者の依存関係の後ろに、Cache-Control no-storeを付けたGET /api/usageとGET /api/usage.csvを足します。",
+      "ページを作ります。usedUsdとallowanceUsdから無料枠の行と棒、表、合言葉のヘッダーを付けて取るCSVのダウンロードです。",
+      "履歴には、UTCの0時を少し過ぎてから前日分を取り、日付ごとに1行をデータベースへupsertするジョブを動かします。"
     ],
     "notes": [
-      "夜間のジョブはUTCの0時を少し過ぎてから動かし、当日ではなく前日を取ります。そのほうが数字がそろっています。書き込みはすべてupsertにします。ジョブは手でやり直されるものなので、何度動いても表が同じになるようにします。",
-      "解析した値と一緒に、その日のAPIの応答をそのままJSONの列にも残します。後から解析していなかった量を報告したくなっても、APIからもう一度バックフィルせずに履歴から作り直せます。"
+      "参加者分数はルームの画質の区分をまとめた値で、今日の行はUTCで日が変わるまで増え続けます。レポートには前日分を取り、書き込みはすべてupsertにして、やり直しても同じ表になるようにします。",
+      "無料枠はアカウント単位でプロジェクトをまたぎ、分数はAPIキーのプロジェクトの値です。区分ごとに単価が違うので、金額は分数から計算せず、APIが返すドルの値をそのまま出します。"
     ]
   }
 }

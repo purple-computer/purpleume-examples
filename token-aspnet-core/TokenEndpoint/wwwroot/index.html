@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASP.NET Core token endpoint: test call</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Test call for the ASP.NET Core token endpoint</h1>
+
+  <form id="login-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <label>Passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+
+  <form id="join-form" hidden>
+    <label>Room <select id="room"></select></label>
+    <button>Join</button>
+    <button type="button" id="leave" hidden>Leave</button>
+  </form>
+
+  <p id="status" role="status">Sign in with HOST_PASSCODE or VIEWER_PASSCODE</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    async function post(path, body) {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+      return data;
+    }
+
+    // The session cookie says who this is; the server picks identity and grants.
+    const getToken = async () => (await post(`/api/rooms/${encodeURIComponent($('room').value)}/token`, {})).token;
+
+    function tile(identity, label) {
+      let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tile';
+        el.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        el.append(name);
+        $('grid').append(el);
+      }
+      return el;
+    }
+
+    $('login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const me = await post('/api/login', { name: $('name').value, passcode: $('passcode').value });
+        $('room').replaceChildren(...me.rooms.map((r) => new Option(r, r)));
+        $('login-form').hidden = true;
+        $('join-form').hidden = false;
+        show(`Signed in as ${me.name} (${me.role})`);
+      } catch (err) {
+        show(err.message);
+      }
+    };
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        window.room = room; // for the browser console
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tile(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+        room.on('disconnected', ({ reason }) => {
+          $('grid').replaceChildren();
+          $('leave').hidden = true;
+          show(`Left the room: ${reason}`);
+        });
+        $('leave').hidden = false;
+        show(`In room ${$('room').value}`);
+        // A viewer's token has publish: false, so only hosts publish.
+        if (room.localParticipant.permissions.canPublish) {
+          const cam = await room.localParticipant.publishCamera();
+          tile(room.localParticipant.identity, 'you').prepend(cam.track.attach());
+          await room.localParticipant.publishMicrophone();
+        } else {
+          show(`In room ${$('room').value} as a viewer`);
+        }
+      } catch (err) {
+        await room?.disconnect();
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('leave').onclick = () => room?.disconnect();
+  </script>
+</body>
+</html>

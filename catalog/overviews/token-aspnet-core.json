@@ -2,78 +2,144 @@
   "name": "token-aspnet-core",
   "en": {
     "title": "How to build a purpleUMe token endpoint with ASP.NET Core",
-    "description": "An ASP.NET Core minimal API that returns purpleUMe connection tokens without an SDK, through a typed HttpClient for POST /v1/tokens or NSec Ed25519 signing.",
-    "keywords": ["asp.net core webrtc token", "c# video call jwt", ".net ed25519 jwt", "blazor video call"],
-    "lede": "There is no C# server SDK and no C# client SDK, but a .NET backend can still run purpleUMe rooms: it only has to issue tokens. This sample adds a minimal API endpoint that authorizes the user, then gets a connection token from POST /v1/tokens or signs one locally; a Blazor or Razor page joins the room through the Web SDK in JavaScript.",
+    "description": "An ASP.NET Core minimal API that signs purpleUMe connection tokens in C# behind cookie sign-in and a room authorization policy, tested against the SDK's vectors.",
+    "keywords": [
+      "asp.net core webrtc token",
+      "c# jwt video call",
+      ".net token endpoint",
+      "purpleume asp.net core"
+    ],
+    "lede": "There is no .NET server SDK yet, and a token endpoint does not need one: a purpleUMe token is an EdDSA JWT signed with your API key secret. This sample signs it in C# with BouncyCastle inside an ASP.NET Core minimal API, behind cookie sign-in and an authorization policy that decides who may enter which room, and its tests check the signer byte for byte against the token vectors of the official SDKs.",
     "build": [
-      "A minimal API endpoint MapPost(\"/api/rooms/{roomId}/token\") with RequireAuthorization and a policy that checks room membership.",
-      "A typed HttpClient registered with AddHttpClient, holding the API base address and the Bearer header, used for POST /v1/tokens.",
-      "An optional local signer built on the NSec.Cryptography package, because .NET's own cryptography has no Ed25519 algorithm.",
-      "Options bound from configuration with IOptions, the secret coming from user-secrets in development and from the host's secret store in production.",
-      "A Razor or Blazor page that calls a small JavaScript module through JS interop; the module runs Room.connect and attaches video."
+      "A PurpleumeToken class that derives the Ed25519 key from the API key secret and signs the claims locally, with no call to purpleUMe.",
+      "Cookie authentication with a sign-in route; in the example, POST /api/login checks a host or viewer passcode and stores the identity and role as claims.",
+      "A RoomMember authorization policy on POST /api/rooms/{room}/token, so the route handler only runs for a signed-in user who may enter that room.",
+      "Grants per role on the server: hosts publish camera, microphone and screen, viewers publish nothing and get an empty sources list.",
+      "xunit tests that sign every case in the SDK's token_vectors.json and extra_token_vectors.json and compare the result exactly, plus endpoint tests with WebApplicationFactory.",
+      "A Dockerfile on the .NET 8 images, a Render Blueprint, Railway settings and GET /healthz."
     ],
     "flow": [
-      { "from": "Blazor page (JS module)", "to": "ASP.NET Core app", "label": "POST /api/rooms/{id}/token with the auth cookie" },
-      { "from": "ASP.NET Core app", "to": "purpleUMe", "label": "POST /v1/tokens via the typed HttpClient" },
-      { "from": "ASP.NET Core app", "to": "Blazor page (JS module)", "label": "token as JSON" },
-      { "from": "Blazor page (JS module)", "to": "purpleUMe", "label": "Room.connect, publish camera" }
+      {
+        "from": "Browser",
+        "to": "ASP.NET Core",
+        "label": "POST /api/login, then POST /api/rooms/{room}/token with the cookie"
+      },
+      {
+        "from": "ASP.NET Core",
+        "to": "Browser",
+        "label": "token signed in C# for one room and identity"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect with the token and getToken"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "The typed client posts the room, identity, ttl and grants with the API key as Bearer." },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT with NSec when you prefer not to call the API for each token." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the JavaScript module that Blazor calls, with getToken fetching the endpoint again." },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Map ASP.NET Core roles to publish, subscribe, sources and message for each room." }
+      {
+        "name": "Token format",
+        "doc": "/docs/server-sdks/",
+        "use": "The claims and signature the C# signer reproduces; the SDK vectors are the test of that."
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "The rules for room names, identities and what each grant allows."
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "The test page passes it to Room.connect, so the SDK asks the endpoint again when it reconnects with an expired token."
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "The REST alternative when you would rather not sign locally: purpleUMe signs the token for you with your key."
+      }
     ],
     "steps": [
-      "Create a web project, add authentication (cookie or your identity provider), and store the secret with dotnet user-secrets while developing; bind it to a PurpleumeOptions class.",
-      "Register a typed client with builder.Services.AddHttpClient<PurpleumeTokenClient>, set BaseAddress, the Authorization header and a timeout, and add a resilience handler if you use Microsoft.Extensions.Http.Resilience.",
-      "Write an authorization policy with a requirement handler that loads the user's membership for the route's room id, and attach it to the endpoint with RequireAuthorization.",
-      "In the endpoint, build the grants from the user's role, call the client or the NSec signer, and return Results.Ok with the token; return Results.Problem with status 502 when purpleUMe cannot be reached.",
-      "For local signing, derive the key per the concepts page, serialize header and claims with System.Text.Json, base64url-encode them with Base64Url, and sign with NSec's Ed25519 algorithm.",
-      "Add wwwroot/js/call.js exporting join and leave functions that use the Web SDK, and call them from the component with IJSRuntime.InvokeAsync; call leave in DisposeAsync.",
-      "Publish to your host with the secret in its environment or key store, behind HTTPS."
+      "Create a minimal API on net8.0, add BouncyCastle at an exact version, and copy PurpleumeToken.cs from the token-without-sdk example.",
+      "Bind PURPLEUME_API_SECRET, the passcodes and ROOMS from configuration; use dotnet user-secrets on your machine and environment variables in production.",
+      "Add cookie authentication and a sign-in route that issues a ClaimsPrincipal with the identity made once and the role.",
+      "Write a RoomMemberRequirement and its handler that read the {room} route value and succeed only for rooms the user may enter, and require the RoomMember policy on the token route.",
+      "In the handler, choose the grants from the role claim, sign with a ten-minute ttl and answer JSON with Cache-Control no-store.",
+      "Run dotnet test: the vector tests fail if a change to the signer would make tokens the media servers refuse.",
+      "Deploy the Dockerfile to Render or Railway with the secret as a variable and TRUST_PROXY=1 behind their proxy."
     ],
     "notes": [
-      "Media in this sample always runs in the browser's JavaScript, not in .NET. Blazor Server and Blazor WebAssembly both work this way, and Blazor Server's own connection is unaffected by the call. Keep the interop surface small (join, leave, mute) so C# code never handles tracks.",
-      "Do not use HttpClient through new for every token; IHttpClientFactory reuses connections and lets you set timeouts in one place. Whatever you sign is what the client may do, so list every grant per role instead of leaving fields out."
+      "The token route is your access control: anything left out of grants is allowed, so the example writes every grant out for each role. Put the room check in the policy, not in the page, and never take identity or grants from the request body.",
+      "Signing locally means no network call per join and no dependency on purpleUMe being reachable to issue tokens. A token is checked when someone joins; to take a person out of a call at once, use the REST API's participant remove."
     ]
   },
   "ja": {
-    "title": "ASP.NET Coreで接続トークンを発行するエンドポイントを作る方法",
-    "description": "SDKを使わずにpurpleUMeの接続トークンを返すASP.NET CoreのMinimal APIです。型付きHttpClientでPOST /v1/tokensを呼ぶか、NSecのEd25519で署名します。",
-    "keywords": ["ASP.NET Core WebRTC トークン", "C# ビデオ通話 JWT", ".NET Ed25519 JWT", "Blazor ビデオ通話"],
-    "lede": "C#のサーバーSDKもクライアントSDKもありませんが、.NETのバックエンドでもpurpleUMeのルームは運用できます。やることはトークンを出すことだけだからです。このサンプルは、ユーザーを認可してから、POST /v1/tokensで接続トークンを受け取るか手元で署名するMinimal APIのエンドポイントを足します。ルームにはBlazorかRazorの画面が、JavaScriptのWeb SDKを通して入ります。",
+    "title": "ASP.NET CoreでpurpleUMeのトークンのエンドポイントを作る方法",
+    "description": "クッキーのサインインとルームの認可ポリシーの後ろで、C#で接続トークンに署名するASP.NET CoreのMinimal APIです。SDKの試験ベクトルで確かめます。",
+    "keywords": [
+      "ASP.NET Core トークン",
+      "C# JWT ビデオ通話",
+      ".NET トークン エンドポイント",
+      "purpleUMe ASP.NET Core"
+    ],
+    "lede": ".NETのサーバーSDKはまだありませんが、トークンのエンドポイントには要りません。purpleUMeのトークンはAPIキーのシークレットで署名したEdDSAのJWTです。この例はASP.NET CoreのMinimal APIの中でBouncyCastleを使ってC#で署名し、クッキーのサインインと、誰がどのルームに入れるかを決める認可ポリシーの後ろに置きます。試験では公式SDKのトークンの試験ベクトルと1バイトずつ突き合わせます。",
     "build": [
-      "MapPost(\"/api/rooms/{roomId}/token\")のMinimal APIのエンドポイント。RequireAuthorizationと、ルームへの所属を確かめるポリシーを付けます。",
-      "AddHttpClientで登録した型付きHttpClient。APIの宛先とBearerのヘッダーを持ち、POST /v1/tokensに使います。",
-      ".NET標準の暗号機能にEd25519がないので、手元で署名する場合はNSec.Cryptographyのパッケージを使います。",
-      "IOptionsで設定から受け取るオプション。シークレットは開発中はuser-secrets、本番はホストのシークレットストアから読みます。",
-      "JS interopで小さなJavaScriptのモジュールを呼ぶRazorかBlazorの画面。モジュールがRoom.connectを呼び、映像をつなぎます。"
+      "APIキーのシークレットからEd25519の鍵を作り、purpleUMeを呼ばずに手元でクレームに署名するPurpleumeTokenのクラス。",
+      "クッキー認証とサインインのルート。この例のPOST /api/loginはホストか視聴者の合言葉を確かめ、identityと役割をクレームに入れます。",
+      "POST /api/rooms/{room}/tokenにかけるRoomMemberの認可ポリシー。サインインしていてそのルームに入れる利用者のときだけハンドラーが動きます。",
+      "役割ごとの権限はサーバーで決めます。ホストはカメラ・マイク・画面を送信でき、視聴者は何も送信せずsourcesを空にします。",
+      "SDKのtoken_vectors.jsonとextra_token_vectors.jsonの全件に署名して結果を完全一致で比べるxunitの試験と、WebApplicationFactoryでのエンドポイントの試験。",
+      ".NET 8のイメージを使うDockerfile、RenderのBlueprint、Railwayの設定、GET /healthz。"
     ],
     "flow": [
-      { "from": "Blazorの画面（JSモジュール）", "to": "ASP.NET Coreのアプリ", "label": "認証のCookie付きで POST /api/rooms/{id}/token" },
-      { "from": "ASP.NET Coreのアプリ", "to": "purpleUMe", "label": "型付きHttpClientで POST /v1/tokens" },
-      { "from": "ASP.NET Coreのアプリ", "to": "Blazorの画面（JSモジュール）", "label": "トークンのJSON" },
-      { "from": "Blazorの画面（JSモジュール）", "to": "purpleUMe", "label": "Room.connect、カメラを送信" }
+      {
+        "from": "ブラウザー",
+        "to": "ASP.NET Core",
+        "label": "POST /api/loginの後、クッキーでPOST /api/rooms/{room}/token"
+      },
+      {
+        "from": "ASP.NET Core",
+        "to": "ブラウザー",
+        "label": "1つのルームとidentityの、C#で署名したトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "トークンとgetTokenでRoom.connect"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "型付きクライアントが、APIキーをBearerにしてルーム・identity・ttl・権限を送ります。" },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "トークンごとにAPIを呼びたくないときは、NSecでEd25519のJWTに署名します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Blazorが呼ぶJavaScriptのモジュールからルームに入ります。getTokenは同じエンドポイントを呼び直します。" },
-      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "ASP.NET Coreのロールを、ルームごとのpublish・subscribe・sources・messageに対応させます。" }
+      {
+        "name": "Token format",
+        "doc": "/docs/server-sdks/",
+        "use": "C#の署名が再現するクレームと署名の形です。SDKの試験ベクトルがその確認になります。"
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "ルーム名、identity、各権限で許されることの決まりを確かめます。"
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "試験用のページがRoom.connectに渡し、期限切れのトークンで再接続するときSDKがエンドポイントにもう一度聞きます。"
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "手元で署名したくないときのREST APIでの代わりです。自分のキーでpurpleUMeが署名します。"
+      }
     ],
     "steps": [
-      "Webのプロジェクトを作り、認証（Cookieか使っているIDプロバイダー）を入れます。開発中のシークレットはdotnet user-secretsに置き、PurpleumeOptionsのクラスに結び付けます。",
-      "builder.Services.AddHttpClient<PurpleumeTokenClient>で型付きクライアントを登録し、BaseAddress、Authorizationヘッダー、タイムアウトを決めます。Microsoft.Extensions.Http.Resilienceを使っているなら、リトライなどのハンドラーも足します。",
-      "認可ポリシーを書きます。要件のハンドラーがルートのルームIDでユーザーの所属を読み、RequireAuthorizationでエンドポイントに付けます。",
-      "エンドポイントでは役割から権限（grant）を組み、クライアントかNSecの署名を呼んで、Results.Okでトークンを返します。purpleUMeに届かなければ、ステータス502のResults.Problemを返します。",
-      "手元で署名するなら、コンセプトのページのとおりに鍵を導き、System.Text.Jsonでヘッダーとクレームを作り、Base64Urlでエンコードし、NSecのEd25519で署名します。",
-      "wwwroot/js/call.jsにWeb SDKを使うjoinとleaveの関数を書いてexportし、コンポーネントからIJSRuntime.InvokeAsyncで呼びます。DisposeAsyncではleaveを呼びます。",
-      "シークレットを環境変数かキーストアに置き、HTTPSの後ろでホストに公開します。"
+      "net8.0でMinimal APIを作り、BouncyCastleを正確な版で入れ、token-without-sdkの例からPurpleumeToken.csを写します。",
+      "PURPLEUME_API_SECRET・合言葉・ROOMSを構成から読みます。手元ではdotnet user-secrets、本番では環境変数を使います。",
+      "クッキー認証と、一度だけ作ったidentityと役割を入れたClaimsPrincipalを発行するサインインのルートを足します。",
+      "{room}のルートの値を読み、入れるルームのときだけ成功するRoomMemberRequirementとハンドラーを書き、トークンのルートにRoomMemberのポリシーを付けます。",
+      "ハンドラーでは役割のクレームから権限を選び、10分のttlで署名し、Cache-Control: no-storeを付けたJSONで答えます。",
+      "dotnet testを流します。署名の変更でメディアサーバーが断るトークンになるなら、ベクトルの試験が失敗します。",
+      "DockerfileをRenderかRailwayにデプロイし、シークレットを環境変数に入れ、プロキシの後ろなのでTRUST_PROXY=1にします。"
     ],
     "notes": [
-      "このサンプルでは、映像と音声は常にブラウザーのJavaScriptで扱い、.NETでは扱いません。Blazor ServerでもBlazor WebAssemblyでも同じで、Blazor Server自身の接続は通話の影響を受けません。interopの窓口はjoin・leave・ミュートくらいに絞り、C#のコードがトラックを触らないようにします。",
-      "トークンのたびにnewでHttpClientを作るのはやめます。IHttpClientFactoryなら接続を使い回せて、タイムアウトも1か所で決められます。署名した内容がそのままクライアントにできることになるので、項目を省かず、役割ごとにすべての権限を書き出します。"
+      "トークンのルートがアクセス制御そのものです。権限に書かなかったものは許されるので、この例は役割ごとに権限を全部書きます。ルームの確認はページでなくポリシーに置き、identityや権限をリクエストの本文から取らないでください。",
+      "手元で署名するので、参加のたびのネットワーク呼び出しも、トークンを出すときのpurpleUMeへの依存もありません。トークンは参加するときに確かめられるので、通話中の人をすぐに外すにはREST APIの参加者の削除を使います。"
     ]
   }
 }

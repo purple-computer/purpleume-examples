@@ -4,13 +4,13 @@
     "title": "How to build a video call in Angular with a room service",
     "description": "An Angular video call where an injectable RoomService wraps the purpleUMe room, exposes participants as signals and is used by standalone components.",
     "keywords": ["angular video call", "angular webrtc service", "angular signals video chat", "angular video conferencing"],
-    "lede": "An Angular app with standalone components joins a room and shows the participants in a grid. One injectable RoomService owns the Web SDK room and turns its events into signals; components inject the service and read the signals, and a small directive attaches tracks to video elements. The token comes from an endpoint on the app's server.",
+    "lede": "An Angular app with standalone components joins a room and shows the participants in a grid. One injectable RoomService owns the Web SDK room and turns its events into signals; the call component provides and injects the service and reads the signals, and a small directive attaches tracks to video elements. The token comes from a function next to the app.",
     "build": [
-      "A RoomService provided at the call route that connects, publishes, holds participants in signals and disconnects on destroy.",
-      "A CallComponent that injects the service and renders a grid with the @for control flow.",
-      "An attachTrack directive that attaches a track to its host video element and detaches it when removed.",
+      "A RoomService provided by the call component that connects, publishes, holds participants in signals and disconnects when it is destroyed.",
+      "A CallComponent that injects the service and renders a grid with the @for control flow, with the room from the route as a signal input.",
+      "An attachTrack directive that attaches a track to its host video or audio element and detaches it when the track changes or the element goes.",
       "Controls for microphone, camera and leave, and a status line driven by a connection-state signal.",
-      "A token endpoint in the Express server that Angular SSR generates, or in any backend."
+      "A token function, api/token.ts, that runs on Vercel as is and inside a small Node server for Render, with ng serve proxying to it in development."
     ],
     "flow": [
       { "from": "Angular app (browser)", "to": "Token endpoint", "label": "HttpClient POST /api/token" },
@@ -19,36 +19,36 @@
     ],
     "apis": [
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Called by RoomService.join with the token and a getToken that calls the endpoint through HttpClient." },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Update the participants signal with a new array so templates refresh." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Used by the attachTrack directive on its host video element." },
-      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "Set the connection-state signal so the status line reads 'reconnecting'." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the server's /api/token handler with the API key secret from the environment." }
+      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Set the tiles signal to a new array so templates refresh." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Called in the attachTrack directive's effect on its host element, with detach in the effect's cleanup." },
+      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "Set the connection-state signal so the status line reads 'Reconnecting...'." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in api/token.ts with the API key secret from the server's environment, for a room name the function has checked." }
     ],
     "steps": [
-      "Create the app with the Angular CLI (with SSR if you want the generated Express server to hold the token endpoint), and add @purpleume/rtc and @purpleume/server.",
-      "Add a POST /api/token handler to server.ts, before the Angular rendering handler, that checks the user's session and returns a minted token; read the secret from process.env.",
-      "Write RoomService with signals for participants, local tracks and connection state, a join method that fetches the token with HttpClient and calls Room.connect, and a leave method; disconnect in ngOnDestroy.",
-      "Provide RoomService in the call route's providers, so each call gets its own instance and it is destroyed when the route is left.",
-      "Write the attachTrack directive: take the track as an input, attach it to the host element when it changes, and detach on destroy.",
-      "Write CallComponent: inject the service, call join with the room from the route, render the grid with @for over the participants signal, and bind the controls.",
-      "Guard browser-only code with afterNextRender or isPlatformBrowser so server rendering never touches the SDK, then build and deploy the server and the browser bundle together."
+      "Create the app with the Angular CLI, add @purpleume/rtc and @purpleume/server, and provide the router with withComponentInputBinding and HttpClient in app.config.ts.",
+      "Write api/token.ts, a web-standard POST handler that checks the room and the name, makes the identity on the server and returns a token; import it from a small Node server that also serves dist/, and proxy /api to that server in proxy.conf.json.",
+      "Write RoomService with signals for tiles, mute state and connection state, a join method that fetches the token with HttpClient and calls Room.connect, and a leave method; register DestroyRef.onDestroy to disconnect.",
+      "List RoomService in CallComponent's providers, so each call view gets its own instance and Angular destroys it, and leaves the room, with the view.",
+      "Write the attachTrack directive: take the track as a signal input, attach it in an effect, and detach in the effect's cleanup.",
+      "Write CallComponent: inject the service, call join with the room input in afterNextRender, render the grid with @for over the tiles signal, and bind the controls.",
+      "Deploy to Vercel with the output folder and a rewrite to index.html in vercel.json, or to Render as one Docker service that serves the build and the endpoint."
     ],
     "notes": [
-      "Update signals inside the SDK event handlers and the templates refresh whether the app uses zone.js or runs zoneless. Replace arrays rather than pushing into them, so computed signals and @for see the change.",
-      "With SSR on, every component also runs on the server, where there is no camera and no WebRTC. Keep the join call in afterNextRender (or behind isPlatformBrowser), and keep the API key secret only in the server's environment; Angular's environment files are compiled into the browser bundle and are not the place for it."
+      "Update signals inside the SDK event handlers and the templates refresh without zone.js, which this app does not load. Replace arrays rather than pushing into them, so computed signals and @for see the change.",
+      "By default the injector of a route's providers is not destroyed when the user leaves the route, so a service listed there would keep the call; providers on the component are destroyed with it. Start the call in afterNextRender so that server rendering, if you add it, never touches the SDK, and keep the API key secret only in the server's environment; Angular's environment files are compiled into the browser bundle and are not the place for it."
     ]
   },
   "ja": {
     "title": "Angularのサービスでビデオ通話を作る方法",
     "description": "注入できるRoomServiceがpurpleUMeのルームを包み、参加者をシグナルで出し、スタンドアロンのコンポーネントが使うAngularのビデオ通話です。",
     "keywords": ["Angular ビデオ通話", "Angular WebRTC", "Angular シグナル ビデオ", "Angular ビデオ会議"],
-    "lede": "スタンドアロンのコンポーネントで作るAngularのアプリがルームに入り、参加者をグリッドで表示します。Web SDKのルームを持つのは注入できるRoomService1つで、イベントをシグナルに変えます。コンポーネントはサービスを注入してシグナルを読み、小さなディレクティブがトラックをvideo要素につなぎます。接続トークンはアプリのサーバーのエンドポイントから受け取ります。",
+    "lede": "スタンドアロンのコンポーネントで作るAngularのアプリがルームに入り、参加者をグリッドで表示します。Web SDKのルームを持つのは注入できるRoomService1つで、イベントをシグナルに変えます。通話のコンポーネントがサービスを提供して注入し、シグナルを読み、小さなディレクティブがトラックをvideo要素につなぎます。接続トークンはアプリの隣にある関数から受け取ります。",
     "build": [
-      "通話のルートで提供するRoomService。接続、送信（publish）、シグナルでの参加者の保持、破棄のときの切断を受け持ちます。",
-      "サービスを注入し、@forの制御フローでグリッドを描くCallComponent。",
-      "ホストのvideo要素にトラックをつなぎ、外されたら切り離すattachTrackのディレクティブ。",
+      "通話のコンポーネントが提供するRoomService。接続、送信（publish）、シグナルでの参加者の保持、破棄のときの切断を受け持ちます。",
+      "サービスを注入し、ルートのルーム名をシグナルのinputで受け、@forの制御フローでグリッドを描くCallComponent。",
+      "ホストのvideo要素やaudio要素にトラックをつなぎ、トラックが変わるか要素がなくなったら切り離すattachTrackのディレクティブ。",
       "マイク・カメラ・退出の操作と、接続状態のシグナルで動く状態の行。",
-      "Angular SSRが作るExpressのサーバー、またはどのバックエンドにも置けるトークンのエンドポイント。"
+      "Vercelではそのまま、Renderでは小さなNodeのサーバーの中で動くトークンの関数api/token.ts。開発中はng serveがそこへプロキシします。"
     ],
     "flow": [
       { "from": "Angularのアプリ（ブラウザー）", "to": "トークンのエンドポイント", "label": "HttpClient で POST /api/token" },
@@ -57,23 +57,23 @@
     ],
     "apis": [
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "RoomService.joinが、トークンと、HttpClientでエンドポイントを呼ぶgetTokenを渡して呼びます。" },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "参加者のシグナルに新しい配列を入れ、テンプレートを更新させます。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "attachTrackのディレクティブがホストのvideo要素に対して使います。" },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "タイルのシグナルに新しい配列を入れ、テンプレートを更新させます。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "attachTrackのディレクティブがeffectの中でホストの要素につなぎ、effectの後片付けで切り離します。" },
       { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "接続状態のシグナルを更新し、状態の行に「再接続中」と出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーの/api/tokenのハンドラーで、環境変数のAPIキーのシークレットを使ってトークンを作ります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "api/token.tsで、関数が確かめたルーム名に対し、サーバーの環境変数のAPIキーのシークレットでトークンを作ります。" }
     ],
     "steps": [
-      "Angular CLIでアプリを作り（生成されるExpressのサーバーにトークンのエンドポイントを置くならSSR付きで）、@purpleume/rtcと@purpleume/serverを入れます。",
-      "server.tsのAngularの描画のハンドラーより前に、POST /api/tokenのハンドラーを足します。ユーザーのセッションを確かめて作ったトークンを返し、シークレットはprocess.envから読みます。",
-      "RoomServiceを書きます。参加者、自分のトラック、接続状態をシグナルで持ち、HttpClientでトークンを取ってRoom.connectを呼ぶjoinと、leaveを用意し、ngOnDestroyで切断します。",
-      "RoomServiceを通話のルートのprovidersで提供し、通話ごとに別のインスタンスができ、ルートを離れたら破棄されるようにします。",
-      "attachTrackのディレクティブを書きます。トラックをinputで受け、変わったらホストの要素につなぎ、破棄のときに切り離します。",
-      "CallComponentを書きます。サービスを注入し、ルートのルーム名でjoinを呼び、参加者のシグナルを@forで回してグリッドを描き、操作をつなぎます。",
-      "ブラウザー専用の処理はafterNextRenderかisPlatformBrowserで守り、サーバーでの描画がSDKに触れないようにしてから、サーバーとブラウザーのバンドルを一緒にビルドして公開します。"
+      "Angular CLIでアプリを作って@purpleume/rtcと@purpleume/serverを入れ、app.config.tsでwithComponentInputBindingつきのルーターとHttpClientを提供します。",
+      "api/token.tsを、ルーム名と名前を確かめ、identityをサーバーで作ってトークンを返すWeb標準のPOSTのハンドラーとして書きます。dist/も配る小さなNodeのサーバーからこれをimportし、proxy.conf.jsonで/apiをそのサーバーへ送ります。",
+      "RoomServiceを書きます。タイル、ミュート、接続状態をシグナルで持ち、HttpClientでトークンを取ってRoom.connectを呼ぶjoinと、leaveを用意し、DestroyRef.onDestroyで切断を登録します。",
+      "RoomServiceをCallComponentのprovidersに書き、通話の画面ごとに別のインスタンスができ、画面と一緒に破棄されてルームを出るようにします。",
+      "attachTrackのディレクティブを書きます。トラックをシグナルのinputで受け、effectでつなぎ、effectの後片付けで切り離します。",
+      "CallComponentを書きます。サービスを注入し、afterNextRenderでルーム名のinputを渡してjoinを呼び、タイルのシグナルを@forで回してグリッドを描き、操作をつなぎます。",
+      "vercel.jsonに出力先とindex.htmlへの書き換えを書いてVercelに出すか、ビルドとエンドポイントをまとめた1つのDockerのサービスとしてRenderに出します。"
     ],
     "notes": [
-      "SDKのイベントのハンドラーの中でシグナルを更新すれば、zone.jsを使っていてもzonelessでもテンプレートは更新されます。配列にpushするのではなく入れ替えると、computedのシグナルや@forが変化に気付きます。",
-      "SSRを有効にすると、すべてのコンポーネントはカメラもWebRTCもないサーバーでも動きます。joinの呼び出しはafterNextRenderの中（かisPlatformBrowserの後ろ）に置き、APIキーのシークレットはサーバーの環境変数だけに置きます。Angularのenvironmentファイルはブラウザーのバンドルに組み込まれるので、シークレットを置く場所ではありません。"
+      "SDKのイベントのハンドラーの中でシグナルを更新すれば、zone.jsを読み込まないこのアプリでもテンプレートは更新されます。配列にpushするのではなく入れ替えると、computedのシグナルや@forが変化に気付きます。",
+      "ルートのprovidersのインジェクターは、既定ではルートを離れても破棄されないので、そこに置いたサービスは通話を持ち続けます。コンポーネントのprovidersなら一緒に破棄されます。通話はafterNextRenderで始め、後でサーバーでの描画を足してもSDKに触れないようにします。APIキーのシークレットはサーバーの環境変数だけに置きます。Angularのenvironmentファイルはブラウザーのバンドルに組み込まれるので、シークレットを置く場所ではありません。"
     ]
   }
 }

@@ -1,83 +1,154 @@
 {
   "name": "moderation-api-go",
   "en": {
-    "title": "How to monitor purpleUMe moderation from Go with metrics and alerts",
-    "description": "A Go service that exports purpleUMe moderation incidents as Prometheus metrics, pages on-call on moderation.unavailable, and applies settings with PATCH at deploy.",
-    "keywords": ["purpleume moderation go", "golang prometheus moderation metrics", "moderation webhook go", "video moderation alerting", "moderation incidents api go"],
-    "lede": "Operations teams want moderation in the same dashboards and alerts as everything else. This Go service sits beside your other services: it receives moderation webhooks, counts flags per category and action as Prometheus metrics, alerts the on-call person when purpleUMe reports that checks are unavailable, and on start-up applies the moderation settings your deploy configuration declares.",
+    "title": "How to build a moderation API in Go with net/http and the Go SDK",
+    "description": "A Go service on net/http that reads and patches purpleUMe moderation settings, lists incidents and removes or bans participants, built as a static binary.",
+    "keywords": [
+      "purpleume moderation go",
+      "golang moderation api",
+      "go net/http moderation settings",
+      "moderation incidents go sdk",
+      "remove participant go"
+    ],
+    "lede": "Operations teams that run Go services want moderation controls in the same shape: one small binary, standard library routing, structured logs. This service exposes the project's moderation settings, its incident list and remove or ban as four routes on http.ServeMux, holds the API key secret, and lets staff tools in with a passcode.",
     "build": [
-      "A webhook handler for moderation.flagged, moderation.unavailable and moderation.recovered, with signature checks and de-duplication by event id.",
-      "Prometheus counters for flags by category and action, and a gauge that is 1 while moderation is unavailable.",
-      "An alert rule that pages when the unavailable gauge stays at 1 for more than a few minutes, and another for a sudden rise in flags.",
-      "A reconcile loop that compares the counters with GET /v1/moderation/incidents every few minutes, so missed webhooks still show in the numbers.",
-      "Settings applied at start-up from environment variables with PATCH /v1/moderation/settings, so moderation changes ship with the deploy.",
-      "A /healthz endpoint and structured logs with slog, like the rest of your Go services."
+      "Method and path patterns on http.ServeMux, such as DELETE /rooms/{room}/participants/{identity}, read with r.PathValue.",
+      "A staff wrapper that checks the Bearer passcode with crypto/subtle and turns the error a handler returns into a JSON answer.",
+      "PATCH /moderation/settings that decodes each field into ModerationSettingsPatch and refuses unknown fields and null values before a request is made.",
+      "GET /moderation/incidents with room, since in RFC 3339, limit and cursor, answering one page and a nextCursor that is null on the last page.",
+      "Audit lines for every settings change, remove and ban from the JSON handler of log/slog.",
+      "Tests against a fake REST API on httptest that check the exact requests the SDK sends, and a Dockerfile that builds a static binary on distroless."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Go moderation service", "label": "moderation.unavailable webhook" },
-      { "from": "Go moderation service", "to": "Prometheus and Alertmanager", "label": "gauge moderation_unavailable = 1" },
-      { "from": "Go moderation service", "to": "purpleUMe", "label": "GET /v1/moderation/incidents to reconcile" },
-      { "from": "Go moderation service", "to": "purpleUMe", "label": "PATCH /v1/moderation/settings at start-up" }
+      {
+        "from": "Ops tool",
+        "to": "Go service",
+        "label": "GET /moderation/settings"
+      },
+      {
+        "from": "Go service",
+        "to": "purpleUMe",
+        "label": "Moderation.GetSettings"
+      },
+      {
+        "from": "Ops tool",
+        "to": "Go service",
+        "label": "DELETE participant ?ban=true"
+      },
+      {
+        "from": "Go service",
+        "to": "purpleUMe",
+        "label": "Participants.Remove with Ban"
+      }
     ],
     "apis": [
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Increment the counter for the flag's category and action." },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Set and clear the gauge that drives the on-call alert." },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Reconcile the counters with the incident list in case a webhook was missed." },
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "Apply the mode and per-category actions from deploy configuration." },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "One client with the API key for the REST calls." }
+      {
+        "name": "Moderation.GetSettings / UpdateSettings",
+        "doc": "/docs/moderation/",
+        "use": "Read the settings and send a patch whose nil pointers and empty maps leave the other fields as they are."
+      },
+      {
+        "name": "Moderation.ListIncidents",
+        "doc": "/docs/api/",
+        "use": "One page of incidents for the room, time and cursor of the query."
+      },
+      {
+        "name": "Participants.Remove",
+        "doc": "/docs/api/",
+        "use": "Disconnect a participant; RemoveParticipantParams with Ban set keeps the identity out of the room until its tokens expire."
+      },
+      {
+        "name": "Go server SDK",
+        "doc": "/docs/server-sdks/",
+        "use": "NewClient with the API key secret, ValidRoom and ValidIdentity for path values, and APIError found with errors.As."
+      }
     ],
     "steps": [
-      "Create a Go module with the Go server SDK and the Prometheus client library; read the API key secret and the webhook secret from the environment.",
-      "Write the webhook handler with http.MaxBytesReader and io.ReadAll to get the raw body, verify the signature, and drop event ids already seen, using an LRU in memory or Redis if you run more than one replica.",
-      "Register a CounterVec labelled by category and action and a Gauge for availability; update them from the handler and expose /metrics with promhttp.",
-      "Start a goroutine with a time.Ticker that lists recent incidents through the REST API and adds any not yet counted, keyed by incident id.",
-      "In main, before serving, build the settings from environment variables such as MODERATION_SEXUAL=block and send them with PATCH /v1/moderation/settings; exit with an error if the call fails so a bad deploy is visible.",
-      "Write the alert rules in your Prometheus configuration and route them to the on-call channel in Alertmanager.",
-      "Build a small container image from a static binary and deploy it next to your other services."
+      "Create a module with the Go server SDK as its only dependency, read PURPLEUME_API_SECRET and ADMIN_PASSCODE, and keep serving /healthz with a warning when either is missing.",
+      "Write rules.go: the passcode comparison on SHA-256 digests, the incident query, and a settings decoder that walks the JSON object field by field into ModerationSettingsPatch.",
+      "Register the routes with method and path patterns and wrap the staff ones in a function that checks the passcode and the client, then runs a handler that returns an error.",
+      "In that wrapper, find *purpleume.APIError with errors.As and answer with its status, code and request id; map a 5xx and network failures to 502.",
+      "Test with httptest: start a fake REST API, point the client at it with WithBaseURL, and assert the method, path, query and body the SDK sent.",
+      "Build with CGO_ENABLED=0 into a distroless image, run it as nonroot, and deploy it to Render or Railway with the secrets set as environment variables."
     ],
     "notes": [
-      "Metrics labels should stay low-cardinality: category and action are fine, but do not label by room or identity, which would create a new time series for every room. Put room and identity in logs instead.",
-      "When moderation is unavailable, purpleUMe tells you so with the webhook; what your product does then is your decision. Some apps keep calls running and tell staff; others stop new rooms from starting by refusing to mint tokens until moderation.recovered arrives."
+      "The SDK's Page holds an empty string where the REST API sends null for the last cursor. The service converts it, so that staff tools written against the REST API docs read the same JSON from all four language versions of this sample.",
+      "Use signal.NotifyContext and http.Server.Shutdown so that a deploy finishes the requests in progress. Before staff depend on it, replace the passcode with your own sign-in, and keep bans in your own database so that your token server can refuse those identities."
     ]
   },
   "ja": {
-    "title": "GoでpurpleUMeのモデレーションを監視する方法（メトリクスと通知）",
-    "description": "Goのサービスでモデレーションの記録をPrometheusのメトリクスにし、moderation.unavailableで当番を呼び、デプロイ時にPATCHで設定を反映します。",
-    "keywords": ["purpleUMe モデレーション Go", "Go Prometheus モデレーション", "モデレーション Webhook Go", "映像モデレーション 監視"],
-    "lede": "運用のチームは、モデレーションもほかのものと同じダッシュボードと通知で見たいものです。このGoのサービスはほかのサービスと並んで動きます。モデレーションのWebhookを受け、カテゴリーと動作ごとの検出をPrometheusのメトリクスとして数え、purpleUMeが検査を使えないと知らせてきたら当番を呼び、起動時にはデプロイの設定に書かれたモデレーションの設定を反映します。",
+    "title": "Goのnet/httpとGo SDKでモデレーションAPIを作る方法",
+    "description": "net/httpで動くGoのサービスで、purpleUMeのモデレーション設定の読み書き、判定の一覧、参加者の退出とBANを、1つの静的バイナリにまとめます。",
+    "keywords": [
+      "purpleUMe モデレーション Go",
+      "Go モデレーション API",
+      "Go net/http 設定 変更",
+      "Go SDK 判定 一覧"
+    ],
+    "lede": "Goのサービスを運用しているチームは、モデレーションの操作も同じ形で持ちたいものです。小さなバイナリ1つ、標準ライブラリのルーティング、構造化ログ。このサービスは、プロジェクトのモデレーション設定・判定の一覧・退出とBANを、http.ServeMuxの4つのルートとして出します。APIキーのシークレットはサービスが持ち、担当者のツールは合言葉で入ります。",
     "build": [
-      "moderation.flagged・moderation.unavailable・moderation.recoveredを受けるWebhookのハンドラー。署名を確かめ、イベントIDで重複を除きます。",
-      "カテゴリーと動作ごとの検出のPrometheusのカウンターと、モデレーションが使えない間は1になるゲージ。",
-      "使えないことを示すゲージが数分以上1のままなら当番を呼ぶ通知のルールと、検出の急な増加を知らせるルール。",
-      "数分ごとにカウンターとGET /v1/moderation/incidentsを突き合わせる処理。Webhookを取りこぼしても数字に表れます。",
-      "起動時に環境変数からPATCH /v1/moderation/settingsで反映する設定。モデレーションの変更がデプロイと一緒に出ます。",
-      "ほかのGoのサービスと同じ/healthzのエンドポイントと、slogでの構造化ログ。"
+      "http.ServeMuxのメソッドとパスのパターン。DELETE /rooms/{room}/participants/{identity}のように書き、値はr.PathValueで読みます。",
+      "担当者向けのラッパー。Bearerの合言葉をcrypto/subtleで確かめ、ハンドラーが返したエラーをJSONの答えに変えます。",
+      "PATCH /moderation/settings。項目を1つずつModerationSettingsPatchに読み込み、知らない項目やnullは、リクエストを送る前に断ります。",
+      "GET /moderation/incidents。room・RFC 3339のsince・limit・cursorを受け、1ページと、最後のページではnullになるnextCursorを返します。",
+      "設定の変更・退出・BANごとに、log/slogのJSONハンドラーで記録の1行を書きます。",
+      "httptestの偽のREST APIに対して、SDKが送るリクエストをそのまま確かめるテストと、distrolessの上に静的バイナリを置くDockerfile。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Goのモデレーションサービス", "label": "moderation.unavailableのWebhook" },
-      { "from": "Goのモデレーションサービス", "to": "PrometheusとAlertmanager", "label": "ゲージmoderation_unavailable = 1" },
-      { "from": "Goのモデレーションサービス", "to": "purpleUMe", "label": "突き合わせにGET /v1/moderation/incidents" },
-      { "from": "Goのモデレーションサービス", "to": "purpleUMe", "label": "起動時にPATCH /v1/moderation/settings" }
+      {
+        "from": "運用のツール",
+        "to": "Goのサービス",
+        "label": "GET /moderation/settings"
+      },
+      {
+        "from": "Goのサービス",
+        "to": "purpleUMe",
+        "label": "Moderation.GetSettings"
+      },
+      {
+        "from": "運用のツール",
+        "to": "Goのサービス",
+        "label": "参加者をDELETE ?ban=true"
+      },
+      {
+        "from": "Goのサービス",
+        "to": "purpleUMe",
+        "label": "Participants.Remove（Ban付き）"
+      }
     ],
     "apis": [
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "検出のカテゴリーと動作に合ったカウンターを1つ増やします。" },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "当番への通知のもとになるゲージを立て、下ろします。" },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Webhookを取りこぼした場合に備え、カウンターを記録の一覧と突き合わせます。" },
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "デプロイの設定にあるモードとカテゴリーごとの動作を反映します。" },
-      { "name": "Go server SDK", "doc": "/docs/server-sdks/", "use": "APIキーで作った1つのクライアントでRESTを呼びます。" }
+      {
+        "name": "Moderation.GetSettings / UpdateSettings",
+        "doc": "/docs/moderation/",
+        "use": "設定を読み、nilのポインターと空のマップでほかの項目をそのままにした変更を送ります。"
+      },
+      {
+        "name": "Moderation.ListIncidents",
+        "doc": "/docs/api/",
+        "use": "クエリのルーム・時刻・カーソルで判定を1ページ読みます。"
+      },
+      {
+        "name": "Participants.Remove",
+        "doc": "/docs/api/",
+        "use": "参加者を切断します。RemoveParticipantParamsのBanを立てると、トークンが切れるまでそのidentityはルームに戻れません。"
+      },
+      {
+        "name": "Go server SDK",
+        "doc": "/docs/server-sdks/",
+        "use": "APIキーのシークレットで作るNewClient、パスの値を確かめるValidRoomとValidIdentity、errors.Asで取り出すAPIErrorを使います。"
+      }
     ],
     "steps": [
-      "GoのサーバーSDKとPrometheusのクライアントライブラリーでモジュールを作ります。APIキーとWebhookのシークレットは環境変数から読みます。",
-      "Webhookのハンドラーを書きます。http.MaxBytesReaderとio.ReadAllで生の本文を取り、署名を確かめ、見たことのあるイベントIDは捨てます。記憶はメモリーのLRUで、レプリカが複数ならRedisにします。",
-      "カテゴリーと動作をラベルにしたCounterVecと、使えるかどうかのGaugeを登録し、ハンドラーから更新し、promhttpで/metricsを出します。",
-      "time.Tickerのゴルーチンを起こし、REST APIで最近の記録を一覧して、まだ数えていないものを記録のIDで足します。",
-      "mainでは受け付けを始める前に、MODERATION_SEXUAL=blockのような環境変数から設定を作り、PATCH /v1/moderation/settingsで送ります。失敗したらエラーで終わらせ、誤ったデプロイが目に見えるようにします。",
-      "通知のルールをPrometheusの設定に書き、Alertmanagerで当番のチャンネルに送ります。",
-      "静的なバイナリから小さなコンテナーのイメージを作り、ほかのサービスの隣にデプロイします。"
+      "依存をGoのサーバーSDKだけにしたモジュールを作り、PURPLEUME_API_SECRETとADMIN_PASSCODEを読みます。どちらかがなくても、警告を出して/healthzには答え続けます。",
+      "rules.goを書きます。SHA-256のダイジェストで比べる合言葉、判定の一覧のクエリ、JSONのオブジェクトを項目ごとにModerationSettingsPatchへ読み込む設定の変更です。",
+      "メソッドとパスのパターンでルートを登録し、担当者向けのものは、合言葉とクライアントを確かめてからエラーを返すハンドラーを動かす関数で包みます。",
+      "そのラッパーの中で*purpleume.APIErrorをerrors.Asで取り出し、ステータス・コード・リクエストIDで答えます。5xxと通信の失敗は502にします。",
+      "httptestでテストします。偽のREST APIを立ててWithBaseURLでクライアントを向け、SDKが送ったメソッド・パス・クエリ・本文を確かめます。",
+      "CGO_ENABLED=0でビルドしてdistrolessのイメージに入れ、nonrootで動かし、シークレットを環境変数にしてRenderかRailwayにデプロイします。"
     ],
     "notes": [
-      "メトリクスのラベルは種類の少ないものにします。カテゴリーと動作は問題ありませんが、ルームやIDをラベルにするとルームのたびに新しい時系列ができます。ルームとIDはログに書きます。",
-      "モデレーションが使えないときは、purpleUMeがWebhookで知らせます。そのときに製品がどうするかはアプリ側で決めます。通話を続けて担当者に知らせるアプリもあれば、moderation.recoveredが来るまでトークンを作らず、新しいルームを始めないアプリもあります。"
+      "SDKのPageは、最後のページのカーソルを、REST APIのnullではなく空の文字列で持ちます。サービスはそれをnullに戻すので、REST APIのドキュメントを見て書いた担当者のツールは、このサンプルの4つの言語版のどれからも同じJSONを受け取れます。",
+      "signal.NotifyContextとhttp.Server.Shutdownで、デプロイのときも処理中のリクエストを終えてから止まります。担当者が頼りにする前に、合言葉を自社のログインに置き換え、BANを自社のデータベースに残して、トークンを発行するサーバーがそのidentityを断れるようにしてください。"
     ]
   }
 }

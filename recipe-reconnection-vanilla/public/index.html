@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reconnection</title>
+  <!--
+    The browser SDK comes from a CDN, pinned to one version, and "integrity"
+    makes the browser refuse it if a single byte differs from the published
+    package. See the README to move to a new version.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #banner { padding: .6rem 1rem; margin-bottom: 1rem; border-radius: 8px; background: #f2c94c; color: #1d1b2e; font-weight: 600; }
+    #banner.ok { background: #cdebd8; font-weight: 400; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; transition: opacity .2s; }
+    #grid.dim { opacity: .45; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    #ended { max-width: 32rem; padding: 1.25rem 1.5rem; border-radius: 8px; background: #fff; border: 1px solid #e3e1f0; }
+    #ended h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Reconnection</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="unmute" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+
+  <div id="banner" role="status" aria-live="polite" hidden></div>
+  <p id="status">Not connected</p>
+  <div id="grid"></div>
+
+  <section id="ended" hidden>
+    <h2 id="ended-title"></h2>
+    <p id="ended-detail"></p>
+    <p id="ended-network" hidden>If this keeps happening, run the <a href="https://purpleume.com/network-test/" target="_blank" rel="noopener">network test</a>.</p>
+    <button id="rejoin" hidden>Rejoin</button>
+  </section>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { reconnectingText, reconnectedText, endScreen } from './connection.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+
+    // The SDK calls this when a reconnect needs a new token: the first one
+    // has expired (its ttl is short on purpose), or a server restarted. The
+    // seat makes the server answer with the same identity, so the others do
+    // not see somebody new.
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    // ---- Tiles, keyed by track ---------------------------------------------
+    // After a reconnect that could not resume, track ids change: the SDK
+    // unpublishes the old ones and subscribes the new ones. Keying elements by
+    // track id means old video goes away instead of freezing on screen.
+    const videos = new Map(); // track sid -> video element
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`.tile[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        tile.append(name);
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // ---- Connection state -------------------------------------------------
+
+    let bannerTimer;
+    function banner(text, ok = false) {
+      clearTimeout(bannerTimer);
+      $('banner').textContent = text;
+      $('banner').classList.toggle('ok', ok);
+      $('banner').hidden = false;
+      if (ok) bannerTimer = setTimeout(() => { $('banner').hidden = true; }, 4000);
+    }
+
+    function onReconnecting(event) {
+      banner(reconnectingText(event));
+      $('grid').classList.add('dim');
+      show('Reconnecting...');
+    }
+
+    function onReconnected(event) {
+      $('grid').classList.remove('dim');
+      banner(reconnectedText(event), true);
+      show(`In room ${$('room').value}`);
+      // Not resumed: the SDK has fired trackUnpublished, trackPublished and
+      // trackSubscribed for the new session, and the handlers below rebuilt
+      // the tiles. Drop the tiles of anyone who is no longer in the room.
+      for (const tile of document.querySelectorAll('.tile')) {
+        const id = tile.dataset.identity;
+        if (id !== room.localParticipant.identity && !room.remoteParticipants.has(id)) tile.remove();
+      }
+    }
+
+    function onDisconnected(event) {
+      const screen = endScreen(event);
+      room = undefined;
+      seat = undefined;
+      videos.clear();
+      $('grid').replaceChildren();
+      $('grid').classList.remove('dim');
+      $('banner').hidden = true;
+      $('controls').hidden = true;
+      $('ended-title').textContent = screen.title;
+      $('ended-detail').textContent = screen.detail;
+      $('ended-network').hidden = !screen.networkTest;
+      $('rejoin').hidden = !screen.rejoin;
+      $('ended').hidden = false;
+      $('ended').dataset.reason = event.reason;
+      show('Not connected');
+    }
+
+    // ---- Join, leave, rejoin ----------------------------------------------
+
+    async function join() {
+      $('join').disabled = true;
+      $('rejoin').disabled = true;
+      $('ended').hidden = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), {
+          getToken,
+          // These are the defaults, written out to show where to tune them:
+          // 300 ms before the first try, at most 5 s between tries.
+          reconnect: { initialDelayMs: 300, maxDelayMs: 5000 },
+        });
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') {
+            videos.set(track.sid, el);
+            tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          } else {
+            el.hidden = true;
+            $('grid').append(el);
+          }
+        });
+        room.on('trackUnsubscribed', ({ track }) => {
+          track.detach().forEach((el) => el.remove());
+          videos.delete(track.sid);
+        });
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`.tile[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', onReconnecting);
+        room.on('reconnected', onReconnected);
+        room.on('disconnected', onDisconnected);
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+      } catch (err) {
+        await room?.disconnect();
+        room = undefined;
+        seat = undefined;
+        $('join-form').hidden = false;
+        $('ended').hidden = true;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      } finally {
+        $('join').disabled = false;
+        $('rejoin').disabled = false;
+      }
+      if (!room) return;
+      // Publishing is kept apart from joining: if the network drops while the
+      // camera is being published, the call stays and the SDK reconnects.
+      try {
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        if (room) show(err instanceof PurpleumeError ? `Could not publish: ${err.code}` : String(err.message ?? err));
+      }
+    }
+
+    $('join-form').onsubmit = (event) => {
+      event.preventDefault();
+      join();
+    };
+    // A new Room.connect: a room object is single-use once disconnected.
+    $('rejoin').onclick = () => join();
+    $('leave').onclick = () => room.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

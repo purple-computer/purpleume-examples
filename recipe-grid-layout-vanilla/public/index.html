@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video grid</title>
+  <!--
+    The browser SDK comes from a CDN, pinned to one version, and "integrity"
+    makes the browser refuse it if a single byte differs from the published
+    package. See the README to move to a new version.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 .75rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; margin: 0 0 .5rem; color: #4d4a63; }
+    /* The box the grid fits into. layout() sets the columns and the tile size. */
+    #grid { display: grid; gap: 8px; justify-content: center; align-content: center; height: calc(100vh - 10rem); min-height: 240px; }
+    .tile { position: relative; background: #24213a; border-radius: 8px; overflow: hidden; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile.self video { transform: scaleX(-1); } /* a mirror, as people expect of themselves */
+    .tile .placeholder { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2rem; font-weight: 600; color: #fff; background: #3f3a8f; }
+    .tile.has-video .placeholder { display: none; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    .tile .mic { position: absolute; right: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: #c9372c; color: #fff; font-size: .75rem; }
+    #pager { display: flex; gap: .5rem; align-items: center; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Video grid</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute">Mute</button>
+    <button class="secondary" id="camera">Camera off</button>
+    <button class="secondary" id="unmute" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+    <span id="pager" hidden>
+      <button class="secondary" id="prev">Previous</button>
+      <span id="page-label"></span>
+      <button class="secondary" id="next">Next</button>
+    </span>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { bestGrid, pageOf, perPageFrom, initials } from './layout.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    // Tiles per page. Try ?per=2 with three or more people to see the pages.
+    const PER_PAGE = perPageFrom(location.search);
+    const GAP = 8;
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    let page = 0;
+    let seq = 0;
+    // The state is the DOM, so keep one map and never look tiles up by query.
+    const tiles = new Map(); // identity -> { el, seq }
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    // ---- Tiles ------------------------------------------------------------
+
+    function createTile(participant) {
+      if (tiles.has(participant.identity)) return tiles.get(participant.identity).el;
+      const label = participant.isLocal ? `${$('name').value} (you)` : participant.name ?? participant.identity;
+      const el = document.createElement('div');
+      el.className = participant.isLocal ? 'tile self' : 'tile';
+      el.dataset.identity = participant.identity;
+      const placeholder = document.createElement('div');
+      placeholder.className = 'placeholder';
+      placeholder.textContent = initials(participant.isLocal ? $('name').value : participant.name);
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = label;
+      const mic = document.createElement('span');
+      mic.className = 'mic';
+      mic.textContent = 'Muted';
+      mic.hidden = true;
+      el.append(placeholder, name, mic);
+      $('grid').append(el);
+      // You first, everyone else in join order: the sequence never changes,
+      // so tiles do not jump when someone leaves.
+      tiles.set(participant.identity, { el, seq: participant.isLocal ? -1 : seq++ });
+      layout();
+      return el;
+    }
+
+    function removeTile(identity) {
+      tiles.get(identity)?.el.remove();
+      tiles.delete(identity);
+      layout();
+    }
+
+    /** Shows the video, or the initials while it is missing, muted or paused. */
+    function updateTile(participant) {
+      const tile = tiles.get(participant.identity);
+      if (!tile) return;
+      const camera = participant.getPublication('camera');
+      const video = tile.el.querySelector('video');
+      const showing = Boolean(video && camera && !camera.muted && !camera.paused);
+      tile.el.classList.toggle('has-video', showing);
+      const mic = participant.getPublication('microphone');
+      tile.el.querySelector('.mic').hidden = !(mic && mic.muted);
+    }
+
+    const participant = (identity) =>
+      identity === room.localParticipant.identity ? room.localParticipant : room.remoteParticipants.get(identity);
+
+    // ---- Layout and pages -------------------------------------------------
+
+    function ordered() {
+      return [...tiles].sort((a, b) => a[1].seq - b[1].seq).map(([identity]) => identity);
+    }
+
+    function layout() {
+      if (!room) return;
+      const { items, page: p, pages } = pageOf(ordered(), page, PER_PAGE);
+      page = p;
+      const visible = new Set(items);
+      for (const [identity, { el }] of tiles) el.hidden = !visible.has(identity);
+
+      const box = $('grid').getBoundingClientRect();
+      const g = bestGrid(items.length, box.width, box.height, { gap: GAP });
+      $('grid').style.gridTemplateColumns = `repeat(${g.columns}, ${g.tileWidth}px)`;
+      $('grid').style.gridAutoRows = `${g.tileHeight}px`;
+      $('grid').dataset.columns = String(g.columns);
+
+      $('pager').hidden = pages < 2;
+      $('page-label').textContent = `Page ${p + 1} of ${pages}`;
+      $('prev').disabled = p === 0;
+      $('next').disabled = p === pages - 1;
+      syncSubscriptions(visible);
+    }
+
+    // Video of people on other pages is not received at all. Audio is: you
+    // still hear everyone.
+    function syncSubscriptions(visible) {
+      for (const remote of room.remoteParticipants.values()) {
+        const camera = remote.getPublication('camera');
+        if (!camera) continue;
+        const want = visible.has(remote.identity);
+        if (want && !camera.subscribed) camera.subscribe().catch(() => {});
+        if (!want && camera.subscribed) camera.unsubscribe().catch(() => {});
+      }
+    }
+
+    new ResizeObserver(() => layout()).observe($('grid'));
+    $('prev').onclick = () => { page--; layout(); };
+    $('next').onclick = () => { page++; layout(); };
+
+    // ---- The call ---------------------------------------------------------
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      page = 0;
+      tiles.clear();
+      $('grid').replaceChildren();
+      $('grid').removeAttribute('style');
+      $('controls').hidden = true;
+      $('pager').hidden = true;
+      $('unmute').hidden = true;
+      $('mute').textContent = 'Mute';
+      $('camera').textContent = 'Camera off';
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // adaptiveStream: each remote video gets the simulcast layer that fits
+        // the size of its tile, and nothing while it is hidden.
+        room = await Room.connect(await getToken(), { getToken, adaptiveStream: true });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        createTile(room.localParticipant);
+        for (const p of room.remoteParticipants.values()) createTile(p);
+
+        room.on('participantJoined', ({ participant: p }) => createTile(p));
+        room.on('participantLeft', ({ participant: p }) => removeTile(p.identity));
+        room.on('trackSubscribed', ({ participant: p, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') {
+            const tile = createTile(p);
+            tile.querySelector('video')?.remove();
+            tile.prepend(el);
+            updateTile(p);
+          } else {
+            el.hidden = true;
+            document.body.append(el);
+          }
+        });
+        room.on('trackUnsubscribed', ({ participant: p, track }) => {
+          track.detach().forEach((el) => el.remove());
+          updateTile(p);
+        });
+        // A camera that appears on someone off the page: leave it unreceived.
+        room.on('trackPublished', ({ participant: p }) => { updateTile(p); layout(); });
+        room.on('trackUnpublished', ({ participant: p }) => updateTile(p));
+        room.on('trackMuted', ({ participant: p }) => updateTile(p));
+        room.on('trackPaused', ({ participant: p }) => updateTile(p));
+        room.on('trackResumed', ({ participant: p }) => updateTile(p));
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => {
+          // The SDK has caught up with the room: drop tiles of people who are
+          // gone, add tiles for people who came meanwhile.
+          for (const identity of [...tiles.keys()]) if (!participant(identity)) removeTile(identity);
+          for (const p of room.remoteParticipants.values()) createTile(p);
+          layout();
+          show(`In room ${$('room').value}`);
+        });
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+
+        show(`In room ${$('room').value}`);
+        layout();
+
+        const camera = await room.localParticipant.publishCamera();
+        tiles.get(room.localParticipant.identity).el.prepend(camera.track.attach());
+        updateTile(room.localParticipant);
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Mute';
+      await room.localParticipant.setMuted('microphone', muted);
+      $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    };
+    $('camera').onclick = async () => {
+      const off = $('camera').textContent === 'Camera off';
+      await room.localParticipant.setMuted('camera', off);
+      $('camera').textContent = off ? 'Camera on' : 'Camera off';
+    };
+    $('leave').onclick = () => room.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

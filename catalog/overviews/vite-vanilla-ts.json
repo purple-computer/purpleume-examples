@@ -4,80 +4,80 @@
     "title": "How to build a video call app in plain TypeScript with Vite",
     "description": "A video call with no UI framework: plain TypeScript and DOM code bundled by Vite, a Node token server behind Vite's dev proxy, and the purpleUMe Web SDK.",
     "keywords": ["typescript video call", "vite webrtc", "vanilla js video chat", "no framework video call", "vite typescript webrtc"],
-    "lede": "A video call page written in plain TypeScript, for teams who want to see every DOM operation or embed the call in an existing app without adding a framework. Vite bundles the page and proxies API calls to a small Node token server during development, and the Web SDK's types guide the rest.",
+    "lede": "A video call page written in plain TypeScript, for teams who want to see every DOM operation or embed the call in an existing app without adding a framework. Vite bundles the page and, in development, runs inside a small Node token server, so the page and the token route share one origin; the Web SDK's types guide the rest.",
     "build": [
-      "An index.html with a join form and an empty grid, and a main.ts that wires everything with addEventListener.",
-      "A Map from participant identity to a tile element, so join, leave and track events each touch one tile.",
-      "Mute, screen share and leave buttons whose state comes from the SDK events, not from local flags that can drift.",
-      "A small Node token server (server/index.ts) using @purpleume/server, reached through Vite's proxy in development.",
-      "A device picker filled from navigator.mediaDevices and refreshed on the devicesChanged event.",
-      "A static build in dist/ that any web server or CDN can host next to the token server."
+      "An index.html with a join form and an empty grid, and a main.ts that wires everything with addEventListener and room.on.",
+      "A Map from participant to tile element, so join, leave and track events each touch one tile, and a screen share gets a tile of its own.",
+      "Mute, camera, screen share and leave buttons whose labels are read from the SDK's publications, not from local flags that can drift.",
+      "A token function (api/token.ts) using @purpleume/server, run by Vercel as is and by a small Node server (server/index.ts) everywhere else.",
+      "A device picker filled from navigator.mediaDevices after joining and refreshed on the devicesChanged event.",
+      "A static build in dist/ that the same Node server serves on Render, or that Vercel serves next to the function."
     ],
     "flow": [
-      { "from": "Browser (main.ts)", "to": "Node token server", "label": "POST /api/token (via the Vite proxy)" },
+      { "from": "Browser (main.ts)", "to": "Node token server", "label": "POST /api/token with room and name" },
       { "from": "Node token server", "to": "Browser (main.ts)", "label": "connection token" },
       { "from": "Browser (main.ts)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
       { "from": "purpleUMe", "to": "Browser (main.ts)", "label": "trackSubscribed, participantLeft, devicesChanged" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the Node server with identity taken from the form and a ttl of an hour." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the form's submit handler, with getToken calling /api/token again." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the toolbar and replace the local tile while sharing." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in api/token.ts with an identity the server makes, a checked room name and a ttl of ten minutes to join." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the form's submit handler, with getToken calling /api/token again with a server-signed seat for the same identity." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the toolbar into a tile of its own; trackUnpublished resets the button when the browser's bar stops it." },
       { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Refill the camera and microphone selects when a headset is plugged in or removed." },
       { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "Narrow caught errors by code in TypeScript and show a specific message for each." }
     ],
     "steps": [
-      "Run npm create vite with the vanilla-ts template, install @purpleume/rtc, and turn on strict in tsconfig.json.",
-      "Write server/index.ts: a Node HTTP server with one POST /api/token route that mints with @purpleume/server; run it with tsx and keep the API key secret in its own .env.",
-      "Add server.proxy in vite.config.ts so /api goes to the token server, which lets the page call a relative URL in development and production alike.",
+      "Start from Vite's vanilla-ts template, install @purpleume/rtc and @purpleume/server, and turn on strict in tsconfig.json.",
+      "Write api/token.ts as a web-standard POST handler: check the room and the name, make the identity on the server, and return the token; keep the API key secret in the server's .env.",
+      "Write server/index.ts: a Node HTTP server that answers /healthz and /api/token with that handler and, with --dev, hands every other request to Vite in middleware mode. Node 22.18 runs the TypeScript file as it is.",
       "In main.ts, handle the form submit: fetch the token, call Room.connect, then publish camera and microphone.",
-      "Write small functions addTile, removeTile and setMuted that take an identity and update one tile from the Map; call them from room.on handlers.",
-      "Add the device picker and the screen share button, and disconnect on pagehide.",
-      "Build with vite build, serve dist/ from a CDN or the same Node server, and route /api to the token server in production."
+      "Write a small Tiles class over a Map with add, show, remove and removeParticipant, and call it from room.on handlers.",
+      "Add the device picker and the screen share button, and read button labels back from the publications after each change.",
+      "Build with vite build; the same server serves dist/ in production, so one Docker service on Render holds the page and the token route, and Vercel serves dist/ with api/token.ts as a function."
     ],
     "notes": [
       "Without a framework, cleanup is yours. Every addEventListener on a tile and every attached element needs a matching removal when the participant leaves, or a long call collects detached video elements. Keep one function per event that owns its DOM changes, and test by having someone join and leave a dozen times.",
-      "Vite only exposes environment variables that start with VITE_ to the browser, so the API key secret belongs in the token server's environment and nowhere in the Vite project. Because the page uses a relative /api path, the same build works on any host as long as /api reaches the token server."
+      "Vite only exposes environment variables that start with VITE_ to the browser, so the API key secret belongs in the token server's environment and nowhere in src/. Because the page uses a relative /api path, the same build works on any host as long as /api reaches the token function."
     ]
   },
   "ja": {
     "title": "ViteとTypeScriptだけでビデオ通話アプリを作る方法",
     "description": "UIフレームワークを使わず、素のTypeScriptとDOMで書いたビデオ通話をViteでバンドルします。トークンはViteのプロキシの先にあるNodeのサーバーが発行します。",
     "keywords": ["TypeScript ビデオ通話", "Vite WebRTC", "フレームワークなし ビデオチャット", "素のJavaScript 通話"],
-    "lede": "素のTypeScriptで書くビデオ通話のページです。DOMの操作をすべて自分で把握したいチームや、フレームワークを足さずに既存のアプリへ通話を組み込みたい場合に向きます。Viteがページをバンドルし、開発中はAPIの呼び出しを小さなNodeのトークンサーバーへプロキシします。あとはWeb SDKの型が道しるべになります。",
+    "lede": "素のTypeScriptで書くビデオ通話のページです。DOMの操作をすべて自分で把握したいチームや、フレームワークを足さずに既存のアプリへ通話を組み込みたい場合に向きます。Viteがページをバンドルし、開発中は小さなNodeのトークンサーバーの中で動くので、ページとトークンのルートが同じオリジンになります。あとはWeb SDKの型が道しるべになります。",
     "build": [
-      "参加フォームと空のグリッドがあるindex.htmlと、addEventListenerで全体をつなぐmain.ts。",
-      "参加者のIDからタイルの要素を引くMap。入室・退出・トラックのイベントは、それぞれ1つのタイルだけを触ります。",
-      "ミュート・画面共有・退出のボタン。状態はずれやすい手元のフラグではなく、SDKのイベントから決めます。",
-      "@purpleume/serverを使う小さなNodeのトークンサーバー（server/index.ts）。開発中はViteのプロキシ経由で呼びます。",
-      "navigator.mediaDevicesから作り、devicesChangedのイベントで作り直す機器の選択欄。",
-      "dist/に出力する静的なビルド。トークンサーバーと並べて、どのWebサーバーやCDNにも置けます。"
+      "参加フォームと空のグリッドがあるindex.htmlと、addEventListenerとroom.onで全体をつなぐmain.ts。",
+      "参加者からタイルの要素を引くMap。入室・退出・トラックのイベントはそれぞれ1つのタイルだけを触り、画面共有には別のタイルを使います。",
+      "ミュート・カメラ・画面共有・退出のボタン。表示はずれやすい手元のフラグではなく、SDKの公開（publication）の状態から読みます。",
+      "@purpleume/serverを使うトークンの関数（api/token.ts）。Vercelではそのまま、それ以外では小さなNodeのサーバー（server/index.ts）が動かします。",
+      "参加後にnavigator.mediaDevicesから作り、devicesChangedのイベントで作り直す機器の選択欄。",
+      "dist/に出力する静的なビルド。Renderでは同じNodeのサーバーが配り、Vercelでは関数と並べて配ります。"
     ],
     "flow": [
-      { "from": "ブラウザー（main.ts）", "to": "Nodeのトークンサーバー", "label": "POST /api/token（Viteのプロキシ経由）" },
+      { "from": "ブラウザー（main.ts）", "to": "Nodeのトークンサーバー", "label": "ルームと名前で POST /api/token" },
       { "from": "Nodeのトークンサーバー", "to": "ブラウザー（main.ts）", "label": "接続トークン" },
       { "from": "ブラウザー（main.ts）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
       { "from": "purpleUMe", "to": "ブラウザー（main.ts）", "label": "trackSubscribed、participantLeft、devicesChanged" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nodeのサーバーでトークンを作ります。参加者のIDはフォームの値、ttlは1時間です。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "フォームの送信ハンドラーからルームに入ります。getTokenはもう一度/api/tokenを呼びます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ツールバーから画面を共有し、共有中は自分のタイルを画面の映像に替えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "api/token.tsで、サーバーが作るidentityと確かめたルーム名でトークンを作ります。入室までの有効期間は10分です。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "フォームの送信ハンドラーからルームに入ります。getTokenはサーバーが署名した席（seat）を付けてもう一度/api/tokenを呼び、同じidentityに戻ります。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ツールバーから画面を共有して別のタイルに出します。ブラウザーのバーから止めたときはtrackUnpublishedでボタンを戻します。" },
       { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "ヘッドセットを抜き差ししたら、カメラとマイクの選択欄を作り直します。" },
       { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "捕まえたエラーをTypeScriptでcodeごとに絞り込み、それぞれに合ったメッセージを出します。" }
     ],
     "steps": [
-      "npm create viteでvanilla-tsのテンプレートを選び、@purpleume/rtcを入れて、tsconfig.jsonでstrictを有効にします。",
-      "server/index.tsを書きます。@purpleume/serverでトークンを作るPOST /api/tokenだけを持つNodeのHTTPサーバーです。tsxで動かし、APIキーのシークレットはサーバー専用の.envに置きます。",
-      "vite.config.tsにserver.proxyを足し、/apiをトークンサーバーへ送ります。開発でも本番でも、ページは相対URLを呼ぶだけで済みます。",
-      "main.tsでフォームの送信を扱います。トークンを取得してRoom.connectし、カメラとマイクを送信します。",
-      "IDを受け取ってMapの1つのタイルだけを更新する小さな関数、addTile・removeTile・setMutedを書き、room.onのハンドラーから呼びます。",
-      "機器の選択欄と画面共有のボタンを付け、pagehideで切断します。",
-      "vite buildでビルドし、dist/をCDNか同じNodeのサーバーから配信して、本番でも/apiがトークンサーバーに届くようにします。"
+      "Viteのvanilla-tsのテンプレートから始め、@purpleume/rtcと@purpleume/serverを入れて、tsconfig.jsonでstrictを有効にします。",
+      "api/token.tsをWeb標準のPOSTのハンドラーとして書きます。ルーム名と名前を確かめ、identityはサーバーで作り、トークンを返します。APIキーのシークレットはサーバーの.envに置きます。",
+      "server/index.tsを書きます。/healthzと/api/tokenにそのハンドラーで答え、--devのときはそれ以外をミドルウェアのモードのViteに渡すNodeのHTTPサーバーです。Node 22.18はTypeScriptのファイルをそのまま動かします。",
+      "main.tsでフォームの送信を扱います。トークンを取得してRoom.connectし、カメラとマイクを送信（publish）します。",
+      "Mapを持つ小さなTilesのクラスにadd・show・remove・removeParticipantを書き、room.onのハンドラーから呼びます。",
+      "機器の選択欄と画面共有のボタンを付け、操作のたびにボタンの表示を公開の状態から読み直します。",
+      "vite buildでビルドします。本番でも同じサーバーがdist/を配るので、RenderではページとトークンのルートをDockerのサービス1つにまとめ、Vercelではdist/と関数のapi/token.tsを配ります。"
     ],
     "notes": [
       "フレームワークが無いので、後片付けは自分で書きます。タイルに付けたaddEventListenerやattachした要素は、参加者が出たときにすべて外します。外し忘れると、長い通話のあいだに切り離されたvideo要素がたまっていきます。イベントごとにDOMの変更を受け持つ関数を1つずつ用意し、誰かに10回以上出入りしてもらって確かめます。",
-      "Viteがブラウザーに渡す環境変数はVITE_で始まるものだけです。APIキーのシークレットはトークンサーバーの環境に置き、Viteのプロジェクトには一切置きません。ページは相対パスの/apiを使うので、/apiがトークンサーバーに届くホスティングなら、同じビルドをどこにでも置けます。"
+      "Viteがブラウザーに渡す環境変数はVITE_で始まるものだけです。APIキーのシークレットはトークンサーバーの環境に置き、src/には一切置きません。ページは相対パスの/apiを使うので、/apiがトークンの関数に届くホスティングなら、同じビルドをどこにでも置けます。"
     ]
   }
 }

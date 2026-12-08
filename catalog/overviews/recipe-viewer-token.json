@@ -2,82 +2,80 @@
   "name": "recipe-viewer-token",
   "en": {
     "title": "How to mint viewer tokens that cannot publish in Node.js",
-    "description": "Give some people a purpleUMe token with publish set to false so they watch and listen to a room but cannot send camera, microphone or screen.",
+    "description": "Give some people a purpleUMe token with publish set to false, so they watch and listen to a room but cannot send camera, microphone or screen.",
     "keywords": ["purpleume viewer token", "webrtc watch only token node", "publish false grant", "audience token video room"],
-    "lede": "A webinar, a class or a town hall has a few people on stage and many who only watch. This recipe is a Node.js route that decides who is a speaker and who is a viewer, and mints the viewer's connection token with publish set to false, so the rule is enforced by purpleUMe and not only hidden in the page.",
+    "lede": "A town hall, a webinar or a class has a few people on stage and many who only watch. This recipe is one Node.js token function, for Vercel or a container on Railway, that signs a speaker token or a viewer token, and a plain HTML page that follows what the token allows. The viewer's token says publish: false, so purpleUMe refuses anything the viewer tries to send, whatever the page shows.",
     "build": [
-      "One token route that returns a speaker token or a viewer token depending on the user's role in your own database.",
-      "Viewer tokens with publish false and subscribe left on, so viewers receive every track in the room and send nothing.",
-      "A page that reads the role from the response and hides the camera and microphone buttons for viewers.",
-      "Optional chat for viewers: the message grant stays on, so they can ask questions while they cannot publish media.",
-      "A promote action: staff can bring a viewer on stage, which mints a new speaker token and the page reconnects with it.",
-      "Short ttl values for viewer tokens, with getToken on the page so a reconnect fetches a fresh token with the current role."
+      "One token route: a speaker token with the speaker passcode, a viewer token without it, and a refusal for a wrong passcode rather than a silent viewer.",
+      "Viewer tokens with publish: false written out, subscribe left on, and a ttl of 300 seconds.",
+      "Speaker tokens limited to the camera and the microphone.",
+      "A page that reads room.localParticipant.permissions after connecting and publishes only when canPublish is true.",
+      "Video tiles only for people who publish, so viewers never take up space on screen.",
+      "A seat that brings back the same identity and role when the SDK reconnects, and cannot be edited into a speaker seat."
     ],
     "flow": [
-      { "from": "Browser", "to": "Node.js server", "label": "GET /token for this room" },
-      { "from": "Node.js server", "to": "Browser", "label": "viewer token: publish false" },
+      { "from": "Browser", "to": "Node.js function", "label": "POST /api/token { room, name }" },
+      { "from": "Node.js function", "to": "Browser", "label": "viewer token: publish false" },
       { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, subscribe only" },
       { "from": "purpleUMe", "to": "Browser", "label": "speakers' tracks" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the viewer's token with grants publish false; leave subscribe and message as they are so the viewer watches and chats." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the viewer token and a getToken callback that asks the route again on reconnect." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Attach each speaker's track to a video element as it arrives." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Let viewers send questions on a questions topic while they cannot publish media." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Each viewer gets the layer of the speaker's video that its own bandwidth allows." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs the token with grants { publish: false, subscribe: true } for viewers and camera and microphone for speakers." },
+      { "name": "Grants", "doc": "/docs/concepts/", "use": "Anything left out of grants is allowed, so the viewer's publish: false is written out." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins with the token and a getToken callback that asks for the same role on reconnect." },
+      { "name": "permissions", "doc": "/docs/web-sdk/", "use": "room.localParticipant.permissions.canPublish decides whether the page publishes and shows the speaker's buttons." },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Adds a speaker's video to the page; viewers publish nothing and get no tile." }
     ],
     "steps": [
-      "Create a Node.js server (Express, Fastify or a framework route) and add @purpleume/server; load the API key secret from the environment.",
-      "Look up the signed-in user's role for the requested room in your own data: host, speaker or viewer.",
-      "For viewers call new AccessToken({ apiSecret }).mint with the room, the user's id as identity, a short ttl and grants { publish: false }; for speakers omit publish.",
-      "Return the token and the role to the page; the page uses the role only to choose which buttons to show.",
-      "On the page call Room.connect with the token and getToken, attach tracks on trackSubscribed, and skip publishCamera and publishMicrophone for viewers.",
-      "Add a promote route for staff that mints a speaker token; the viewer's page disconnects and connects again with it.",
-      "Test it: open the page as a viewer and call publishCamera from the console; the publish is refused because the token does not allow it."
+      "Create the token function with @purpleume/server and read the API key secret from the environment.",
+      "Decide the role: speaker when the request carries the right speaker passcode, viewer when it carries none, 401 when the passcode is wrong.",
+      "Mint with grants { publish: false, subscribe: true, message: false } and a ttl of 300 for viewers, and { publish: true, subscribe: true, sources: ['camera', 'microphone'] } for speakers.",
+      "Return a seat with an HMAC of the identity and the room, and accept it back so a reconnect gets the same identity and role.",
+      "On the page, call Room.connect with the token and getToken, attach tracks on trackSubscribed, and publish the camera and microphone only when permissions.canPublish is true.",
+      "Test it: join as a viewer and call publishCamera from the console; it rejects with forbidden and nothing reaches the room."
     ],
     "notes": [
-      "Hiding a button is not access control. A viewer could call the SDK from the browser console, so the publish false grant in the token is what keeps them off stage. Everything you omit from grants is allowed, so write publish: false explicitly for viewers.",
-      "Plan room size before launch: every viewer is a participant and counts toward the room limit of your plan. For audiences larger than a room holds, the usual pattern is a speaker room watched by many viewers through WHEP pages or a Go participant that relays to HLS."
+      "Hiding a button is not access control. A viewer can call the SDK from the browser console; the grant in the token is checked by the SDK and by the media server, and publishCamera, publishMicrophone and publishScreen reject with forbidden.",
+      "Every viewer is a participant and counts toward the room limit of your plan (Free 10, Pro 25, Business 100). To bring a viewer on stage, have a staff-only route sign a speaker token for the same identity and reconnect with it. For audiences larger than a room holds, serve viewers with WHEP pages or HLS from a Go participant."
     ]
   },
   "ja": {
     "title": "Node.jsで送信できない視聴者用トークンを作る方法",
     "description": "一部の人にpublishをfalseにしたpurpleUMeの接続トークンを渡し、ルームを見て聞けるが、カメラ・マイク・画面は送れないようにします。",
     "keywords": ["視聴者 トークン purpleUMe", "publish false 権限", "ウェビナー 視聴専用 WebRTC", "Node.js 接続トークン"],
-    "lede": "ウェビナーや授業、全社集会では、登壇するのは数人で、大半の人は見るだけです。このレシピは、誰が登壇者で誰が視聴者かをNode.jsのルートで決め、視聴者の接続トークンをpublishをfalseにして作ります。ページでボタンを隠すだけでなく、purpleUMeの側でルールが守られます。",
+    "lede": "全体会議、ウェビナー、授業では、登壇するのは数人で、多くの人は見るだけです。このレシピは、VercelにもRailwayのコンテナーにも置ける、登壇者用か視聴者用のトークンを署名するNode.jsの関数1つと、トークンが許すことに従うHTMLのページでできています。視聴者のトークンにはpublish: falseと書くので、ページに何が出ていても、視聴者が送ろうとしたものはpurpleUMeが断ります。",
     "build": [
-      "自分のデータベースにある役割を見て、登壇者用か視聴者用のトークンを返すルート1本。",
-      "publishをfalseにし、subscribeはそのままにした視聴者用トークン。視聴者はルームのトラックをすべて受信し、何も送信しません。",
-      "応答に入っている役割を読み、視聴者にはカメラとマイクのボタンを出さないページ。",
-      "視聴者用のチャット（任意）。messageの権限は残すので、映像や音声は送れなくても質問はできます。",
-      "登壇させる操作。スタッフが視聴者を壇上に上げると登壇者用のトークンを作り直し、ページがそれでつなぎ直します。",
-      "視聴者用トークンの期限は短くし、ページにgetTokenを渡して、再接続のときに今の役割でトークンを取り直します。"
+      "トークンのルートは1つです。登壇者の合言葉があれば登壇者のトークン、なければ視聴者のトークンを出し、合言葉が違うときは黙って視聴者にせず断ります。",
+      "publish: falseを明記し、受信（subscribe）は許し、有効期限を300秒にした視聴者のトークン。",
+      "カメラとマイクだけを許す登壇者のトークン。",
+      "接続した後にroom.localParticipant.permissionsを読み、canPublishがtrueのときだけ送信するページ。",
+      "送信している人にだけ映像のタイルを出すので、視聴者は画面の場所を取りません。",
+      "SDKが再接続するときに同じIDと役割を返し、登壇者のものに書き換えられないseat。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Node.jsのサーバー", "label": "GET /token でトークンを依頼" },
-      { "from": "Node.jsのサーバー", "to": "ブラウザー", "label": "視聴者用トークン（publish false）" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、受信だけ" },
+      { "from": "ブラウザー", "to": "Node.jsの関数", "label": "POST /api/token { room, name }" },
+      { "from": "Node.jsの関数", "to": "ブラウザー", "label": "視聴者のトークン: publish false" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect（受信だけ）" },
       { "from": "purpleUMe", "to": "ブラウザー", "label": "登壇者のトラック" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "権限（grant）のpublishをfalseにして視聴者のトークンを作ります。subscribeとmessageは触らず、見ることとチャットはできるようにします。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴者用トークンで入ります。getTokenを渡し、再接続のときにルートへ取り直しに行きます。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "届いた登壇者のトラックを順にvideo要素へつなぎます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "映像を送れない視聴者でも、questionsのトピックで質問を送れるようにします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "視聴者ごとに、その人の回線で受けられる層の映像が届きます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者にはgrants { publish: false, subscribe: true }、登壇者にはカメラとマイクを許して署名します。" },
+      { "name": "Grants", "doc": "/docs/concepts/", "use": "権限（grant）は書かなかったものが許されるので、視聴者のpublish: falseは明記します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンと、再接続のときに同じ役割を求めるgetTokenで入ります。" },
+      { "name": "permissions", "doc": "/docs/web-sdk/", "use": "room.localParticipant.permissions.canPublishで、送信するかと登壇者のボタンを出すかを決めます。" },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "登壇者の映像をページに足します。視聴者は何も送信しないので、タイルはできません。" }
     ],
     "steps": [
-      "Node.jsのサーバー（ExpressやFastify、フレームワークのルート）を用意し、@purpleume/serverを入れます。APIキーのシークレットは環境変数から読みます。",
-      "ログインしている人の、そのルームでの役割（主催者・登壇者・視聴者）を自分のデータから引きます。",
-      "視聴者ならnew AccessToken({ apiSecret }).mintに、ルーム、identityとして利用者のID、短いttl、grants { publish: false }を渡します。登壇者ではpublishを書きません。",
-      "トークンと役割をページに返します。ページは役割をボタンの出し分けにだけ使います。",
-      "ページではトークンとgetTokenでRoom.connectし、trackSubscribedでトラックをつなぎ、視聴者ではpublishCameraとpublishMicrophoneを呼びません。",
-      "スタッフ用に登壇者のトークンを作るルートを足します。視聴者のページは一度切断し、そのトークンでつなぎ直します。",
-      "確かめ方: 視聴者としてページを開き、コンソールからpublishCameraを呼びます。トークンが許していないので送信（publish）は断られます。"
+      "@purpleume/serverでトークンの関数を作り、APIキーのシークレットを環境変数から読みます。",
+      "役割を決めます。正しい登壇者の合言葉があれば登壇者、合言葉がなければ視聴者、合言葉が違えば401です。",
+      "視聴者はgrants { publish: false, subscribe: true, message: false }と有効期限300秒、登壇者は{ publish: true, subscribe: true, sources: ['camera', 'microphone'] }で署名します。",
+      "IDとルームのHMACを付けたseatを返し、それを受け付けて、再接続でも同じIDと役割になるようにします。",
+      "ページでは、トークンとgetTokenでRoom.connectを呼び、trackSubscribedでトラックをつなぎ、permissions.canPublishがtrueのときだけカメラとマイクを送信します。",
+      "確かめます。視聴者として入り、コンソールからpublishCameraを呼ぶと、forbiddenで断られ、ルームには何も届きません。"
     ],
     "notes": [
-      "ボタンを隠しても権限の管理にはなりません。視聴者はブラウザーのコンソールからSDKを呼べるので、壇上に上がれないようにしているのはトークンのpublish falseです。grantsで書かなかったものは許可になるので、視聴者には必ずpublish: falseと明記します。",
-      "公開前に人数を見積もります。視聴者も参加者の1人として数えられ、プランのルームの上限に入ります。1つのルームに収まらない人数なら、登壇者のルームをWHEPのページで見せるか、GoのプログラムでHLSに中継する形がよく使われます。"
+      "ボタンを隠すことはアクセス制御ではありません。視聴者はブラウザーのコンソールからSDKを呼べます。トークンの権限はSDKとメディアサーバーの両方が確かめ、publishCamera・publishMicrophone・publishScreenはforbiddenで断られます。",
+      "視聴者も参加者なので、プランの1ルームの人数（Free 10人、Pro 25人、Business 100人）に数えられます。視聴者を登壇させるには、スタッフだけが呼べるルートで同じIDの登壇者トークンを署名し、それで接続し直します。1ルームに入りきらない視聴者には、WHEPのページや、GoのプログラムがHLSにしたものを見せます。"
     ]
   }
 }

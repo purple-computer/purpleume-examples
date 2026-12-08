@@ -2,80 +2,150 @@
   "name": "recipe-moderation-settings-api-python",
   "en": {
     "title": "How to read and change moderation settings from Python",
-    "description": "A Python script and FastAPI endpoint that read purpleUMe moderation settings and apply changes from a versioned file with PATCH /v1/moderation/settings.",
-    "keywords": ["purpleume moderation settings python", "fastapi moderation api", "patch moderation settings python", "video moderation config as code"],
-    "lede": "Teams that keep configuration in Git want moderation settings there too. This recipe treats them as code: a YAML file in your repository holds the action per category and the mode, a Python script compares it with what purpleUMe has now and sends the difference with PATCH /v1/moderation/settings, and a small FastAPI endpoint lets on-call staff switch to a stricter preset during an event.",
+    "description": "Keep purpleUMe moderation settings in preset files, preview the difference, and apply only what changed from a FastAPI page or a CI script.",
+    "keywords": [
+      "moderation settings api python",
+      "video moderation config as code",
+      "purpleume moderation presets",
+      "patch moderation settings fastapi"
+    ],
+    "lede": "Teams that keep configuration in Git want moderation settings there too. This recipe stores them as small JSON presets, checks each file with a Pydantic model, compares it with what the project has now, and sends only the difference with PATCH /v1/moderation/settings. On-call staff switch presets from a FastAPI page; a command-line script shows the difference on pull requests and applies it on merge.",
     "build": [
-      "A moderation.yaml in the repository with actions for sexual, violence and dangerous and the mode, auto or fixed.",
-      "A Python command that reads the live settings, prints a diff against the file, and applies it only with --apply.",
-      "A CI job that runs the command in dry-run mode on pull requests and in apply mode on merge to main.",
-      "A FastAPI endpoint for on-call staff to switch to a named preset, protected by your staff login.",
-      "Pydantic models for the settings, so a typo in the file fails before any request is sent.",
-      "A log line per change with the commit or the staff member that caused it."
+      "Preset files with enabled, actions and thresholds per category, sources, failMode and mode, in the REST API's names.",
+      "A Pydantic Preset model that refuses unknown members, categories, actions and thresholds outside 0.5 to 0.99.",
+      "A changes function that keeps only the members and categories that differ from the live settings.",
+      "A page that shows the settings now, previews a preset's changes, and applies them after a confirmation.",
+      "A settings.py script with show, diff and apply, for saving the current settings and for CI."
     ],
     "flow": [
-      { "from": "CI or staff", "to": "Python tool", "label": "apply moderation.yaml or a preset" },
-      { "from": "Python tool", "to": "purpleUMe", "label": "read current settings" },
-      { "from": "Python tool", "to": "purpleUMe", "label": "PATCH /v1/moderation/settings with the diff" },
-      { "from": "purpleUMe", "to": "Python tool", "label": "updated settings" }
+      {
+        "from": "On-call page or CI",
+        "to": "Python tool",
+        "label": "apply presets/strict.json"
+      },
+      {
+        "from": "Python tool",
+        "to": "purpleUMe",
+        "label": "moderation.get_settings"
+      },
+      {
+        "from": "Python tool",
+        "to": "purpleUMe",
+        "label": "update_settings with only the difference"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Python tool",
+        "label": "the updated settings"
+      }
     ],
     "apis": [
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/api/", "use": "Send only the categories and mode that differ from the file or preset." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "The meaning of categories, actions (notify, blur, block, disconnect) and modes (auto, fixed) used in the YAML schema." },
-      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "Share the API key handling with the rest of your Python backend; the REST calls use the same key as Bearer." },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "Check recent incidents after a change to see its effect." }
+      {
+        "name": "moderation.get_settings",
+        "doc": "/docs/api/",
+        "use": "Reads the live settings; categories never set come back empty and read as notify and 0.8."
+      },
+      {
+        "name": "moderation.update_settings",
+        "doc": "/docs/api/",
+        "use": "PATCH /v1/moderation/settings with only the members and categories that differ."
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "The categories, actions (notify, blur, block, disconnect), thresholds, fail modes and modes the presets use."
+      },
+      {
+        "name": "GET /v1/moderation/incidents",
+        "doc": "/docs/api/",
+        "use": "Look at recent incidents after a change to see its effect."
+      }
     ],
     "steps": [
-      "Create a Python project with httpx, pydantic, PyYAML and FastAPI; read the API key secret from an environment variable or your secret store.",
-      "Define a pydantic model for the settings with an enum per action and per mode, and load moderation.yaml into it.",
-      "Write fetch_settings() that calls the moderation settings endpoint with the Bearer key and parses the response into the same model.",
-      "Write diff() and apply(): print each changed field, and with --apply send one PATCH /v1/moderation/settings with only those fields.",
-      "Add a CI step: dry run on pull requests so reviewers see the diff, apply on main with the key from CI secrets.",
-      "Add a FastAPI POST /presets/{name} behind staff auth that loads a preset file and calls apply(), logging the user.",
-      "Run the dry run against your project once and commit the printed live values as the first version of the file."
+      "Install purpleume and FastAPI, read the API key secret and an admin passcode from the environment, and create the Client when it is first needed.",
+      "Define the Preset model with Literal types for categories, actions, fail mode and mode, a 0.5 to 0.99 bound on thresholds, and extra members forbidden.",
+      "Write as_preset to turn the live ModerationSettings into the same shape, filling categories never set with their defaults, and save it once with settings.py show as your first file.",
+      "Write changes(live, preset) and apply_changes, which calls moderation.update_settings with only the changed members.",
+      "Add GET /api/settings, GET /api/presets/{name}/changes and POST /api/presets/{name}/apply behind an admin dependency, logging each change with the preset and the person.",
+      "In CI, run settings.py diff on pull requests and settings.py apply on the main branch, with the key from the CI's secrets."
     ],
     "notes": [
-      "Keeping settings in a file gives you review and history, but the dashboard can still change them. Run the dry run on a schedule as well, so a change made by hand shows up as a diff instead of being overwritten silently at the next deploy.",
-      "Use typed models rather than raw dicts: a misspelled action name should fail in Python, not reach the API. These settings apply to video, in the categories sexual, violence and dangerous."
+      "The dashboard can still change these settings. Run the diff on a schedule too, so a change made there shows up instead of being overwritten at the next deploy. Changes reach rooms in progress within seconds, and mode applies to rooms opened afterwards.",
+      "Moderation covers video in three categories, sexual, violence and dangerous, and its models make mistakes in both directions. Fixed mode needs a paid plan, and fail mode closed stops moderated video while it cannot be analysed, so choose both per preset deliberately."
     ]
   },
   "ja": {
-    "title": "Pythonからモデレーションの設定を読み書きする方法",
-    "description": "PythonのスクリプトとFastAPIのエンドポイントで、purpleUMeのモデレーションの設定を読み、Gitで管理するファイルの内容をPATCHで当てます。",
-    "keywords": ["モデレーション 設定 Python", "FastAPI purpleUMe", "PATCH moderation settings", "設定のコード管理"],
-    "lede": "設定をGitで管理しているチームは、モデレーションの設定もそこに置きたいはずです。このレシピは設定をコードとして扱います。リポジトリのYAMLにカテゴリーごとの動作とモードを書き、PythonのスクリプトがpurpleUMeの今の値と比べて差分をPATCH /v1/moderation/settingsで送ります。イベントの最中に当番のスタッフが厳しいプリセットへ切り替えられるよう、小さなFastAPIの口も用意します。",
+    "title": "Pythonでモデレーションの設定を読み書きする方法",
+    "description": "purpleUMeのモデレーション設定をプリセットのファイルに置き、差分を確かめ、変わった項目だけをFastAPIのページかCIから反映します。",
+    "keywords": [
+      "モデレーション 設定 API Python",
+      "映像モデレーション 設定 コード管理",
+      "purpleUMe モデレーション プリセット",
+      "FastAPI moderation settings PATCH"
+    ],
+    "lede": "設定をGitで管理しているチームは、モデレーションの設定もそこに置きたいものです。このレシピでは、設定を小さなJSONのプリセットにし、Pydanticのモデルでファイルを確かめ、プロジェクトのいまの設定と比べて、違いだけをPATCH /v1/moderation/settingsで送ります。当番の担当者はFastAPIのページでプリセットを切り替え、コマンドラインのスクリプトはプルリクエストで差分を見せ、マージで反映します。",
     "build": [
-      "sexual・violence・dangerousの動作と、autoかfixedのモードを書いたリポジトリのmoderation.yaml。",
-      "今の設定を読み、ファイルとの差分を表示し、--applyのときだけ当てるPythonのコマンド。",
-      "プルリクエストでは差分の表示だけ、mainへのマージで適用するCIのジョブ。",
-      "当番のスタッフが名前付きのプリセットに切り替えるFastAPIのエンドポイント。スタッフのログインで守ります。",
-      "設定のPydanticのモデル。ファイルの書き間違いはリクエストを送る前に止まります。",
-      "変更ごとに、原因になったコミットかスタッフを書いたログ。"
+      "enabled、カテゴリーごとのactionsとthresholds、sources、failMode、modeを、REST APIと同じ名前で書くプリセットのファイル。",
+      "知らない項目・カテゴリー・アクションと、0.5〜0.99の外のしきい値を断るPydanticのPresetモデル。",
+      "いまの設定と違う項目とカテゴリーだけを残すchanges関数。",
+      "いまの設定を見せ、プリセットの変更点を確かめ、確認のあとで反映するページ。",
+      "いまの設定の保存とCIのための、show・diff・applyを持つsettings.py。"
     ],
     "flow": [
-      { "from": "CIやスタッフ", "to": "Pythonのツール", "label": "moderation.yamlかプリセットを適用" },
-      { "from": "Pythonのツール", "to": "purpleUMe", "label": "今の設定を読む" },
-      { "from": "Pythonのツール", "to": "purpleUMe", "label": "差分を PATCH /v1/moderation/settings" },
-      { "from": "purpleUMe", "to": "Pythonのツール", "label": "更新後の設定" }
+      {
+        "from": "当番のページかCI",
+        "to": "Pythonのツール",
+        "label": "presets/strict.jsonを反映"
+      },
+      {
+        "from": "Pythonのツール",
+        "to": "purpleUMe",
+        "label": "moderation.get_settings"
+      },
+      {
+        "from": "Pythonのツール",
+        "to": "purpleUMe",
+        "label": "違いだけでupdate_settings"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Pythonのツール",
+        "label": "更新後の設定"
+      }
     ],
     "apis": [
-      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/api/", "use": "ファイルやプリセットと違うカテゴリーとモードだけを送ります。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "YAMLの形の元になる、カテゴリー、動作（notify・blur・block・disconnect）、モード（auto・fixed）の意味。" },
-      { "name": "Python server SDK", "doc": "/docs/server-sdks/", "use": "APIキーの扱いをPythonのバックエンドのほかの部分とそろえます。RESTの呼び出しも同じキーをBearerで使います。" },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "変えた後の最近の記録を見て、効き目を確かめます。" }
+      {
+        "name": "moderation.get_settings",
+        "doc": "/docs/api/",
+        "use": "いまの設定を読みます。一度も設定していないカテゴリーは空で返り、notifyと0.8として扱います。"
+      },
+      {
+        "name": "moderation.update_settings",
+        "doc": "/docs/api/",
+        "use": "違う項目とカテゴリーだけでPATCH /v1/moderation/settingsを送ります。"
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "プリセットで使うカテゴリー、アクション（notify・blur・block・disconnect）、しきい値、フェイルモード、モードの意味です。"
+      },
+      {
+        "name": "GET /v1/moderation/incidents",
+        "doc": "/docs/api/",
+        "use": "変更のあとに最近の判定を見て、効き方を確かめます。"
+      }
     ],
     "steps": [
-      "httpx、pydantic、PyYAML、FastAPIでPythonのプロジェクトを作り、APIキーのシークレットを環境変数かシークレットの保管先から読みます。",
-      "動作とモードをenumにした設定のpydanticのモデルを決め、moderation.yamlを読み込みます。",
-      "fetch_settings()を書きます。Bearerのキーでモデレーションの設定のエンドポイントを呼び、応答を同じモデルに入れます。",
-      "diff()とapply()を書きます。変わった項目を表示し、--applyのときはその項目だけでPATCH /v1/moderation/settingsを1回送ります。",
-      "CIの手順を足します。プルリクエストでは差分の表示だけでレビューする人が確かめられ、mainではCIのシークレットのキーで適用します。",
-      "スタッフの認証の後ろにFastAPIのPOST /presets/{name}を足し、プリセットのファイルを読んでapply()を呼び、操作した人を記録します。",
-      "一度プロジェクトに対して差分表示を走らせ、出てきた今の値をファイルの最初の版としてコミットします。"
+      "purpleumeとFastAPIを入れ、APIキーのシークレットと管理者の合言葉を環境変数から読み、Clientは最初に必要になったときに作ります。",
+      "Presetモデルを定義します。カテゴリー・アクション・フェイルモード・モードはLiteral型、しきい値は0.5〜0.99、余分な項目は禁止にします。",
+      "いまのModerationSettingsを同じ形に直すas_presetを書き、一度も設定していないカテゴリーは既定値で埋めます。最初のファイルはsettings.py showで保存します。",
+      "changes(live, preset)と、変わった項目だけでmoderation.update_settingsを呼ぶapply_changesを書きます。",
+      "管理者の依存関係の後ろに、GET /api/settings、GET /api/presets/{name}/changes、POST /api/presets/{name}/applyを足し、変更ごとにプリセットと操作した人を記録します。",
+      "CIでは、プルリクエストでsettings.py diffを、mainブランチでsettings.py applyを、CIのシークレットのキーで動かします。"
     ],
     "notes": [
-      "ファイルで管理すればレビューと履歴が残りますが、ダッシュボードからも変えられます。差分表示を定期的にも走らせ、手で変えたものが次の配備で黙って上書きされるのではなく、差分として見えるようにします。",
-      "辞書のままではなく型の付いたモデルを使います。動作名の書き間違いはAPIに届く前にPythonで止めるべきです。この設定は映像に対するもので、カテゴリーはsexual・violence・dangerousです。"
+      "ダッシュボードからも設定は変えられます。差分の確認を定期的にも動かし、そこで変えたものが次の配備で黙って上書きされず、差分として見えるようにします。変更は数秒で進行中のルームに届き、modeはそのあと開くルームから効きます。",
+      "モデレーションの対象は映像で、カテゴリーはsexual・violence・dangerousの3つです。判定はどちらの向きにも誤ります。fixedのモードは有料プランが必要で、フェイルモードclosedは分析できないあいだモデレーション対象の映像を止めるので、プリセットごとに意図して選びます。"
     ]
   }
 }

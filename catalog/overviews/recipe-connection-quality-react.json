@@ -2,78 +2,82 @@
   "name": "recipe-connection-quality-react",
   "en": {
     "title": "How to show connection quality per participant in React",
-    "description": "A React hook that turns connectionQuality events into per-participant state, badges on tiles, a toast for your own link, and a log sent to your backend.",
-    "keywords": ["react connection quality", "react webrtc network indicator", "react video call poor connection", "useConnectionQuality hook"],
-    "lede": "A React coaching or consultation call has two to four people, and when the picture stutters the host wants to know who is struggling. A context provider collects connection quality for every participant, tiles show a small badge, your own drop gets a toast, and each change is logged to your backend so support can look at a call afterwards.",
+    "description": "Connection quality for everyone in a React call: each page shares its own quality as a room message, tiles get badges, and a toast warns of a poor link.",
+    "keywords": ["react connection quality", "react webrtc network indicator", "react video call poor connection", "useRoomStats connection quality"],
+    "lede": "A React coaching or consultation call has two to four people, and when the picture stutters the host wants to know who is struggling. Each page measures its own connection with the purpleUMe SDK and tells the others in a room message, so every tile can show a badge, your own drop gets a toast, and a panel keeps the changes.",
     "build": [
-      "A ConnectionQualityProvider that keeps the latest quality per participant identity.",
-      "A badge on each tile that appears only when quality is not good, so a healthy call shows no clutter.",
-      "A toast when your own quality turns poor, with one button to switch your camera off and one to dismiss.",
-      "A host-only panel listing everyone's current quality and how long they have been reconnecting.",
-      "A quality log posted to your backend in batches, tied to the room and identity, for support requests."
+      "A QualityProvider that sends your own quality on a quality topic and keeps what each of the others reported, keyed by identity.",
+      "A badge on each tile that appears only for a poor or lost connection, so a healthy call shows no clutter.",
+      "A toast once your own quality has been poor for ten seconds, with one button to turn your camera off and one to dismiss.",
+      "A panel with everyone's quality, and your round trip, packet loss, bitrates and path from useRoomStats.",
+      "A change log of quality changes, reconnects and departures with their reasons, ready to post to your backend for support."
     ],
     "flow": [
-      { "from": "React app", "to": "Your backend", "label": "token request" },
-      { "from": "React app", "to": "purpleUMe", "label": "connects through the SDK's room provider" },
-      { "from": "purpleUMe", "to": "React app", "label": "connectionQuality, reconnecting, reconnected" },
-      { "from": "React app", "to": "Your backend", "label": "batched quality log for the call" }
+      { "from": "React app", "to": "Your backend", "label": "token with the message grant" },
+      { "from": "purpleUMe", "to": "React app", "label": "connectionQuality for your own link" },
+      { "from": "React app", "to": "purpleUMe", "label": "room message on the quality topic" },
+      { "from": "purpleUMe", "to": "React app", "label": "the others' reports arrive as messages" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Provide the room and participants to components; the quality provider sits inside the SDK's room provider." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Subscribe once in the provider and store the value per participant identity." },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Mark your own state as reconnecting and record how long it took to come back." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Drop a participant's entry and log the reason they left, such as a lost connection." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the host's token with an identity your backend can match to the logs." }
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "The SDK's measurement of your own connection, as the event and as connectionQuality of your own participant." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Tell the others your quality on change, to a newcomer directly, and every 15 seconds." },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Receive the reports, and log reconnecting, reconnected and participantLeft." },
+      { "name": "useRoomStats", "doc": "/docs/react-sdk/", "use": "Show your round trip, packet loss, bitrates and path every two seconds." },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Note in the log when your connection dropped and when it came back." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with message: true so each page can send its report." }
     ],
     "steps": [
-      "Wrap the call in the SDK's room provider and add a ConnectionQualityProvider inside it that subscribes to connectionQuality in a single effect.",
-      "Store quality in a reducer keyed by identity so updates for one person do not recreate the objects of others.",
-      "Expose a useConnectionQuality(identity) hook and use it in Tile to render the badge only for fair or poor.",
-      "In the provider, watch your own identity: show the toast after a poor reading has lasted ten seconds, and hide it on recovery.",
-      "Append each change to a buffer in a ref and post it to your backend every thirty seconds and on page hide with sendBeacon.",
-      "Add the host panel as a separate component that reads the whole reducer state; only hosts render it."
+      "Mint tokens with message: true and give RoomProvider options of { messages: true }.",
+      "Add a QualityProvider inside the room provider that reads your own connectionQuality from useLocalParticipant and sends it with room.sendMessage on a quality topic whenever it changes.",
+      "Send it again to each newcomer on participantJoined and every 15 seconds, so late joiners and missed messages catch up.",
+      "Keep the reports in a reducer keyed by the identity in from, which the server sets; ignore payloads that are not a known quality, and drop entries on participantLeft.",
+      "Read your own quality from the SDK and the others' from the provider in each tile, and render the badge only for poor or lost.",
+      "Show the toast after a poor reading has lasted ten seconds, and hide it on recovery.",
+      "Add the panel with useRoomStats and a log of the changes."
     ],
     "notes": [
-      "Keep the subscription in one provider instead of one per tile; with many tiles, per-tile listeners multiply work and make clean-up harder when participants leave. A reducer keyed by identity also makes the host panel and the log read from the same state.",
-      "The log is your own data: decide how long you keep it and who can see it. It is useful mainly when someone writes in after a bad call, and it tells you whether the trouble was one person's network or everyone's."
+      "The SDK measures the quality of the connection it owns: your own. That is why each page reports for itself. Because from is set by the server, a page cannot report for somebody else, and a report with the same value as before keeps the same state, so heartbeats redraw nothing.",
+      "A page that has lost its connection cannot send its report either, so the others keep its last value until it comes back or leaves. The log is your own data: decide how long you keep it and who can see it. It helps most when someone writes in after a bad call."
     ]
   },
   "ja": {
     "title": "Reactで参加者ごとの接続品質を表示する方法",
-    "description": "connectionQualityイベントを参加者ごとの状態にまとめるReactのフックです。タイルのバッジ、自分の回線のトースト、バックエンドへの記録を作ります。",
-    "keywords": ["React 接続品質", "React WebRTC 回線 表示", "React ビデオ通話 回線 悪い", "useConnectionQuality フック"],
-    "lede": "Reactで作る相談やコーチングの通話は2〜4人で、映像が途切れるとホストは誰の回線が苦しいのかを知りたくなります。コンテキストのプロバイダーが全員の接続品質を集め、タイルには小さなバッジを出し、自分の品質が落ちたらトーストで知らせます。変化はバックエンドに記録し、あとからサポートが通話を確かめられるようにします。",
+    "description": "Reactの通話で全員の接続品質を出します。各ページが自分の品質をルームのメッセージで伝え、タイルにバッジ、回線が悪いときはトーストを出します。",
+    "keywords": ["React 接続品質", "React WebRTC 回線 表示", "React ビデオ通話 回線 悪い", "useRoomStats 接続品質"],
+    "lede": "Reactで作る相談やコーチングの通話は2〜4人で、映像が途切れるとホストは誰の回線が苦しいのかを知りたくなります。各ページがpurpleUMeのSDKで自分の接続を測り、ルームのメッセージでほかの人に伝えます。これで全員のタイルにバッジを出せ、自分の品質が落ちたらトーストで知らせ、変化はパネルに残します。",
     "build": [
-      "参加者のidentityごとに最新の品質を持つConnectionQualityProvider。",
-      "品質が良くないときだけ出るタイルのバッジ。問題のない通話では何も表示しません。",
-      "自分の品質が悪くなったときのトースト。カメラを切るボタンと閉じるボタンがあります。",
-      "ホストだけが見る、全員の今の品質と再接続中の時間の一覧。",
-      "ルームとidentityに結び付けた品質の記録を、まとめてバックエンドに送ります。問い合わせのときに使います。"
+      "自分の品質をqualityのトピックで送り、ほかの人の報告をIDごとに持つQualityProvider。",
+      "接続が悪いか切れたときだけ出るタイルのバッジ。問題のない通話では何も出ません。",
+      "自分の品質が10秒続けて悪いときに出すトースト。カメラを止めるボタンと閉じるボタンがあります。",
+      "全員の品質と、useRoomStatsから読む自分の往復時間・パケットロス・ビットレート・経路を並べるパネル。",
+      "品質の変化、再接続、退出とその理由を残す記録。サポート向けにバックエンドへ送れます。"
     ],
     "flow": [
-      { "from": "Reactアプリ", "to": "自社のバックエンド", "label": "トークンを依頼" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "SDKのルームのプロバイダーで接続" },
-      { "from": "purpleUMe", "to": "Reactアプリ", "label": "connectionQuality、reconnecting、reconnected" },
-      { "from": "Reactアプリ", "to": "自社のバックエンド", "label": "通話の品質の記録をまとめて送る" }
+      { "from": "Reactのアプリ", "to": "自社のバックエンド", "label": "messageの権限付きのトークン" },
+      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "自分の回線のconnectionQuality" },
+      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "qualityのトピックでメッセージ" },
+      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "ほかの人の報告がメッセージで届く" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "ルームと参加者をコンポーネントに渡します。品質のプロバイダーはSDKのルームのプロバイダーの内側に置きます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "プロバイダーで一度だけ購読し、参加者のidentityごとに値を持ちます。" },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "自分の状態を再接続中にし、戻るまでにかかった時間を記録します。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "参加者の項目を消し、接続が切れたなど退出の理由を記録します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドが記録と突き合わせられるidentityでトークンを作ります。" }
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "SDKが測った自分の接続の品質です。イベントと、自分の参加者のconnectionQualityで読めます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "自分の品質を、変わったとき、新しく入った人に直接、そして15秒ごとに伝えます。" },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "報告を受け取り、reconnecting・reconnected・participantLeftを記録します。" },
+      { "name": "useRoomStats", "doc": "/docs/react-sdk/", "use": "自分の往復時間、パケットロス、ビットレート、経路を2秒ごとに出します。" },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "自分の接続が切れたときと戻ったときを記録に残します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "各ページが報告を送れるよう、message: trueの接続トークンを作ります。" }
     ],
     "steps": [
-      "通話をSDKのルームのプロバイダーで包み、その内側にConnectionQualityProviderを置いて、1つのエフェクトでconnectionQualityを購読します。",
-      "品質はidentityをキーにしたreducerに持ち、1人の更新でほかの人のオブジェクトが作り直されないようにします。",
-      "useConnectionQuality(identity)フックを用意し、Tileでは品質が普通か悪いときだけバッジを描きます。",
-      "プロバイダーで自分のidentityを見張り、悪い状態が10秒続いたらトーストを出し、戻ったら消します。",
-      "変化はrefのバッファーに足していき、30秒ごとと、ページが隠れたときにsendBeaconでバックエンドへ送ります。",
-      "ホスト用の一覧は別のコンポーネントにし、reducerの状態全体を読みます。描くのはホストだけです。"
+      "message: trueでトークンを作り、RoomProviderのoptionsに{ messages: true }を渡します。",
+      "ルームのプロバイダーの中にQualityProviderを置きます。useLocalParticipantから自分のconnectionQualityを読み、変わるたびにqualityのトピックでroom.sendMessageを使って送ります。",
+      "participantJoinedで新しく入った人に直接送り、15秒ごとにも送ります。あとから入った人や取りこぼしたメッセージにも追いつけます。",
+      "報告は、サーバーが付けるfromのIDごとにreducerで持ちます。決まった品質の値でない内容は捨て、participantLeftで消します。",
+      "タイルでは、自分の品質はSDKから、ほかの人の品質はプロバイダーから読み、悪いか切れたときだけバッジを描きます。",
+      "悪い状態が10秒続いたらトーストを出し、戻ったら消します。",
+      "useRoomStatsと変化の記録でパネルを作ります。"
     ],
     "notes": [
-      "購読はタイルごとではなくプロバイダーで1つにします。タイルが多いと、タイルごとのリスナーは処理が増え、参加者が抜けたときの後片付けも難しくなります。identityをキーにしたreducerにすれば、ホストの一覧と記録も同じ状態から読めます。",
-      "記録は自社のデータなので、保存期間と見られる人を決めておきます。役に立つのは、通話が悪かったと問い合わせが来たときで、問題が1人の回線だったのか全員だったのかがわかります。"
+      "SDKが測るのは、自分が持っている接続、つまり自分の品質です。だから各ページが自分の分を報告します。fromはサーバーが付けるので、ほかの人になりすまして報告することはできません。前と同じ値の報告ではstateが変わらないので、定期的な報告で描き直しは起きません。",
+      "接続が切れたページは報告も送れないので、ほかの人の画面では戻るか退出するまで最後の値が残ります。記録は自社のデータです。どれだけ残すか、誰が見られるかを決めてください。通話のあとで回線が悪かったという問い合わせが来たときに、いちばん役に立ちます。"
     ]
   }
 }
