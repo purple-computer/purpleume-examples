@@ -89,16 +89,21 @@ class _CallPageState extends State<CallPage> {
 
   String _describe(Object e) => e is PurpleumeException ? '${e.code.value}: ${e.message}' : '$e';
 
+  // Why the room ended, in words. `error.reason` is the server's finer reason.
+  String _leftMessage(DisconnectReason reason, PurpleumeException? error) => error?.reason == 'spending_limit'
+      ? 'The call ended: the account reached its monthly spending limit.'
+      : 'Left the room: ${reason.value}';
+
   void _onEvent(RoomEvent e) {
     switch (e) {
       case Reconnecting():
         setState(() => _status = 'Reconnecting...');
       case Reconnected():
         setState(() => _status = 'Joined as $_identity');
-      case Disconnected(:final reason):
+      case Disconnected(:final reason, :final error):
         setState(() {
           _room = null;
-          _status = 'Left the room: ${reason.value}';
+          _status = _leftMessage(reason, error);
         });
       default:
         break;
@@ -122,7 +127,7 @@ class _CallPageState extends State<CallPage> {
             Expanded(
               child: room == null
                   ? Center(child: FilledButton(onPressed: _busy ? null : _join, child: const Text('Join')))
-                  : _Call(room: room),
+                  : _Call(room: room, onError: (message) => setState(() => _status = message)),
             ),
             Padding(padding: const EdgeInsets.all(12), child: Text(_status)),
           ],
@@ -135,14 +140,19 @@ class _CallPageState extends State<CallPage> {
 /// Everyone's camera, yours first, and the buttons. The room notifies after
 /// every event, so this rebuilds from its state.
 class _Call extends StatelessWidget {
-  const _Call({required this.room});
+  const _Call({required this.room, required this.onError});
   final Room room;
+  final void Function(String message) onError;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: room,
         builder: (context, _) {
           final me = room.localParticipant;
+          final serverMuted = [TrackSource.microphone, TrackSource.camera]
+              .where((s) => me.getPublication(s)?.mutedByServer ?? false)
+              .map((s) => s.value)
+              .toList();
           final tiles = <Widget>[
             _Tile(label: 'You', track: me.getPublication(TrackSource.camera)?.track),
             for (final p in room.remoteParticipants.values)
@@ -151,11 +161,12 @@ class _Call extends StatelessWidget {
           return Column(
             children: [
               Expanded(child: GridView.count(crossAxisCount: 2, children: tiles)),
+              if (serverMuted.isNotEmpty) Text('The server muted your ${serverMuted.join(' and ')}.'),
               Wrap(
                 spacing: 8,
                 children: [
-                  _MuteButton(me: me, source: TrackSource.microphone, on: 'Mute', off: 'Unmute'),
-                  _MuteButton(me: me, source: TrackSource.camera, on: 'Camera off', off: 'Camera on'),
+                  _MuteButton(me: me, source: TrackSource.microphone, on: 'Mute', off: 'Unmute', onError: onError),
+                  _MuteButton(me: me, source: TrackSource.camera, on: 'Camera off', off: 'Camera on', onError: onError),
                   FilledButton(onPressed: () => room.disconnect(), child: const Text('Leave')),
                 ],
               ),
@@ -166,21 +177,39 @@ class _Call extends StatelessWidget {
 }
 
 /// Mutes or unmutes one of your tracks. A muted track stays published and
-/// sends nothing; the others see it as muted.
+/// sends nothing; the others see it as muted. The server can mute your track
+/// too (a host, through the REST API). Only the server can lift that mute:
+/// unmuting throws `forbidden` meanwhile.
 class _MuteButton extends StatelessWidget {
-  const _MuteButton({required this.me, required this.source, required this.on, required this.off});
+  const _MuteButton({
+    required this.me,
+    required this.source,
+    required this.on,
+    required this.off,
+    required this.onError,
+  });
   final LocalParticipant me;
   final TrackSource source;
   final String on;
   final String off;
+  final void Function(String message) onError;
+
+  Future<void> _toggle(LocalTrackPublication pub) async {
+    try {
+      await me.setMuted(pub, !pub.mutedByPublisher);
+    } on PurpleumeException catch (e) {
+      onError(e.code == PurpleumeErrorCode.forbidden
+          ? 'The server muted your ${source.value}. Only the server can unmute it.'
+          : '${e.code.value}: ${e.message}');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final pub = me.getPublication(source);
-    final muted = pub?.muted ?? false;
     return OutlinedButton(
-      onPressed: pub == null ? null : () => me.setSourceMuted(source, !muted),
-      child: Text(muted ? off : on),
+      onPressed: pub == null ? null : () => _toggle(pub),
+      child: Text(pub?.mutedByPublisher ?? false ? off : on),
     );
   }
 }
