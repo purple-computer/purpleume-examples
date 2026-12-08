@@ -55,7 +55,25 @@ export function concealedLabel(room: Room, publication: TrackPublication | undef
     // Fail mode closed: the server withholds video it cannot check.
     return room.moderationStatus.failMode === 'closed' ? 'hidden: moderation is unavailable' : null;
   }
+  if (publication.moderation === 'paused') {
+    // Fail mode closed: the server withholds video while moderation is paused.
+    return room.moderationStatus.failMode === 'closed' ? 'hidden: moderation is paused' : null;
+  }
   return null;
+}
+
+/**
+ * The account's moderation is paused (the Free plan's monthly limit, or a
+ * sign-up under review): no video is analysed until it resumes. See the README.
+ */
+export function moderationPaused(room: Room): boolean {
+  const people = [room.localParticipant, ...room.remoteParticipants.values()];
+  return people.some((p) => p.getPublication('camera')?.moderation === 'paused');
+}
+
+/** Joins are refused, and open rooms closed, once the account reaches its spending limit. */
+export function spendingLimit(err: unknown): boolean {
+  return err instanceof PurpleumeError && (err.reason === 'spending_limit' || err.limit === 'spending_limit');
 }
 
 type Person = LocalParticipant | RemoteParticipant;
@@ -78,11 +96,18 @@ export function onStage(room: Room, hostFirst: readonly string[]): Person[] {
 export function StageGrid({ room, people, empty }: { room: Room; people: Person[]; empty: string }) {
   if (people.length === 0) return <p className="empty">{empty}</p>;
   return (
-    <div className={`stage stage-${Math.min(people.length, 4)}`}>
-      {people.map((p) => (
-        <Tile key={p.sid} room={room} participant={p} />
-      ))}
-    </div>
+    <>
+      {moderationPaused(room) && (
+        <p role="status" className="paused">
+          Moderation is paused, so video on this stage is not being checked right now.
+        </p>
+      )}
+      <div className={`stage stage-${Math.min(people.length, 4)}`}>
+        {people.map((p) => (
+          <Tile key={p.sid} room={room} participant={p} />
+        ))}
+      </div>
+    </>
   );
 }
 

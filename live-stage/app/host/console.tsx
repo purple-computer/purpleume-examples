@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Room } from '@purpleume/rtc';
 
-import { StageGrid, message, onStage, post, sleep, watchRoom } from '../stage-view';
+import { StageGrid, message, onStage, post, sleep, spendingLimit, watchRoom } from '../stage-view';
 
 type Person = { id: string; name: string; identity?: string };
 type Whip = { server: string; token: string; hours: number };
@@ -14,6 +14,9 @@ async function getToken(): Promise<string> {
   if (!res.ok) throw new Error(body.error);
   return body.token;
 }
+
+const SPENDING_LIMIT_NOTE =
+  'The room was closed because your purpleUMe account reached its monthly spending limit. Raise the limit in the dashboard, then reload the page.';
 
 export function Console() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -65,12 +68,13 @@ export function Console() {
         current.current = r;
         watchRoom(r, refresh);
         r.on('disconnected', ({ reason, error }) => {
-          setNote(`Disconnected: ${reason}${error?.reason ? ` (${error.reason})` : ''}. Reload the page to join again.`);
+          if (spendingLimit(error)) setNote(SPENDING_LIMIT_NOTE);
+          else setNote(`Disconnected: ${reason}${error?.reason ? ` (${error.reason})` : ''}. Reload the page to join again.`);
           setRoom(null);
         });
         setRoom(r);
       } catch (err) {
-        if (!cancelled) setNote(`Could not connect: ${message(err)}`);
+        if (!cancelled) setNote(spendingLimit(err) ? SPENDING_LIMIT_NOTE : `Could not connect: ${message(err)}`);
       }
     })();
     return () => {

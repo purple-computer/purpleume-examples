@@ -3,7 +3,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Room } from '@purpleume/rtc';
 
-import { StageGrid, message, onStage, post, sleep, watchRoom } from './stage-view';
+import { StageGrid, message, onStage, post, sleep, spendingLimit, watchRoom } from './stage-view';
 
 type Phase = 'idle' | 'connecting' | 'watching' | 'stopped';
 /** Where the server says this viewer is. */
@@ -17,6 +17,8 @@ async function getToken(): Promise<string> {
   if (!res.ok) throw new Error(body.error);
   return body.token;
 }
+
+const SPENDING_LIMIT_NOTE = 'The stream is not available right now: this site reached its monthly spending limit. Try again later.';
 
 export function Watch() {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -74,6 +76,7 @@ export function Watch() {
       r = await Room.connect(token, { getToken });
     } catch (err) {
       if (gen !== generation.current) return;
+      if (spendingLimit(err)) return stopWith(SPENDING_LIMIT_NOTE);
       return stopWith(`Could not connect: ${message(err)}`);
     }
     if (gen !== generation.current) {
@@ -86,6 +89,9 @@ export function Watch() {
     watchRoom(r, refresh);
     r.on('disconnected', ({ reason, error }) => {
       if (gen !== generation.current) return;
+      // The room was closed because the purpleUMe account reached its
+      // spending limit. It is not the host sending a guest back.
+      if (spendingLimit(error)) return void stopWith(SPENDING_LIMIT_NOTE);
       if (reason === 'kicked' && placeRef.current === 'stage') {
         // Moderation removed this guest: off the stage, then watch again.
         if (error?.reason === 'moderation') {
