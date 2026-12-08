@@ -42,7 +42,7 @@ Two tabs of the same window share the cookie, so they are the same person, and t
 
 ## Webhooks (optional)
 
-purpleUMe can tell your server when people join and leave, and when moderation flags a video.
+purpleUMe can tell your server when people join and leave, when moderation flags a video, and when the account's moderation is paused or resumes.
 
 1. Open a tunnel to port 3000 that forwards only the path `/api/webhooks/purpleume`, or deploy the application once your own sign-in replaces `lib/session.ts`. The address must be public and start with `https://`. Publishing this example as it is lets anyone who opens it sign in under any name and join your room, on your bill.
 2. In the dashboard, add a webhook endpoint with the address `https://<your host>/api/webhooks/purpleume`.

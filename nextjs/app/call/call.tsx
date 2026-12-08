@@ -16,6 +16,7 @@ const REFRESH_ON: RoomEventName[] = [
   'trackUnsubscribed',
   'trackMuted',
   'moderation',
+  'trackModerationStatus',
   'reconnecting',
   'reconnected',
   'playbackBlocked',
@@ -53,10 +54,14 @@ export function Call() {
           return;
         }
         for (const event of REFRESH_ON) current.on(event, refresh);
-        current.on('disconnected', ({ reason }) => {
+        current.on('disconnected', ({ reason, error }) => {
           if (left) return;
           setRoom(null);
-          setEnded((previous) => previous ?? `Left the room: ${reason}`);
+          const message =
+            error?.reason === 'spending_limit'
+              ? 'The room was closed: the account reached its monthly spending limit'
+              : `Left the room: ${reason}`;
+          setEnded((previous) => previous ?? message);
         });
         setRoom(current);
 
@@ -114,9 +119,13 @@ export function Call() {
 function MuteButton({ participant, source }: { participant: LocalParticipant; source: 'camera' | 'microphone' }) {
   const publication = participant.getPublication(source);
   if (!publication) return null;
+  // Only the server can lift its own mute (for example a host muting you
+  // through the REST API): setMuted(false) fails with `forbidden` meanwhile.
+  if (publication.mutedByServer) return <span>{source} muted by the server</span>;
   return (
     // setMuted fires trackMuted, which refreshes the page. It can fail while
-    // the room is reconnecting; the button then stays as it is.
+    // the room is reconnecting, or with `forbidden` if the server muted the
+    // track just now; the page then shows the track as it really is.
     <button onClick={() => participant.setMuted(source, !publication.muted).catch(console.warn)}>
       {publication.muted ? 'Unmute' : 'Mute'} {source}
     </button>
@@ -137,6 +146,8 @@ function Tile({ participant }: { participant: LocalParticipant | RemoteParticipa
         {microphone?.muted && ' - muted'}
         {/* The SDK blurs or blacks out the video by itself. This is the label. */}
         {camera?.moderation === 'flagged' && ' - flagged by moderation'}
+        {/* The account's moderation is paused: the video plays without being checked. */}
+        {camera?.moderation === 'paused' && ' - not checked by moderation (paused)'}
       </figcaption>
     </figure>
   );
