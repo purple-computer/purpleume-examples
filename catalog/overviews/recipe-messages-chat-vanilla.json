@@ -2,86 +2,82 @@
   "name": "recipe-messages-chat-vanilla",
   "en": {
     "title": "How to add text chat to a JavaScript video call",
-    "description": "Text chat next to a video call in plain JavaScript: connect with messages on, send with room.sendMessage on a chat topic, render message events.",
-    "keywords": ["webrtc text chat javascript", "video call chat sidebar", "purpleume sendMessage", "in-call chat browser"],
-    "lede": "A chat panel beside the video, in plain JavaScript with no framework. Messages travel through the purpleUMe room on their own connection, next to the call: the page sends lines with room.sendMessage on a chat topic and appends every message event to the list, with names from the sender's identity.",
+    "description": "Add a chat sidebar to a plain JavaScript call page with purpleUMe room messages: lines to everyone, private lines, and notices from your server.",
+    "keywords": ["video call chat javascript", "in-call chat webrtc", "send message video room", "private message video call", "webrtc text chat sidebar"],
+    "lede": "A chat next to the video carries links, names that are hard to spell and questions people do not want to say aloud. This recipe builds it on a single HTML page with purpleUMe room messages, so no chat server of your own is needed: lines go to everyone or to one person, and your backend can post announcements into the same list.",
     "build": [
-      "A sidebar with a scrolling message list, an input and a Send button, next to the video grid.",
-      "Messages sent on a chat topic so other topics, such as reactions, can share the same connection later.",
-      "Sender names and times from the event's from.identity and sentAt fields, with your own lines aligned to the right.",
-      "Private messages: pick a participant from a menu and send with to set to their identity.",
-      "A notice in the list when the message connection drops and comes back, because lines sent meanwhile are not delivered.",
-      "Server announcements, such as The meeting ends in 5 minutes, posted by your backend through the REST API."
+      "A sidebar with a scrolling message list, a Send to menu and a text box, next to the video grid.",
+      "Lines sent on a chat topic, with the sender's name and time; your own lines on the right.",
+      "Private lines: pick one person in Send to, and the line goes only to them, outlined in both lists.",
+      "Notices for people joining and leaving, and a warning when the chat connection drops, because lines sent meanwhile do not arrive later.",
+      "Announcements from your server through the REST API, shown as notices because they arrive without a sender.",
+      "Text inserted with textContent, so whatever someone types stays text."
     ],
     "flow": [
-      { "from": "Browser page", "to": "Your server", "label": "token with the message grant" },
-      { "from": "Browser page", "to": "purpleUMe", "label": "Room.connect(token, { messages: true })" },
-      { "from": "Browser page", "to": "purpleUMe", "label": "room.sendMessage on topic chat" },
-      { "from": "purpleUMe", "to": "Browser page", "label": "message event to everyone in the room" },
-      { "from": "Your server", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages announcement" }
+      { "from": "Call page (JavaScript)", "to": "Your token function", "label": "room and name" },
+      { "from": "Your token function", "to": "Call page (JavaScript)", "label": "token with the message grant" },
+      { "from": "Call page (JavaScript)", "to": "purpleUMe", "label": "room.sendMessage with topic chat" },
+      { "from": "purpleUMe", "to": "Call page (JavaScript)", "label": "message event to the others" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Include the message grant; leave it out (false) for viewers who should only read." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Include message: true in the grants; false would let someone read the chat but not write." },
       { "name": "Room.connect messages option", "doc": "/docs/messages/", "use": "messages: true opens the message connection; without it no message event fires." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the text with a topic, and optionally to for a private line." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Carries payload, topic, from and sentAt; from is absent for messages your server sent." },
-      { "name": "messagesState", "doc": "/docs/messages/", "use": "off, connecting, open or unavailable; a return to open after connecting means some lines may be missed." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a line on topic chat to everyone, or on chat.private with to set to one identity." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Carries payload, topic, from and sentAt; from is absent when your server sent it." },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "Show when the chat connection is reconnecting, since lines sent meanwhile are not delivered." },
       { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Post announcements from your backend into the room's chat." }
     ],
     "steps": [
-      "Mint tokens with grants that include message: true for everyone who may write.",
+      "Write the token function: check the room and name, make the identity on the server, and mint a token with message: true next to the camera and microphone.",
       "Connect with Room.connect(token, { messages: true, getToken }) and build the video grid as usual.",
-      "Add the sidebar markup; on submit, call room.sendMessage with the text and topic chat, clear the input, and append your own line once the promise resolves.",
-      "Listen with room.on('message'): ignore other topics, then append a list item with the sender's identity, the time from sentAt and the text set through textContent.",
-      "For private lines, fill a select from participantJoined and participantLeft and pass to when a recipient is chosen; mark private lines in the list.",
-      "Listen to messagesState and insert a Reconnecting chat notice while it is connecting.",
-      "From the server, send announcements to the same topic; render messages without from as system lines."
+      "Add the sidebar; on submit, call room.sendMessage with the text and topic chat, or topic chat.private and to for one person, and add your own line when the promise resolves.",
+      "Listen with room.on('message'): ignore other topics, take the name from the participant, and add a list item with the time from sentAt and the text through textContent.",
+      "Fill the Send to menu from room.remoteParticipants and keep it current with participantJoined and participantLeft.",
+      "Listen to messagesState and add a notice while the chat is reconnecting; render messages without from as notices from your server."
     ],
     "notes": [
-      "The room does not keep chat history: someone who joins late sees only what is sent after they connect. If you need history, have your server store each line it posts and let clients also post their lines to your backend, then load the last lines when the page opens.",
-      "Always insert text with textContent, never innerHTML, because the payload is whatever another participant typed. Chat is not moderated by purpleUMe; moderation covers video only, so filtering words or handling abuse reports in chat is part of your app."
+      "The message event does not say whether a line was sent with to, so private lines use a topic of their own. Topics are also how reactions or raised hands can share the connection later without a second socket.",
+      "The room does not keep chat history: someone who joins late sees only what is sent after they connect. For history, have the page post each line to your backend as well and load the last lines when it opens. purpleUMe moderates video only, so word filters and reports about chat are part of your app; the REST API can remove or ban a participant once your server decides to."
     ]
   },
   "ja": {
     "title": "JavaScriptのビデオ通話にテキストチャットを付ける方法",
-    "description": "素のJavaScriptで、通話の横にチャットを付けます。messagesを有効にして入り、chatのトピックでroom.sendMessageし、messageイベントを表示します。",
-    "keywords": ["WebRTC テキストチャット JavaScript", "ビデオ通話 チャット", "purpleUMe sendMessage", "通話中 チャット"],
-    "lede": "フレームワークを使わない素のJavaScriptで、映像の横にチャットの欄を作ります。メッセージは通話とは別の接続でpurpleUMeのルームを通ります。ページはchatのトピックでroom.sendMessageを使って送り、届いたmessageイベントを送り手のidentityの名前付きで一覧に足していきます。",
+    "description": "フレームワークなしのJavaScriptの通話ページに、purpleUMeのルームのメッセージでチャット欄を付けます。全員あて、個別あて、サーバーからのお知らせを扱います。",
+    "keywords": ["ビデオ通話 チャット JavaScript", "通話中 チャット WebRTC", "ルーム メッセージ 送信", "ビデオ通話 個別 メッセージ", "WebRTC テキストチャット"],
+    "lede": "映像の横のチャットは、リンクや書きにくい名前、声に出しにくい質問を運びます。このレシピでは、purpleUMeのルームのメッセージを使い、自前のチャットサーバーなしでHTML 1枚のページに作ります。全員にも1人にも送れて、自社のバックエンドからのお知らせも同じ一覧に流せます。",
     "build": [
-      "映像の並びの横に、スクロールするメッセージの一覧、入力欄、送信ボタンを置いたサイドバー。",
-      "chatのトピックで送るメッセージ。後でリアクションなどほかのトピックも同じ接続で使えます。",
-      "イベントのfrom.identityとsentAtから出す送り手の名前と時刻。自分の発言は右寄せにします。",
-      "個別のメッセージ。メニューから参加者を選び、toにそのidentityを入れて送ります。",
-      "メッセージの接続が切れて戻ったときの一覧への注記。そのあいだに送られた発言は届かないためです。",
-      "「あと5分で終了します」のような、バックエンドがREST APIで流すお知らせ。"
+      "映像のグリッドの横に、流れるメッセージ一覧、送り先のメニュー、入力欄を置いたチャット欄。",
+      "chatのトピックで送る発言。送った人の名前と時刻を付け、自分の発言は右に寄せます。",
+      "個別の発言。送り先で1人を選ぶとその人にだけ届き、両方の一覧で枠線を付けて表示します。",
+      "参加と退出のお知らせ。チャットの接続が切れたときの注意も出します。その間に送られた発言はあとから届かないためです。",
+      "自社のサーバーがREST APIで送るお知らせ。送り主なしで届くので、お知らせの行として出します。",
+      "文字はtextContentで入れるので、誰かが何を打っても文字のままです。"
     ],
     "flow": [
-      { "from": "ブラウザーのページ", "to": "サーバー", "label": "messageの権限付きのトークン" },
-      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "Room.connect(token, { messages: true })" },
-      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "chatのトピックでroom.sendMessage" },
-      { "from": "purpleUMe", "to": "ブラウザーのページ", "label": "ルームの全員にmessageイベント" },
-      { "from": "サーバー", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messagesでお知らせ" }
+      { "from": "通話ページ（JavaScript）", "to": "トークンを出す関数", "label": "ルーム名と名前" },
+      { "from": "トークンを出す関数", "to": "通話ページ（JavaScript）", "label": "messageの権限付きの接続トークン" },
+      { "from": "通話ページ（JavaScript）", "to": "purpleUMe", "label": "トピックchatでroom.sendMessage" },
+      { "from": "purpleUMe", "to": "通話ページ（JavaScript）", "label": "ほかの人にmessageイベント" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "messageの権限（grant）を含めます。読むだけの視聴者はfalseにします。" },
-      { "name": "Room.connect messages option", "doc": "/docs/messages/", "use": "messages: trueでメッセージの接続を開きます。付けないとmessageイベントは届きません。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "文字をトピック付きで送ります。toを付けると個別の発言になります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "payload・topic・from・sentAtを持ちます。サーバーから送ったメッセージにはfromがありません。" },
-      { "name": "messagesState", "doc": "/docs/messages/", "use": "off・connecting・open・unavailableです。connectingからopenに戻ったら取りこぼしがあり得ます。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "バックエンドからルームのチャットにお知らせを流します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "権限（grant）にmessage: trueを入れます。falseにすると、チャットは読めても書けません。" },
+      { "name": "Room.connect messages option", "doc": "/docs/messages/", "use": "messages: trueでメッセージの接続を開きます。これがないとmessageイベントは来ません。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "全員にはトピックchatで、1人にはトピックchat.privateとtoで発言を送ります。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "payload、topic、from、sentAtが届きます。自社のサーバーが送ったものにはfromがありません。" },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "チャットの接続がつなぎ直し中であることを出します。その間の発言は届かないためです。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "自社のバックエンドから、ルームのチャットにお知らせを送ります。" }
     ],
     "steps": [
-      "書き込める人には、grantsにmessage: trueを含めたトークンを作ります。",
-      "Room.connect(token, { messages: true, getToken })で入り、映像の並びはいつもどおり作ります。",
-      "サイドバーのHTMLを足します。送信でroom.sendMessageに文字とchatのトピックを渡し、入力欄を空にし、Promiseが解決したら自分の発言を一覧に足します。",
-      "room.on('message')で受け、ほかのトピックは無視し、送り手のidentity、sentAtの時刻、textContentで入れた本文を一覧に足します。",
-      "個別の発言用に、participantJoinedとparticipantLeftで選択肢を保ち、相手が選ばれていればtoを渡します。一覧では個別の発言に印を付けます。",
-      "messagesStateを聞き、connectingのあいだは「チャット再接続中」の注記を入れます。",
-      "サーバーからは同じトピックでお知らせを送り、fromのないメッセージはシステムの行として描きます。"
+      "トークンを出す関数を書きます。ルーム名と名前を確かめ、参加者IDはサーバーで作り、カメラとマイクに加えてmessage: trueを入れたトークンを作ります。",
+      "Room.connect(token, { messages: true, getToken })で接続し、映像のグリッドはいつもどおり作ります。",
+      "チャット欄を置き、送信のときは本文とトピックchatで、1人あてならトピックchat.privateとtoでroom.sendMessageを呼びます。成功したら自分の発言を一覧に足します。",
+      "room.on('message')で受け、ほかのトピックは無視します。名前は参加者から取り、sentAtの時刻と本文をtextContentで入れた行を足します。",
+      "送り先のメニューはroom.remoteParticipantsから作り、participantJoinedとparticipantLeftで最新に保ちます。",
+      "messagesStateを受けてつなぎ直し中のお知らせを出し、fromのないメッセージは自社のサーバーからのお知らせとして出します。"
     ],
     "notes": [
-      "ルームはチャットの履歴を持ちません。後から入った人に見えるのは、つながった後に送られた発言だけです。履歴が要るなら、サーバーが流した発言を保存し、クライアントも自分の発言をバックエンドに送るようにして、ページを開いたときに最近の行を読み込みます。",
-      "本文は必ずtextContentで入れ、innerHTMLは使いません。中身はほかの参加者が打った文字だからです。purpleUMeのモデレーションが見るのは映像だけで、チャットは対象外です。言葉の絞り込みやチャットでの迷惑行為の通報は、アプリで作ります。"
+      "messageイベントには、toを付けて送ったかどうかが入っていません。そこで個別の発言には別のトピックを使います。トピックがあれば、リアクションや挙手もあとから同じ接続に載せられます。",
+      "ルームはチャットの履歴を残しません。遅れて入った人に見えるのは、接続したあとの発言だけです。履歴が要るなら、ページから自社のバックエンドにも発言を送って保存し、開いたときに最近の発言を読み込みます。purpleUMeのモデレーションは映像だけが対象なので、チャットの言葉の絞り込みや通報はアプリで作ります。サーバーが決めたら、REST APIで参加者を退出させたりBANしたりできます。"
     ]
   }
 }

@@ -5,6 +5,8 @@
 #   package.json   npm ci, then the scripts typecheck, lint, test and build when present
 #   go.mod         go vet and go test
 #   composer.json  composer install, then php artisan test (Laravel) or composer test
+#   requirements.txt  pip install (with requirements-dev.txt when present), then pytest
+#   *.csproj / *.sln  dotnet test
 #   Dockerfile     docker build, start it with the values of .env.example, GET /healthz
 set -euo pipefail
 
@@ -48,6 +50,21 @@ if [ -f composer.json ]; then
   fi
 fi
 
+if [ -f requirements.txt ]; then
+  ran=1
+  python -m venv .venv-ci
+  . .venv-ci/bin/activate
+  pip install --quiet -r requirements.txt
+  [ -f requirements-dev.txt ] && pip install --quiet -r requirements-dev.txt
+  python -m pytest -q
+  deactivate
+fi
+
+if compgen -G '*.sln' >/dev/null || compgen -G '*.csproj' >/dev/null || compgen -G '*/*.csproj' >/dev/null; then
+  ran=1
+  dotnet test
+fi
+
 if [ -f Dockerfile ]; then
   ran=1
   docker build -t "sample-$dir" .
@@ -69,6 +86,6 @@ if [ -f Dockerfile ]; then
 fi
 
 if [ "$ran" = 0 ]; then
-  echo "nothing to check in $dir (no package.json, go.mod, composer.json or Dockerfile)"
+  echo "nothing to check in $dir (no package.json, go.mod, composer.json, requirements.txt, .NET project or Dockerfile)"
 fi
 echo "::endgroup::"

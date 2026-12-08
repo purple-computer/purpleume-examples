@@ -2,160 +2,80 @@
   "name": "recipe-remote-mute-node",
   "en": {
     "title": "How to mute a participant's track from a Node.js server",
-    "description": "Let a teacher or host mute someone's microphone in a purpleUMe room: a Node.js route checks the role and mutes the track via the REST API, with Mute all.",
-    "keywords": [
-      "remote mute participant node.js",
-      "mute all webrtc classroom",
-      "host mute microphone video call",
-      "purpleume mute track node"
-    ],
-    "lede": "A class starts, and five microphones are picking up kitchens and traffic. The teacher needs Mute and Mute all. This recipe adds both: the teacher's page asks your Node.js server, the server checks that this user teaches this room, and it mutes the chosen microphone tracks through the purpleUMe REST API. Every client sees the change on the trackMuted event.",
+    "description": "Let a teacher mute a student's microphone, or everyone's, in a purpleUMe room: a Node.js function checks the teacher and calls participants.mute.",
+    "keywords": ["remote mute participant node.js", "mute all webrtc classroom", "host mute microphone video call", "purpleume mute track node"],
+    "lede": "In a class, the teacher needs to quiet one student or the whole room, and the student must not be able to undo it. This recipe is a plain HTML class page and Node.js functions, for Vercel or a container on Railway: the teacher's buttons call a function that checks the teacher of that room and mutes microphones through the REST API, and every page redraws its microphone icons from the trackMuted event.",
     "build": [
-      "A Mute button on each student's tile, shown only to the teacher.",
-      "A Mute all button that mutes every microphone except the teacher's.",
-      "A small notice for the muted student explaining that the teacher muted them.",
-      "Microphone icons that update for everyone from the trackMuted event.",
-      "An optional listen-only mode for a lecture, where students join without a microphone at all."
+      "Mute mic and Allow mic on each student's tile, and Mute all and Let everyone speak in the toolbar, shown only to the teacher.",
+      "A mute function that answers 403 unless the caller holds a teacher seat for that room, and mutes the microphone only.",
+      "Mute all that lists the room, skips teachers, mutes everyone else in parallel and reports how many calls worked.",
+      "Microphone icons that change on trackMuted, on every page at once, instead of on the API response.",
+      "A notice for the muted student, and a refusal with the code forbidden when they try to unmute themselves."
     ],
     "flow": [
-      {
-        "from": "Teacher's browser",
-        "to": "Your Node.js server",
-        "label": "POST /rooms/:room/mute { identity | all }"
-      },
-      {
-        "from": "Your Node.js server",
-        "to": "purpleUMe",
-        "label": "participants list, then mute each microphone track"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "Students' browsers",
-        "label": "trackMuted"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "Teacher's browser",
-        "label": "trackMuted"
-      }
+      { "from": "Teacher's browser", "to": "Your Node.js function", "label": "POST /api/mute { room, identity or all, muted }" },
+      { "from": "Your Node.js function", "to": "purpleUMe", "label": "participants.listAll, then participants.mute per student" },
+      { "from": "purpleUMe", "to": "Student's browser", "label": "trackMuted, mutedByServer" },
+      { "from": "purpleUMe", "to": "Teacher's browser", "label": "trackMuted" }
     ],
     "apis": [
-      {
-        "name": "participants mute a track",
-        "doc": "/docs/api/",
-        "use": "Mute one participant's microphone track from the server."
-      },
-      {
-        "name": "participants list",
-        "doc": "/docs/api/",
-        "use": "Find every participant and their microphone tracks for Mute all."
-      },
-      {
-        "name": "trackMuted",
-        "doc": "/docs/web-sdk/",
-        "use": "Update the microphone icon on every screen and tell the muted student why."
-      },
-      {
-        "name": "AccessToken.mint",
-        "doc": "/docs/server-sdks/",
-        "use": "For listen-only lectures, mint student tokens whose sources leave out the microphone."
-      },
-      {
-        "name": "@purpleume/server",
-        "doc": "/docs/server-sdks/",
-        "use": "Make the REST calls from an Express or Next.js route handler with the key kept on the server."
-      }
+      { "name": "participants.mute", "doc": "/docs/api/", "use": "Mutes or unmutes an identity's microphone with sources: ['microphone']; the mute holds until the room closes." },
+      { "name": "participants.listAll", "doc": "/docs/server-sdks/", "use": "Pages through the room for Mute all, so every student gets their own mute call." },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Every page redraws the tile of the participant whose microphone changed." },
+      { "name": "mutedByServer", "doc": "/docs/web-sdk/", "use": "Tells the student's page that the teacher holds the mute, apart from their own mute." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs teacher and student tokens; a seat with an HMAC proves the teacher in later requests." }
     ],
     "steps": [
-      "Record the teacher of each class room in your database, and check it in a middleware that guards the mute route.",
-      "Write POST /rooms/:room/mute: for one identity, find their microphone track and mute it; for all, call participants list and mute every microphone track except the teacher's.",
-      "Run the Mute all calls with Promise.allSettled so one failure does not stop the rest, and report how many succeeded.",
-      "In the page, show the Mute controls only to the teacher and call your route; leave the icons to the trackMuted event so every screen agrees.",
-      "On the student's side, when trackMuted fires for their own microphone, show a short notice that the teacher muted them.",
-      "For lectures where students should only listen, have the token route mint student tokens with sources limited to camera, or with publish set to false."
+      "Write POST /api/token: make teacher-<uuid> when the teacher passcode is right and student-<uuid> otherwise, sign the token, and return a seat with an HMAC of the identity and the room.",
+      "Write POST /api/mute: verify the seat, answer 403 unless it is a teacher's for that room, and refuse to mute teachers.",
+      "For one student, call participants.mute(room, identity, { muted, sources: ['microphone'] }); muted: false is how the teacher lets them speak again.",
+      "For Mute all, collect the identities with participants.listAll, skip the teachers, run the mute calls with Promise.allSettled and answer with the counts.",
+      "On the page, show the mute controls only to the teacher and redraw the microphone icon from publication.muted whenever trackMuted fires.",
+      "On the student's side, when trackMuted fires for their own microphone with mutedByServer set, show that the teacher muted them; catch forbidden from setMuted when they try to unmute.",
+      "Send the seat when the student rejoins the same room, so they keep their identity and the mute is still there, as with a signed-in user."
     ],
     "notes": [
-      "A mute from the server holds for that student and the microphone for as long as the room is open: publishing the microphone again or rejoining starts muted, and only the server can unmute it. Grants are a separate decision made before joining; if students only ever listen, say so in their token with sources or publish, so the microphone button never appears.",
-      "Muting from the server is a REST call per track. For a class of thirty, Mute all is thirty calls; run them in parallel and expect the icons to settle within a moment rather than all at once."
+      "A mute from the server holds for that identity and source until the room closes: publishing the microphone again, rejoining or connecting from another tab starts muted, and only the server can lift it with muted: false. The student's own mute is kept apart (mutedByPublisher), so their Mute button still works.",
+      "Mute all is one REST call per student; for thirty students the icons settle within a moment rather than all at once. If students should never speak, put it in their token instead, with sources limited to camera or publish set to false."
     ]
   },
   "ja": {
     "title": "Node.jsのサーバーから参加者のトラックをミュートする方法",
-    "description": "先生やホストがpurpleUMeのルームで誰かのマイクをミュートできるようにします。Node.jsのルートが役割を確かめてREST APIでトラックをミュートし、授業向けの全員ミュートも付けます。",
-    "keywords": [
-      "リモートミュート Node.js",
-      "全員ミュート オンライン授業",
-      "ホスト マイク ミュート 実装",
-      "purpleUMe トラック ミュート"
-    ],
-    "lede": "授業が始まると、5人のマイクが台所や車の音を拾っています。先生には「ミュート」と「全員ミュート」が要ります。このレシピでは両方を足します。先生のページがNode.jsのサーバーに頼み、サーバーはその人がこのルームの先生かを確かめ、選んだマイクのトラックをpurpleUMeのREST APIでミュートします。全員のクライアントはtrackMutedのイベントで変化を知ります。",
+    "description": "先生が生徒のマイクを、または全員のマイクをミュートできるようにします。Node.jsの関数が先生かを確かめ、participants.muteを呼びます。",
+    "keywords": ["リモートミュート Node.js", "全員ミュート オンライン授業", "ホスト マイク ミュート 実装", "purpleUMe トラック ミュート"],
+    "lede": "授業では、先生が1人の生徒やクラス全体を静かにさせる必要があり、生徒がそれを自分で戻せてはいけません。このレシピは、HTMLだけの授業ページと、VercelにもRailwayのコンテナーにも置けるNode.jsの関数でできています。先生のボタンは、そのルームの先生かを確かめてREST APIでマイクをミュートする関数を呼び、どのページもtrackMutedのイベントでマイクの表示を描き直します。",
     "build": [
-      "生徒のタイルごとの「ミュート」ボタン。先生にだけ見えます。",
-      "先生以外のすべてのマイクをミュートする「全員ミュート」ボタン。",
-      "ミュートされた生徒に、先生がミュートしたことを伝える小さなお知らせ。",
-      "trackMutedのイベントで、全員の画面のマイクのアイコンが変わります。",
-      "講義向けに、生徒がはじめからマイク無しで入る、聞くだけのモードも選べます。"
+      "生徒のタイルごとの「Mute mic」「Allow mic」と、ツールバーの「Mute all」「Let everyone speak」。先生にだけ出ます。",
+      "そのルームの先生のseatでなければ403で断り、マイクだけをミュートする関数。",
+      "ルームの参加者を並べ、先生を除いた全員を並行してミュートし、何件うまくいったかを返す全員ミュート。",
+      "APIの返事ではなくtrackMutedで、すべてのページで同時に変わるマイクの表示。",
+      "ミュートされた生徒へのお知らせと、自分でミュートを解こうとしたときのforbiddenでの拒否。"
     ],
     "flow": [
-      {
-        "from": "先生のブラウザー",
-        "to": "自分のNode.jsサーバー",
-        "label": "POST /rooms/:room/mute { identity | all }"
-      },
-      {
-        "from": "自分のNode.jsサーバー",
-        "to": "purpleUMe",
-        "label": "participants listの後、マイクのトラックを順にミュート"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "生徒のブラウザー",
-        "label": "trackMuted"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "先生のブラウザー",
-        "label": "trackMuted"
-      }
+      { "from": "先生のブラウザー", "to": "自分のNode.jsの関数", "label": "POST /api/mute { room, identityかall, muted }" },
+      { "from": "自分のNode.jsの関数", "to": "purpleUMe", "label": "participants.listAllの後、生徒ごとにparticipants.mute" },
+      { "from": "purpleUMe", "to": "生徒のブラウザー", "label": "trackMuted（mutedByServer）" },
+      { "from": "purpleUMe", "to": "先生のブラウザー", "label": "trackMuted" }
     ],
     "apis": [
-      {
-        "name": "participants mute a track",
-        "doc": "/docs/api/",
-        "use": "サーバーから、1人の参加者のマイクのトラックをミュートします。"
-      },
-      {
-        "name": "participants list",
-        "doc": "/docs/api/",
-        "use": "全員ミュートのために、すべての参加者とそのマイクのトラックを探します。"
-      },
-      {
-        "name": "trackMuted",
-        "doc": "/docs/web-sdk/",
-        "use": "全員の画面のマイクのアイコンを変え、ミュートされた生徒に理由を伝えます。"
-      },
-      {
-        "name": "AccessToken.mint",
-        "doc": "/docs/server-sdks/",
-        "use": "聞くだけの講義では、sourcesにマイクを入れない生徒用のトークンを作ります。"
-      },
-      {
-        "name": "@purpleume/server",
-        "doc": "/docs/server-sdks/",
-        "use": "キーをサーバーに置いたまま、ExpressやNext.jsのルートハンドラーからREST APIを呼びます。"
-      }
+      { "name": "participants.mute", "doc": "/docs/api/", "use": "sources: ['microphone']で、そのIDのマイクをミュート・解除します。ミュートはルームが閉じるまで続きます。" },
+      { "name": "participants.listAll", "doc": "/docs/server-sdks/", "use": "全員ミュートのためにルームの参加者を最後までたどり、生徒ごとにミュートを呼びます。" },
+      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "マイクの状態が変わった参加者のタイルを、どのページも描き直します。" },
+      { "name": "mutedByServer", "doc": "/docs/web-sdk/", "use": "生徒自身のミュートとは別に、先生がミュートしていることを生徒のページに伝えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "先生と生徒の接続トークンを署名します。HMAC付きのseatで、その後のリクエストでも先生だと分かります。" }
     ],
     "steps": [
-      "授業のルームごとに先生をデータベースに記録し、ミュートのルートを守るミドルウェアで確かめます。",
-      "POST /rooms/:room/muteを書きます。1人ならその人のマイクのトラックを探してミュートし、全員ならparticipants listを呼んで先生以外のマイクのトラックをすべてミュートします。",
-      "全員ミュートの呼び出しはPromise.allSettledで並べ、1つの失敗で残りが止まらないようにし、成功した数を返します。",
-      "ページではミュートの操作を先生にだけ出してルートを呼びます。アイコンはtrackMutedのイベントに任せ、全員の画面がそろうようにします。",
-      "生徒の側では、自分のマイクのtrackMutedが来たら、先生がミュートしたことを短く知らせます。",
-      "生徒が聞くだけの講義では、トークンのルートで、sourcesをカメラだけにするか、publishをfalseにした生徒用のトークンを作ります。"
+      "POST /api/tokenを書きます。先生の合言葉が正しければteacher-<uuid>、そうでなければstudent-<uuid>を作ってトークンを署名し、IDとルームのHMACを付けたseatを返します。",
+      "POST /api/muteを書きます。seatを確かめ、そのルームの先生のものでなければ403で断り、先生をミュートすることも断ります。",
+      "1人のときはparticipants.mute(room, identity, { muted, sources: ['microphone'] })を呼びます。先生がまた話せるようにするのはmuted: falseです。",
+      "全員ミュートでは、participants.listAllでIDを集めて先生を除き、Promise.allSettledでミュートを呼んで件数を返します。",
+      "ページでは、ミュートの操作を先生にだけ出し、trackMutedが届くたびにpublication.mutedからマイクの表示を描き直します。",
+      "生徒の側では、自分のマイクのtrackMutedでmutedByServerが立っていたら、先生にミュートされたことを伝えます。ミュートを解こうとしたときのsetMutedのforbiddenも受け止めます。",
+      "生徒が同じルームに入り直すときはseatを送り、同じIDのままにします。サインインした利用者と同じく、ミュートはそのまま残ります。"
     ],
     "notes": [
-      "サーバーからのミュートは、ルームが開いているあいだ、その生徒のマイクに効き続けます。マイクを送り直しても、入り直してもミュートのままで、解除できるのはサーバーだけです。権限（grant）は入る前に決めるもので、別のものです。生徒が聞くだけなら、トークンのsourcesかpublishでそう決め、マイクのボタンを出さないようにします。",
-      "サーバーからのミュートはトラック1つにつき1回のREST APIの呼び出しです。30人の授業なら全員ミュートは30回になります。並べて呼び、アイコンは一斉にではなく少しの間にそろうものと考えておきます。"
+      "サーバーからのミュートは、ルームが閉じるまでそのIDとソースに対して続きます。マイクを送信し直しても、入り直しても、別のタブからつないでもミュートのまま始まり、解けるのはmuted: falseを呼ぶサーバーだけです。生徒自身のミュート（mutedByPublisher）は別に扱われるので、生徒のミュートボタンはそのまま使えます。",
+      "全員ミュートは、生徒1人につき1回のREST呼び出しです。30人なら、表示は一斉にではなく少しの間にそろいます。生徒がまったく話さない授業なら、接続トークンのsourcesをカメラだけにするか、publishをfalseにして、権限（grant）で決めておきます。"
     ]
   }
 }

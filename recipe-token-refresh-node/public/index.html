@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Short-lived tokens, refreshed before they expire</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #status, #token-state { min-height: 1.5em; color: #4d4a63; margin: .25rem 0; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Short-lived tokens, refreshed before they expire</h1>
+
+  <form id="login-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <label>Passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+
+  <form id="join-form" hidden>
+    <label>Room <select id="room"></select></label>
+    <button>Join</button>
+    <button type="button" id="leave" hidden>Leave</button>
+  </form>
+
+  <p id="status" role="status">Sign in with ROOM_PASSCODE</p>
+  <p id="token-state"></p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    // ---- The recipe: keep a token that is still valid, and fetch the next
+    // one before it expires. ----
+    //
+    // A connected call does not end when its token expires: the token is
+    // checked when joining. But a reconnect (network change, server restart)
+    // joins again, and the SDK then calls getToken for a valid token. Fetching
+    // ahead means a token is at hand at that moment, and the server checks the
+    // session on every refresh, so a user who lost access learns it within one
+    // token lifetime.
+    let current = null; // { token, expiresAt (ms) }
+    let timer;
+    window.tokenLog = []; // every fetch and getToken call, for the browser console
+
+    async function fetchToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(data.error ?? `token: HTTP ${res.status}`), { status: res.status });
+      current = { token: data.token, expiresAt: data.expiresAt * 1000 };
+      window.tokenLog.push({ at: Date.now(), fetched: true, expiresAt: current.expiresAt });
+      scheduleRefresh(data.ttl);
+      $('token-state').textContent = `Token ${window.tokenLog.filter((t) => t.fetched).length} valid until ${new Date(current.expiresAt).toLocaleTimeString()}`;
+      return current.token;
+    }
+
+    // The next fetch at three quarters of the lifetime: with the default
+    // ttl of 300 s, 75 s before expiry. After a failed fetch, try again in 10 s.
+    function scheduleRefresh(ttl) {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (!room) return;
+        try {
+          await fetchToken();
+        } catch (err) {
+          if (err.status === 401 || err.status === 403) {
+            // The server will not give this user tokens any more: leave.
+            show(`Access ended: ${err.message}`);
+            await room?.disconnect();
+            return;
+          }
+          timer = setTimeout(() => scheduleRefresh(0), 10_000);
+        }
+      }, Math.max(ttl * 750, 0));
+    }
+
+    // What the SDK calls when it needs a token to reconnect: the one in hand
+    // if it has at least 10 s left, otherwise a new one.
+    async function getToken() {
+      window.tokenLog.push({ at: Date.now(), getToken: true });
+      if (current && current.expiresAt - Date.now() > 10_000) return current.token;
+      return fetchToken();
+    }
+    // ---- end of the recipe ----
+
+    function tile(identity, label) {
+      let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tile';
+        el.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        el.append(name);
+        $('grid').append(el);
+      }
+      return el;
+    }
+
+    $('login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: $('name').value, passcode: $('passcode').value }),
+      });
+      const me = await res.json().catch(() => ({}));
+      if (!res.ok) return show(me.error ?? `login: HTTP ${res.status}`);
+      $('room').replaceChildren(...me.rooms.map((r) => new Option(r, r)));
+      $('login-form').hidden = true;
+      $('join-form').hidden = false;
+      show(`Signed in as ${me.name}`);
+    };
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      show('Connecting...');
+      try {
+        room = await Room.connect(await fetchToken(), { getToken });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tile(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${room.name} again`));
+        room.on('disconnected', ({ reason }) => {
+          clearTimeout(timer);
+          room = undefined;
+          current = null;
+          $('grid').replaceChildren();
+          $('leave').hidden = true;
+          show(`Left the room: ${reason}`);
+        });
+        $('leave').hidden = false;
+        show(`In room ${room.name}`);
+        const cam = await room.localParticipant.publishCamera();
+        tile(room.localParticipant.identity, 'you').prepend(cam.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('leave').onclick = () => room?.disconnect();
+  </script>
+</body>
+</html>

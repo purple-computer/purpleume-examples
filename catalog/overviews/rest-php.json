@@ -2,80 +2,82 @@
   "name": "rest-php",
   "en": {
     "title": "How to manage purpleUMe rooms and participants from PHP",
-    "description": "A PHP lobby for an online study hall: show which purpleUMe rooms are open and how full they are, mint tokens to join, and let moderators remove people.",
-    "keywords": ["purpleume php sdk", "php video room api", "php webrtc lobby", "composer purpleume", "remove participant php"],
-    "lede": "An online study hall has a handful of fixed rooms members can drop into any time and work with their cameras on. Members want to see which rooms have space before they join; moderators want to remove someone who breaks the rules. This PHP sample builds both on plain PHP with Composer: the PHP server SDK mints tokens, the REST API supplies the room list and the participant list, and a short cache keeps the lobby from calling the API on every page view.",
+    "description": "A server-rendered operator console in plain PHP with the PHP SDK: sign in, list open rooms and participants, remove, ban, mute, announce, close and mint tokens.",
+    "keywords": ["purpleume php sdk", "php video room api", "php rest client rooms participants", "php moderation console", "frankenphp"],
+    "lede": "This console is plain PHP with no framework: a front controller, a few templates and the purpleUMe PHP SDK. Operators sign in with a passcode, and every action is an HTML form posted with a CSRF token, so it works without JavaScript. Each form leads to one SDK call, and the page comes back with a message saying what happened.",
     "build": [
-      "A lobby page listing the study rooms with how many people are in each and a Join button, greyed out when a room reaches the limit you choose.",
-      "A join.php endpoint that checks the member's session, checks the room is not full, and returns a token for that room.",
-      "A moderator page listing participants per room with a Remove button and a Remove and ban button.",
-      "A room message on an announcements topic for moderators, such as a reminder that cameras stay on.",
-      "A fixed list of study room names in a config file, so the lobby shows empty rooms too; each room starts when its first member joins."
+      "A sign-in page with a passcode compared in constant time, a lockout after 10 wrong tries per minute, and a new session id after signing in.",
+      "A rooms page from $client->rooms->listAll(), with the number of participants and when each room started.",
+      "A room page from rooms->get and participants->listAll that shows each identity, its name and its tracks, with names chosen by participants escaped.",
+      "Forms to mute or unmute a microphone, remove a participant, remove and ban, send an announcement, and close the room.",
+      "A token form that signs a 10-minute token locally with AccessToken->mint, watch-only unless the publish box is ticked, shown once.",
+      "A FrankenPHP image that runs as a non-root user with /healthz, plus settings for Render and Railway."
     ],
     "flow": [
-      { "from": "Member browser", "to": "PHP app", "label": "GET /lobby, then POST /join.php" },
-      { "from": "PHP app", "to": "purpleUMe", "label": "list rooms and participants (cached 10 s)" },
-      { "from": "PHP app", "to": "Member browser", "label": "token for the chosen room" },
-      { "from": "Member browser", "to": "purpleUMe", "label": "Room.connect, publish camera" }
+      { "from": "Operator's browser", "to": "PHP pages", "label": "POST /participant/remove with CSRF token" },
+      { "from": "PHP pages", "to": "purpleUMe", "label": "participants->remove(ban: true)" },
+      { "from": "purpleUMe", "to": "PHP pages", "label": "done, or ApiException with a code" },
+      { "from": "PHP pages", "to": "Operator's browser", "label": "303 back to the room with a message" }
     ],
     "apis": [
-      { "name": "PHP server SDK: AccessToken", "doc": "/docs/server-sdks/", "use": "Mint a token per member for one study room, with publish and subscribe allowed and the message grant." },
-      { "name": "Rooms: list", "doc": "/docs/api/", "use": "Read which study rooms are live for the lobby; a name missing from the result has nobody in it." },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "Count people per room for the lobby and let moderators take someone out." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Post moderator announcements into a room from the server." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The lobby's JavaScript joins the chosen room with the token and publishes the camera." }
+      { "name": "$client->rooms->listAll / get / close", "doc": "/docs/api/", "use": "List the open rooms, read one, and close it to disconnect everyone." },
+      { "name": "$client->participants->listAll / remove / mute", "doc": "/docs/api/", "use": "See who is in a room, remove or ban an identity, and mute or unmute a microphone." },
+      { "name": "$client->rooms->sendMessage", "doc": "/docs/messages/", "use": "Sends an announcement on the topic announcements to clients connected with messages." },
+      { "name": "AccessToken->mint with Grants", "doc": "/docs/server-sdks/", "use": "Signs a short token for an operator to look into a room, with publish off by default." },
+      { "name": "Rooms and participants", "doc": "/docs/concepts/", "use": "A room exists while someone is in it, so the console lists rooms but never creates one." }
     ],
     "steps": [
-      "Run composer require for the PHP server SDK, load vendor/autoload.php, and read the API key secret from getenv or your hosting panel's environment settings.",
-      "Write rooms.php, a config array of study room names and their display titles; nothing needs to exist on purpleUMe before the first member joins.",
-      "Write lobby.php: fetch participant counts per room, keep the result in APCu or a small file cache for about ten seconds, and render the list with htmlspecialchars on every value.",
-      "Write join.php: require a logged-in member, compare the room's count with your limit, mint a token with the PHP SDK, and return it as JSON.",
-      "Load @purpleume/rtc in the lobby page from your bundle, call Room.connect with the token, publish the camera, and attach the other members' video tracks in a grid.",
-      "Write moderate.php for moderators only, with POST forms for remove and ban that check a CSRF token and call the REST API.",
-      "Deploy on any PHP 8 host with Composer, behind HTTPS so browsers allow the camera."
+      "Require purpleume/purpleume with Composer and create one PurpleumeClient and one AccessToken in public/index.php from PURPLEUME_API_SECRET.",
+      "Start the session with HttpOnly, SameSite=Strict and Secure behind HTTPS, and keep a random CSRF token in it.",
+      "Route by method and path in a small App class; refuse every POST whose csrf field does not match, and send anyone not signed in to the sign-in page.",
+      "Put one SDK call behind each form, catch ApiException to show its errorCode, and redirect with 303 so a reload does not repeat the action.",
+      "Render the pages with plain PHP templates and pass every value through htmlspecialchars, because participant names come from your users.",
+      "Test App with PHPUnit and a fake Transport that records the exact REST calls, without a purpleUMe account.",
+      "Serve public/ with FrankenPHP's php_server on $PORT in the Docker image, and deploy to Render or Railway with the API key and the passcode."
     ],
     "notes": [
-      "The participant limit in the lobby is a choice of your app and is checked when you mint the token; two members clicking Join at the same moment can both pass. The room's own size limit for your plan still applies, and the SDK emits limitExceeded when it is reached, so show a friendly message for that case.",
-      "Shared PHP hosting runs each request separately and keeps nothing in memory, which is why the lobby uses a cache with a short expiry. Without it, every lobby view would make API calls, and a busy hour could hit rate limits."
+      "Sessions and the lockout counter are files in the container's temporary folder, which suits one instance. With several, store both in Redis or your database, and replace the shared passcode with your company sign-in.",
+      "A ban keeps the identity out until its current tokens expire. After that it is your application that decides, by not minting tokens for that identity again."
     ]
   },
   "ja": {
     "title": "PHPでpurpleUMeのルームと参加者を管理する方法",
-    "description": "オンライン自習室のロビーをPHPで作ります。開いているルームと混み具合を表示し、入室用のトークンを作り、管理者が参加者を外せます。",
-    "keywords": ["purpleUMe PHP SDK", "PHP ビデオルーム API", "PHP オンライン自習室", "Composer purpleUMe"],
-    "lede": "オンラインの自習室には、いつでも入れる決まったルームがいくつかあり、会員はカメラをつけて勉強します。会員は入る前に空いているルームを知りたく、管理者はルールを破る人を外したいと考えます。このPHPのサンプルは、素のPHPとComposerで両方を作ります。トークンはPHPのサーバーSDKで作り、ルームと参加者の一覧はREST APIから取り、短いキャッシュでロビーを開くたびにAPIを呼ばないようにします。",
+    "description": "PHPのSDKを使う、フレームワークなしのサーバー描画の運用コンソールです。サインインして、ルームと参加者の一覧、退出、ban、ミュート、お知らせ、終了、トークンの発行を行います。",
+    "keywords": ["purpleUMe PHP SDK", "PHP ビデオルーム API", "PHP 参加者 退出 ban", "PHP 運用コンソール", "FrankenPHP"],
+    "lede": "このコンソールはフレームワークを使わない素のPHPで、フロントコントローラーと数枚のテンプレート、purpleUMeのPHPのSDKだけでできています。運用者はパスコードでサインインし、操作はすべてCSRFトークン付きのHTMLのフォームで送るので、JavaScriptなしで動きます。フォームごとにSDKを1回呼び、何が起きたかのメッセージ付きでページに戻ります。",
     "build": [
-      "自習室を並べ、各ルームの人数と入室ボタンを出すロビー。決めた人数に達したルームのボタンは押せなくします。",
-      "会員のセッションと満員かどうかを確かめ、そのルームの接続トークンを返すjoin.php。",
-      "ルームごとに参加者を並べ、退出とban付きの退出のボタンを付けた管理者のページ。",
-      "管理者からのお知らせを送るannouncementsのトピックのメッセージ。カメラはつけたままで、といった注意に使います。",
-      "自習室の名前を並べた設定ファイル。誰もいないルームもロビーに出せます。ルームは最初の会員が入ったときに始まります。"
+      "サインインのページ。パスコードは定数時間で比べ、1分に10回間違えると締め出し、サインイン後はセッションIDを作り直します。",
+      "$client->rooms->listAll()によるルームの一覧。参加者の数と、それぞれのルームが始まった時刻を出します。",
+      "rooms->getとparticipants->listAllによるルームのページ。identity、名前、トラックを出し、参加者が付けた名前はエスケープします。",
+      "マイクのミュートと解除、参加者の退出、banを付けた退出、お知らせの送信、ルームの終了のフォーム。",
+      "AccessToken->mintで10分の接続トークンを手元で署名するフォーム。送信のチェックを入れない限り見る・聞くだけで、表示は1回きりです。",
+      "一般ユーザーで動くFrankenPHPのイメージと/healthz、RenderとRailwayの設定。"
     ],
     "flow": [
-      { "from": "会員のブラウザー", "to": "PHPのアプリ", "label": "GET /lobby、続けてPOST /join.php" },
-      { "from": "PHPのアプリ", "to": "purpleUMe", "label": "ルームと参加者の一覧（10秒キャッシュ）" },
-      { "from": "PHPのアプリ", "to": "会員のブラウザー", "label": "選んだルームの接続トークン" },
-      { "from": "会員のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラを送信" }
+      { "from": "運用者のブラウザー", "to": "PHPのページ", "label": "CSRFトークン付きでPOST /participant/remove" },
+      { "from": "PHPのページ", "to": "purpleUMe", "label": "participants->remove(ban: true)" },
+      { "from": "purpleUMe", "to": "PHPのページ", "label": "完了か、コード付きのApiException" },
+      { "from": "PHPのページ", "to": "運用者のブラウザー", "label": "303でメッセージ付きのルームへ戻る" }
     ],
     "apis": [
-      { "name": "PHP server SDK: AccessToken", "doc": "/docs/server-sdks/", "use": "会員ごとに1つの自習室のトークンを作ります。送信と受信を許し、messageの権限（grant）も付けます。" },
-      { "name": "Rooms: list", "doc": "/docs/api/", "use": "ロビー用に進行中の自習室を読みます。結果に無い名前のルームには誰もいません。" },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "ロビー用にルームごとの人数を数え、管理者が人を外せるようにします。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "管理者のお知らせをサーバーからルームに流します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ロビーのJavaScriptがトークンで選んだルームに入り、カメラを送信します。" }
+      { "name": "$client->rooms->listAll / get / close", "doc": "/docs/api/", "use": "開いているルームを一覧し、1つを読み、終了して全員を切断します。" },
+      { "name": "$client->participants->listAll / remove / mute", "doc": "/docs/api/", "use": "ルームに誰がいるかを見て、identityを退出かbanにし、マイクをミュートまたは解除します。" },
+      { "name": "$client->rooms->sendMessage", "doc": "/docs/messages/", "use": "messagesを有効にして接続したクライアントに、announcementsのトピックでお知らせを送ります。" },
+      { "name": "AccessToken->mint with Grants", "doc": "/docs/server-sdks/", "use": "運用者がルームをのぞくための短い接続トークンを署名します。送信（publish）は既定で切っています。" },
+      { "name": "Rooms and participants", "doc": "/docs/concepts/", "use": "ルームは誰かがいる間だけ存在するので、コンソールは一覧はしても作ることはしません。" }
     ],
     "steps": [
-      "composer requireでPHPのサーバーSDKを入れ、vendor/autoload.phpを読み込みます。APIキーのシークレットはgetenvか、レンタルサーバーの管理画面の環境変数から読みます。",
-      "自習室の名前と表示名を配列で持つrooms.phpを書きます。最初の会員が入るまで、purpleUMeの側に用意するものはありません。",
-      "lobby.phpを書きます。ルームごとの人数を取り、APCuか小さなファイルのキャッシュに10秒ほど置き、すべての値にhtmlspecialcharsをかけて一覧を表示します。",
-      "join.phpを書きます。ログインした会員だけを通し、ルームの人数を自分で決めた上限と比べ、PHPのSDKでトークンを作ってJSONで返します。",
-      "ロビーのページでは自分のバンドルから@purpleume/rtcを読み込み、トークンでRoom.connectし、カメラを送信し、ほかの会員の映像のトラックを格子状に並べます。",
-      "管理者だけが使うmoderate.phpを書きます。退出とbanはPOSTのフォームにし、CSRFのトークンを確かめてからREST APIを呼びます。",
-      "ComposerのあるPHP 8のサーバーならどこにでも置けます。ブラウザーがカメラを許すように、HTTPSで公開します。"
+      "Composerでpurpleume/purpleumeを入れ、public/index.phpでPURPLEUME_API_SECRETからPurpleumeClientとAccessTokenを1つずつ作ります。",
+      "セッションはHttpOnly、SameSite=Strict、HTTPSの後ろではSecureで始め、ランダムなCSRFトークンを入れておきます。",
+      "小さなAppクラスでメソッドとパスから振り分けます。csrfの値が合わないPOSTはすべて断り、サインインしていない人はサインインのページへ送ります。",
+      "フォームごとにSDKを1回呼びます。ApiExceptionを捕まえてerrorCodeを見せ、303でリダイレクトして、再読み込みで操作が繰り返されないようにします。",
+      "ページは素のPHPのテンプレートで描き、値はすべてhtmlspecialcharsを通します。参加者の名前は利用者が付けたものだからです。",
+      "送ったRESTの呼び出しをそのまま記録する偽のTransportを使い、PHPUnitでAppを試します。purpleUMeのアカウントは要りません。",
+      "DockerのイメージではFrankenPHPのphp_serverで$PORTにpublic/を出し、APIキーとパスコードを設定してRenderかRailwayに配備します。"
     ],
     "notes": [
-      "ロビーの人数の上限はアプリが決めるもので、トークンを作るときに確かめます。2人が同時に入室を押すと両方とも通ることがあります。プランのルームの上限は別にあり、達するとSDKがlimitExceededを出すので、その場合の案内も用意します。",
-      "共用のPHPのサーバーはリクエストを1つずつ別々に動かし、メモリーに何も残しません。ロビーで期限の短いキャッシュを使うのはそのためです。キャッシュが無いと、ロビーを開くたびにAPIを呼び、混む時間帯にはレート制限にかかることがあります。"
+      "セッションと締め出しの回数は、コンテナの一時フォルダーのファイルに置いています。1台ならこれで足ります。複数台にするなら両方をRedisか自社のデータベースへ移し、共有のパスコードは社内のサインインに置き換えます。",
+      "banは、そのidentityが手元の接続トークンの期限が切れるまで入れないようにするものです。その後に入れるかどうかは、アプリがそのidentityに接続トークンを発行するかどうかで決まります。"
     ]
   }
 }

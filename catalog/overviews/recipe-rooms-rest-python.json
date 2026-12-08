@@ -2,80 +2,162 @@
   "name": "recipe-rooms-rest-python",
   "en": {
     "title": "How to list and close video rooms with Python",
-    "description": "Run purpleUMe rooms from Python: room names for scheduled classes, live rooms listed from a management command, and idle or overrunning rooms closed on a schedule.",
-    "keywords": ["list video rooms python", "purpleume rooms api python", "django video room management", "close idle webrtc rooms python"],
-    "lede": "An online school runs dozens of classes a day, each in its own room. A purpleUMe room starts when the first person joins with a token for its name, so the timetable only has to say which name each class uses. This recipe keeps the rooms in step with the timetable from Python: a job assigns the next hour's room names, a management command lists what is live for the operations team, and a cleanup task closes rooms that have run past their class, using the purpleUMe rooms REST API.",
+    "description": "A FastAPI page and a cron script for the purpleUMe rooms API: see which rooms are open and who is in them, close one, and sweep rooms that ran too long.",
+    "keywords": [
+      "list video rooms python",
+      "purpleume rooms api python",
+      "close webrtc room fastapi",
+      "cleanup idle rooms cron python"
+    ],
+    "lede": "A purpleUMe room starts when its first participant joins with a token for its name and ends when the last one leaves, so there is nothing to create beforehand. What an operations team needs is a view of the rooms that are open now and a way to end them. This recipe gives them a FastAPI page on top of the rooms REST API and a small script that closes rooms that have run past their time, from cron.",
     "build": [
-      "A job that assigns room names to classes starting in the next hour, made from the class id and date, so tokens can be minted as soon as students arrive.",
-      "A management command (or a CLI with Typer) that prints live rooms with participant counts.",
-      "A cleanup task that closes rooms past their end time plus a grace period.",
-      "Class records updated with real start and finish times from room webhooks.",
-      "A daily summary of classes that ran long or never started, for the operations team."
+      "A page that lists open rooms with their participant count, start time and whether they are moderated, refreshed every few seconds.",
+      "A detail view of one room with rooms.get and participants.list_all, and a Close button that disconnects everyone in it.",
+      "A close_room function shared by the page and the script, which logs every close with who asked.",
+      "A sweep.py script that picks rooms by a name prefix and an age, prints them, and closes them only with --apply.",
+      "An admin check in a FastAPI dependency, so the API key secret never reaches the browser."
     ],
     "flow": [
-      { "from": "Scheduler", "to": "Your Python service", "label": "every 10 minutes: sync the timetable" },
-      { "from": "Your Python service", "to": "purpleUMe", "label": "rooms list, rooms close" },
-      { "from": "purpleUMe", "to": "Your Python service", "label": "room.started, room.finished webhooks" },
-      { "from": "Your Python service", "to": "Scheduler", "label": "next run" }
+      {
+        "from": "Staff page or cron",
+        "to": "Your Python service",
+        "label": "list rooms, or sweep class- rooms older than 120 min"
+      },
+      {
+        "from": "Your Python service",
+        "to": "purpleUMe",
+        "label": "rooms.list_all"
+      },
+      {
+        "from": "Your Python service",
+        "to": "purpleUMe",
+        "label": "rooms.close for each room to end"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Participants",
+        "label": "disconnected with reason room_closed"
+      }
     ],
     "apis": [
-      { "name": "AccessToken (Python server SDK)", "doc": "/docs/server-sdks/", "use": "Mint teacher and student tokens for the class's room name; the first one to join starts the room." },
-      { "name": "rooms list", "doc": "/docs/api/", "use": "See which rooms are live, for the command and for the cleanup task." },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "End rooms that run past their class or that nobody should still be in." },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Store when the class actually began." },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "Warn the class a few minutes before the cleanup task closes its room." }
+      {
+        "name": "rooms.list_all",
+        "doc": "/docs/api/",
+        "use": "Follows the pages of GET /v1/rooms for every open room, with its name, participant count and start time."
+      },
+      {
+        "name": "rooms.get and participants.list_all",
+        "doc": "/docs/api/",
+        "use": "Shows one room and who is in it; a room that ended in between answers not_found."
+      },
+      {
+        "name": "rooms.close",
+        "doc": "/docs/api/",
+        "use": "Ends the room for everyone in it; the name can be joined again later and starts a new session."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Your token endpoint picks the room name; the first participant to join starts the room."
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Record real start and end times without polling the list."
+      }
     ],
     "steps": [
-      "Install the purpleume package and read the API key secret from the environment in your settings module.",
-      "Write a task, run by Celery beat, APScheduler or cron, that finds classes starting in the next hour without a room name and saves one like class-412-2026-12-08 on the class.",
-      "Add a token view that checks the student is enrolled and the class is inside its window, then mints a token for that class's room name only.",
-      "Add a Django management command (or a Typer CLI) that calls rooms list and prints each room with its class, teacher and participant count.",
-      "Write the cleanup task: list rooms, match them to classes by name, and close those past the end time plus your grace period; log every close.",
-      "Receive room.started and room.finished on a webhook view that reads the raw body, verifies the signature and de-duplicates on the event id, and store the times on the class.",
-      "Build the daily summary from those times: classes that ran long, and classes with a room name but no room.started."
+      "Install purpleume and FastAPI, read the API key secret and an admin passcode from the environment, and create the Client when it is first needed.",
+      "Name rooms after your own records, such as class-412-2026-12-08, so the list and the cleanup can match rooms to records by name.",
+      "Add GET /api/rooms with rooms.list_all and GET /api/rooms/{name} with rooms.get and participants.list_all, behind an admin dependency.",
+      "Write close_room(name, actor): call rooms.close, treat NotFoundError as already ended, and log the close.",
+      "Add POST /api/rooms/{name}/close and a page that lists the rooms, shows who is in one, and asks for confirmation before closing.",
+      "Write sweep.py with --prefix, --older-than and --apply: keep rooms whose name has the prefix and whose created_at is older than the limit, print them, and close them only with --apply.",
+      "Schedule the sweep with cron, a Railway cron service or your job runner, first without --apply to check what it would close."
     ],
     "notes": [
-      "Make the naming task idempotent: if it runs twice, the second run should see the stored room name and do nothing. Room names derived from the class id and date make that check simple, and they also make the list output readable without lookups.",
-      "Before closing a room that is still in use, send a short warning with send_message, and give teachers a way to extend a class in your app, which the cleanup task respects. Closing ends the call for everyone in it."
+      "Closing cuts everyone off at once. A few minutes before, send a warning to the room with rooms.send_message, and let hosts extend a slot in your app so the sweep skips it. A closed name can be opened again by anyone with a valid token, so also stop minting tokens for it.",
+      "The prefix keeps the sweep away from rooms of other applications in the same project, and created_at is the start of the current session of the room, which changes each time the name is opened again."
     ]
   },
   "ja": {
     "title": "Pythonでビデオのルームを一覧・終了する方法",
-    "description": "PythonでpurpleUMeのルームを運用します。時間割の授業ごとにルーム名を決め、管理コマンドで進行中のルームを並べ、時間を過ぎたルームを定期的に閉じます。",
-    "keywords": ["Python ルーム一覧 API", "purpleUMe rooms API Python", "Django ビデオ ルーム管理", "使われていないルーム 閉じる Python"],
-    "lede": "オンラインの学校では、1日に何十もの授業がそれぞれのルームで開かれます。purpleUMeのルームは、その名前のトークンを持つ最初の人が入ったときに始まるので、時間割に要るのは授業ごとのルーム名だけです。このレシピでは、Pythonからルームを時間割に合わせて動かします。ジョブが次の1時間のルーム名を決め、管理コマンドが運用担当に進行中のものを見せ、片付けのタスクが授業の時間を過ぎたルームを、purpleUMeのルームのREST APIで閉じます。",
+    "description": "purpleUMeのルームのAPIを使うFastAPIのページとcronのスクリプトです。開いているルームと参加者を見て、閉じ、長引いたルームを片付けます。",
+    "keywords": [
+      "Python ルーム一覧 API",
+      "purpleUMe rooms API Python",
+      "FastAPI ルーム 終了",
+      "長引いたルーム 片付け cron"
+    ],
+    "lede": "purpleUMeのルームは、その名前の接続トークンを持つ最初の参加者が入ったときに始まり、最後の人が出ると終わります。前もって作るものはありません。運用担当に要るのは、いま開いているルームの一覧と、それを終わらせる手段です。このレシピでは、ルームのREST APIの上にFastAPIのページを置き、時間を過ぎたルームを閉じる小さなスクリプトをcronから動かします。",
     "build": [
-      "次の1時間に始まる授業にルーム名を割り当てるジョブ。名前は授業IDと日付から付け、生徒が来たらすぐトークンを作れるようにします。",
-      "進行中のルームを参加者の人数付きで表示する管理コマンド（またはTyperのCLI）。",
-      "終了時刻と猶予を過ぎたルームを閉じる片付けのタスク。",
-      "ルームのWebhookから、実際の開始・終了の時刻を授業の記録に入れます。",
-      "長引いた授業や始まらなかった授業の、運用担当向けの日次のまとめ。"
+      "開いているルームを、参加者の人数・開始時刻・モデレーションの有無と一緒に並べ、数秒ごとに更新するページ。",
+      "rooms.getとparticipants.list_allで1つのルームを見る画面と、中の全員を切断する「閉じる」ボタン。",
+      "ページとスクリプトで共有し、誰が閉じたかを毎回記録するclose_room関数。",
+      "名前の接頭辞と経過時間でルームを選び、表示し、--applyのときだけ閉じるsweep.py。",
+      "FastAPIの依存関係による管理者の確認。APIキーのシークレットはブラウザーに渡りません。"
     ],
     "flow": [
-      { "from": "スケジューラー", "to": "自分のPythonサービス", "label": "10分ごとに時間割と同期" },
-      { "from": "自分のPythonサービス", "to": "purpleUMe", "label": "rooms list・rooms close" },
-      { "from": "purpleUMe", "to": "自分のPythonサービス", "label": "room.started・room.finishedのWebhook" },
-      { "from": "自分のPythonサービス", "to": "スケジューラー", "label": "次の実行" }
+      {
+        "from": "管理ページかcron",
+        "to": "自分のPythonサービス",
+        "label": "一覧、または120分を超えたclass-のルームを片付け"
+      },
+      {
+        "from": "自分のPythonサービス",
+        "to": "purpleUMe",
+        "label": "rooms.list_all"
+      },
+      {
+        "from": "自分のPythonサービス",
+        "to": "purpleUMe",
+        "label": "終えるルームごとにrooms.close"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "参加者",
+        "label": "理由room_closedで切断"
+      }
     ],
     "apis": [
-      { "name": "AccessToken (Python server SDK)", "doc": "/docs/server-sdks/", "use": "授業のルーム名で先生と生徒のトークンを作ります。最初に入った人でルームが始まります。" },
-      { "name": "rooms list", "doc": "/docs/api/", "use": "管理コマンドと片付けのタスクで、どのルームが進行中かを見ます。" },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "授業の時間を過ぎたルームや、もう誰もいるべきでないルームを終わらせます。" },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "授業が実際に始まった時刻を保存します。" },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "片付けのタスクがルームを閉じる数分前に、授業の全員に予告します。" }
+      {
+        "name": "rooms.list_all",
+        "doc": "/docs/api/",
+        "use": "GET /v1/roomsのページをたどり、開いているすべてのルームを名前・人数・開始時刻と一緒に返します。"
+      },
+      {
+        "name": "rooms.get and participants.list_all",
+        "doc": "/docs/api/",
+        "use": "1つのルームと中にいる人を見せます。そのあいだに終わったルームはnot_foundになります。"
+      },
+      {
+        "name": "rooms.close",
+        "doc": "/docs/api/",
+        "use": "中の全員に対してルームを終えます。同じ名前にはあとで入れ、新しいセッションとして始まります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "トークンを発行する側がルーム名を決め、最初に入った参加者がルームを始めます。"
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "一覧を読み続けずに、実際の開始と終了の時刻を記録します。"
+      }
     ],
     "steps": [
-      "purpleumeのパッケージを入れ、設定のモジュールで環境変数からAPIキーのシークレットを読みます。",
-      "Celery beat・APScheduler・cronで動くタスクを書きます。次の1時間に始まる授業でルーム名の無いものを探し、class-412-2026-12-08のような名前を授業に保存します。",
-      "トークンのビューを足します。生徒が履修していて授業が時間内かを確かめ、その授業のルーム名だけのトークンを作ります。",
-      "rooms listを呼び、ルームごとに授業・先生・参加者の人数を表示するDjangoの管理コマンド（またはTyperのCLI）を足します。",
-      "片付けのタスクを書きます。ルームを一覧し、名前で授業と突き合わせ、終了時刻と猶予を過ぎたものを閉じます。閉じるたびにログを残します。",
-      "生の本文を読み、署名を確かめ、イベントIDで重複を除くWebhookのビューでroom.startedとroom.finishedを受け、時刻を授業に保存します。",
-      "その時刻から日次のまとめを作ります。長引いた授業と、ルーム名はあるのにroom.startedが来なかった授業です。"
+      "purpleumeとFastAPIを入れ、APIキーのシークレットと管理者の合言葉を環境変数から読み、Clientは最初に必要になったときに作ります。",
+      "ルームにはclass-412-2026-12-08のように自分の記録に沿った名前を付け、一覧と片付けが名前だけで記録と結び付くようにします。",
+      "管理者の依存関係の後ろに、rooms.list_allを使うGET /api/roomsと、rooms.getとparticipants.list_allを使うGET /api/rooms/{name}を足します。",
+      "close_room(name, actor)を書きます。rooms.closeを呼び、NotFoundErrorはもう終わったものとして扱い、記録を残します。",
+      "POST /api/rooms/{name}/closeと、ルームを並べ、中にいる人を見せ、閉じる前に確認するページを足します。",
+      "--prefix・--older-than・--applyを受けるsweep.pyを書きます。名前が接頭辞で始まり、created_atが上限より古いルームを表示し、--applyのときだけ閉じます。",
+      "片付けをcron・Railwayのcronサービス・ジョブの仕組みで定期的に動かします。最初は--applyなしで、何を閉じるかを確かめます。"
     ],
     "notes": [
-      "名前を割り当てるタスクは、2回動いても大丈夫なようにします。2回目は保存済みのルーム名を見て何もしません。授業IDと日付から作る名前なら、その確認が単純になり、一覧の出力も引き直さずに読めます。",
-      "まだ使われているルームを閉じる前に、send_messageで短い予告を送り、アプリで先生が授業を延長できるようにして、片付けのタスクはそれに従います。閉じると、中にいる全員の通話が終わります。"
+      "閉じると全員が一度に切れます。数分前にrooms.send_messageでルームに知らせ、ホストがアプリで延長できるようにして、片付けがそれを飛ばすようにします。閉じた名前は、有効な接続トークンがあれば誰でも開き直せるので、その名前の発行も止めます。",
+      "接頭辞は、同じプロジェクトのほかのアプリのルームを片付けから外すためのものです。created_atはそのルームのいまのセッションの開始時刻で、同じ名前が開き直されるたびに変わります。"
     ]
   }
 }

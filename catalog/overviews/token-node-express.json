@@ -2,78 +2,154 @@
   "name": "token-node-express",
   "en": {
     "title": "How to build a purpleUMe token endpoint with Express",
-    "description": "An Express server that mints purpleUMe connection tokens with @purpleume/server: auth middleware, per-room grants, short ttl, CORS and a signed webhook route.",
-    "keywords": ["express webrtc token server", "node.js access token endpoint", "purpleume express", "jwt token endpoint video call"],
-    "lede": "Every purpleUMe client needs a connection token, and only your server may make one because it holds the API key secret. This example is that server in Express: one route that decides who may join which room with what rights, plus the webhook route most apps add next to it.",
+    "description": "An Express server that mints purpleUMe connection tokens with @purpleume/server: session and room checks, grants per role, CORS, a rate limit and signed webhooks.",
+    "keywords": [
+      "express webrtc token server",
+      "node.js access token endpoint",
+      "purpleume express",
+      "jwt token endpoint video call"
+    ],
+    "lede": "Every purpleUMe client needs a connection token, and only your server may make one because it holds the API key secret. This example is that server in Express: a sign-in, one route that decides who may join which room with what rights, and the webhook route most apps add next to it, with a test page for two browsers.",
     "build": [
-      "A POST /token route that reads the signed-in user, checks they may enter the requested room, and returns a token.",
-      "Grants chosen on the server: publish and subscribe for members, subscribe only for viewers, the message grant where chat is used.",
-      "Short-lived tokens that clients renew through getToken, so reconnects keep working.",
-      "CORS limited to your front-end origins and a rate limit on the token route.",
-      "A POST /webhooks route that verifies the signature on the raw body and ignores repeated event ids."
+      "A POST /token route that reads the user from a signed session cookie, checks that the requested room is one they may enter, and returns a token.",
+      "Grants chosen on the server per role: hosts publish camera, microphone and screen; viewers get publish false and an empty sources list.",
+      "An identity made once at sign-in and kept in the session, so every token and every reconnect through getToken is the same participant.",
+      "CORS limited to the origins listed in CORS_ORIGINS and express-rate-limit on the sign-in and token routes.",
+      "A POST /webhooks route with its own express.raw() parser that verifies the signature and skips repeated event ids.",
+      "A Dockerfile, a Render Blueprint and Railway settings, with GET /healthz for the platform's checks."
     ],
     "flow": [
-      { "from": "Client app", "to": "Express server", "label": "POST /token with session cookie or bearer" },
-      { "from": "Express server", "to": "Client app", "label": "token for one room and identity" },
-      { "from": "Client app", "to": "purpleUMe", "label": "Room.connect with the token" },
-      { "from": "purpleUMe", "to": "Express server", "label": "signed webhook to POST /webhooks" }
+      {
+        "from": "Browser",
+        "to": "Express server",
+        "label": "POST /login, then POST /token with the session cookie"
+      },
+      {
+        "from": "Express server",
+        "to": "Browser",
+        "label": "token for one room and identity"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect with the token and getToken"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Express server",
+        "label": "signed webhook to POST /webhooks"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a token for room, identity, ttl and grants with the API key secret from the environment." },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "Clients call the Express route again through getToken when the SDK reconnects and needs a fresh token." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive room and participant events in Express, verify the signature on the raw body, and de-duplicate on the event id." },
-      { "name": "Rooms and tokens", "doc": "/docs/concepts/", "use": "The rules for room names, identities and what a token allows." },
-      { "name": "Quickstart", "doc": "/docs/quickstart/", "use": "Pair the Express server with a first client page to test a call end to end." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the token locally with room, identity, name, a ten-minute ttl and the role's grants."
+      },
+      {
+        "name": "verifyWebhook",
+        "doc": "/docs/webhooks/",
+        "use": "Checks the signature and timestamp on the raw body of POST /webhooks before the event is parsed."
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "The test page passes it to Room.connect, so the SDK calls POST /token again when it reconnects."
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "The rules for room names, identities and what each grant allows."
+      }
     ],
     "steps": [
-      "Create an Express app, add @purpleume/server, and load the API key secret pum_sk_... from an environment variable that is never sent to clients.",
-      "Add your existing session or JWT middleware so req.user is set; return 401 when it is missing.",
-      "Write POST /token: validate the room name from the body, check in your database that the user may enter it, pick the grants for their role, and call new AccessToken({ apiSecret }).mint with the user's id as identity and a ttl of minutes.",
-      "Add the cors middleware with your front-end origins only, and a rate limiter on /token.",
-      "Write POST /webhooks with express.raw({ type: 'application/json' }) on that route only, verify the signature before parsing, and store processed event ids.",
-      "Deploy to any Node.js host, set the secrets as environment variables, and point clients' getToken and the dashboard's webhook URL at it."
+      "Create an Express app, add @purpleume/server, cors and express-rate-limit at exact versions, and read PURPLEUME_API_SECRET from the environment.",
+      "Register POST /webhooks first, with express.raw() on that route only, and call verifyWebhook with the Purpleume-Signature header before reading the event.",
+      "Add your sign-in; in the example, POST /login checks a host or viewer passcode and sets a signed, HttpOnly session cookie holding an identity made once.",
+      "Write POST /token behind a middleware that sets req.user from the cookie or answers 401; check the room in the body against the user's rooms and answer 403 otherwise.",
+      "Mint with new AccessToken({ apiSecret }).mint, taking identity, name and grants from req.user and never from the body, with ttl 600 and Cache-Control no-store.",
+      "Add cors for your front-end origins with credentials, a rate limit on /login and /token, and GET /healthz.",
+      "Deploy the Dockerfile to Render or Railway with the secrets as variables and TRUST_PROXY=1, and point the dashboard's webhook URL at /webhooks."
     ],
     "notes": [
-      "Register the webhook route before express.json() or give it its own express.raw() parser: once the JSON parser has consumed the body, the original bytes are gone and every signature check fails.",
-      "The token route is your access control. Never take the identity or the grants from the request body; derive both from the signed-in user. Keep ttl short and let getToken renew, so a user you block stops getting in at the next renewal."
+      "Order matters in Express: once express.json() has read a body, the original bytes are gone and every webhook signature check fails. Mount the webhook route before the JSON parser or give it its own raw parser, as this example does.",
+      "The token route is your access control. Whatever it signs, the client may do, and anything left out of grants is allowed, so the example writes every grant out for each role. A token is checked when someone joins; to take a person out of a call at once, use the REST API's participant remove, and their next getToken is refused by your route."
     ]
   },
   "ja": {
     "title": "ExpressでpurpleUMeのトークンのエンドポイントを作る方法",
-    "description": "@purpleume/serverでpurpleUMeの接続トークンを作るExpressのサーバーです。認証のミドルウェア、ルームごとの権限、短い期限、CORS、署名付きのWebhookのルートを備えます。",
-    "keywords": ["Express トークン サーバー", "Node.js 接続トークン", "purpleUMe Express", "ビデオ通話 JWT"],
-    "lede": "purpleUMeのクライアントにはすべて接続トークンが要り、それを作れるのはAPIキーのシークレットを持つ自分のサーバーだけです。この例はそのサーバーをExpressで作ります。誰がどのルームにどの権限で入れるかを決めるルート1つと、多くのアプリがその横に足すWebhookのルートです。",
+    "description": "@purpleume/serverで接続トークンを作るExpressのサーバーです。セッションとルームの確認、役割ごとの権限、CORS、回数制限、署名付きのWebhookを備えます。",
+    "keywords": [
+      "Express トークン サーバー",
+      "Node.js 接続トークン",
+      "purpleUMe Express",
+      "ビデオ通話 JWT"
+    ],
+    "lede": "purpleUMeのクライアントにはすべて接続トークンが要り、それを作れるのはAPIキーのシークレットを持つ自分のサーバーだけです。この例はそのサーバーをExpressで作ります。サインイン、誰がどのルームにどの権限で入れるかを決めるルート、多くのアプリがその横に足すWebhookのルート、2つのブラウザーで試すページです。",
     "build": [
-      "ログイン中の利用者を読み、求められたルームに入ってよいかを確かめてトークンを返すPOST /tokenのルート。",
-      "権限（grant）はサーバーで選びます。メンバーには送信（publish）と受信（subscribe）、視聴者には受信だけ、チャットを使うところではmessageも付けます。",
-      "短い期限のトークン。クライアントはgetTokenで更新するので、再接続しても動き続けます。",
-      "フロントエンドのオリジンだけに絞ったCORSと、トークンのルートへの回数制限。",
-      "生の本文で署名を確かめ、同じイベントIDの繰り返しを無視するPOST /webhooksのルート。"
+      "署名付きのセッションのクッキーから利用者を読み、求められたルームに入ってよいかを確かめてトークンを返すPOST /tokenのルート。",
+      "権限（grant）は役割ごとにサーバーで選びます。ホストはカメラ・マイク・画面を送信（publish）でき、視聴者はpublishをfalse、sourcesを空にします。",
+      "サインインのときに一度だけ作ってセッションに入れるidentity。どのトークンでも、getTokenでの再接続でも同じ参加者になります。",
+      "CORS_ORIGINSに書いたオリジンだけに絞ったCORSと、サインインとトークンのルートへのexpress-rate-limit。",
+      "専用のexpress.raw()で生の本文を受け、署名を確かめ、同じイベントIDの繰り返しを飛ばすPOST /webhooksのルート。",
+      "Dockerfile、RenderのBlueprint、Railwayの設定と、死活確認用のGET /healthz。"
     ],
     "flow": [
-      { "from": "クライアントのアプリ", "to": "Expressのサーバー", "label": "セッションのクッキーかBearerでPOST /token" },
-      { "from": "Expressのサーバー", "to": "クライアントのアプリ", "label": "1つのルームとidentityのトークン" },
-      { "from": "クライアントのアプリ", "to": "purpleUMe", "label": "トークンでRoom.connect" },
-      { "from": "purpleUMe", "to": "Expressのサーバー", "label": "POST /webhooksへの署名付きWebhook" }
+      {
+        "from": "ブラウザー",
+        "to": "Expressのサーバー",
+        "label": "POST /loginの後、セッションのクッキーでPOST /token"
+      },
+      {
+        "from": "Expressのサーバー",
+        "to": "ブラウザー",
+        "label": "1つのルームとidentityのトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "トークンとgetTokenでRoom.connect"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Expressのサーバー",
+        "label": "POST /webhooksへの署名付きWebhook"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "環境変数のAPIキーのシークレットで、ルーム・identity・期限・権限を入れたトークンに署名します。" },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "SDKが再接続して新しいトークンが要るとき、クライアントはgetToken経由でExpressのルートをもう一度呼びます。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "ルームと参加者のイベントをExpressで受け、生の本文で署名を確かめ、イベントIDで重複を除きます。" },
-      { "name": "Rooms and tokens", "doc": "/docs/concepts/", "use": "ルーム名、identity、トークンで許されることの決まりを確かめます。" },
-      { "name": "Quickstart", "doc": "/docs/quickstart/", "use": "Expressのサーバーと最初のクライアントのページを組み合わせ、通話を端から端まで試します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ルーム・identity・表示名・10分のttl・役割の権限を入れて、手元でトークンに署名します。"
+      },
+      {
+        "name": "verifyWebhook",
+        "doc": "/docs/webhooks/",
+        "use": "POST /webhooksの生の本文で、イベントを読む前に署名と時刻を確かめます。"
+      },
+      {
+        "name": "getToken",
+        "doc": "/docs/reconnection/",
+        "use": "試験用のページがRoom.connectに渡し、再接続のときSDKがPOST /tokenをもう一度呼びます。"
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "ルーム名、identity、各権限で許されることの決まりを確かめます。"
+      }
     ],
     "steps": [
-      "Expressのアプリを作って@purpleume/serverを入れ、APIキーのシークレットpum_sk_...を、クライアントには決して送らない環境変数から読みます。",
-      "今使っているセッションかJWTのミドルウェアを付けてreq.userが入るようにし、無ければ401を返します。",
-      "POST /tokenを書きます。本文のルーム名を検証し、その利用者が入ってよいかをデータベースで確かめ、役割に合った権限を選び、利用者のIDをidentity、期限を数分にしてnew AccessToken({ apiSecret }).mintを呼びます。",
-      "corsのミドルウェアをフロントエンドのオリジンだけで付け、/tokenに回数制限をかけます。",
-      "POST /webhooksを書きます。このルートだけにexpress.raw({ type: 'application/json' })を付け、解析の前に署名を確かめ、処理したイベントIDを保存します。",
-      "Node.jsが動く好きな場所に公開し、シークレットを環境変数に入れ、クライアントのgetTokenとダッシュボードのWebhookのURLをそこに向けます。"
+      "Expressのアプリを作り、@purpleume/server・cors・express-rate-limitを正確な版で入れ、PURPLEUME_API_SECRETを環境変数から読みます。",
+      "POST /webhooksを最初に登録し、そのルートだけにexpress.raw()を付け、イベントを読む前にPurpleume-SignatureヘッダーでverifyWebhookを呼びます。",
+      "サインインを足します。この例のPOST /loginはホストか視聴者の合言葉を確かめ、一度だけ作ったidentityを入れた署名付き・HttpOnlyのセッションのクッキーを返します。",
+      "クッキーからreq.userを入れ、無ければ401を返すミドルウェアの後ろにPOST /tokenを書きます。本文のルームが利用者のルームでなければ403を返します。",
+      "new AccessToken({ apiSecret }).mintで作ります。identity・表示名・権限は本文からではなくreq.userから取り、ttlは600、Cache-Controlはno-storeにします。",
+      "フロントエンドのオリジンだけにcredentials付きのcorsを付け、/loginと/tokenに回数制限をかけ、GET /healthzを足します。",
+      "DockerfileをRenderかRailwayに公開し、シークレットを変数に入れてTRUST_PROXY=1にし、ダッシュボードのWebhookのURLを/webhooksに向けます。"
     ],
     "notes": [
-      "Webhookのルートはexpress.json()より前に登録するか、専用のexpress.raw()を付けます。JSONのパーサーが本文を読んでしまうと元のバイト列が残らず、署名の確認がすべて失敗します。",
-      "トークンのルートがアクセス制御そのものです。identityや権限をリクエストの本文から受け取らず、どちらもログイン中の利用者から決めます。期限は短くしてgetTokenで更新させれば、ブロックした利用者は次の更新から入れなくなります。"
+      "Expressでは順番が大事です。express.json()が本文を読むと元のバイト列が残らず、Webhookの署名の確認がすべて失敗します。この例のように、WebhookのルートをJSONのパーサーより前に置くか、専用のrawのパーサーを付けます。",
+      "トークンのルートがアクセス制御そのものです。署名したことはクライアントにできてしまい、権限に書かなかったものは許されるので、この例は役割ごとに権限をすべて書いています。トークンが確かめられるのは入室のときです。通話中の人をすぐ外すにはREST APIで参加者を外し、その人の次のgetTokenは自分のルートで断ります。"
     ]
   }
 }

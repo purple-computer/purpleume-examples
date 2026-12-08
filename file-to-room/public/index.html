@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Watch the room</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #now { font-weight: 600; min-height: 1.5em; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile.playout { grid-column: 1 / -1; max-width: 960px; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Watch the room</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" maxlength="40" autocomplete="nickname"></label>
+    <label>Viewer passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Watch</button>
+  </form>
+
+  <p id="now"></p>
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const PLAYOUT = 'playout'; // the identity of the file in the room (playout.mjs)
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+    let seat;
+
+    async function getToken() {
+      const res = await fetch('/api/viewer-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      seat = data.seat;
+      return data.token;
+    }
+
+    function tile(identity, label) {
+      let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = identity === PLAYOUT ? 'tile playout' : 'tile';
+        el.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        el.append(name);
+        identity === PLAYOUT ? $('grid').prepend(el) : $('grid').append(el);
+      }
+      return el;
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // messages: true opens the message channel; receiving needs no grant.
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tile(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+        // The worker posts {"state": "playing" | "ended", "title"} on the playout topic.
+        room.on('message', ({ topic, payload, from }) => {
+          // Only messages from the server (the REST API) have no sender.
+          if (topic !== 'playout' || from) return;
+          try {
+            const m = JSON.parse(payload);
+            $('now').textContent = m.state === 'playing' ? `Now playing: ${m.title}` : '';
+          } catch {}
+        });
+        room.on('playbackBlocked', () => show('Click anywhere to hear the sound'));
+        document.addEventListener('click', () => room?.resumePlayback(), { once: true });
+        room.on('disconnected', ({ reason }) => {
+          $('grid').replaceChildren();
+          $('join').disabled = false;
+          show(`Left the room: ${reason}`);
+        });
+        show(`Watching ${room.name}`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

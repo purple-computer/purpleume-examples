@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mute and camera off</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button[aria-pressed="true"] { background: #b3261e; color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    kbd { padding: 0 .3rem; border: 1px solid #c9c6da; border-radius: 4px; font-size: .8rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    /* Camera off: a placeholder with initials covers the last frame. */
+    .tile .off { position: absolute; inset: 0; display: none; place-items: center; background: #2b2840; color: #fff; font-size: 2.5rem; font-weight: 600; }
+    .tile[data-camera="off"] .off { display: grid; }
+    /* Microphone off: a badge in the corner. */
+    .tile .mic { position: absolute; right: .5rem; top: .4rem; display: none; padding: 0 .4rem; border-radius: 4px; background: #b3261e; color: #fff; font-size: .8rem; }
+    .tile[data-mic="muted"] .mic { display: block; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Mute and camera off</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mic" aria-pressed="false">Mute <kbd>M</kbd></button>
+    <button class="secondary" id="camera" aria-pressed="false">Camera off <kbd>V</kbd></button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+    <span id="ptt-hint">While muted, hold <kbd>Space</kbd> to talk.</span>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    let pushToTalk = false; // true while Space holds the microphone open
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function initials(label) {
+      return label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') || '?';
+    }
+
+    /** One tile per participant: video, name, a camera-off placeholder and a muted badge. */
+    function tileFor(participant) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+      if (!tile) {
+        const label = participant.isLocal ? `${participant.name ?? 'You'} (you)` : participant.name ?? participant.identity;
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = participant.identity;
+        if (participant.isLocal) tile.dataset.local = '';
+        tile.dataset.camera = 'off'; // until a camera arrives
+        tile.dataset.mic = 'muted';
+        const off = Object.assign(document.createElement('div'), { className: 'off', textContent: initials(label) });
+        const mic = Object.assign(document.createElement('span'), { className: 'mic', textContent: 'Mic off' });
+        const name = Object.assign(document.createElement('span'), { className: 'name', textContent: label });
+        tile.append(off, mic, name);
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // The single place that turns a publication's state into the tile. Called
+    // from the events, never from a click: a mute by the server, a reconnect
+    // or a failed toggle change the state without anyone pressing a button.
+    function render(participant, publication) {
+      const tile = tileFor(participant);
+      const on = publication && !publication.muted;
+      if (publication?.source === 'microphone') tile.dataset.mic = on ? 'live' : 'muted';
+      if (publication?.source === 'camera') tile.dataset.camera = on ? 'on' : 'off';
+      if (participant.isLocal) renderButtons();
+    }
+    function renderGone(participant, source) {
+      const tile = tileFor(participant);
+      if (source === 'microphone') tile.dataset.mic = 'muted';
+      if (source === 'camera') tile.dataset.camera = 'off';
+    }
+
+    // Your own buttons follow your publications, including a mute the server holds.
+    function renderButtons() {
+      const lp = room.localParticipant;
+      const mic = lp.getPublication('microphone');
+      const cam = lp.getPublication('camera');
+      const micMuted = !mic || mic.muted;
+      $('mic').setAttribute('aria-pressed', String(micMuted));
+      $('mic').firstChild.textContent = micMuted ? 'Unmute ' : 'Mute ';
+      $('mic').disabled = !mic || mic.mutedByServer;
+      $('camera').setAttribute('aria-pressed', String(!cam || cam.muted));
+      $('camera').firstChild.textContent = !cam || cam.muted ? 'Camera on ' : 'Camera off ';
+      $('camera').disabled = !cam || cam.mutedByServer;
+      const HOST_MUTED = 'The host muted your microphone. Only the host can turn it back on.';
+      if (mic?.mutedByServer) show(HOST_MUTED);
+      else if ($('status').textContent === HOST_MUTED) show('The host lifted the mute on your microphone.');
+    }
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        // Tiles for everyone already here and everyone who comes later, so a
+        // person with their camera off still has a tile.
+        for (const p of room.remoteParticipants.values()) {
+          tileFor(p);
+          for (const pub of p.publications.values()) render(p, pub);
+        }
+        room.on('participantJoined', ({ participant }) => tileFor(participant));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+
+        // The muted state of every publication, yours included.
+        room.on('trackPublished', ({ participant, publication }) => render(participant, publication));
+        room.on('trackMuted', ({ participant, publication }) => render(participant, publication));
+        room.on('trackUnpublished', ({ participant, publication }) => renderGone(participant, publication.source));
+
+        room.on('trackSubscribed', ({ participant, publication, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+          render(participant, publication);
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        // Publish both once. The buttons then mute and unmute these tracks:
+        // nothing is published again, and the others see the change at once.
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant).prepend(camera.track.attach());
+        render(room.localParticipant, camera);
+        render(room.localParticipant, await room.localParticipant.publishMicrophone());
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    /** Mute or unmute your own camera or microphone. The tile follows from trackMuted. */
+    async function toggle(source) {
+      const pub = room?.localParticipant.getPublication(source);
+      if (!pub) return;
+      try {
+        await room.localParticipant.setMuted(source, !pub.muted);
+      } catch (err) {
+        // forbidden: the server holds a mute on this track; only it can lift it.
+        show(err instanceof PurpleumeError && err.code === 'forbidden'
+          ? 'The host muted this. Only the host can turn it back on.'
+          : `Could not change it: ${err.message}`);
+      }
+    }
+
+    $('mic').onclick = () => toggle('microphone');
+    $('camera').onclick = () => toggle('camera');
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+
+    // Shortcuts. Ignored while typing in a field and when a modifier is held.
+    const typing = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target.isContentEditable;
+    document.addEventListener('keydown', async (e) => {
+      if (!room || typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'm' || e.key === 'M') { e.preventDefault(); toggle('microphone'); }
+      if (e.key === 'v' || e.key === 'V') { e.preventDefault(); toggle('camera'); }
+      // Push to talk: while muted, Space opens the microphone until it is released.
+      const mic = room.localParticipant.getPublication('microphone');
+      if (e.code === 'Space' && !e.repeat && mic?.mutedByPublisher && !mic.mutedByServer) {
+        e.preventDefault();
+        pushToTalk = true;
+        await room.localParticipant.setMuted('microphone', false).catch(() => { pushToTalk = false; });
+      }
+    });
+    async function endPushToTalk() {
+      if (!room || !pushToTalk) return;
+      pushToTalk = false;
+      await room.localParticipant.setMuted('microphone', true).catch(() => {});
+    }
+    document.addEventListener('keyup', (e) => {
+      if (e.code !== 'Space' || !pushToTalk) return;
+      e.preventDefault();
+      endPushToTalk();
+    });
+    // A key released in another window never reaches this page.
+    window.addEventListener('blur', endPushToTalk);
+  </script>
+</body>
+</html>

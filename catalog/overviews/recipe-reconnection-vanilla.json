@@ -3,81 +3,171 @@
   "en": {
     "title": "How to handle reconnection in a JavaScript video call",
     "description": "Show a reconnecting banner, pass getToken for a fresh token, and react to reconnected and disconnected in a plain JavaScript page with @purpleume/rtc.",
-    "keywords": ["webrtc reconnect javascript", "video call network drop", "purpleume getToken", "webrtc ice restart browser"],
+    "keywords": [
+      "webrtc reconnect javascript",
+      "video call network drop",
+      "purpleume getToken",
+      "webrtc ice restart browser"
+    ],
     "lede": "Wi-Fi drops, laptops sleep, phones switch networks. This page keeps a video call usable through all of that with plain JavaScript and the purpleUMe Web SDK: the SDK reconnects by itself, the page asks your server for a fresh token whenever the SDK needs one, and the interface tells the user what is happening instead of freezing.",
     "build": [
-      "A call page in plain HTML and a single ES module that joins a room with Room.connect and a getToken function.",
-      "A yellow banner reading Reconnecting, attempt n, shown on the reconnecting event and hidden on reconnected.",
-      "Remote video tiles that stay in place during a resumed session, and are rebuilt from trackSubscribed events when the session had to join again.",
-      "An end screen with a Rejoin button when the room disconnects with reconnect_failed or unauthorized.",
-      "A small token endpoint on your server that the page calls both at first join and on every refresh."
+      "A call page in plain HTML that loads the Web SDK from a CDN and joins a room with Room.connect and a getToken function.",
+      "A yellow banner reading Reconnecting, attempt n, shown on the reconnecting event while the video grid is dimmed, and a short Back online line on reconnected.",
+      "Remote video kept in a Map from track id to element, so tiles stay through a resumed session and are rebuilt from trackSubscribed after a new session.",
+      "An end screen per disconnected reason, with a Rejoin button for reconnect_failed and unauthorized and a link to the network test.",
+      "A small token endpoint that mints two-minute tokens and hands out a signed seat, so every refresh comes back as the same identity."
     ],
     "flow": [
-      { "from": "Browser page", "to": "Your token endpoint", "label": "fetch('/token') on join" },
-      { "from": "Browser page", "to": "purpleUMe", "label": "Room.connect(token, { getToken })" },
-      { "from": "purpleUMe", "to": "Browser page", "label": "connection lost: reconnecting event" },
-      { "from": "Browser page", "to": "Your token endpoint", "label": "getToken: fetch a fresh token" },
-      { "from": "Browser page", "to": "purpleUMe", "label": "rejoin, then reconnected { resumed }" }
+      {
+        "from": "Browser page",
+        "to": "Your token endpoint",
+        "label": "POST /api/token on join"
+      },
+      {
+        "from": "Browser page",
+        "to": "purpleUMe",
+        "label": "Room.connect(token, { getToken })"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser page",
+        "label": "connection lost: reconnecting event"
+      },
+      {
+        "from": "Browser page",
+        "to": "Your token endpoint",
+        "label": "getToken: token for the same seat"
+      },
+      {
+        "from": "Browser page",
+        "to": "purpleUMe",
+        "label": "rejoin, then reconnected { resumed }"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the first token and a getToken function the SDK calls when a reconnect needs a new one." },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Show the banner with the attempt number and delay, then hide it; resumed tells whether track ids survived." },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "Fires once with a reason such as reconnect_failed, kicked or unauthorized, to choose the end screen." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token on every call to the token endpoint, for the same room and identity." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Link from the end screen when reconnects keep failing." }
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join with the first token and a getToken function the SDK calls when a reconnect needs a new one."
+      },
+      {
+        "name": "reconnecting / reconnected",
+        "doc": "/docs/reconnection/",
+        "use": "Show the banner with the attempt number and delay, then hide it; resumed tells whether track ids survived."
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "Fires once with a reason such as reconnect_failed, kicked or unauthorized, to choose the end screen."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a two-minute token on every call to the endpoint, for the same room and the identity in the seat."
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "Link from the end screen when reconnects keep failing."
+      }
     ],
     "steps": [
-      "Add a token endpoint to your server that checks the user's session and mints a token for the requested room with the same identity each time.",
-      "Write a getToken function in the page that fetches that endpoint and returns the token string; call it once for the first token.",
-      "Call Room.connect(token, { getToken }) and publish the camera and microphone.",
-      "On reconnecting, show the banner with the attempt and delayMs from the event, and dim the video grid.",
-      "On reconnected, hide the banner; if resumed is false, rely on the trackUnpublished, trackPublished and trackSubscribed events that follow to rebuild the tiles.",
-      "On disconnected, read the reason: show Rejoin for reconnect_failed, a sign-in prompt for unauthorized, and a removed message for kicked.",
-      "Test by turning Wi-Fi off and on, putting the laptop to sleep, and throttling the network in the browser's developer tools."
+      "Add a token endpoint that checks the user's session, mints a short-lived token for the room, and returns a seat (the identity with an HMAC of it and the room) so a later call can ask for the same identity.",
+      "Write a getToken function in the page that posts the room and the seat to that endpoint and returns the token string; call it once for the first token.",
+      "Call Room.connect(token, { getToken }) and publish the camera and microphone in a separate try, so a drop during publishing does not end the call.",
+      "On reconnecting, show the banner with attempt and delayMs from the event, and dim the video grid.",
+      "On reconnected, hide the banner and say whether the session resumed; if resumed is false, let the trackUnpublished, trackPublished and trackSubscribed events that follow rebuild the tiles, and drop tiles of people who are gone.",
+      "On disconnected, read the reason: Rejoin and the network test for reconnect_failed, a sign-in prompt for unauthorized, a removed message for kicked, no Rejoin for room_closed or replaced.",
+      "Test by turning Wi-Fi off and on, putting the laptop to sleep, and switching the browser to offline; wait past the token's two minutes once to see getToken called."
     ],
     "notes": [
-      "A room that outlives its token cannot reconnect without getToken and ends with unauthorized, so keep the ttl short and always pass getToken. The function may run several times in a long call; make the endpoint cheap and make it return a token for the same identity, or the other participants will see someone new join.",
-      "Without a framework, tile bookkeeping is the part to get right: keep a Map from track id to element, and remove entries on trackUnsubscribed. After a non-resumed reconnect the ids change, so code that keys on old ids would leave frozen tiles behind."
+      "A room that outlives its token cannot reconnect without getToken and ends with unauthorized, so keep the ttl short and always pass getToken. The endpoint must return a token for the same identity, or the other participants see someone new join; the seat is how a page proves which identity it had without the server keeping a session.",
+      "A silent drop, such as a browser switched to offline, is noticed when the server stops answering, which took about half a minute in our tests; a closed connection is noticed at once. Without a framework, tile bookkeeping is the part to get right: after a non-resumed reconnect the track ids change, so code that keys on old ids leaves frozen tiles behind."
     ]
   },
   "ja": {
     "title": "JavaScriptのビデオ通話で再接続を扱う方法",
     "description": "素のJavaScriptと@purpleume/rtcで、再接続中の表示、getTokenによる新しいトークンの取得、reconnectedとdisconnectedへの対応を作ります。",
-    "keywords": ["WebRTC 再接続 JavaScript", "ビデオ通話 回線切れ", "purpleUMe getToken", "ブラウザ 通話 復帰"],
+    "keywords": [
+      "WebRTC 再接続 JavaScript",
+      "ビデオ通話 回線切れ",
+      "purpleUMe getToken",
+      "ブラウザ 通話 復帰"
+    ],
     "lede": "Wi-Fiは切れ、ノートPCはスリープし、スマートフォンは回線を切り替えます。このページは素のJavaScriptとpurpleUMeのWeb SDKで、そうした中でも通話を使える状態に保ちます。再接続はSDKが自分で行い、新しいトークンが要るときはページがサーバーに取りに行き、画面は固まらずに今の状態を伝えます。",
     "build": [
-      "素のHTMLと1つのESモジュールでできた通話ページ。getToken関数を渡してRoom.connectでルームに入ります。",
-      "reconnectingで出してreconnectedで消す「再接続中（n回目）」の黄色いバナー。",
-      "セッションがそのまま再開したときは動かさず、入り直したときはtrackSubscribedのイベントから組み直す相手の映像のタイル。",
-      "reconnect_failedやunauthorizedで切れたときの、「もう一度入る」ボタン付きの終了画面。",
-      "最初の入室にも更新のたびにも呼ばれる、サーバーの小さなトークン用のエンドポイント。"
+      "CDNからWeb SDKを読み込む素のHTMLの通話ページ。getToken関数を渡してRoom.connectでルームに入ります。",
+      "reconnectingで出す「再接続中（n回目）」の黄色いバナーと薄くなる映像の並び、reconnectedで出す「復帰しました」の短い一文。",
+      "相手の映像はトラックのIDから要素へのMapで持ち、そのまま再開したときは残し、新しいセッションになったときはtrackSubscribedから組み直します。",
+      "disconnectedの理由ごとの終了画面。reconnect_failedとunauthorizedには「もう一度入る」ボタンとネットワークテストへの案内を付けます。",
+      "2分の短い接続トークンを作り、署名付きの「席」を渡す小さなエンドポイント。何度更新しても同じidentityで戻れます。"
     ],
     "flow": [
-      { "from": "ブラウザーのページ", "to": "トークンのエンドポイント", "label": "入室時にfetch('/token')" },
-      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "Room.connect(token, { getToken })" },
-      { "from": "purpleUMe", "to": "ブラウザーのページ", "label": "接続が切れてreconnectingイベント" },
-      { "from": "ブラウザーのページ", "to": "トークンのエンドポイント", "label": "getTokenで新しいトークンを取る" },
-      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "入り直してreconnected { resumed }" }
+      {
+        "from": "ブラウザーのページ",
+        "to": "トークンのエンドポイント",
+        "label": "入室時にPOST /api/token"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "purpleUMe",
+        "label": "Room.connect(token, { getToken })"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザーのページ",
+        "label": "接続が切れてreconnectingイベント"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "トークンのエンドポイント",
+        "label": "getTokenで同じ席のトークンを取る"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "purpleUMe",
+        "label": "入り直してreconnected { resumed }"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "最初のトークンと、再接続で新しいトークンが要るときにSDKが呼ぶgetToken関数を渡して入ります。" },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "試行回数と待ち時間付きでバナーを出し、終わったら消します。resumedでトラックのIDが残ったかがわかります。" },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "reconnect_failed・kicked・unauthorizedなどの理由付きで1回だけ届くので、終了画面を選びます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エンドポイントが呼ばれるたびに、同じルームと同じidentityで短い期限の接続トークンを作ります。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "再接続が何度も失敗するときに、終了画面から案内します。" }
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "最初のトークンと、再接続で新しいトークンが要るときにSDKが呼ぶgetToken関数を渡して入ります。"
+      },
+      {
+        "name": "reconnecting / reconnected",
+        "doc": "/docs/reconnection/",
+        "use": "試行回数と待ち時間付きでバナーを出し、終わったら消します。resumedでトラックのIDが残ったかがわかります。"
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "reconnect_failed・kicked・unauthorizedなどの理由付きで1回だけ届くので、終了画面を選びます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "エンドポイントが呼ばれるたびに、同じルームと席のidentityで2分の接続トークンを作ります。"
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "再接続が何度も失敗するときに、終了画面から案内します。"
+      }
     ],
     "steps": [
-      "サーバーにトークンのエンドポイントを足します。利用者のセッションを確かめ、指定のルームに毎回同じidentityでトークンを作ります。",
-      "ページにそのエンドポイントを呼んでトークンの文字列を返すgetToken関数を書き、最初のトークンもこれで取ります。",
-      "Room.connect(token, { getToken })を呼び、カメラとマイクを送信（publish）します。",
+      "トークンのエンドポイントを作ります。利用者のセッションを確かめ、短い期限のトークンを作り、「席」（identityと、それとルームのHMAC）も返します。後の呼び出しで同じidentityを求めるためです。",
+      "ページに、ルームと席をエンドポイントへ送ってトークンの文字列を返すgetToken関数を書き、最初のトークンもこれで取ります。",
+      "Room.connect(token, { getToken })を呼び、カメラとマイクの送信（publish）は別のtryで行います。送信中に回線が切れても通話が終わらないようにするためです。",
       "reconnectingではイベントのattemptとdelayMsでバナーを出し、映像の並びを薄くします。",
-      "reconnectedでバナーを消します。resumedがfalseなら、続いて届くtrackUnpublished・trackPublished・trackSubscribedに任せてタイルを組み直します。",
-      "disconnectedで理由を見ます。reconnect_failedなら「もう一度入る」、unauthorizedならログインの案内、kickedなら退出させられた旨を出します。",
-      "Wi-Fiを切って戻す、ノートPCをスリープさせる、開発者ツールで回線を絞る、の3つで試します。"
+      "reconnectedでバナーを消し、そのまま再開できたかを伝えます。resumedがfalseなら、続いて届くtrackUnpublished・trackPublished・trackSubscribedに任せてタイルを組み直し、いなくなった人のタイルを消します。",
+      "disconnectedで理由を見ます。reconnect_failedなら「もう一度入る」とネットワークテスト、unauthorizedならログインの案内、kickedなら退出させられた旨、room_closedやreplacedでは「もう一度入る」を出しません。",
+      "Wi-Fiを切って戻す、ノートPCをスリープさせる、ブラウザーをオフラインにする、で試します。一度はトークンの2分を過ぎてから切り、getTokenが呼ばれるのを確かめます。"
     ],
     "notes": [
-      "getTokenがないと、トークンの期限を過ぎたルームは再接続できずunauthorizedで終わります。ttlは短くし、getTokenは必ず渡します。長い通話では何度も呼ばれるので、エンドポイントは軽くし、同じidentityのトークンを返します。identityが変わると、ほかの参加者には別の人が入ってきたように見えます。",
-      "フレームワークがない分、タイルの管理を正しく作ることが大事です。トラックのIDから要素へのMapを持ち、trackUnsubscribedで消します。再開できなかった再接続ではIDが変わるので、古いIDに頼るコードだと固まったタイルが残ります。"
+      "getTokenがないと、トークンの期限を過ぎたルームは再接続できずunauthorizedで終わります。ttlは短くし、getTokenは必ず渡します。エンドポイントは同じidentityのトークンを返す必要があり、変わるとほかの参加者には別の人が入ってきたように見えます。席を使えば、サーバーがセッションを持たなくても、ページが自分のidentityを示せます。",
+      "ブラウザーをオフラインにしたときのような音のない切断は、サーバーからの応答が途絶えて初めて気づくので、手元の試験では30秒ほどかかりました。接続が閉じられた場合はすぐに気づきます。フレームワークがない分、タイルの管理を正しく作ることが大事です。再開できなかった再接続ではトラックのIDが変わるので、古いIDに頼るコードだと固まったタイルが残ります。"
     ]
   }
 }

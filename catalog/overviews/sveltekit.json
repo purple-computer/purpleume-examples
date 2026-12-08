@@ -4,12 +4,13 @@
     "title": "How to build a video call in SvelteKit with a +server.ts endpoint",
     "description": "A SvelteKit video call: a +server.ts endpoint mints purpleUMe tokens for the signed-in user from hooks.server.ts, and a Svelte page joins the room.",
     "keywords": ["sveltekit video call", "svelte webrtc", "sveltekit +server.ts token", "svelte video chat"],
-    "lede": "A SvelteKit project with one page and one endpoint. src/routes/api/token/+server.ts mints the connection token for whoever hooks.server.ts has put in locals, and src/routes/call/[room]/+page.svelte joins the room in the browser. Server-only modules keep the API key secret out of the client, and adapters decide where it runs.",
+    "lede": "A SvelteKit project with a join form, a call page and one endpoint. src/routes/api/token/+server.ts mints the connection token for whoever hooks.server.ts has put in locals, and src/routes/call/[room]/+page.svelte joins the room in the browser. A private environment variable keeps the API key secret out of the client, and the adapter decides where it runs.",
     "build": [
-      "A call page at /call/[room] with a grid of participants and controls for microphone, camera and leave.",
-      "A +server.ts endpoint that returns a token for the room in the request, for signed-in users only.",
-      "A hooks.server.ts handle that reads the session cookie and sets event.locals.user.",
-      "A Svelte store for participants and connection status, updated from room events.",
+      "A join form whose form action signs the visitor in with a name, as a signed cookie, and redirects to the call page.",
+      "A call page at /call/[room] with a grid of participants, a connection-quality badge on each, and controls for microphone, camera and leave.",
+      "A +server.ts endpoint that returns a token for the room in the request, for signed-in users only, with 401 and 403 otherwise.",
+      "A hooks.server.ts handle that checks the session cookie and sets event.locals.user.",
+      "A Call class in a .svelte.ts module whose $state the page reads, updated from room events.",
       "Cleanup that disconnects when the user navigates away from the call page."
     ],
     "flow": [
@@ -18,36 +19,37 @@
       { "from": "+page.svelte (browser)", "to": "purpleUMe", "label": "Room.connect, publish, subscribe" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the POST handler of +server.ts, with locals.user.id as identity and the secret from $env/static/private." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join inside onMount, with getToken posting to the same endpoint again." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Add a track to the participants store; a Svelte action attaches it to a video element." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show a quality badge per participant from the store." },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave the room in onDestroy or beforeNavigate so a client-side navigation does not leave the call running." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the POST handler of +server.ts, with locals.user.id as identity and the secret from $app/env/private." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from onMount, with getToken posting to the same endpoint again; the cookie brings back the same identity." },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Rebuild the tiles in $state.raw; a {@attach} attachment calls track.attach on the video element." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Refresh the tiles so each one shows its participant's quality." },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave the room in the cleanup that onMount returns, so a client-side navigation does not leave the call running." }
     ],
     "steps": [
-      "Create a SvelteKit project, add @purpleume/rtc and @purpleume/server, and put PURPLEUME_API_SECRET in .env; read it only from $env/static/private in server files.",
-      "Write src/hooks.server.ts with a handle that reads the session cookie, loads the user and sets event.locals.user; type it in app.d.ts.",
-      "Write src/routes/api/token/+server.ts with a POST handler: return 401 when locals.user is missing, read the room from the JSON body, and return the minted token with json().",
-      "Write src/routes/call/[room]/+page.svelte: in onMount, fetch the token, call Room.connect with getToken, publish the camera and microphone, and wire room events into a writable store.",
-      "Write a use:attachTrack action that calls track.attach on the element it is placed on, so the grid markup stays declarative.",
-      "Disconnect in onDestroy, and also in beforeNavigate if the page should ask before leaving a call.",
-      "Pick an adapter (adapter-node, adapter-vercel or another), set the secret in the host's environment, and deploy."
+      "Create a SvelteKit project, add @purpleume/rtc and @purpleume/server, declare PURPLEUME_API_SECRET in src/env.ts with defineEnvVars, and read it only from $app/env/private in server files.",
+      "Write the join form's action in src/routes/+page.server.ts: check the room and the name, set an httpOnly cookie signed with an HMAC, and redirect to /call/[room].",
+      "Write src/hooks.server.ts with a handle that verifies the cookie and sets event.locals.user; type it in app.d.ts.",
+      "Write src/routes/api/token/+server.ts with a POST handler: 401 when locals.user is missing, 403 when the user may not enter the room in the JSON body, otherwise the minted token with json().",
+      "Write src/lib/call.svelte.ts: a class that calls Room.connect with getToken, publishes the camera and microphone, and replaces a $state.raw list of tiles on each room event.",
+      "Write src/routes/call/[room]/+page.svelte: create the call in onMount, return a cleanup that leaves, and put {@attach track(tile.camera)} on each video element.",
+      "Pick the adapter in vite.config.ts (adapter-vercel when VERCEL is set, adapter-node otherwise), set the secret in the host's environment, and deploy."
     ],
     "notes": [
-      "SvelteKit renders +page.svelte on the server too, so keep SDK calls inside onMount or behind the browser flag from $app/environment. Files under src/lib/server and anything importing $env/static/private cannot be imported by client code; SvelteKit refuses to build if they are, which keeps the secret where it belongs.",
-      "Client-side navigation does not reload the page, so a call keeps running unless the component disconnects. Put room.disconnect in onDestroy and test navigating from the call to another page and back."
+      "SvelteKit renders +page.svelte on the server too, so create the call inside onMount, which runs in the browser only. Server files import the secret from $app/env/private; SvelteKit refuses to build if code that reaches the browser imports it, and reads the value when the server starts, so the build output and a container image never contain it.",
+      "Client-side navigation does not reload the page, so a call keeps running unless the component disconnects. Return a cleanup from onMount that leaves the room, and test navigating from the call to another page and back. Keep SDK objects in $state.raw: a deep $state would wrap tracks in proxies."
     ]
   },
   "ja": {
     "title": "SvelteKitの+server.tsでビデオ通話を作る方法",
     "description": "hooks.server.tsが決めたログイン中のユーザーに+server.tsがpurpleUMeのトークンを作り、Svelteのページがルームに入るSvelteKitのビデオ通話です。",
     "keywords": ["SvelteKit ビデオ通話", "Svelte WebRTC", "SvelteKit +server.ts", "Svelte ビデオチャット"],
-    "lede": "ページ1つとエンドポイント1つのSvelteKitのプロジェクトです。src/routes/api/token/+server.tsは、hooks.server.tsがlocalsに入れたユーザーに接続トークンを作り、src/routes/call/[room]/+page.svelteがブラウザーでルームに入ります。サーバー専用のモジュールがAPIキーのシークレットをクライアントから遠ざけ、どこで動かすかはアダプターが決めます。",
+    "lede": "参加フォーム、通話の画面、エンドポイント1つのSvelteKitのプロジェクトです。src/routes/api/token/+server.tsは、hooks.server.tsがlocalsに入れたユーザーに接続トークンを作り、src/routes/call/[room]/+page.svelteがブラウザーでルームに入ります。非公開の環境変数がAPIキーのシークレットをクライアントから遠ざけ、どこで動かすかはアダプターが決めます。",
     "build": [
-      "/call/[room]の通話の画面。参加者のグリッドと、マイク・カメラ・退出の操作があります。",
-      "リクエストのルームのトークンを、ログイン中のユーザーにだけ返す+server.tsのエンドポイント。",
-      "セッションのCookieを読んでevent.locals.userを入れるhooks.server.tsのhandle。",
-      "ルームのイベントで更新する、参加者と接続状態のSvelteのストア。",
+      "名前でログインさせ（署名つきのCookie）、通話の画面へリダイレクトするフォームアクションつきの参加フォーム。",
+      "/call/[room]の通話の画面。参加者のグリッド、参加者ごとの通信品質の印、マイク・カメラ・退出の操作があります。",
+      "リクエストのルームのトークンをログイン中のユーザーにだけ返し、それ以外には401と403を返す+server.tsのエンドポイント。",
+      "セッションのCookieを確かめてevent.locals.userを入れるhooks.server.tsのhandle。",
+      "ルームのイベントで更新され、画面がその$stateを読む、.svelte.tsのモジュールのCallのクラス。",
       "通話の画面から移動したときに切断する後片付け。"
     ],
     "flow": [
@@ -56,24 +58,24 @@
       { "from": "+page.svelte（ブラウザー）", "to": "purpleUMe", "label": "Room.connect、送信と受信" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのPOSTハンドラーで、locals.user.idをidentityに、$env/static/privateのシークレットでトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountの中で参加し、getTokenは同じエンドポイントにもう一度POSTします。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "受信（subscribe）したトラックを参加者のストアに足し、Svelteのアクションがvideo要素につなぎます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "ストアから参加者ごとに通信品質の印を出します。" },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "onDestroyかbeforeNavigateでルームを出て、クライアント側の画面移動で通話が残らないようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのPOSTハンドラーで、locals.user.idをidentityに、$app/env/privateのシークレットでトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountから参加し、getTokenは同じエンドポイントにもう一度POSTします。Cookieがあるので同じidentityに戻ります。" },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "受信（subscribe）したトラックで$state.rawのタイルを作り直し、{@attach}のアタッチメントがvideo要素にtrack.attachを呼びます。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "タイルを作り直し、参加者ごとに通信品質を出します。" },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "onMountが返す後片付けでルームを出て、クライアント側の画面移動で通話が残らないようにします。" }
     ],
     "steps": [
-      "SvelteKitのプロジェクトを作って@purpleume/rtcと@purpleume/serverを入れ、PURPLEUME_API_SECRETを.envに置きます。読むのはサーバーのファイルの$env/static/privateからだけです。",
-      "src/hooks.server.tsにhandleを書き、セッションのCookieを読んでユーザーを取り出し、event.locals.userに入れます。型はapp.d.tsに書きます。",
-      "src/routes/api/token/+server.tsにPOSTハンドラーを書きます。locals.userがなければ401を返し、JSONの本文からルーム名を読み、作ったトークンをjson()で返します。",
-      "src/routes/call/[room]/+page.svelteを書きます。onMountでトークンを取得し、getToken付きでRoom.connectし、カメラとマイクを送信（publish）し、ルームのイベントをwritableのストアにつなぎます。",
-      "置かれた要素にtrack.attachを呼ぶuse:attachTrackのアクションを書き、グリッドのマークアップを宣言的に保ちます。",
-      "onDestroyで切断し、通話を抜ける前に確認したいならbeforeNavigateでも扱います。",
-      "アダプター（adapter-node、adapter-vercelなど）を選び、ホスティングの環境変数にシークレットを入れて公開します。"
+      "SvelteKitのプロジェクトを作って@purpleume/rtcと@purpleume/serverを入れ、PURPLEUME_API_SECRETをsrc/env.tsのdefineEnvVarsで宣言します。読むのはサーバーのファイルの$app/env/privateからだけです。",
+      "src/routes/+page.server.tsに参加フォームのアクションを書きます。ルーム名と名前を確かめ、HMACで署名したhttpOnlyのCookieを入れ、/call/[room]へリダイレクトします。",
+      "src/hooks.server.tsにhandleを書き、Cookieを確かめてevent.locals.userに入れます。型はapp.d.tsに書きます。",
+      "src/routes/api/token/+server.tsにPOSTハンドラーを書きます。locals.userがなければ401、JSONの本文のルームに入れないなら403を返し、それ以外は作ったトークンをjson()で返します。",
+      "src/lib/call.svelte.tsを書きます。getToken付きでRoom.connectを呼び、カメラとマイクを送信（publish）し、ルームのイベントのたびに$state.rawのタイルの一覧を入れ替えるクラスです。",
+      "src/routes/call/[room]/+page.svelteを書きます。onMountで通話を作り、退出する後片付けを返し、各video要素に{@attach track(tile.camera)}を置きます。",
+      "vite.config.tsでアダプターを選び（VERCELがあればadapter-vercel、なければadapter-node）、ホスティングの環境変数にシークレットを入れて公開します。"
     ],
     "notes": [
-      "SvelteKitは+page.svelteもサーバーで描くので、SDKの呼び出しはonMountの中か、$app/environmentのbrowserの判定の後ろに置きます。src/lib/serverの下のファイルや$env/static/privateを読み込むものはクライアントのコードから読み込めず、読み込もうとするとビルドが止まります。シークレットはそのおかげで正しい場所に留まります。",
-      "クライアント側の画面移動ではページが読み直されないので、コンポーネントが切断しない限り通話は続きます。room.disconnectをonDestroyに置き、通話の画面から別の画面へ移って戻る操作を試しておきます。"
+      "SvelteKitは+page.svelteもサーバーで描くので、通話はブラウザーだけで動くonMountの中で作ります。サーバーのファイルは$app/env/privateからシークレットを読みます。ブラウザーに届くコードがこれを読み込むとビルドが止まり、値はサーバーの起動時に読まれるので、ビルドの成果物にもコンテナのイメージにも入りません。",
+      "クライアント側の画面移動ではページが読み直されないので、コンポーネントが切断しない限り通話は続きます。onMountからルームを出る後片付けを返し、通話の画面から別の画面へ移って戻る操作を試しておきます。SDKのオブジェクトは$state.rawに置きます。深い$stateだとトラックがプロキシで包まれます。"
     ]
   }
 }

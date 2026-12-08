@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raise hand</title>
+  <!--
+    The browser SDK comes from a CDN, pinned to one version, and "integrity"
+    makes the browser refuse it if a single byte differs from the published
+    package. See the README to move to a new version.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button.small { padding: .2rem .6rem; font-size: .85rem; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    main { display: grid; grid-template-columns: 1fr 16rem; gap: 1rem; align-items: start; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    .tile .hand { position: absolute; top: .5rem; left: .5rem; padding: .1rem .5rem; border-radius: 4px; background: #f2c94c; color: #1d1b2e; font-size: .85rem; font-weight: 600; }
+    aside { background: #fff; border: 1px solid #e3e1f0; border-radius: 8px; padding: .75rem 1rem; }
+    aside h2 { margin: 0 0 .5rem; font-size: 1rem; }
+    #queue { margin: 0; padding-left: 1.4rem; }
+    #queue li { margin: .3rem 0; }
+    #queue li button { margin-left: .4rem; }
+    #toast { position: fixed; right: 1rem; bottom: 1rem; padding: .6rem 1rem; border-radius: 8px; background: #1d1b2e; color: #fff; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Raise hand</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <label>Host passcode (hosts only) <input id="passcode" type="password" autocomplete="off"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button id="hand" disabled>Raise hand</button>
+    <button class="secondary" id="unmute" hidden>Play sound</button>
+    <button class="secondary" id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <main>
+    <div id="grid"></div>
+    <aside id="panel" hidden>
+      <h2>Raised hands <span id="count">0</span></h2>
+      <ol id="queue"></ol>
+      <button class="secondary small" id="lower-all" hidden>Lower all</button>
+    </aside>
+  </main>
+  <div id="toast" role="status" hidden></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { HandQueue, TOPIC, isHost } from './hands.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    const hands = new HandQueue();
+    const names = new Map(); // identity -> display name, for the queue
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    const me = () => room.localParticipant.identity;
+    const iAmHost = () => isHost(me());
+
+    /** One tile per participant, holding their video, a name and the hand badge. */
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`.tile[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = label;
+        const hand = document.createElement('span');
+        hand.className = 'hand';
+        hand.hidden = true;
+        tile.append(name, hand);
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // ---- The hands --------------------------------------------------------
+
+    /** Redraws the queue, the badges on the tiles and the own button from `hands`. */
+    function render() {
+      const list = hands.list();
+      $('count').textContent = String(list.length);
+      $('queue').replaceChildren(...list.map(({ identity }) => {
+        const li = document.createElement('li');
+        li.textContent = names.get(identity) ?? identity; // text, never HTML
+        li.dataset.identity = identity;
+        if (iAmHost()) {
+          const lower = document.createElement('button');
+          lower.className = 'secondary small';
+          lower.textContent = 'Lower';
+          lower.onclick = () => send({ lower: identity }).then(() => { hands.lower(identity); render(); });
+          li.append(lower);
+        }
+        return li;
+      }));
+      $('lower-all').hidden = !iAmHost() || list.length === 0;
+      document.querySelectorAll('.tile').forEach((tile) => {
+        const place = list.findIndex((h) => h.identity === tile.dataset.identity);
+        tile.querySelector('.hand').hidden = place < 0;
+        tile.querySelector('.hand').textContent = `Hand raised #${place + 1}`;
+      });
+      $('hand').textContent = hands.has(me()) ? 'Lower hand' : 'Raise hand';
+    }
+
+    function send(message, to) {
+      return room.sendMessage(JSON.stringify(message), to ? { topic: TOPIC, to } : { topic: TOPIC });
+    }
+
+    function toast(text) {
+      $('toast').textContent = text;
+      $('toast').hidden = false;
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => { $('toast').hidden = true; }, 4000);
+    }
+
+    // A short tone for the host. Browsers allow sound after the first click,
+    // and Join was one.
+    let audio;
+    function chime() {
+      audio ??= new AudioContext();
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.15, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.25);
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + 0.25);
+    }
+
+    function onMessage(event) {
+      const result = hands.apply(event);
+      if (!result) return;
+      if (result.kind === 'hello') {
+        // A newcomer asks who has a hand up. Answer with the time it went up.
+        if (hands.has(me())) send({ up: true, since: hands.since(me()) }, result.identity).catch(() => {});
+        return;
+      }
+      if (result.kind === 'raised' && iAmHost()) {
+        toast(`${names.get(result.identity) ?? 'Someone'} raised a hand`);
+        chime();
+      }
+      if (result.kind === 'lowered' && result.identity === me()) toast('A host lowered your hand');
+      render();
+    }
+
+    // Messages connect after the call, and again after a lost connection. Each
+    // time, ask who has a hand up: messages are not stored, so a newcomer, or a
+    // page that was away, would otherwise see an empty queue.
+    let lastState;
+    function onMessagesState() {
+      $('hand').disabled = room.messagesState !== 'open';
+      if (room.messagesState === lastState) return;
+      lastState = room.messagesState;
+      if (lastState !== 'open') return;
+      const mine = hands.since(me());
+      hands.clear();
+      if (mine !== undefined) hands.raise(me(), mine);
+      render();
+      send({ hello: true }).catch(() => {});
+    }
+
+    $('hand').onclick = async () => {
+      const up = !hands.has(me());
+      $('hand').disabled = true;
+      try {
+        await send({ up });
+        // Your own messages do not come back to you: update the queue here.
+        if (up) hands.raise(me(), Date.now());
+        else hands.lower(me());
+        render();
+      } catch (err) {
+        toast(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err));
+      } finally {
+        $('hand').disabled = room.messagesState !== 'open';
+      }
+    };
+
+    $('lower-all').onclick = async () => {
+      await send({ lowerAll: true });
+      hands.clear();
+      render();
+    };
+
+    // ---- The call ---------------------------------------------------------
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      hands.clear();
+      names.clear();
+      lastState = undefined;
+      $('grid').replaceChildren();
+      $('queue').replaceChildren();
+      $('controls').hidden = true;
+      $('panel').hidden = true;
+      $('unmute').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // messages: true opens the messages next to the call.
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+
+        names.set(me(), `${$('name').value} (you)`);
+        for (const p of room.remoteParticipants.values()) names.set(p.identity, p.name ?? p.identity);
+        room.on('participantJoined', ({ participant }) => names.set(participant.identity, participant.name ?? participant.identity));
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+          render();
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          // Someone who leaves takes their hand with them.
+          hands.lower(participant.identity);
+          document.querySelector(`.tile[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+          render();
+        });
+        room.on('message', onMessage);
+        room.on('messagesState', onMessagesState);
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        $('panel').hidden = false;
+        show(`In room ${$('room').value}${iAmHost() ? ' as a host' : ''}`);
+        onMessagesState();
+
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(me(), names.get(me())).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+        render();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('leave').onclick = () => room.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

@@ -2,78 +2,78 @@
   "name": "recipe-call-stats-vanilla",
   "en": {
     "title": "How to read RTT, packet loss and bitrates with getStats in JavaScript",
-    "description": "A diagnostics panel in plain JavaScript that polls room.getStats for round-trip time, packet loss, jitter and bitrates, draws small charts and exports a report.",
-    "keywords": ["webrtc getstats javascript", "webrtc packet loss rtt", "video call diagnostics panel", "webrtc bitrate monitor"],
-    "lede": "Support asks a user who says the call is bad to open the diagnostics panel and send what it shows. The panel polls room.getStats, works out round-trip time, packet loss, jitter and bitrates for each track, and draws them as small charts. A Copy button turns the last minutes into a report the user can paste into a ticket.",
+    "description": "Add a hidden support panel to a plain JavaScript call page with purpleUMe: round trip, packet loss, bitrates, the network path and a copyable report.",
+    "keywords": ["webrtc getstats javascript", "video call packet loss rtt", "call quality debug panel", "webrtc bitrate monitor", "connection stats report"],
+    "lede": "When a user says the call was choppy, support needs numbers. This recipe adds a panel to a single HTML page that only opens with a shortcut: once a second it reads the purpleUMe Web SDK's room.getStats summary, shows it next to the SDK's quality and the node in use, keeps two minutes of history and copies a JSON report for a ticket.",
     "build": [
-      "A hidden panel opened with a keyboard shortcut or a query parameter, so ordinary users never see it by accident.",
-      "Per outgoing track: bitrate, frame rate and resolution sent; per incoming track: bitrate, packet loss percentage and jitter.",
-      "Round-trip time to purpleUMe as a number and a sparkline over the last two minutes.",
-      "Highlighting when loss rises above a few percent or the round trip climbs, with the time it started.",
-      "A Copy report button that produces JSON with the samples, the browser and the room name, but no media."
+      "A panel opened with Ctrl+Shift+D or ?debug=1 and built only then, so ordinary users never see it and nothing is polled until it is open.",
+      "Round trip, packet loss, bitrate sent and received, and the path (udp, tcp or relay), refreshed once a second.",
+      "The node the call went through, the SDK's own quality summary, your camera's capture size and frame rate, and the size of each video received.",
+      "A sparkline of the round trip over the last two minutes, and rows that turn red when loss passes 3 % or the round trip 300 ms, with the time it started.",
+      "A Copy report button that writes JSON with the samples, the browser and the room, but no media and no participant names."
     ],
     "flow": [
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish and subscribe" },
-      { "from": "Browser", "to": "Browser", "label": "room.getStats every second" },
-      { "from": "Browser", "to": "Browser", "label": "deltas: bitrate, loss, jitter, RTT" },
-      { "from": "Browser", "to": "Your support desk", "label": "copied JSON report in a ticket" }
+      { "from": "Call page (JavaScript)", "to": "Your token function", "label": "room and name" },
+      { "from": "Your token function", "to": "Call page (JavaScript)", "label": "token for camera and microphone" },
+      { "from": "Call page (JavaScript)", "to": "purpleUMe", "label": "joins and sends media" },
+      { "from": "Call page (JavaScript)", "to": "Support", "label": "copied JSON report" }
     ],
     "apis": [
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Read the counters for every sent and received track, once a second while the panel is open." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the room as usual; the panel works on top of any call without changing it." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show the SDK's summary next to the raw numbers, so support can compare the two." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Suggest a full network test when the numbers point to the user's own connection." }
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Once a second while the panel is open: rttMs, packetLoss, bitrateUp, bitrateDown and connectionType, already turned into rates by the SDK." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "The SDK's summary of your connection, shown next to the raw numbers so support can compare the two." },
+      { "name": "room.connectionInfo", "doc": "/docs/web-sdk/", "use": "Which node the call uses, an edge or a core, for the panel and the report." },
+      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "Clear the history, since rates from before the reconnect would mislead." },
+      { "name": "Network test", "doc": "/network-test/", "use": "Where to send a user whose numbers point at their own network." }
     ],
     "steps": [
-      "Add a toggle on Ctrl+Shift+D or ?debug=1 that creates the panel's DOM only when it is opened.",
-      "While open, call room.getStats every second and keep the previous result, because bytes and packets are cumulative counters.",
-      "From two samples compute bitrate as bytes difference times eight over the time difference, and loss as lost packets over received plus lost for the interval.",
-      "Read round-trip time and jitter from the entries that carry them, and store all values in a ring buffer of 120 samples per track.",
-      "Draw sparklines on small canvas elements from the ring buffers, and colour a row when loss or round-trip time passes your thresholds.",
-      "On Copy, serialise the buffers with the browser's user agent, the room name and timestamps into JSON and write it to the clipboard.",
-      "Stop polling when the panel closes and on disconnected, so the panel costs nothing in normal calls."
+      "Write the token function as in the quickstart, allowing the camera and the microphone, and join with Room.connect.",
+      "Add a keydown listener for Ctrl+Shift+D, and open the panel after joining when the address has ?debug=1; create the panel's elements only when it opens.",
+      "While open, call room.getStats every second, skipping it unless room.state is connected, and keep the last 120 results.",
+      "Fill the rows from the summary, connectionInfo and the latest connectionQuality, and read capture and received sizes from the camera's getSettings and the video elements.",
+      "Draw the round trip as a sparkline on a small canvas, and mark rows and the start time when loss or round trip pass your thresholds.",
+      "On Copy, serialise the samples with the user agent, the room name and the connection info to the clipboard; stop the timer when the panel closes and on disconnected."
     ],
     "notes": [
-      "Stats counters are totals since the track started, so every rate you show is a difference between two samples. Keep the interval steady, and reset the previous sample when a track is replaced, otherwise the first value after a reconnect is nonsense.",
-      "The report contains the room name and identities; treat it as user data in your support tool. The numbers say where a problem is (loss on the user's uplink, high round trip from a VPN, low bitrate on receive) far better than a description of 'it was choppy'."
+      "The SDK's getStats gives one summary for the whole connection, not a row per track, which is what support usually needs first. The received video size from the element is the simulcast layer the server is forwarding, which tells you whether a blurry picture is a bandwidth decision or a camera problem.",
+      "The report contains the room name and the user's browser; treat it as user data in your support tool. Loss on a weak uplink, a high round trip behind a VPN and relay on a network that blocks UDP each point somewhere different, which is far more useful than a description of choppy video."
     ]
   },
   "ja": {
-    "title": "JavaScriptでgetStatsからRTT・パケットロス・ビットレートを読む方法",
-    "description": "素のJavaScriptで作る診断パネルです。room.getStatsで往復時間、パケットロス、ジッター、ビットレートを読み、小さなグラフにしてレポートを書き出します。",
-    "keywords": ["WebRTC getStats JavaScript", "WebRTC パケットロス RTT", "ビデオ通話 診断", "WebRTC ビットレート 計測"],
-    "lede": "通話の調子が悪いという利用者に、サポートが診断パネルを開いて中身を送ってもらう場面です。パネルはroom.getStatsを定期的に読み、トラックごとに往復時間、パケットロス、ジッター、ビットレートを計算して小さなグラフにします。コピーのボタンで直近数分のレポートを作り、問い合わせに貼ってもらえます。",
+    "title": "JavaScriptのgetStatsで往復時間・パケットロス・ビットレートを読む方法",
+    "description": "フレームワークなしのJavaScriptとpurpleUMeで、通話ページにサポート用の隠しパネルを付けます。往復時間、パケットロス、ビットレート、経路とコピーできる報告です。",
+    "keywords": ["WebRTC getStats JavaScript", "ビデオ通話 パケットロス 往復時間", "通話品質 デバッグ パネル", "WebRTC ビットレート 監視", "接続 統計 レポート"],
+    "lede": "利用者から「通話がカクカクした」と言われたとき、サポートに要るのは数字です。このレシピでは、ショートカットでだけ開くパネルをHTML 1枚のページに付けます。パネルは毎秒purpleUMeのWeb SDKのroom.getStatsで要約を読み、SDKの品質の判定と使っているノードの横に出し、2分ぶんの履歴を持ち、問い合わせに貼れるJSONの報告をコピーします。",
     "build": [
-      "キーボードのショートカットかクエリーパラメーターで開く隠しパネル。普段の利用者が偶然開くことはありません。",
-      "送信のトラックごとに、送ったビットレート・フレームレート・解像度。受信のトラックごとに、ビットレート・パケットロスの割合・ジッター。",
-      "purpleUMeまでの往復時間を数値と直近2分の小さなグラフで表示します。",
-      "ロスが数％を超えたときや往復時間が伸びたときに行を目立たせ、始まった時刻も出します。",
-      "サンプル、ブラウザー、ルーム名を含むJSONを作るコピーのボタン。映像や音声そのものは含みません。"
+      "Ctrl+Shift+Dか?debug=1で開くパネル。開いたときに初めて作るので、普通の利用者の目には触れず、開くまで何も読みません。",
+      "往復時間、パケットロス、送信と受信のビットレート、経路（udp、tcp、relay）を毎秒更新します。",
+      "通話が通っているノード、SDK自身の品質の判定、自分のカメラの撮影サイズとフレームレート、受け取っている映像のサイズ。",
+      "直近2分の往復時間の小さなグラフ。パケットロスが3%を、往復時間が300ミリ秒を超えた行は赤くし、いつからかを出します。",
+      "「Copy report」のボタン。サンプル、ブラウザー、ルーム名を入れたJSONを書き出します。映像や音声、参加者の名前は入れません。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、送信と受信" },
-      { "from": "ブラウザー", "to": "ブラウザー", "label": "毎秒room.getStats" },
-      { "from": "ブラウザー", "to": "ブラウザー", "label": "差分からビットレート・ロス・ジッター・RTT" },
-      { "from": "ブラウザー", "to": "サポート窓口", "label": "コピーしたJSONを問い合わせに添付" }
+      { "from": "通話ページ（JavaScript）", "to": "トークンを出す関数", "label": "ルーム名と名前" },
+      { "from": "トークンを出す関数", "to": "通話ページ（JavaScript）", "label": "カメラとマイクの接続トークン" },
+      { "from": "通話ページ（JavaScript）", "to": "purpleUMe", "label": "参加して映像と音声を送る" },
+      { "from": "通話ページ（JavaScript）", "to": "サポート", "label": "コピーしたJSONの報告" }
     ],
     "apis": [
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "パネルが開いている間、送受信のすべてのトラックのカウンターを毎秒読みます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "いつもどおりルームに入ります。パネルは通話を変えずに上から重ねて動きます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "生の数値の横にSDKのまとめた品質も出し、サポートが見比べられるようにします。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "数値が利用者自身の回線を指しているときは、詳しい回線テストを勧めます。" }
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "パネルが開いている間、毎秒呼びます。rttMs、packetLoss、bitrateUp、bitrateDown、connectionTypeが、SDKで率に直された形で返ります。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "自分の接続についてのSDKの判定です。生の数字の横に出し、サポートが見比べられるようにします。" },
+      { "name": "room.connectionInfo", "doc": "/docs/web-sdk/", "use": "通話が使っているノードがエッジかコアかを、パネルと報告に入れます。" },
+      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "再接続の前の率は当てにならないので、履歴を消します。" },
+      { "name": "Network test", "doc": "/network-test/", "use": "数字が利用者自身のネットワークを指しているときの案内先です。" }
     ],
     "steps": [
-      "Ctrl+Shift+Dか?debug=1で切り替わるトグルを付け、パネルのDOMは開いたときにだけ作ります。",
-      "開いている間は毎秒room.getStatsを呼び、前回の結果を持っておきます。バイト数とパケット数は累計のカウンターだからです。",
-      "2つのサンプルから、ビットレートはバイトの差×8÷時間の差、ロスはその間の失われたパケット÷（受信＋損失）で出します。",
-      "往復時間とジッターはそれを持つ項目から読み、すべての値をトラックごとに120個のリングバッファーに入れます。",
-      "リングバッファーから小さなcanvasに折れ線を描き、ロスや往復時間が決めたしきい値を超えたら行に色を付けます。",
-      "コピーではバッファーをブラウザーのユーザーエージェント、ルーム名、時刻と一緒にJSONにし、クリップボードに書きます。",
-      "パネルを閉じたときとdisconnectedで読み取りを止め、普段の通話には負担をかけないようにします。"
+      "クイックスタートと同じようにカメラとマイクを許すトークンを出す関数を書き、Room.connectで参加します。",
+      "Ctrl+Shift+Dのkeydownを受け、アドレスに?debug=1があれば参加後にパネルを開きます。パネルの要素は開いたときに作ります。",
+      "開いている間は毎秒room.getStatsを呼びます。room.stateがconnectedでなければ飛ばし、直近120回ぶんを持ちます。",
+      "要約、connectionInfo、最新のconnectionQualityから行を埋め、撮影サイズはカメラのgetSettingsから、受信サイズはvideo要素から読みます。",
+      "往復時間を小さなcanvasにグラフで描き、パケットロスや往復時間がしきい値を超えたら行と開始時刻に印を付けます。",
+      "コピーではサンプル、ユーザーエージェント、ルーム名、接続先をJSONにしてクリップボードに書きます。パネルを閉じたときとdisconnectedでタイマーを止めます。"
     ],
     "notes": [
-      "統計のカウンターはトラックが始まってからの合計なので、表示する速度はすべて2つのサンプルの差です。間隔を一定に保ち、トラックが差し替わったら前回のサンプルを捨てます。そうしないと再接続直後の最初の値がでたらめになります。",
-      "レポートにはルーム名とidentityが入るので、サポートのツールでは利用者のデータとして扱います。数値は「カクカクした」という説明よりずっと正確に問題の場所（利用者の上り回線のロス、VPNによる長い往復時間、受信側の低いビットレート）を示します。"
+      "SDKのgetStatsは、トラックごとではなく接続全体の要約を1つ返します。サポートが最初に要るのはたいていこれです。video要素から読む受信サイズはサーバーが転送しているサイマルキャストの層で、映像がぼやけたのが帯域の判断かカメラの問題かを見分けられます。",
+      "報告にはルーム名と利用者のブラウザーが入るので、サポートの道具の中では利用者のデータとして扱います。弱い上り回線でのパケットロス、VPN越しの長い往復時間、UDPを通さないネットワークでのrelayは、それぞれ違う場所を指します。「カクカクした」という説明よりずっと役に立ちます。"
     ]
   }
 }
