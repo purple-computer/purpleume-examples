@@ -1,0 +1,81 @@
+{
+  "name": "recipe-events-catch-up",
+  "en": {
+    "title": "How to catch up on missed events with GET /v1/events in Node.js",
+    "description": "After downtime, a Node.js job reads GET /v1/events from the last event it saw and runs the same handlers as the webhook endpoint, once per event id.",
+    "keywords": ["purpleume events api", "missed webhooks recovery", "webhook catch up node", "event log polling webrtc"],
+    "lede": "If your webhook endpoint is down for a deploy or an outage, the events of that window still matter: rooms that finished, people who left, moderation flags. This recipe adds a Node.js catch-up job that reads GET /v1/events from the point your system last saw, passes each event to the same handlers your webhook endpoint uses, and relies on the event id to skip anything already handled.",
+    "build": [
+      "A cursor stored in your database: the id or time of the last event your system processed.",
+      "A catch-up job that calls GET /v1/events from that cursor and walks every page until it reaches the present.",
+      "Shared handlers: the webhook endpoint and the catch-up job call the same function for each event type.",
+      "De-duplication on the event id, so an event that arrived by webhook and again through the catch-up runs once.",
+      "A trigger on start-up and on a schedule, for example every ten minutes, plus a manual run for operators.",
+      "A metric of how many events each run recovered, so you notice webhook delivery problems."
+    ],
+    "flow": [
+      { "from": "Catch-up job", "to": "Database", "label": "read the cursor" },
+      { "from": "Catch-up job", "to": "purpleUMe", "label": "GET /v1/events from the cursor" },
+      { "from": "purpleUMe", "to": "Catch-up job", "label": "events, page by page" },
+      { "from": "Catch-up job", "to": "Database", "label": "handle new ids, move the cursor" }
+    ],
+    "apis": [
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Read events after the last one you handled, following pagination to the end." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "The live path; the catch-up job feeds the same event types into the same handlers." },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "Shared de-duplication key between webhook deliveries and catch-up reads." },
+      { "name": "room.finished / participant.left", "doc": "/docs/webhooks/", "use": "Typical events to recover, because billing and attendance depend on them." }
+    ],
+    "steps": [
+      "Move the per-type logic out of your webhook route into functions such as handleEvent(event), so both paths can call them.",
+      "Create a processed_events table with the event id as primary key, and a single-row cursor table.",
+      "Write the job: read the cursor, call GET /v1/events with the API key as Bearer starting after it, and loop over pages.",
+      "For each event, in one transaction, insert the id (skip on unique violation), call handleEvent, and advance the cursor.",
+      "Run the job when the server starts, on a schedule with node-cron or your platform's scheduler, and from an admin button.",
+      "Take a lock (an advisory lock in Postgres, or a Redis key with expiry) so two instances do not run the job at the same time.",
+      "Test by stopping the webhook endpoint, holding a short call, starting it again, and checking the job recovers the room and participant events."
+    ],
+    "notes": [
+      "Advance the cursor only after the events up to it are committed. If you move it first and then crash, those events are skipped for good; if you move it after, the worst case is reprocessing, which the event id check makes harmless.",
+      "Webhooks stay the main path; the catch-up job is the safety net. Keep the API key on the server only, and keep the scheduled interval short enough that attendance or usage numbers shown to users are not stale for long."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsでGET /v1/eventsから取りこぼしたイベントを埋める方法",
+    "description": "止まっていた後に、Node.jsのジョブが最後に見たイベントからGET /v1/eventsを読み、Webhookと同じ処理をイベントIDごとに1回だけ行います。",
+    "keywords": ["GET /v1/events purpleUMe", "Webhook 取りこぼし", "イベント 再取得 Node.js", "Webhook 復旧"],
+    "lede": "配備や障害でWebhookのエンドポイントが止まっていても、その間のイベントは大事です。終わったルーム、出ていった人、モデレーションの検知などです。このレシピは、システムが最後に見たところからGET /v1/eventsを読み、Webhookのエンドポイントと同じハンドラーに渡し、処理済みのものはイベントIDで飛ばすNode.jsの補完ジョブを足します。",
+    "build": [
+      "データベースに置く読み取り位置。最後に処理したイベントのIDか時刻です。",
+      "その位置からGET /v1/eventsを呼び、今に追いつくまで全部のページをたどる補完ジョブ。",
+      "共通のハンドラー。Webhookのエンドポイントと補完ジョブは、種類ごとに同じ関数を呼びます。",
+      "イベントIDでの重複の除去。Webhookで届き、補完でもう一度読んだイベントも1回だけ処理されます。",
+      "起動時と定期（たとえば10分ごと）の実行、それに運用者が手で動かす実行。",
+      "1回の実行で何件埋めたかの計測。Webhookの配信の問題に気付けます。"
+    ],
+    "flow": [
+      { "from": "補完ジョブ", "to": "データベース", "label": "読み取り位置を読む" },
+      { "from": "補完ジョブ", "to": "purpleUMe", "label": "位置から GET /v1/events" },
+      { "from": "purpleUMe", "to": "補完ジョブ", "label": "イベントをページごとに" },
+      { "from": "補完ジョブ", "to": "データベース", "label": "新しいIDを処理し位置を進める" }
+    ],
+    "apis": [
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "最後に処理したものより後のイベントを、ページ送りを最後までたどって読みます。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "普段の経路。補完ジョブは同じ種類のイベントを同じハンドラーに流します。" },
+      { "name": "Event id", "doc": "/docs/webhooks/", "use": "Webhookの配信と補完の読み取りで共通の、重複を除くキー。" },
+      { "name": "room.finished / participant.left", "doc": "/docs/webhooks/", "use": "請求や出席がこれに頼るので、埋める対象になりやすいイベントです。" }
+    ],
+    "steps": [
+      "種類ごとの処理をWebhookのルートからhandleEvent(event)のような関数に出し、両方の経路から呼べるようにします。",
+      "イベントIDを主キーにしたprocessed_eventsの表と、1行だけの読み取り位置の表を作ります。",
+      "ジョブを書きます。位置を読み、APIキーをBearerにしてその後ろからGET /v1/eventsを呼び、ページを順に回ります。",
+      "イベントごとに1つのトランザクションで、IDを入れ（一意制約の違反なら飛ばし）、handleEventを呼び、位置を進めます。",
+      "サーバーの起動時、node-cronや実行環境のスケジューラーでの定期実行、管理画面のボタンからジョブを動かします。",
+      "2つのインスタンスが同時に動かないよう、ロック（PostgresのアドバイザリーロックやRedisの期限付きキー）を取ります。",
+      "Webhookのエンドポイントを止めて短い通話をし、また動かして、ジョブがルームと参加者のイベントを埋めることを確かめます。"
+    ],
+    "notes": [
+      "読み取り位置は、そこまでのイベントを確定させた後で進めます。先に進めてから落ちると、そのイベントは永久に飛ばされます。後で進めれば、最悪でも処理のやり直しで、それはイベントIDの確認で無害になります。",
+      "主な経路はあくまでWebhookで、補完ジョブは安全網です。APIキーはサーバーだけに置き、定期実行の間隔は、利用者に見せる出席や利用量の数字が長く古いままにならない程度に短くします。"
+    ]
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "name": "moderation-api-node",
+  "en": {
+    "title": "How to build a moderation review queue in Node.js with purpleUMe",
+    "description": "A Fastify review queue for flagged video: moderation.flagged webhooks pushed live to reviewers, incidents from the REST API, and remove, ban or dismiss actions.",
+    "keywords": ["video moderation review queue node", "purpleume moderation api", "fastify webhook moderation", "moderation incidents api", "live stream moderation dashboard"],
+    "lede": "When purpleUMe flags a video track, someone on your team should look at it and decide. This Node.js sample gives reviewers that place: a Fastify server receives moderation.flagged webhooks, pushes new flags to open reviewer pages over Server-Sent Events, lists past incidents from the moderation API, and turns a reviewer's decision into a remove, a ban or a note that the flag was a mistake.",
+    "build": [
+      "A queue page that shows new flags within a second of the webhook, with the room, the identity, the category and the action that was already taken.",
+      "Claim buttons so two reviewers do not work on the same flag at once.",
+      "Decisions per flag: dismiss, remove from the room, or remove with ban and block the account in your own user table.",
+      "A history view built from GET /v1/moderation/incidents, filterable by room and category, for checking what happened overnight.",
+      "A banner when moderation.unavailable arrives and its removal on moderation.recovered, so reviewers know checks are paused.",
+      "A settings screen for admins that changes the action per category with PATCH /v1/moderation/settings and keeps the last saved values in your database."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Fastify server", "label": "moderation.flagged webhook" },
+      { "from": "Fastify server", "to": "Reviewer browser", "label": "Server-Sent Event: new flag" },
+      { "from": "Reviewer browser", "to": "Fastify server", "label": "decision: remove with ban" },
+      { "from": "Fastify server", "to": "purpleUMe", "label": "remove participant with ban" }
+    ],
+    "apis": [
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Feed the live queue; verify the signature on the raw body and store the flag once per event id." },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Fill the history view and recover flags that arrived while the server was down." },
+      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "Change the action for sexual, violence or dangerous video from the admin screen." },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Tell reviewers when checks are paused and when they resume." },
+      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "Carry out a reviewer's decision to take someone out and keep them out." }
+    ],
+    "steps": [
+      "Create a Fastify app and register a content type parser for application/json that keeps the raw Buffer on the webhook route, so the signature can be checked against it.",
+      "Write POST /webhooks/purpleume: verify the signature, insert the event into your database keyed by event id, and reply 204; then publish the flag to an in-process event emitter.",
+      "Add GET /queue/stream that writes Server-Sent Events from that emitter to each reviewer, and a page that renders flags as they arrive.",
+      "Add claim and decision routes; a decision calls the participants endpoint to remove or remove with ban, updates your user table for account blocks, and records the reviewer.",
+      "Add the history view that calls GET /v1/moderation/incidents with the filters chosen on the page, and a startup task that compares recent incidents with stored flags to fill gaps.",
+      "Add the admin settings screen: it shows the values last saved in your database, sends PATCH /v1/moderation/settings when an admin saves, and stores who changed what.",
+      "Run one instance, or put the event emitter on Redis pub/sub when you run more, so every reviewer sees every flag."
+    ],
+    "notes": [
+      "The action you configure, such as blur or block, has already happened by the time a reviewer sees the flag. The queue is for what comes next: whether the person stays. Keep reviewers' choices consistent with a short written policy per category.",
+      "Moderation covers video only and does not estimate age. If your community also has chat, reports about chat text are something your app collects and reviewers handle in the same queue as their own item type."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsとpurpleUMeでモデレーションの確認キューを作る方法",
+    "description": "引っかかった映像を確認するキューをFastifyで作ります。moderation.flaggedのWebhookを担当者の画面にすぐ流し、REST APIの記録を見て、退出・ban・見送りを決めます。",
+    "keywords": ["映像 モデレーション 確認 Node.js", "purpleUMe モデレーション API", "Fastify Webhook モデレーション", "ライブ配信 モデレーション 管理画面"],
+    "lede": "purpleUMeが映像のトラックを検出したら、チームの誰かが見て判断する必要があります。このNode.jsのサンプルは、そのための場所を作ります。Fastifyのサーバーがmoderation.flaggedのWebhookを受け、開いている担当者のページにServer-Sent Eventsで新しい検出を流し、過去の記録をモデレーションのAPIから一覧し、担当者の判断を退出・ban・誤検出のメモに変えます。",
+    "build": [
+      "Webhookから1秒以内に新しい検出が出るキューの画面。ルーム、ID、カテゴリー、すでに取られた動作を表示します。",
+      "担当の札を取るボタン。2人が同じ検出を同時に扱わないようにします。",
+      "検出ごとの判断。見送り、ルームから外す、ban付きで外して自分の利用者の表でもアカウントを止める、のどれかです。",
+      "GET /v1/moderation/incidentsから作る履歴の画面。ルームとカテゴリーで絞り込み、夜の間に何があったかを確かめます。",
+      "moderation.unavailableが来たら帯を出し、moderation.recoveredで消す表示。検査が止まっていることを担当者に伝えます。",
+      "カテゴリーごとの動作をPATCH /v1/moderation/settingsで変え、最後に保存した値を自分のデータベースに残す管理者の設定画面。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Fastifyのサーバー", "label": "moderation.flaggedのWebhook" },
+      { "from": "Fastifyのサーバー", "to": "担当者のブラウザー", "label": "Server-Sent Event：新しい検出" },
+      { "from": "担当者のブラウザー", "to": "Fastifyのサーバー", "label": "判断：ban付きで外す" },
+      { "from": "Fastifyのサーバー", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+    ],
+    "apis": [
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "キューに流します。生の本文で署名を確かめ、イベントIDごとに一度だけ保存します。" },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "履歴の画面を作り、サーバーが止まっていた間の検出を取り戻します。" },
+      { "name": "PATCH /v1/moderation/settings", "doc": "/docs/moderation/", "use": "sexual・violence・dangerousの映像への動作を管理者の画面から変えます。" },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "検査が止まったことと、戻ったことを担当者に知らせます。" },
+      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "担当者の判断どおりに人を外し、戻れないようにします。" }
+    ],
+    "steps": [
+      "Fastifyのアプリを作り、Webhookのルートではapplication/jsonのパーサーが生のBufferを残すようにします。署名はそれに対して確かめます。",
+      "POST /webhooks/purpleumeを書きます。署名を確かめ、イベントIDをキーにしてデータベースに入れ、204を返します。その後でプロセス内のイベントエミッターに検出を流します。",
+      "そのエミッターから担当者ごとにServer-Sent Eventsを書き出すGET /queue/streamと、届いた検出を順に表示するページを作ります。",
+      "担当の札と判断のルートを足します。判断は参加者のエンドポイントで退出かban付きの退出を行い、アカウントを止めるなら利用者の表も更新し、誰が判断したかを残します。",
+      "ページで選んだ条件でGET /v1/moderation/incidentsを呼ぶ履歴の画面と、起動時に最近の記録と保存済みの検出を突き合わせて抜けを埋める処理を足します。",
+      "管理者の設定画面を足します。データベースに最後に保存した値を表示し、保存されたらPATCH /v1/moderation/settingsを送り、誰が何を変えたかを記録します。",
+      "インスタンスは1つで動かします。複数にするなら、エミッターをRedisのpub/subに置き換え、全員がすべての検出を見られるようにします。"
+    ],
+    "notes": [
+      "ぼかしやブロックのように設定した動作は、担当者が検出を見る時点ですでに行われています。キューで決めるのはその後のこと、つまりその人を残すかどうかです。担当者の判断がぶれないよう、カテゴリーごとに短い方針を文章で決めておきます。",
+      "モデレーションが見るのは映像だけで、年齢は推定しません。コミュニティにチャットもあるなら、チャットの文章への通報はアプリが集め、別の種類の項目として同じキューで担当者が扱います。"
+    ]
+  }
+}

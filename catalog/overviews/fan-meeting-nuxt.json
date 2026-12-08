@@ -1,0 +1,85 @@
+{
+  "name": "fan-meeting-nuxt",
+  "en": {
+    "title": "How to build an online meet-and-greet with Nuxt",
+    "description": "Timed one-to-one video calls between a talent and a queue of fans, built with Nuxt and purpleUMe: Nitro routes run the queue, tokens admit one fan at a time.",
+    "keywords": ["online meet and greet nuxt", "fan meeting video call", "nuxt timed video call", "vue fan queue video", "virtual meet and greet app"],
+    "lede": "A talent sits in a booth and fans come in one by one for a short, timed video call. The Nuxt app runs the line: fans wait on a queue page, a Nitro server route admits the next fan by minting a token for the talent's room, and the server ends each slot on time through the REST API.",
+    "build": [
+      "A ticket check-in page where a fan with a valid ticket joins the queue for an event.",
+      "A queue page that shows the fan's position and the estimated wait, updated every few seconds, with a camera test while they wait.",
+      "A talent console showing the current fan, the countdown, the next three in line, and Skip and Extend buttons.",
+      "The booth: one room per event, the talent always in it, and exactly one fan admitted at a time.",
+      "A time warning on the fan's screen near the end of the slot, then automatic removal when time is up.",
+      "Moderation on the fans' cameras, with a flagged fan removed and their ticket marked."
+    ],
+    "flow": [
+      { "from": "Fan browser (Nuxt page)", "to": "Nuxt server (Nitro)", "label": "poll /api/queue/me until it is my turn" },
+      { "from": "Nuxt server (Nitro)", "to": "Fan browser (Nuxt page)", "label": "booth room token for this fan" },
+      { "from": "Fan browser (Nuxt page)", "to": "purpleUMe", "label": "join the booth, publish camera" },
+      { "from": "purpleUMe", "to": "Nuxt server (Nitro)", "label": "participant.joined starts the slot timer" },
+      { "from": "Nuxt server (Nitro)", "to": "purpleUMe", "label": "time warning message, then remove the fan" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the admitted fan's token for the booth room with a ttl just longer than the slot; the talent gets a long-lived token." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Start the slot's clock when the fan actually arrives, not when they were called." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send a time warning to the fan's identity with the to option." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "End the slot by removing the fan from the booth; use ban for a fan removed by moderation." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the booth from the fan page and the talent console, and react to the fan being removed." }
+    ],
+    "steps": [
+      "Add @purpleume/rtc and @purpleume/server; keep the API key secret and webhook secret in private runtimeConfig, and configure useStorage with a Redis driver for the queue.",
+      "Write server/api/queue/join.post.ts (checks the ticket and appends the fan) and server/api/queue/me.get.ts (returns the position, or a token when this fan is admitted).",
+      "Write server/api/booth/next.post.ts for the talent console: pop the next fan, mark them admitted, and let their next poll return the booth token.",
+      "Handle participant.joined in server/api/webhooks.post.ts: record the slot's start time; a Nitro scheduled task checks every few seconds, sends the warning message and removes fans whose slot is over.",
+      "Build pages/queue.vue with useIntervalFn polling and a camera preview, and pages/booth/[event].vue that connects with the token and shows the talent and the countdown.",
+      "Build the talent console page, which stays connected for the whole event, shows the current fan and calls next, skip and extend routes.",
+      "Deploy to a Node server preset so the scheduled task runs continuously; on a serverless preset, run the slot check from an external scheduler instead."
+    ],
+    "notes": [
+      "The waiting line is the app's own: purpleUMe only sees the booth room, and a fan cannot join it until the server mints their token. Keep the admitted fan's token ttl short, so a fan who closes the tab and comes back later cannot use an old token.",
+      "Timing belongs on the server. The fan's countdown is a display of the end time the server sends; the removal call is what actually ends the slot, so a fan who edits the page still gets the same minutes as everyone else."
+    ]
+  },
+  "ja": {
+    "title": "Nuxtでオンラインのお話し会を作る方法",
+    "description": "NuxtとpurpleUMeで、タレントと並んだファンが1対1で時間を区切って話すビデオ通話を作ります。列はNitroのルートが回し、トークンで1人ずつ入れます。",
+    "keywords": ["オンラインお話し会 Nuxt", "オンライン サイン会 ビデオ通話", "ファンミーティング 1対1", "Vue ビデオ通話 順番待ち"],
+    "lede": "タレントがブースにいて、ファンが1人ずつ入り、決まった時間だけビデオ通話で話します。列の管理はNuxtのアプリが行います。ファンは順番待ちのページで待ち、Nitroのサーバーのルートがタレントのルームの接続トークンを作って次の人を入れ、時間が来たらサーバーがREST APIで枠を終えます。",
+    "build": [
+      "チケットの受付のページ。有効なチケットを持つファンがイベントの列に並びます。",
+      "順番待ちのページ。自分の順番と待ち時間の目安を数秒ごとに更新し、待っている間にカメラを試せます。",
+      "タレントの操作画面。今のファン、残り時間、次の3人、飛ばすと延長のボタンを出します。",
+      "ブース：イベントごとに1つのルーム。タレントは入ったままで、ファンは同時に1人だけ入れます。",
+      "枠の終わりが近づくとファンの画面に残り時間の知らせを出し、時間が来たら自動で退出させます。",
+      "ファンのカメラにモデレーションをかけ、引っかかったファンは外してチケットに記録します。"
+    ],
+    "flow": [
+      { "from": "ファンのブラウザー（Nuxtのページ）", "to": "Nuxtのサーバー（Nitro）", "label": "順番が来るまで/api/queue/meを問い合わせる" },
+      { "from": "Nuxtのサーバー（Nitro）", "to": "ファンのブラウザー（Nuxtのページ）", "label": "このファン用のブースのトークン" },
+      { "from": "ファンのブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "ブースに入り、カメラを送信" },
+      { "from": "purpleUMe", "to": "Nuxtのサーバー（Nitro）", "label": "participant.joinedで枠の時間を計り始める" },
+      { "from": "Nuxtのサーバー（Nitro）", "to": "purpleUMe", "label": "残り時間のメッセージ、その後ファンを外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "呼ばれたファンには枠より少し長い期限でブースのトークンを作ります。タレントには長めのトークンを渡します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "呼んだときではなく、ファンが実際に入ったときから枠の時間を計ります。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "toの指定でファン本人に残り時間の知らせを送ります。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ファンをブースから外して枠を終えます。モデレーションで外すファンにはbanを付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ファンのページとタレントの操作画面からブースに入り、ファンが外されたときの表示を切り替えます。" }
+    ],
+    "steps": [
+      "@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットとWebhookのシークレットは非公開のruntimeConfigに置き、列のためにuseStorageをRedisのドライバーで設定します。",
+      "server/api/queue/join.post.ts（チケットを確かめて列の最後に入れる）とserver/api/queue/me.get.ts（順番か、呼ばれていればトークンを返す）を書きます。",
+      "タレントの操作画面のためにserver/api/booth/next.post.tsを書きます。次のファンを列から出して呼んだ印を付け、そのファンの次の問い合わせでブースのトークンを返します。",
+      "server/api/webhooks.post.tsでparticipant.joinedを受けて枠の開始時刻を記録します。Nitroの定期タスクが数秒ごとに確かめ、知らせのメッセージを送り、時間を過ぎたファンを外します。",
+      "pages/queue.vueはuseIntervalFnでの問い合わせとカメラのプレビューを、pages/booth/[event].vueはトークンで接続してタレントと残り時間を出す画面を作ります。",
+      "タレントの操作画面を作ります。イベントの間ずっと接続したまま、今のファンを表示し、次へ・飛ばす・延長のルートを呼びます。",
+      "定期タスクが動き続けるように、Nodeのサーバーのプリセットで公開します。サーバーレスで出すなら、枠の確認は外部のスケジューラーから呼びます。"
+    ],
+    "notes": [
+      "順番待ちの列はアプリのものです。purpleUMeから見えるのはブースのルームだけで、サーバーがトークンを作るまでファンは入れません。呼んだファンのトークンの期限は短くし、タブを閉じて後から戻ってきても古いトークンでは入れないようにします。",
+      "時間の管理はサーバーで行います。ファンの画面の残り時間は、サーバーが送る終了時刻を表示しているだけで、枠を本当に終わらせるのは退出の呼び出しです。ページを書き換えたファンがいても、話せる時間は全員同じになります。"
+    ]
+  }
+}

@@ -1,0 +1,165 @@
+{
+  "name": "live-auction",
+  "en": {
+    "title": "How to build a live video auction with Next.js",
+    "description": "A Next.js live auction on purpleUMe: the auctioneer on video, bids checked by your server in one transaction and announced to the room as messages.",
+    "keywords": [
+      "live auction app nextjs",
+      "video auction platform",
+      "live bidding webrtc",
+      "real time auction messages"
+    ],
+    "lede": "An auctioneer presents each lot on camera while bidders watch from their browsers and press Bid. Every bid goes to your Next.js server, which checks it against the current price, the bidder's limit and the lot's state inside a database transaction. Only accepted bids are announced to the room as messages, so every screen shows the same leading bid.",
+    "build": [
+      "An auctioneer page that publishes camera and microphone, with controls to open a lot, call going once and twice, and close it.",
+      "A bidder page that receives the auctioneer's video with a viewer token and shows the lot, the leading bid and the time left.",
+      "Bid buttons with the next increment filled in, disabled while a bid is in flight.",
+      "Server-side bid checks: registered bidder, lot open, amount above the leading bid by at least the increment, within the bidder's approved limit.",
+      "A bid history per lot, and a closing message naming the winning bidder number when the auctioneer closes the lot.",
+      "A short extension when a bid arrives in the last seconds, announced to everyone."
+    ],
+    "flow": [
+      {
+        "from": "Bidder browser",
+        "to": "Next.js server",
+        "label": "Bid (Server Action)"
+      },
+      {
+        "from": "Next.js server",
+        "to": "Bidder browser",
+        "label": "accepted or rejected with reason"
+      },
+      {
+        "from": "Next.js server",
+        "to": "purpleUMe",
+        "label": "bid.accepted message to the room"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Bidder browser",
+        "label": "auctioneer video and message events"
+      }
+    ],
+    "apis": [
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Give the auctioneer a publishing token and bidders viewer tokens with publish false; the bidder page never sends room messages itself."
+      },
+      {
+        "name": "Server messages",
+        "doc": "/docs/messages/",
+        "use": "Announce accepted bids, lot openings, extensions and closings from the server, which is the only source of auction state."
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "Update the leading bid, the countdown and the history on every bidder's page."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the bidder page with getToken, so a dropped connection rejoins without losing the auction."
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "Check after the sale for participant events missed by your webhook handler, when reconciling who was present."
+      }
+    ],
+    "steps": [
+      "Model auctions, lots, registered bidders with approved limits, and bids in a database that supports row locks or serializable transactions.",
+      "Write the token Route Handler: the auctioneer gets publish rights; registered bidders get publish false; anyone not registered gets nothing.",
+      "Build the auctioneer page with lot controls as Server Actions; each one updates the lot row and sends a server message to the room.",
+      "Build the bid Server Action: lock the lot row, check the rules, insert the bid, update the leading bid, commit, then send the bid.accepted message with the amount, bidder number and a sequence number.",
+      "Build the bidder page as a client component: connect with the viewer token, show the auctioneer's video, apply messages in sequence order and ignore any older than the last applied.",
+      "Load the current lot state from the server when the page opens or reconnects, so a bidder never relies only on the messages they happened to receive.",
+      "Add the soft close rule in the bid action, and send an extension message when it applies."
+    ],
+    "notes": [
+      "Bidders do not send bids as room messages, because a room message would reach other bidders before your server could check it. The browser calls your server; the server is the only one that writes auction state and the only one that announces it. Sequence numbers on the messages let a page detect a gap and reload the state.",
+      "The auctioneer's video and the bid messages travel separately, so a bidder may see the bid on screen slightly before or after hearing it called. Make the on-screen leading bid the reference, and say so in the auction rules. Payments, deposits and buyer's premiums are handled by your own checkout after the sale."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsでライブ映像のオークションを作る方法",
+    "description": "purpleUMeとNext.jsのライブオークションです。競売人を映像で配信し、入札はサーバーが1つのトランザクションで確かめてからメッセージで告げます。",
+    "keywords": [
+      "ライブオークション 作り方",
+      "オンライン オークション 配信",
+      "リアルタイム 入札",
+      "Next.js オークション"
+    ],
+    "lede": "競売人がカメラの前で出品物を1つずつ紹介し、入札者はブラウザーで見ながら入札のボタンを押します。入札はすべてNext.jsのサーバーに届き、今の価格、入札者の上限、出品物の状態をデータベースのトランザクションの中で確かめます。ルームにメッセージで告げるのは受け付けた入札だけなので、どの画面にも同じ最高額が出ます。",
+    "build": [
+      "カメラとマイクを送信し、出品の開始、「あと1回」「あと2回」、締め切りを操作する競売人のページ。",
+      "視聴用のトークンで競売人の映像を受け、出品物・最高額・残り時間を出す入札者のページ。",
+      "次の刻みの金額が入った入札のボタン。送信中は押せないようにします。",
+      "サーバーでの入札の確認。登録済みの入札者か、出品物が受付中か、最高額より刻み以上高いか、承認された上限の範囲かを見ます。",
+      "出品物ごとの入札の履歴と、競売人が締め切ったときに落札者の番号を告げるメッセージ。",
+      "締め切り直前に入札があったときの短い延長。全員に知らせます。"
+    ],
+    "flow": [
+      {
+        "from": "入札者のブラウザー",
+        "to": "Next.jsのサーバー",
+        "label": "入札（Server Action）"
+      },
+      {
+        "from": "Next.jsのサーバー",
+        "to": "入札者のブラウザー",
+        "label": "受付または理由つきの拒否"
+      },
+      {
+        "from": "Next.jsのサーバー",
+        "to": "purpleUMe",
+        "label": "bid.accepted のメッセージをルームへ"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "入札者のブラウザー",
+        "label": "競売人の映像と message イベント"
+      }
+    ],
+    "apis": [
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "競売人には送信できるトークンを、入札者にはpublishをfalseにした視聴用のトークンを作ります。入札者のページが自分からルームのメッセージを送ることはありません。"
+      },
+      {
+        "name": "Server messages",
+        "doc": "/docs/messages/",
+        "use": "受け付けた入札、出品の開始、延長、締め切りをサーバーから告げます。オークションの状態の出どころはサーバーだけです。"
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "入札者それぞれのページで、最高額・残り時間・履歴を更新します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "入札者のページからgetToken付きで入ります。接続が切れても、オークションから外れずに戻れます。"
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "終了後に誰が参加していたかを突き合わせるとき、Webhookの処理で取りこぼした参加者のイベントを確かめます。"
+      }
+    ],
+    "steps": [
+      "オークション、出品物、承認された上限つきの登録入札者、入札を、行ロックかserializableのトランザクションが使えるデータベースに持ちます。",
+      "トークンのRoute Handlerを書きます。競売人には送信の権限、登録済みの入札者にはpublishをfalseにしたトークンを渡し、登録していない人には何も渡しません。",
+      "出品物の操作をServer Actionにした競売人のページを作ります。どの操作も出品物の行を更新し、サーバーからルームにメッセージを送ります。",
+      "入札のServer Actionを作ります。出品物の行をロックしてルールを確かめ、入札を追加して最高額を更新し、コミットしてから、金額・入札者番号・連番を入れたbid.acceptedのメッセージを送ります。",
+      "入札者のページをクライアントコンポーネントで作ります。視聴用のトークンで入って競売人の映像を出し、メッセージは連番の順に反映し、最後に反映したものより古いものは捨てます。",
+      "ページを開いたときと再接続したときは、出品物の今の状態をサーバーから読み込みます。たまたま受け取れたメッセージだけに頼らないためです。",
+      "入札のアクションに締め切り延長のルールを入れ、延長したらそのメッセージを送ります。"
+    ],
+    "notes": [
+      "入札をルームのメッセージで送らないのは、サーバーが確かめる前にほかの入札者に届いてしまうからです。ブラウザーはサーバーを呼び、オークションの状態を書くのも告げるのもサーバーだけです。メッセージの連番があれば、ページは抜けに気づいて状態を読み直せます。",
+      "競売人の映像と入札のメッセージは別々に届くので、入札が呼ばれる声より少し早く、あるいは遅く画面に出ることがあります。画面の最高額を基準にし、そのことをオークションの規約にも書いておきます。支払い、保証金、手数料は、終了後に自前の決済で扱います。"
+    ]
+  }
+}

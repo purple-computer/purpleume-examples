@@ -1,0 +1,79 @@
+{
+  "name": "token-rust-axum",
+  "en": {
+    "title": "How to build a purpleUMe token endpoint in Rust with axum",
+    "description": "An axum handler that issues purpleUMe connection tokens with plain Rust crates: reqwest for POST /v1/tokens, or local signing with ed25519-dalek.",
+    "keywords": ["axum webrtc token", "rust video call backend", "rust ed25519 jwt", "ed25519-dalek jwt"],
+    "lede": "A Rust service in front of purpleUMe needs one thing from the product: a way to hand each user a connection token. This axum sample writes that handler with an extractor for the logged-in user, shared state for the HTTP client or the signing key, and either POST /v1/tokens or a JWT signed locally with ed25519-dalek.",
+    "build": [
+      "An axum Router with POST /rooms/:id/token, whose handler takes State, Path and a custom AuthUser extractor that rejects unauthenticated requests with 401.",
+      "AppState in an Arc, holding one reqwest Client for the REST mode or the signing key loaded once at startup for the local mode.",
+      "Serde structs for the grants and the response, so the JSON shape is checked at compile time.",
+      "An error enum implementing IntoResponse that turns upstream failures into 502 and membership failures into 403.",
+      "A small static page served with tower-http's ServeDir that joins the room with the Web SDK for testing."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "axum service", "label": "POST /rooms/:id/token with the session" },
+      { "from": "axum service", "to": "purpleUMe", "label": "POST /v1/tokens via reqwest (REST mode)" },
+      { "from": "axum service", "to": "Browser", "label": "Json(TokenResponse)" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect with the token" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Post the room, identity, ttl and grants with reqwest and bearer_auth set to the API key secret." },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Derive the Ed25519 signing key from the secret and sign the JWT with ed25519-dalek or jsonwebtoken's EdDSA." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the test page with getToken calling the handler again on reconnect." },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "Model the grants as a serde struct with every field set, so nothing is left to the allow-by-default rule." }
+    ],
+    "steps": [
+      "Create a binary crate with axum, tokio (full features), serde, serde_json, reqwest with rustls, and for local mode ed25519-dalek and base64; read the secret from the environment in main and exit if it is missing.",
+      "Define AppState with the reqwest Client built once with a timeout, or the SigningKey derived as the concepts page describes, and pass it with Router::with_state.",
+      "Write an AuthUser extractor implementing FromRequestParts that reads your session cookie or bearer header and looks up the user; reject with 401 otherwise.",
+      "In the handler, check membership, build a Grants struct from the role, then either post to /v1/tokens with bearer_auth or serialize header and claims, base64url-encode them and sign with the key.",
+      "Return Json of the token; implement IntoResponse on your error enum so every failure carries a status code and no internal detail.",
+      "Serve the test page with ServeDir and add a CorsLayer only for the origins of your real front end.",
+      "Build a release binary, ship it in a small container image, and inject the secret through the platform's secret store."
+    ],
+    "notes": [
+      "Load the key or build the client once, at startup, and share it through state: deriving a key or opening a TLS pool per request is the main way a token handler in Rust ends up slower than it should be. The handler itself does no blocking work, so it fits on the tokio runtime without spawn_blocking.",
+      "If you sign locally, write a test that decodes your token and compares its claims with one issued by POST /v1/tokens for the same input; that catches a wrong key derivation before a client sees a rejected join."
+    ]
+  },
+  "ja": {
+    "title": "Rustのaxumで接続トークンを発行するエンドポイントを作る方法",
+    "description": "RustのクレートだけでpurpleUMeの接続トークンを出すaxumのハンドラーです。reqwestでPOST /v1/tokensを呼ぶか、ed25519-dalekで手元で署名します。",
+    "keywords": ["axum WebRTC トークン", "Rust ビデオ通話 バックエンド", "Rust Ed25519 JWT", "ed25519-dalek JWT"],
+    "lede": "purpleUMeの前に置くRustのサービスが製品から必要とするのは、ユーザーごとに接続トークンを渡す手段だけです。このaxumのサンプルは、そのハンドラーを書きます。ログイン中のユーザーを取り出すエクストラクター、HTTPクライアントか署名の鍵を持つ共有の状態、そしてPOST /v1/tokensかed25519-dalekによる手元の署名です。どちらもRustのクレートだけで書けます。",
+    "build": [
+      "POST /rooms/:id/token を持つaxumのRouter。ハンドラーはState・Path・独自のAuthUserエクストラクターを受け取り、未認証なら401で断ります。",
+      "Arcに入れたAppState。RESTの方法ではreqwestのClientを1つ、手元の方法では起動時に1回読んだ署名の鍵を持ちます。",
+      "権限（grant）と応答をserdeの構造体にして、JSONの形をコンパイル時に確かめます。",
+      "IntoResponseを実装したエラーのenum。相手側の失敗は502、所属の失敗は403にします。",
+      "tower-httpのServeDirで配る小さな静的ページ。試験用に、Web SDKでルームに入ります。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "axumのサービス", "label": "セッション付きで POST /rooms/:id/token" },
+      { "from": "axumのサービス", "to": "purpleUMe", "label": "reqwestで POST /v1/tokens（RESTの方法）" },
+      { "from": "axumのサービス", "to": "ブラウザー", "label": "Json(TokenResponse)" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "トークンでRoom.connect" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "reqwestのbearer_authにAPIキーのシークレットを入れ、ルーム・identity・ttl・権限を送ります。" },
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "シークレットからEd25519の署名鍵を導き、ed25519-dalekかjsonwebtokenのEdDSAでJWTに署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "試験用のページからルームに入ります。再接続ではgetTokenがハンドラーを呼び直します。" },
+      { "name": "Grants and maxResolution", "doc": "/docs/concepts/", "use": "権限をすべてのフィールドが埋まったserdeの構造体にして、省くと許可になる決まりに任せません。" }
+    ],
+    "steps": [
+      "axum、tokio（fullの機能）、serde、serde_json、rustlsのreqwest、手元の方法ならed25519-dalekとbase64を入れたバイナリのクレートを作ります。シークレットはmainで環境変数から読み、無ければ終了します。",
+      "AppStateを定義します。タイムアウト付きで1回だけ作ったreqwestのClientか、コンセプトのページのとおりに導いたSigningKeyを持たせ、Router::with_stateで渡します。",
+      "FromRequestPartsを実装したAuthUserのエクストラクターを書きます。セッションのCookieかBearerのヘッダーを読んでユーザーを探し、いなければ401で断ります。",
+      "ハンドラーで所属を確かめ、役割からGrantsの構造体を作ります。そのあと、bearer_authで /v1/tokens にPOSTするか、ヘッダーとクレームをシリアライズしてbase64urlにし、鍵で署名します。",
+      "トークンをJsonで返します。エラーのenumにIntoResponseを実装し、どの失敗にもステータスコードを付け、内部の詳細は出しません。",
+      "試験用のページをServeDirで配り、CorsLayerは実際の画面のオリジンにだけ付けます。",
+      "リリースのバイナリを作って小さなコンテナーのイメージに入れ、シークレットは実行基盤のシークレットストアから注入します。"
+    ],
+    "notes": [
+      "鍵の読み込みやクライアントの生成は起動時に1回だけ行い、状態として共有します。リクエストのたびに鍵を導いたりTLSの接続を張り直したりするのが、Rustのトークンのハンドラーが遅くなるいちばんの原因です。ハンドラー自体はブロックする処理を持たないので、spawn_blockingなしでtokioの上で動かせます。",
+      "手元で署名するなら、自分のトークンを読み戻し、同じ入力でPOST /v1/tokensが出したトークンとクレームを比べるテストを書きます。鍵の導き方の誤りを、クライアントの参加が断られる前に見つけられます。"
+    ]
+  }
+}

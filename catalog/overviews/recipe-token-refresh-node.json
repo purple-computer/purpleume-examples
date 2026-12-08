@@ -1,0 +1,81 @@
+{
+  "name": "recipe-token-refresh-node",
+  "en": {
+    "title": "How to mint and refresh short-lived tokens in Node.js",
+    "description": "A Node.js token endpoint that mints short-lived purpleUMe tokens with AccessToken, checks the session each time, and serves getToken refreshes.",
+    "keywords": ["webrtc token refresh node", "purpleume AccessToken node", "short lived jwt video call", "express token endpoint"],
+    "lede": "Short-lived connection tokens limit what a leaked token can do, but a long call outlives them. This recipe builds the Node.js side: one endpoint that checks who is asking, decides which room and grants they get, and mints a fresh token with a short ttl each time the browser or app calls getToken.",
+    "build": [
+      "A POST /api/token endpoint in Express (or Fastify) that reads the signed-in user from the session and the room from the body.",
+      "An authorisation check that the user belongs to that room, using your own database, before anything is minted.",
+      "Tokens with a ttl of a few minutes, the user's stable id as identity, and grants chosen by role: hosts publish, viewers have publish false.",
+      "The same endpoint serving the first join and every getToken call from the client, with no separate refresh route.",
+      "Logging of each mint with user, room and ttl, so you can see how often clients refresh."
+    ],
+    "flow": [
+      { "from": "Client app", "to": "Node.js server", "label": "POST /api/token { room }" },
+      { "from": "Node.js server", "to": "Node.js server", "label": "check session and membership, mint" },
+      { "from": "Node.js server", "to": "Client app", "label": "token with a short ttl" },
+      { "from": "Client app", "to": "purpleUMe", "label": "join; later getToken calls the same route" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "new AccessToken({ apiSecret }).mint({ room, identity, ttl, grants }) signs an Ed25519 JWT locally, with no network call." },
+      { "name": "Grants", "doc": "/docs/concepts/", "use": "publish, subscribe, sources and message decide what the holder may do; anything omitted is allowed." },
+      { "name": "Room.connect getToken", "doc": "/docs/reconnection/", "use": "The client option that calls this endpoint again when a reconnect needs a fresh token." },
+      { "name": "Participants remove", "doc": "/docs/api/", "use": "Remove someone at once when access is revoked, instead of waiting for the token to expire." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Confirm that the identity you minted for is the one that arrived." }
+    ],
+    "steps": [
+      "Install @purpleume/server and read the API key secret (pum_sk_...) from process.env; create one AccessToken instance at startup.",
+      "Add POST /api/token behind your session middleware; return 401 when there is no user.",
+      "Look up the room and the user's role in your database and return 403 when they are not a member.",
+      "Mint with identity set to the user's id, ttl around 300 seconds, and grants by role, for example { publish: false } for a viewer and message: true where chat is used.",
+      "Return the token as plain text or JSON with Cache-Control: no-store so no proxy keeps it.",
+      "On the client, pass getToken that posts to the same endpoint, so reconnects pick up a new token and any role change.",
+      "When you revoke access, also call the REST API to remove the participant, because a token already in use is not recalled."
+    ],
+    "notes": [
+      "Minting is local signing, so it is cheap enough to do on every request; there is no need to cache tokens on the server. The ttl must be between 60 and 86400 seconds. A short ttl only matters for joins and rejoins: once a participant is connected, the expiry does not end the call, which is why revocation also needs the remove call.",
+      "Keep identity stable across refreshes. If you mint a random identity on each call, a reconnect looks like a different person leaving and joining. In serverless deployments (Vercel, Lambda), create the AccessToken outside the handler so warm invocations reuse it."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsで短い期限のトークンを作り、更新する方法",
+    "description": "毎回セッションを確かめ、AccessTokenで短い期限の接続トークンを作り、クライアントのgetTokenの更新にも応えるNode.jsのエンドポイントを作ります。",
+    "keywords": ["WebRTC トークン 更新 Node.js", "purpleUMe AccessToken", "短い期限 JWT ビデオ通話", "Express トークン"],
+    "lede": "接続トークンの期限を短くすると、漏れたときの被害を抑えられますが、長い通話はその期限を越えます。このレシピはNode.jsの側を作ります。誰が求めているかを確かめ、どのルームとどの権限（grant）を渡すかを決め、ブラウザーやアプリがgetTokenを呼ぶたびに短いttlで新しいトークンを作る、1つのエンドポイントです。",
+    "build": [
+      "ExpressかFastifyのPOST /api/token。セッションからログイン中の利用者を、本文からルームを読みます。",
+      "トークンを作る前に、利用者がそのルームのメンバーかを自社のデータベースで確かめる処理。",
+      "ttlは数分、identityは利用者の変わらないID、権限は役割で決めるトークン。ホストは送信でき、視聴者はpublishをfalseにします。",
+      "最初の入室とクライアントのgetTokenの両方に応える同じエンドポイント。更新専用のルートは作りません。",
+      "利用者・ルーム・ttlを付けた発行のログ。クライアントがどれくらいの頻度で更新しているかがわかります。"
+    ],
+    "flow": [
+      { "from": "クライアント", "to": "Node.jsのサーバー", "label": "POST /api/token { room }" },
+      { "from": "Node.jsのサーバー", "to": "Node.jsのサーバー", "label": "セッションとメンバーを確かめて発行" },
+      { "from": "Node.jsのサーバー", "to": "クライアント", "label": "短いttlのトークン" },
+      { "from": "クライアント", "to": "purpleUMe", "label": "入室。後のgetTokenも同じルートへ" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "new AccessToken({ apiSecret }).mint({ room, identity, ttl, grants })で、通信なしに手元でEd25519のJWTに署名します。" },
+      { "name": "Grants", "doc": "/docs/concepts/", "use": "publish・subscribe・sources・messageで持ち主にできることを決めます。書かなかったものは許可されます。" },
+      { "name": "Room.connect getToken", "doc": "/docs/reconnection/", "use": "再接続で新しいトークンが要るとき、このエンドポイントをもう一度呼ぶクライアントのオプションです。" },
+      { "name": "Participants remove", "doc": "/docs/api/", "use": "権限を取り消すときは、期限切れを待たずにすぐ参加者を外します。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "トークンを作った相手のidentityが実際に入ってきたかを確かめます。" }
+    ],
+    "steps": [
+      "@purpleume/serverを入れ、APIキーのシークレット（pum_sk_...）をprocess.envから読み、起動時にAccessTokenを1つ作ります。",
+      "セッションのミドルウェアの後ろにPOST /api/tokenを置き、利用者がいなければ401を返します。",
+      "データベースでルームと利用者の役割を調べ、メンバーでなければ403を返します。",
+      "identityに利用者のID、ttlは300秒前後、権限は役割で決めて作ります。たとえば視聴者は{ publish: false }、チャットを使うならmessage: trueです。",
+      "トークンを文字列かJSONで返し、Cache-Control: no-storeを付けてプロキシに残らないようにします。",
+      "クライアントでは同じエンドポイントに送るgetTokenを渡し、再接続のときに新しいトークンと役割の変更が反映されるようにします。",
+      "権限を取り消すときは、使用中のトークンは回収されないので、REST APIで参加者を外すことも行います。"
+    ],
+    "notes": [
+      "発行は手元での署名なので、リクエストのたびに行っても負担は軽く、サーバーでトークンをキャッシュする必要はありません。ttlは60〜86400秒です。短いttlが効くのは入室と入り直しのときだけで、つながった後は期限が来ても通話は終わりません。取り消しに参加者を外す呼び出しも要るのはこのためです。",
+      "更新してもidentityは変えないようにします。呼ぶたびにランダムなidentityを作ると、再接続が別の人の退出と入室に見えます。Vercelやlambdaのようなサーバーレスでは、AccessTokenをハンドラーの外で作り、温まった呼び出しで使い回します。"
+    ]
+  }
+}

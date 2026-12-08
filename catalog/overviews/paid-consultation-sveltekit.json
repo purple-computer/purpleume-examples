@@ -1,0 +1,87 @@
+{
+  "name": "paid-consultation-sveltekit",
+  "en": {
+    "title": "How to build a paid video consultation app with SvelteKit",
+    "description": "Paid one-to-one video sessions with SvelteKit and purpleUMe: load functions for slots, form actions for Stripe Checkout, and a room per booking.",
+    "keywords": ["sveltekit video consultation", "sveltekit stripe checkout booking", "svelte paid video call", "online coaching app sveltekit"],
+    "lede": "A coach or advisor publishes bookable times; a client chooses one, pays through Stripe Checkout, and joins a private video room when the session starts. In SvelteKit the slot list comes from a load function, booking is a form action that redirects to Checkout, and the session page asks a server endpoint for a purpleUMe token that only works for that booking.",
+    "build": [
+      "A booking page whose +page.server.ts load function reads the coach's open slots, and a form action that holds a slot and redirects to Stripe Checkout.",
+      "A form that works without JavaScript and is enhanced with use:enhance, so booking still works on old browsers.",
+      "A confirmed booking after Stripe's webhook, with a room name and a calendar invitation link sent to both sides.",
+      "A session page guarded in its load function: only the client and the coach of a paid booking, and only from shortly before the start.",
+      "A countdown to the end of the paid time, with the token's ttl set to the same moment.",
+      "A post-session page that asks for a rating and shows the coach how long the session ran, from webhooks."
+    ],
+    "flow": [
+      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server", "label": "form action: book, redirect to Checkout" },
+      { "from": "Stripe", "to": "SvelteKit server", "label": "checkout.session.completed" },
+      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server", "label": "POST /sessions/[id]/token" },
+      { "from": "Browser (SvelteKit page)", "to": "purpleUMe", "label": "Room.connect for the booking's room" },
+      { "from": "purpleUMe", "to": "SvelteKit server", "label": "participant.joined and room.finished" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the session token in a +server.ts endpoint after checking the booking, with a ttl that ends with the paid time." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join in onMount on the session page and disconnect in onDestroy, with getToken for reconnects." },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Show a small quality indicator so the coach can tell a client's poor connection from silence." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Warn either side when their own connection drops during a paid session." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Store join times and the room's end on the booking for disputes and payouts." },
+      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Remove a participant who is not the booked client if a link is shared." }
+    ],
+    "steps": [
+      "Create the SvelteKit app, add @purpleume/rtc, @purpleume/server and Stripe, and keep the secrets in $env/static/private.",
+      "Write src/routes/coach/[slug]/+page.server.ts: a load function for open slots and a book action that holds the slot, creates a Checkout session with the booking id, and throws a redirect to it.",
+      "Write src/routes/api/stripe/+server.ts: read request.text(), verify Stripe's signature, mark the booking paid, and assign a room name.",
+      "Write src/routes/sessions/[id]/+page.server.ts to refuse anyone not on the paid booking, and src/routes/sessions/[id]/token/+server.ts to mint the token.",
+      "Build the session page component: connect in onMount, keep the call state and countdown in Svelte stores, and show the quality indicator from getStats and connectionQuality.",
+      "Add the purpleUMe webhook endpoint, verify the signature on the raw body, de-duplicate on the event id, and record join and end times.",
+      "Deploy with an adapter that suits your host (Node, Vercel or Netlify), set the secrets, and register both webhook URLs."
+    ],
+    "notes": [
+      "SvelteKit's load functions and form actions run on the server, so the booking checks live next to the page they protect; keep the token endpoint separate so getToken can call it on reconnect without reloading the page.",
+      "A paid call deserves a pre-check: link the network test from the booking confirmation, and ask the client to allow the camera and microphone on a waiting screen before the start. The token is only issued after payment, which is how the app keeps unpaid visitors out of the room."
+    ]
+  },
+  "ja": {
+    "title": "SvelteKitで有料ビデオ相談のアプリを作る方法",
+    "description": "SvelteKitとpurpleUMeで有料の1対1ビデオセッションを作ります。枠はload関数、Stripe Checkoutはフォームアクション、予約ごとに別のルームに入ります。",
+    "keywords": ["SvelteKit ビデオ相談", "SvelteKit Stripe 予約", "Svelte 有料 ビデオ通話", "オンラインコーチング 作り方"],
+    "lede": "コーチや相談員が予約できる時間を出し、相談者は1つ選んでStripe Checkoutで支払い、時間になったら非公開のビデオのルームに入ります。SvelteKitでは、空き枠はload関数から、予約はCheckoutへリダイレクトするフォームアクションで作ります。セッションのページは、その予約でしか使えないpurpleUMeの接続トークンをサーバーのエンドポイントに求めます。",
+    "build": [
+      "+page.server.tsのload関数でコーチの空き枠を読む予約のページと、枠を押さえてStripe Checkoutへリダイレクトするフォームアクション。",
+      "JavaScriptが無くても動き、use:enhanceで滑らかになるフォーム。古いブラウザーでも予約できます。",
+      "StripeのWebhookの後に確定する予約。ルーム名と、カレンダーに入れるリンクを双方に送ります。",
+      "load関数で守ったセッションのページ。支払い済みの予約の相談者とコーチだけが、開始の少し前から入れます。",
+      "支払った時間の終わりまでのカウントダウン。トークンの期限も同じ時刻にします。",
+      "評価を尋ね、コーチにはWebhookから得たセッションの長さを見せる終了後のページ。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバー", "label": "フォームアクションで予約、Checkoutへ" },
+      { "from": "Stripe", "to": "SvelteKitのサーバー", "label": "checkout.session.completed" },
+      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバー", "label": "POST /sessions/[id]/token" },
+      { "from": "ブラウザー（SvelteKitのページ）", "to": "purpleUMe", "label": "予約のルームにRoom.connect" },
+      { "from": "purpleUMe", "to": "SvelteKitのサーバー", "label": "participant.joinedとroom.finished" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのエンドポイントで予約を確かめてからトークンを作り、支払った時間の終わりで切れる期限を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "セッションのページのonMountで入り、onDestroyで切ります。再接続にはgetTokenを使います。" },
+      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "小さな品質の表示を出し、相談者の回線が悪いのか黙っているだけなのかをコーチが見分けられるようにします。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "有料のセッション中に自分の回線が落ちたら、どちらの側にも知らせます。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "入室の時刻とルームの終了を予約に残し、もめごとと支払いの計算に使います。" },
+      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "リンクが他人に渡ったときは、予約した相談者でない参加者を外します。" }
+    ],
+    "steps": [
+      "SvelteKitのアプリを作り、@purpleume/rtc、@purpleume/server、Stripeを入れ、シークレットは$env/static/privateに置きます。",
+      "src/routes/coach/[slug]/+page.server.tsを書きます。空き枠のload関数と、枠を押さえて予約のIDでCheckoutのセッションを作り、そこへredirectするbookのアクションです。",
+      "src/routes/api/stripe/+server.tsを書きます。request.text()で読み、Stripeの署名を確かめ、予約を支払い済みにしてルーム名を割り当てます。",
+      "src/routes/sessions/[id]/+page.server.tsで支払い済みの予約にいない人を断り、src/routes/sessions/[id]/token/+server.tsでトークンを作ります。",
+      "セッションのページのコンポーネントを作ります。onMountで接続し、通話の状態とカウントダウンはSvelteのストアに置き、getStatsとconnectionQualityで品質を表示します。",
+      "purpleUMeのWebhookのエンドポイントを足し、生の本文で署名を確かめ、イベントIDで重複を除いて、入室と終了の時刻を記録します。",
+      "ホストに合うアダプター（Node、Vercel、Netlify）で公開し、シークレットを入れ、2つのWebhookのURLを登録します。"
+    ],
+    "notes": [
+      "SvelteKitのload関数とフォームアクションはサーバーで動くので、予約の確認を守りたいページのすぐ横に置けます。トークンのエンドポイントは分けておくと、getTokenが再接続のときにページを読み直さずに呼べます。",
+      "お金を払った通話には事前の確認が要ります。予約の確定のお知らせからネットワークテストに案内し、開始前の待ち画面でカメラとマイクの許可を済ませてもらいます。支払いの後にしかトークンを出さないことで、未払いの人をルームに入れないようにしています。"
+    ]
+  }
+}

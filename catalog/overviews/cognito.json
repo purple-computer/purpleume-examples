@@ -1,0 +1,85 @@
+{
+  "name": "cognito",
+  "en": {
+    "title": "How to mint video tokens for Amazon Cognito users with Lambda",
+    "description": "Amazon Cognito users get purpleUMe tokens from a Node.js Lambda behind API Gateway with a JWT authorizer; Cognito groups decide the grants.",
+    "keywords": ["cognito video call", "aws lambda webrtc token", "api gateway jwt authorizer video", "cognito groups video room", "serverless video call aws"],
+    "lede": "Your users sign in with an Amazon Cognito user pool, and your backend already runs on AWS. An API Gateway HTTP API checks the Cognito token with a JWT authorizer, and a Node.js Lambda reads the user's claims, maps Cognito groups to grants and mints a purpleUMe token, with the API key secret held in AWS Secrets Manager.",
+    "build": [
+      "A Cognito user pool with groups such as hosts and guests, and an app client used by the web or mobile front end.",
+      "An API Gateway HTTP API with a JWT authorizer pointed at the user pool, protecting POST /token.",
+      "A Node.js Lambda that reads sub and cognito:groups from the authorizer context and mints a token, publishing only for hosts.",
+      "The API key secret in Secrets Manager, read once per Lambda container and cached in memory.",
+      "A second route without the authorizer for purpleUMe webhooks, handled by another Lambda that writes attendance to DynamoDB.",
+      "A front end that gets the Cognito ID token with Amplify Auth and sends it as the Authorization header."
+    ],
+    "flow": [
+      { "from": "Front end (Amplify Auth)", "to": "API Gateway + Lambda", "label": "POST /token with Cognito ID token" },
+      { "from": "API Gateway + Lambda", "to": "Front end (Amplify Auth)", "label": "token with group-based grants" },
+      { "from": "Front end (Amplify Auth)", "to": "purpleUMe", "label": "Room.connect" },
+      { "from": "purpleUMe", "to": "API Gateway + Lambda", "label": "participant webhooks" },
+      { "from": "API Gateway + Lambda", "to": "DynamoDB", "label": "attendance items" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint in the Lambda with the Cognito sub as identity and publish true only for the hosts group." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with getToken calling the API again after Amplify refreshes the Cognito session." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write attendance items keyed by room and identity, using the event id as a conditional write key." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fill gaps from a scheduled Lambda when webhook deliveries failed during a deploy." },
+      { "name": "Rooms REST API", "doc": "/docs/api/", "use": "Close rooms from an admin Lambda when a session is cancelled." }
+    ],
+    "steps": [
+      "Create the user pool, the app client and the hosts and guests groups; add users to groups from your admin flow or a post-confirmation trigger.",
+      "Store the purpleUMe API key secret in Secrets Manager and give the token Lambda's role permission to read only that secret.",
+      "Write the token Lambda in Node.js with @purpleume/server: read claims from event.requestContext.authorizer.jwt.claims, decide grants from cognito:groups, and mint.",
+      "Create the HTTP API, attach a JWT authorizer with the user pool's issuer and the app client id as audience, and route POST /token to the Lambda.",
+      "Add POST /webhooks without the authorizer to a second Lambda; decode the body if isBase64Encoded, verify the signature on those raw bytes, and write to DynamoDB with a condition on the event id.",
+      "In the front end, sign in with Amplify Auth, read the ID token from fetchAuthSession, call /token, and connect with the Web SDK.",
+      "Deploy with your infrastructure tool (SAM, CDK or Terraform) and set the webhook URL in the purpleUMe dashboard."
+    ],
+    "notes": [
+      "The cognito:groups claim is in the ID token, not always in the access token, so send the ID token to this API or add groups to the access token with a pre-token-generation trigger. Pick one and set the authorizer's audience to match.",
+      "Lambda cold starts add time to the first token request. Read the secret once per container, keep the function small, and if the first join of the day matters, use provisioned concurrency on the token function only."
+    ]
+  },
+  "ja": {
+    "title": "Amazon Cognitoの利用者にLambdaでビデオのトークンを作る方法",
+    "description": "Amazon Cognitoの利用者が、JWTのオーソライザー付きのAPI Gatewayの裏のNode.jsのLambdaからpurpleUMeのトークンを受け取ります。",
+    "keywords": ["Cognito ビデオ通話", "AWS Lambda WebRTC トークン", "API Gateway JWT オーソライザー", "Cognito グループ 権限", "サーバーレス ビデオ通話 AWS"],
+    "lede": "利用者はAmazon Cognitoのユーザープールでログインし、自社のバックエンドはすでにAWSで動いています。API GatewayのHTTP APIがJWTのオーソライザーでCognitoのトークンを確かめ、Node.jsのLambdaが利用者のクレームを読み、Cognitoのグループを権限（grant）に置き換えてpurpleUMeの接続トークンを作ります。APIキーのシークレットはAWS Secrets Managerに置きます。",
+    "build": [
+      "hostsやguestsといったグループを持つCognitoのユーザープールと、Webやモバイルのフロントエンドのアプリクライアント。",
+      "ユーザープールを指すJWTのオーソライザーでPOST /tokenを守るAPI GatewayのHTTP API。",
+      "オーソライザーの結果からsubとcognito:groupsを読み、hostsだけに送信（publish）を許すトークンを作るNode.jsのLambda。",
+      "Secrets Managerに置き、Lambdaのコンテナごとに1回だけ読んでメモリーに持つAPIキーのシークレット。",
+      "purpleUMeのWebhook用のオーソライザーの無いもう1つのルート。別のLambdaが出席をDynamoDBに書きます。",
+      "Amplify AuthでCognitoのIDトークンを取り、Authorizationのヘッダーで送るフロントエンド。"
+    ],
+    "flow": [
+      { "from": "フロントエンド（Amplify Auth）", "to": "API Gateway＋Lambda", "label": "CognitoのIDトークン付きでPOST /token" },
+      { "from": "API Gateway＋Lambda", "to": "フロントエンド（Amplify Auth）", "label": "グループに応じた権限のトークン" },
+      { "from": "フロントエンド（Amplify Auth）", "to": "purpleUMe", "label": "Room.connect" },
+      { "from": "purpleUMe", "to": "API Gateway＋Lambda", "label": "参加者のWebhook" },
+      { "from": "API Gateway＋Lambda", "to": "DynamoDB", "label": "出席の項目" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "LambdaでCognitoのsubをidentityにし、hostsのグループだけpublishをtrueにして作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "getToken付きで入ります。AmplifyがCognitoのセッションを新しくしたあと、APIを呼び直します。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームとidentityをキーに出席の項目を書き、イベントIDを条件付き書き込みのキーにします。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイ中にWebhookが届かなかったときに、定期のLambdaから抜けを埋めます。" },
+      { "name": "Rooms REST API", "doc": "/docs/api/", "use": "セッションが取り消されたら、管理用のLambdaからルームを閉じます。" }
+    ],
+    "steps": [
+      "ユーザープール、アプリクライアント、hostsとguestsのグループを作り、管理の流れか確認後のトリガーで利用者をグループに入れます。",
+      "purpleUMeのAPIキーのシークレットをSecrets Managerに入れ、トークンのLambdaのロールにはそのシークレットだけを読む権限を付けます。",
+      "@purpleume/serverでNode.jsのトークンのLambdaを書きます。event.requestContext.authorizer.jwt.claimsからクレームを読み、cognito:groupsで権限を決めて作ります。",
+      "HTTP APIを作り、ユーザープールの発行者とアプリクライアントのIDを対象にしたJWTのオーソライザーを付け、POST /tokenをLambdaにつなぎます。",
+      "オーソライザーの無いPOST /webhooksを2つ目のLambdaにつなぎます。isBase64Encodedなら本文を戻し、その生のバイト列で署名を確かめ、イベントIDを条件にしてDynamoDBに書きます。",
+      "フロントエンドではAmplify Authでログインし、fetchAuthSessionからIDトークンを読み、/tokenを呼んでWeb SDKで接続します。",
+      "SAM、CDK、Terraformなどの道具でデプロイし、purpleUMeのダッシュボードにWebhookのURLを入れます。"
+    ],
+    "notes": [
+      "cognito:groupsのクレームはIDトークンに入り、アクセストークンには入らないことがあります。このAPIにはIDトークンを送るか、トークン生成前のトリガーでアクセストークンにグループを足します。どちらかに決め、オーソライザーの対象もそれに合わせます。",
+      "Lambdaのコールドスタートは、最初のトークンのリクエストに時間を足します。シークレットはコンテナごとに1回だけ読み、関数を小さく保ち、その日最初の参加の速さが大事なら、トークンの関数だけにプロビジョニングされた同時実行を使います。"
+    ]
+  }
+}

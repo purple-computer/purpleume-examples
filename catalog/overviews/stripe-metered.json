@@ -1,0 +1,83 @@
+{
+  "name": "stripe-metered",
+  "en": {
+    "title": "How to bill per minute of video with Stripe usage-based billing",
+    "description": "A Node.js service turns purpleUMe participant webhooks into call minutes per customer and reports them to Stripe as meter events.",
+    "keywords": ["stripe metered billing video", "per minute billing webrtc", "stripe meter events node", "usage based billing video calls", "participant webhook billing"],
+    "lede": "Your customers pay you for the minutes their users spend in calls. A Node.js service receives participant.joined and participant.left webhooks from purpleUMe, works out how long each person stayed, and sends the minutes to Stripe as meter events against the customer who owns the room, so the Stripe invoice follows real usage.",
+    "build": [
+      "A Stripe product with a usage-based price tied to a billing meter that sums minutes per Stripe customer.",
+      "Rooms named or tagged so the service can tell which of your customers owns each one.",
+      "A webhook endpoint that stores a session row on participant.joined and closes it on participant.left with the length in seconds.",
+      "A meter event sent to Stripe for each closed session, using the purpleUMe event id as the identifier so a retry is not billed twice.",
+      "A room.finished handler that closes any session still open, so a missed leave does not run on forever.",
+      "A daily check that compares your session totals with the usage REST API and lists differences for review."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.js billing service", "label": "participant.joined / participant.left" },
+      { "from": "Node.js billing service", "to": "Postgres", "label": "open and close session rows" },
+      { "from": "Node.js billing service", "to": "Stripe", "label": "meter event with minutes" },
+      { "from": "Node.js billing service", "to": "purpleUMe", "label": "daily usage query" }
+    ],
+    "apis": [
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Open and close a session per participant; verify each delivery and drop repeats by event id." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close every session still open in the room at the time it finished." },
+      { "name": "Usage REST API", "doc": "/docs/api/", "use": "Reconcile your own minute totals against purpleUMe's usage once a day." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on webhook events missed while the service was down, before the daily close." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens only for rooms whose owner has an active Stripe subscription." }
+    ],
+    "steps": [
+      "Create an Express service with @purpleume/server, the Stripe Node library and a Postgres client; keep both secret keys in environment variables.",
+      "In Stripe, create a billing meter that sums a minutes value per customer, and a price on that meter; store each of your customers' Stripe customer id.",
+      "Add the webhook route with express.raw so the body stays raw, verify the purpleUMe signature, and skip event ids already in your events table.",
+      "On participant.joined insert a session with room, identity and start time; on participant.left set the end time and compute whole or rounded minutes.",
+      "Send a Stripe meter event for each closed session with the customer id, the minutes and the purpleUMe event id as identifier.",
+      "Handle room.finished by closing open sessions at the finish time, and run GET /v1/events after any outage to fill gaps.",
+      "Schedule the daily reconciliation against the usage API and alert when the totals differ by more than your tolerance."
+    ],
+    "notes": [
+      "Decide the rounding rule before the first invoice: per session rounded up to a minute, or seconds summed and rounded per month. Rounding per session bills more for many short joins, which customers will notice.",
+      "Webhooks can arrive out of order, so a leave can come before its join after a retry. Store both by identity and time and close the session when both ends are known, instead of assuming the order of delivery."
+    ]
+  },
+  "ja": {
+    "title": "Stripeの従量課金でビデオ通話を1分単位で請求する方法",
+    "description": "Node.jsのサービスがpurpleUMeの参加者のWebhookから顧客ごとの通話時間を出し、Stripeにメーターのイベントとして送ります。",
+    "keywords": ["Stripe 従量課金 ビデオ通話", "分単位 課金 WebRTC", "Stripe メーター Node.js", "ビデオ通話 利用量 請求", "Webhook 課金"],
+    "lede": "自社の顧客は、その利用者が通話した分数に応じて料金を払います。Node.jsのサービスがpurpleUMeからparticipant.joinedとparticipant.leftのWebhookを受け、1人ずつ何分いたかを出し、ルームの持ち主の顧客に対してStripeのメーターのイベントとして送ります。Stripeの請求書は実際の利用に沿って作られます。",
+    "build": [
+      "Stripeの商品と、顧客ごとに分数を合計する課金のメーターに結び付いた従量の価格。",
+      "サービスがどの顧客のルームかを判別できるルーム名や付帯情報。",
+      "participant.joinedで利用の行を作り、participant.leftで秒数付きで閉じるWebhookの受け口。",
+      "閉じた利用ごとにStripeへ送るメーターのイベント。purpleUMeのイベントIDを識別子にして、再送で二重に請求しないようにします。",
+      "まだ開いている利用を閉じるroom.finishedの処理。退出の知らせを逃しても時間が延び続けません。",
+      "自社の合計と利用量のREST APIを毎日見比べ、差を確認用に一覧にする処理。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Node.jsの課金サービス", "label": "participant.joined / participant.left" },
+      { "from": "Node.jsの課金サービス", "to": "Postgres", "label": "利用の行を開く・閉じる" },
+      { "from": "Node.jsの課金サービス", "to": "Stripe", "label": "分数付きのメーターのイベント" },
+      { "from": "Node.jsの課金サービス", "to": "purpleUMe", "label": "毎日の利用量の取得" }
+    ],
+    "apis": [
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "参加者ごとに利用を開いて閉じます。届くたびに確かめ、イベントIDで重複を落とします。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わった時刻で、まだ開いている利用をすべて閉じます。" },
+      { "name": "Usage REST API", "doc": "/docs/api/", "use": "自社で数えた分数を、1日1回purpleUMeの利用量と照らし合わせます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サービスが止まっていた間に届かなかったイベントを、毎日の締めの前に取り直します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Stripeのサブスクリプションが有効な顧客のルームにだけ接続トークンを作ります。" }
+    ],
+    "steps": [
+      "@purpleume/server、StripeのNodeのライブラリ、Postgresのクライアントを使うExpressのサービスを作り、2つの秘密鍵は環境変数に置きます。",
+      "Stripeで顧客ごとに分数を合計する課金のメーターとその価格を作り、自社の顧客ごとにStripeの顧客IDを保存します。",
+      "express.rawで本文を生のまま受けるWebhookのルートを足し、purpleUMeの署名を確かめ、eventsのテーブルにあるイベントIDは飛ばします。",
+      "participant.joinedでルーム・identity・開始時刻の利用を追加し、participant.leftで終了時刻を入れて、切り上げか四捨五入で分数を出します。",
+      "閉じた利用ごとに、顧客ID、分数、識別子としてのpurpleUMeのイベントIDでStripeのメーターのイベントを送ります。",
+      "room.finishedでは終わった時刻で開いている利用を閉じ、止まっていたあとはGET /v1/eventsで抜けを埋めます。",
+      "利用量のAPIとの毎日の照合を予定に入れ、差が決めた幅を超えたら知らせます。"
+    ],
+    "notes": [
+      "最初の請求の前に、端数の扱いを決めます。1回ごとに分単位で切り上げるか、秒を月で合計してから丸めるかです。1回ごとに切り上げると、短い参加が多い場合に請求が増え、顧客も気づきます。",
+      "Webhookは順番どおりに届くとは限らず、再送のあとでは退出が参加より先に届くこともあります。届いた順を前提にせず、identityと時刻で両方を保存し、両端がそろった時点で利用を閉じます。"
+    ]
+  }
+}

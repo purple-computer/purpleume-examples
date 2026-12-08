@@ -1,0 +1,81 @@
+{
+  "name": "recipe-raise-hand-vanilla",
+  "en": {
+    "title": "How to add raise hand to a JavaScript video call",
+    "description": "Raised hands in plain JavaScript with purpleUMe room messages: a hand topic, a queue ordered by time, and a host who lowers hands for everyone.",
+    "keywords": ["raise hand webrtc", "video call raise hand javascript", "purpleume messages topic", "meeting hand queue"],
+    "lede": "In a class, a town hall or a large meeting, people raise a hand instead of talking over each other. This recipe builds that with plain JavaScript and purpleUMe room messages: a raise or lower action is a small JSON message on a hand topic, every page keeps the same ordered queue, and the host can lower any hand.",
+    "build": [
+      "A Raise hand button that toggles to Lower hand, and a hand icon on the tile of everyone who has a hand up.",
+      "A queue panel listing raised hands in the order they went up, so the host calls on people fairly.",
+      "Host controls: lower one hand or lower all, sent as messages that every page applies.",
+      "A short sound and a toast for the host when a new hand goes up.",
+      "A state message from your server for late joiners, so they see the current queue instead of an empty one."
+    ],
+    "flow": [
+      { "from": "Participant page", "to": "purpleUMe", "label": "sendMessage topic hand { up: true }" },
+      { "from": "purpleUMe", "to": "Host page", "label": "message event: add to the queue" },
+      { "from": "Host page", "to": "purpleUMe", "label": "sendMessage topic hand { lower: identity }" },
+      { "from": "purpleUMe", "to": "Participant page", "label": "message event: hand lowered" }
+    ],
+    "apis": [
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send JSON such as {\"up\":true} as the payload on the hand topic." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Apply each hand message to the local queue, using from.identity and sentAt for order." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Drop the hand of someone who leaves so the queue does not keep ghosts." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message to everyone; your server also tells each page which identity is the host." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Let your server send the current queue to a late joiner with to set to their identity." }
+    ],
+    "steps": [
+      "Mint tokens with the message grant and connect with Room.connect(token, { messages: true }).",
+      "On Raise hand, call room.sendMessage with JSON.stringify({ up: true }) on topic hand; on Lower hand, send { up: false }.",
+      "Keep a Map from identity to the sentAt of the raise; on each hand message, add or delete the entry and redraw the queue sorted by time and the icons on the tiles.",
+      "For the host, render Lower and Lower all buttons that send { lower: identity } or { lowerAll: true }; every page applies them, and pages ignore those commands when the sender is not the host identity.",
+      "On participantLeft, delete that identity from the map.",
+      "For late joiners, have the host page post the queue to your server when it changes, and let your server send it with the REST API to each new participant (use the participant.joined webhook to know when).",
+      "Parse payloads inside try and catch and ignore anything that is not the shape you expect."
+    ],
+    "notes": [
+      "Messages are not stored, so the queue lives in each page. That is why every page applies the same messages in the same way, and why a late joiner needs the current state sent to them. Ordering by the server's sentAt, not by the local clock, keeps every page's queue in the same order.",
+      "Anyone with the message grant can send any payload on any topic, so the check that only the host lowers other people's hands has to be in your code: compare from.identity with the host identity your server gave the page. Messages sent by your server have no from and can be treated as authoritative."
+    ]
+  },
+  "ja": {
+    "title": "JavaScriptのビデオ通話に挙手を付ける方法",
+    "description": "purpleUMeのルームのメッセージで、素のJavaScriptの挙手を作ります。handのトピック、時刻順の待ち行列、全員の手を下ろせるホストです。",
+    "keywords": ["挙手 WebRTC", "ビデオ通話 挙手 JavaScript", "purpleUMe メッセージ トピック", "オンライン授業 挙手"],
+    "lede": "授業や全社集会、大人数の会議では、話がかぶらないように手を挙げてもらいます。このレシピは素のJavaScriptとpurpleUMeのルームのメッセージでそれを作ります。手を挙げる・下ろす操作はhandのトピックの小さなJSONのメッセージで、どのページも同じ順番の待ち行列を持ち、ホストは誰の手でも下ろせます。",
+    "build": [
+      "「手を挙げる」と「手を下ろす」が切り替わるボタンと、手を挙げている人のタイルに出す手のアイコン。",
+      "挙げた順に並べる待ち行列の欄。ホストが公平に指名できます。",
+      "ホストの操作。1人の手を下ろす、全員の手を下ろす、をメッセージで送り、どのページもそれを反映します。",
+      "新しく手が挙がったとき、ホストに鳴らす短い音と通知。",
+      "後から入った人に今の待ち行列を伝える、サーバーからの状態のメッセージ。空の行列を見せないためです。"
+    ],
+    "flow": [
+      { "from": "参加者のページ", "to": "purpleUMe", "label": "handのトピックで{ up: true }を送る" },
+      { "from": "purpleUMe", "to": "ホストのページ", "label": "messageイベントで行列に足す" },
+      { "from": "ホストのページ", "to": "purpleUMe", "label": "handのトピックで{ lower: identity }を送る" },
+      { "from": "purpleUMe", "to": "参加者のページ", "label": "messageイベントで手が下りる" }
+    ],
+    "apis": [
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "{\"up\":true}のようなJSONをpayloadとしてhandのトピックで送ります。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "届いた挙手のメッセージを手元の行列に反映します。順番にはfrom.identityとsentAtを使います。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "退出した人の手を消し、行列にいない人が残らないようにします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "全員にmessageの権限（grant）を付けます。どのidentityがホストかも、サーバーから各ページに伝えます。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "サーバーから、後から入った人のidentityをtoに入れて今の行列を送ります。" }
+    ],
+    "steps": [
+      "messageの権限付きでトークンを作り、Room.connect(token, { messages: true })でつなぎます。",
+      "「手を挙げる」でroom.sendMessageにJSON.stringify({ up: true })をhandのトピックで渡し、「手を下ろす」では{ up: false }を送ります。",
+      "identityから挙げた時刻（sentAt）へのMapを持ちます。挙手のメッセージごとに足すか消し、行列を時刻順に、タイルのアイコンも描き直します。",
+      "ホストには{ lower: identity }や{ lowerAll: true }を送る「下ろす」「全員下ろす」のボタンを出します。どのページもそれを反映しますが、送り手がホストのidentityでなければ無視します。",
+      "participantLeftで、そのidentityをMapから消します。",
+      "後から入る人のために、ホストのページは行列が変わるたびにサーバーへ送り、サーバーは新しい参加者にREST APIで送ります。いつ入ったかはparticipant.joinedのWebhookでわかります。",
+      "payloadはtryとcatchの中で読み、期待した形でないものは無視します。"
+    ],
+    "notes": [
+      "メッセージは保存されないので、行列は各ページの中にあります。だからどのページも同じメッセージを同じやり方で反映し、後から入った人には今の状態を送る必要があります。手元の時計ではなくサーバーのsentAtで並べると、どのページの行列も同じ順番になります。",
+      "messageの権限があれば誰でもどのトピックにも何でも送れるので、他人の手を下ろせるのはホストだけ、という確認はアプリのコードで行います。from.identityを、サーバーがページに渡したホストのidentityと比べます。サーバーから送ったメッセージにはfromがなく、正式なものとして扱えます。"
+    ]
+  }
+}

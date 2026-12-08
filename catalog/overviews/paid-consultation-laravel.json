@@ -1,0 +1,87 @@
+{
+  "name": "paid-consultation-laravel",
+  "en": {
+    "title": "How to build a paid video consultation app with Laravel",
+    "description": "Paid 1:1 video consultations in Laravel with Cashier or the Stripe SDK, queued jobs for reminders, and a purpleUMe room per booking.",
+    "keywords": ["laravel video consultation", "laravel stripe checkout booking", "php paid video call", "laravel cashier consultation", "laravel appointment video call"],
+    "lede": "A practice of consultants sells half-hour video sessions: clients book a slot, pay with Stripe Checkout, get reminder emails, and join the call from a link. Laravel already handles the accounts, the bookings and the emails; purpleUMe adds the call, with the PHP server SDK minting a token that opens only the booking's room and only around its time.",
+    "build": [
+      "Consultants, availability rules and bookings as Eloquent models, with a unique index that stops two clients paying for the same slot.",
+      "Stripe Checkout started from a controller (with Laravel Cashier's checkout helper or the Stripe PHP SDK), and the booking confirmed in Stripe's webhook.",
+      "Reminder emails as queued notifications sent a day and fifteen minutes before the session, each with the join link.",
+      "A join page protected by a signed route and auth, which mints the token only in the window around the slot.",
+      "A consultant dashboard listing today's sessions, who has joined, and a button to end the call.",
+      "Session records written from purpleUMe webhooks by a queued job, so the webhook request returns at once."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Laravel app", "label": "book a slot, pay with Stripe Checkout" },
+      { "from": "Browser", "to": "Laravel app", "label": "open signed join link at session time" },
+      { "from": "Laravel app", "to": "Browser", "label": "token for the booking's room" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "participant and room webhooks" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the join controller with the PHP SDK, identity set to the user id and ttl ending at the slot's end." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Blade join page with a Vite-bundled script, passing getToken for reconnects." },
+      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the booking's room when the consultant presses End or the slot is over." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive participant.joined, participant.left and room.finished, verify the signature, and hand them to a queued job." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events missed while the app was being deployed, from a scheduled command." },
+      { "name": "Network test", "doc": "/network-test/", "use": "Link it from the reminder email so clients check their camera and connection in advance." }
+    ],
+    "steps": [
+      "Install the PHP server SDK and Stripe (or Cashier) with Composer, and put both secrets in .env, read through config/services.php.",
+      "Create the models and migrations, including the unique index on consultant and start time, and a BookingController that holds the slot and starts Checkout.",
+      "Add the Stripe webhook route: exclude it from CSRF, verify the signature, mark the booking paid, generate the room name, and schedule the reminder notifications.",
+      "Add the join route with the signed middleware and a policy check, mint the token when the slot starts within ten minutes, and render the Blade call page.",
+      "Write the call script: preview the camera, connect, publish camera and microphone, attach the other side's tracks, and show the remaining paid time.",
+      "Add the purpleUMe webhook route that verifies the raw body and dispatches a job, and a scheduled command that reads GET /v1/events to fill gaps.",
+      "Run queue workers with Horizon or Supervisor, add the scheduler to cron, and deploy with Forge or Vapor."
+    ],
+    "notes": [
+      "Laravel's queues fit this product: reminders, webhook processing and closing rooms at the end of a slot are all background work, so the web requests stay short. Run the scheduler and at least one worker in production, or reminders and room closing will silently not happen.",
+      "Signed URLs in the emails keep the link from being guessed, but a forwarded link would still open the page, so the join controller also checks that the signed-in user is on the booking before minting. Keep consultation content out of the room name and the identity; use ids only."
+    ]
+  },
+  "ja": {
+    "title": "Laravelで有料ビデオ相談のアプリを作る方法",
+    "description": "LaravelでCashierかStripeのSDKを使い、キューのジョブでリマインドを送り、予約ごとにpurpleUMeのルームを開く有料の1対1ビデオ相談を作ります。",
+    "keywords": ["Laravel ビデオ相談", "Laravel Stripe 予約", "PHP 有料 ビデオ通話", "Laravel Cashier 相談"],
+    "lede": "相談員の事務所が30分のビデオ相談を売ります。相談者は枠を予約してStripe Checkoutで支払い、リマインドのメールを受け取り、リンクから通話に入ります。アカウント、予約、メールはLaravelがもともと扱っています。purpleUMeは通話を受け持ち、PHPのサーバーSDKが、予約のルームだけに、その時間の前後だけ入れる接続トークンを作ります。",
+    "build": [
+      "相談員、空き時間の決まり、予約をEloquentのモデルで持ちます。一意のインデックスで、2人の相談者が同じ枠に支払うのを防ぎます。",
+      "コントローラーから始めるStripe Checkout（LaravelのCashierのcheckoutかStripeのPHPのSDK）。予約はStripeのWebhookで確定します。",
+      "キューに入れた通知で、前日と15分前に参加のリンク付きのリマインドを送ります。",
+      "署名付きのルートと認証で守った参加のページ。枠の前後の時間だけトークンを作ります。",
+      "今日の相談、誰が入ったか、通話を終えるボタンを並べた相談員のダッシュボード。",
+      "purpleUMeのWebhookからキューのジョブで書く相談の記録。Webhookのリクエストはすぐに返します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Laravelのアプリ", "label": "枠を予約しStripe Checkoutで支払う" },
+      { "from": "ブラウザー", "to": "Laravelのアプリ", "label": "時間に署名付きの参加リンクを開く" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー", "label": "予約のルームのトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "参加者とルームのWebhook" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "参加のコントローラーでPHPのSDKを使ってトークンを作ります。identityはユーザーID、期限は枠の終わりです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Bladeの参加ページからViteでまとめたスクリプトで入ります。再接続のためにgetTokenを渡します。" },
+      { "name": "Rooms", "doc": "/docs/api/", "use": "相談員が終了を押したときや枠が終わったときに、予約のルームを閉じます。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "participant.joined、participant.left、room.finishedを受け、署名を確かめてキューのジョブに渡します。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイ中に取りこぼしたイベントを、定期実行のコマンドで取り戻します。" },
+      { "name": "Network test", "doc": "/network-test/", "use": "リマインドのメールから案内し、相談者に前もってカメラと回線を確かめてもらいます。" }
+    ],
+    "steps": [
+      "ComposerでPHPのサーバーSDKとStripe（かCashier）を入れ、2つのシークレットは.envに置いてconfig/services.phpから読みます。",
+      "相談員と開始時刻の一意のインデックスを含むモデルとマイグレーション、枠を押さえてCheckoutを始めるBookingControllerを作ります。",
+      "StripeのWebhookのルートを足します。CSRFの確認から外して署名を確かめ、予約を支払い済みにし、ルーム名を作り、リマインドの通知を予定します。",
+      "signedのミドルウェアとポリシーで守った参加のルートを足し、枠の開始まで10分を切ったらトークンを作り、Bladeの通話のページを描きます。",
+      "通話のスクリプトを書きます。カメラをプレビューし、接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎ、残りの時間を表示します。",
+      "生の本文で署名を確かめてジョブを投げるpurpleUMeのWebhookのルートと、GET /v1/eventsを読んで抜けを埋める定期実行のコマンドを足します。",
+      "HorizonかSupervisorでキューのワーカーを動かし、スケジューラーをcronに登録し、ForgeかVaporで公開します。"
+    ],
+    "notes": [
+      "このプロダクトにはLaravelのキューが合います。リマインド、Webhookの処理、枠の終わりのルームを閉じる処理はどれも裏の仕事なので、Webのリクエストは短いままです。本番ではスケジューラーと少なくとも1つのワーカーを動かしてください。動いていないと、リマインドもルームを閉じる処理も黙って行われません。",
+      "メールのリンクを署名付きにすると推測はされませんが、転送されたリンクならページは開けてしまいます。そのため参加のコントローラーは、ログインしている人が予約の当事者であることも確かめてからトークンを作ります。ルーム名やidentityには相談の内容を入れず、IDだけを使います。"
+    ]
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "name": "group-video-call-rails",
+  "en": {
+    "title": "How to build a group video meeting app with Ruby on Rails",
+    "description": "A group meeting with Rails and purpleUMe: tokens from POST /v1/tokens, a Stimulus controller for the grid, and Turbo Streams fed by webhooks.",
+    "keywords": ["group video call rails", "ruby on rails video conference", "rails webrtc", "hotwire video call", "rails stimulus video"],
+    "lede": "A Rails app gives each team a meeting room with a camera grid, a speaking highlight and screen share. There is no Ruby server SDK, so Rails gets connection tokens from the REST API with the API key; a Stimulus controller runs the Web SDK, and webhooks broadcast who is in the meeting through Turbo Streams.",
+    "build": [
+      "Meetings as a Rails resource, with a show page that has a join button and a live list of who is inside.",
+      "A token endpoint in MeetingsController that asks purpleUMe for a token scoped to the meeting's room.",
+      "A Stimulus controller, meeting_controller.js, that connects, renders tiles, measures speaking and handles screen share.",
+      "A who-is-here list on the show page updated by Turbo Stream broadcasts as participants join and leave.",
+      "A screen share layout with the shared screen above a row of cameras.",
+      "An ended state when room.finished arrives, broadcast to anyone still looking at the page."
+    ],
+    "flow": [
+      { "from": "Browser (Stimulus)", "to": "Rails app", "label": "POST /meetings/:id/token" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
+      { "from": "Browser (Stimulus)", "to": "purpleUMe", "label": "Room.connect, publish tracks" },
+      { "from": "purpleUMe", "to": "Rails app", "label": "participant and room webhooks" },
+      { "from": "Rails app", "to": "Browser (Stimulus)", "label": "Turbo Stream: who is here" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request a token for the meeting room and the current user's identity, with the API key as Bearer, from a small Ruby client class." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller's connect callback, with getToken calling the token endpoint again." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Start screen share from a toolbar button bound with a data-action." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Update attendance and broadcast the who-is-here partial after verifying the signature on request.raw_post." },
+      { "name": "Token signing", "doc": "/docs/concepts/", "use": "The alternative to the REST call: sign the Ed25519 JWT in Ruby yourself, following the token format in the concepts page." }
+    ],
+    "steps": [
+      "Create a Rails app, store the API key secret in Rails credentials, and pin @purpleume/rtc with importmap (or add it through jsbundling).",
+      "Write a PurpleumeTokens service object that calls POST /v1/tokens with Net::HTTP or Faraday and returns the token; call it from MeetingsController#token after checking membership.",
+      "Write meeting_controller.js as a Stimulus controller: fetch the token, connect, add a tile per participant from a template target, attach tracks, and disconnect in the disconnect callback.",
+      "Measure speaking in the controller with the Web Audio API and toggle a CSS class on the loudest tile.",
+      "Add a webhooks controller that skips CSRF, verifies the signature on request.raw_post, stores the event id, and enqueues an Active Job.",
+      "In the job, update the meeting's attendance and call broadcast_replace_to so every open show page refreshes its who-is-here list.",
+      "Deploy with Kamal or on Render, set RAILS_MASTER_KEY, run the job backend, and register the webhook URL in the dashboard."
+    ],
+    "notes": [
+      "Calling POST /v1/tokens adds one HTTP request per join, which is fine for meetings; cache nothing, since tokens are per person and short-lived. If you prefer no network call, sign the JWT locally with an Ed25519 library, but keep it in one service object so the rest of the app does not care which way was chosen.",
+      "Turbo and the SDK split the work cleanly: Turbo Streams update HTML around the call, and the Stimulus controller owns the video elements. Mark the grid container with data-turbo-permanent so a Turbo visit or broadcast never replaces the elements the SDK is drawing into."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsでグループビデオ会議アプリを作る方法",
+    "description": "RailsとpurpleUMeでグループ会議を作ります。POST /v1/tokensでトークンを取り、Stimulusでグリッドを描き、WebhookからTurbo Streamsで在室者を流します。",
+    "keywords": ["グループビデオ通話 Rails", "Ruby on Rails ビデオ会議", "Rails WebRTC", "Hotwire ビデオ通話", "Stimulus ビデオ"],
+    "lede": "Railsのアプリで、チームごとにカメラのグリッド、話し中の強調、画面共有のある会議室を用意します。RubyのサーバーSDKはないので、RailsはAPIキーを使ってREST APIから接続トークンを受け取ります。Web SDKはStimulusのコントローラーで動かし、誰が会議にいるかはWebhookからTurbo Streamsで流します。",
+    "build": [
+      "Railsのリソースとしての会議。詳細ページには参加ボタンと、中にいる人の一覧がリアルタイムで出ます。",
+      "MeetingsControllerのトークンのエンドポイント。会議のルームに限ったトークンをpurpleUMeに頼みます。",
+      "Stimulusのコントローラーmeeting_controller.js。接続、タイルの描画、話し中の計測、画面共有を受け持ちます。",
+      "詳細ページの在室者の一覧。参加者の出入りに合わせてTurbo Streamの配信で更新します。",
+      "共有された画面を上に、カメラの列を下に置く画面共有のレイアウト。",
+      "room.finishedが届いたときの終了の表示。まだページを見ている人にも配信します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Stimulus）", "to": "Railsのアプリ", "label": "POST /meetings/:id/token" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "APIキーでPOST /v1/tokens" },
+      { "from": "ブラウザー（Stimulus）", "to": "purpleUMe", "label": "Room.connect、トラックを送信" },
+      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "参加者とルームのWebhook" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（Stimulus）", "label": "Turbo Streamで在室者" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "小さなRubyのクライアントクラスから、APIキーをBearerにして、会議のルームと利用者のidentityのトークンを頼みます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーのconnectで参加します。getTokenはトークンのエンドポイントをもう一度呼びます。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "data-actionでつないだツールバーのボタンから画面共有を始めます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "request.raw_postで署名を確かめた後、出席を更新し、在室者のパーシャルを配信します。" },
+      { "name": "Token signing", "doc": "/docs/concepts/", "use": "RESTを呼ぶ代わりに、conceptsのページのトークンの形式に従ってRubyでEd25519のJWTに自分で署名することもできます。" }
+    ],
+    "steps": [
+      "Railsのアプリを作り、APIキーのシークレットはRailsのcredentialsに入れ、@purpleume/rtcはimportmapでpinします（jsbundlingで入れても構いません）。",
+      "Net::HTTPかFaradayでPOST /v1/tokensを呼んでトークンを返すサービスオブジェクトPurpleumeTokensを書き、MeetingsController#tokenでメンバーかを確かめてから呼びます。",
+      "Stimulusのコントローラーmeeting_controller.jsを書きます。トークンを取って接続し、templateのターゲットから参加者ごとにタイルを足してトラックをつなぎ、disconnectのコールバックで切断します。",
+      "コントローラーの中でWeb Audio APIを使って話し中を測り、一番大きいタイルにCSSのクラスを付け外しします。",
+      "CSRFを飛ばすWebhookのコントローラーを足します。request.raw_postで署名を確かめ、イベントIDを保存して、Active Jobに入れます。",
+      "ジョブで会議の出席を更新し、broadcast_replace_toを呼んで、開いているすべての詳細ページの在室者の一覧を描き直します。",
+      "KamalかRenderで公開し、RAILS_MASTER_KEYを設定してジョブのバックエンドを動かし、ダッシュボードにWebhookのURLを登録します。"
+    ],
+    "notes": [
+      "POST /v1/tokensを使うと参加のたびにHTTPのリクエストが1つ増えますが、会議なら問題ありません。トークンは人ごとで期限も短いので、キャッシュはしません。通信を避けたいならEd25519のライブラリでJWTを手元で署名できますが、どちらにしても1つのサービスオブジェクトにまとめ、アプリの他の部分が方式を気にしなくて済むようにします。",
+      "TurboとSDKの役割はきれいに分かれます。Turbo Streamsは通話の周りのHTMLを更新し、video要素はStimulusのコントローラーが持ちます。グリッドの入れ物にdata-turbo-permanentを付け、Turboの遷移や配信でSDKが描いている要素が置き換わらないようにします。"
+    ]
+  }
+}

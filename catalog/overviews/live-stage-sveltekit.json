@@ -1,0 +1,87 @@
+{
+  "name": "live-stage-sveltekit",
+  "en": {
+    "title": "How to build a live stream with guests on stage using SvelteKit",
+    "description": "SvelteKit live broadcast with audience guests: hands raised as room messages, the host's form action brings a viewer on stage, and webhooks keep the list clean.",
+    "keywords": ["sveltekit live stream", "svelte broadcast raise hand", "sveltekit live audience", "sveltekit webrtc stage", "svelte whip obs"],
+    "lede": "The host streams to an audience and invites viewers up one at a time: a viewer raises a hand, the host clicks their name, and the viewer's camera joins the broadcast. In SvelteKit the host's actions are form actions, hands arrive at the host as room messages, and the server tells the chosen viewer to come up with a message addressed only to them.",
+    "build": [
+      "A host page at /host whose Bring on stage and Send back buttons are forms posting to named actions in +page.server.ts.",
+      "A watch page whose load function sets the viewer's id cookie and returns a view-only token.",
+      "Raised hands sent by the viewer's page as a message on a hand topic to the host's identity only; the host page keeps the list in a $state array.",
+      "An on-stage message sent from the server to the chosen viewer, after which their page joins again with a stage token.",
+      "A participant.left webhook that drops hands of viewers who closed the page, so the host never brings up someone who is gone.",
+      "OBS as the host's camera over WHIP, with the token shown on the host page."
+    ],
+    "flow": [
+      { "from": "Viewer page", "to": "purpleUMe", "label": "sendMessage hand, to the host" },
+      { "from": "purpleUMe", "to": "Host page", "label": "message: hand raised" },
+      { "from": "Host page", "to": "SvelteKit server", "label": "form action ?/bring" },
+      { "from": "SvelteKit server", "to": "purpleUMe", "label": "server sendMessage on-stage, to the viewer" },
+      { "from": "Viewer page", "to": "purpleUMe", "label": "rejoin with a stage token and publish" }
+    ],
+    "apis": [
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "The viewer's page sends a hand message with to set to the host, so other viewers never see the queue." },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "The bring action tells the chosen viewer to come on stage; messages from the server have no sender, so a viewer cannot fake one." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the view-only token in load and the stage token in a +server.ts route the page calls after the on-stage message." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "The send-back action removes the guest's stage identity so their stage token stops working." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body and remove the viewer's raised hand from the store." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "Broadcast from OBS as the studio identity, using the token as OBS's Bearer token." }
+    ],
+    "steps": [
+      "Create the SvelteKit app, install the purpleUMe packages, and set up hooks.server.ts to put the host's session in event.locals.",
+      "In the watch page's +page.server.ts load, give the visitor an id cookie and a view-only token with the message grant so they can raise a hand.",
+      "In the host page's +page.server.ts, write the bring and send-back actions; both check locals for the host, record the stage in your store, and call the REST API.",
+      "Add src/routes/api/stage-token/+server.ts that returns a stage token only if the store says this viewer is on stage.",
+      "Build both pages with runes: the host keeps hands in $state, and the viewer page reacts to the on-stage message by disconnecting and connecting with the stage token.",
+      "Add src/routes/api/webhooks/+server.ts for participant.left, reading request.text() for the signature check.",
+      "Deploy with adapter-node or adapter-vercel, keep the stage store in Redis, and point the dashboard webhook at the deployed route."
+    ],
+    "notes": [
+      "Hands travel as room messages here, so the server does not need to be asked every few seconds; the stage itself still lives on the server, because only the server can issue a token that may publish. The webhook covers the case where a viewer closes the tab with a hand up.",
+      "SvelteKit's use:enhance keeps the host page on screen while an action runs, so the call does not drop when the host clicks Bring on stage. Without enhancement, a form post would reload the page and disconnect the host's broadcast; keep use:enhance on every form on the host page."
+    ]
+  },
+  "ja": {
+    "title": "SvelteKitでゲストを舞台に上げるライブ配信を作る方法",
+    "description": "SvelteKitで視聴者を舞台に上げるライブ配信を作ります。挙手はルームのメッセージで届き、配信者のフォームアクションで舞台に上げ、Webhookで一覧を整えます。",
+    "keywords": ["ライブ配信 SvelteKit", "Svelte 配信 挙手", "SvelteKit 視聴者参加", "SvelteKit WebRTC 登壇", "Svelte WHIP OBS"],
+    "lede": "配信者が視聴者に向けて配信し、1人ずつ舞台に招きます。視聴者が手を挙げ、配信者が名前をクリックすると、その視聴者のカメラが配信に加わります。SvelteKitでは配信者の操作はフォームアクションで、挙手はルームのメッセージで配信者に届き、選ばれた視聴者にはサーバーがその人だけに宛てたメッセージで舞台へ呼びます。",
+    "build": [
+      "/hostの配信者のページ。Bring on stageとSend backのボタンは、+page.server.tsの名前付きアクションに送るフォームです。",
+      "視聴ページ。load関数が視聴者のIDのクッキーを設定し、視聴専用のトークンを返します。",
+      "挙手は視聴者のページがhandのトピックで配信者のidentityにだけ送り、配信者のページは$stateの配列で一覧を持ちます。",
+      "サーバーが選ばれた視聴者に送るon-stageのメッセージ。受け取ったページは舞台用のトークンで入り直します。",
+      "participant.leftのWebhook。ページを閉じた視聴者の挙手を消し、もういない人を舞台に呼ばないようにします。",
+      "配信者のカメラの代わりにWHIPで送るOBS。トークンは配信者のページに表示します。"
+    ],
+    "flow": [
+      { "from": "視聴者のページ", "to": "purpleUMe", "label": "配信者宛てに hand をsendMessage" },
+      { "from": "purpleUMe", "to": "配信者のページ", "label": "message：手が挙がった" },
+      { "from": "配信者のページ", "to": "SvelteKitサーバー", "label": "フォームアクション ?/bring" },
+      { "from": "SvelteKitサーバー", "to": "purpleUMe", "label": "視聴者宛てにサーバーから on-stage を送信" },
+      { "from": "視聴者のページ", "to": "purpleUMe", "label": "舞台用トークンで入り直して送信" }
+    ],
+    "apis": [
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者のページはtoを配信者にしてhandのメッセージを送ります。ほかの視聴者には挙手の順番が見えません。" },
+      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "bringのアクションが選ばれた視聴者に舞台へ上がるよう伝えます。サーバーからのメッセージには送り主がないので、視聴者が偽装できません。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴専用のトークンはloadで、舞台用のトークンはon-stageのメッセージの後にページが呼ぶ+server.tsのルートで作ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "send-backのアクションがゲストの舞台用identityを外し、舞台用のトークンを使えなくします。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめ、その視聴者の挙手を保存先から消します。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "studioのidentityとしてOBSから配信します。トークンはOBSのBearer Tokenに入れます。" }
+    ],
+    "steps": [
+      "SvelteKitのアプリを作ってpurpleUMeのパッケージを入れ、hooks.server.tsで配信者のセッションをevent.localsに入れます。",
+      "視聴ページの+page.server.tsのloadで、訪問者にIDのクッキーと、手を挙げられるようmessageの権限（grant）付きの視聴専用トークンを渡します。",
+      "配信者のページの+page.server.tsにbringとsend-backのアクションを書きます。どちらもlocalsで配信者を確かめ、舞台の状態を保存し、REST APIを呼びます。",
+      "src/routes/api/stage-token/+server.tsを足します。保存先でその視聴者が舞台にいるときだけ、舞台用のトークンを返します。",
+      "両方のページをルーンで作ります。配信者は挙手を$stateに持ち、視聴者のページはon-stageのメッセージを受けたら切断し、舞台用のトークンで接続します。",
+      "participant.left用にsrc/routes/api/webhooks/+server.tsを足し、request.text()で署名を確かめます。",
+      "adapter-nodeかadapter-vercelで公開し、舞台の状態はRedisに置き、ダッシュボードのWebhookを公開したルートに向けます。"
+    ],
+    "notes": [
+      "ここでは挙手をルームのメッセージで運ぶので、サーバーに数秒ごとに問い合わせる必要はありません。ただし舞台の状態そのものはサーバーに置きます。送信（publish）できるトークンを出せるのはサーバーだけだからです。手を挙げたままタブを閉じた視聴者は、Webhookで片付けます。",
+      "SvelteKitのuse:enhanceを使うと、アクションの実行中も配信者のページはそのまま残るので、Bring on stageを押しても通話は切れません。拡張なしのフォーム送信ではページが読み込み直され、配信者の配信が切れます。配信者のページのフォームにはすべてuse:enhanceを付けます。"
+    ]
+  }
+}

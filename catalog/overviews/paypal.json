@@ -1,0 +1,81 @@
+{
+  "name": "paypal",
+  "en": {
+    "title": "How to take PayPal payment before a paid video session in Next.js",
+    "description": "Guests pay with PayPal Checkout for a one-off video session; the Next.js server captures the order and only then mints the purpleUMe room token.",
+    "keywords": ["paypal video call payment", "pay before video session", "next.js paypal checkout", "paid video session app", "paypal orders api webrtc"],
+    "lede": "A teacher, a reader or a consultant sells single video sessions, and the buyer pays with PayPal before entering. The PayPal buttons create and capture an order through your Next.js server, and the session's room token exists only after the capture is recorded as completed.",
+    "build": [
+      "A session page with the PayPal JavaScript SDK buttons; the order is created on the server with the session's price, never with an amount sent by the browser.",
+      "A capture Route Handler that captures the order, stores the capture id against the session, and returns a one-time join link.",
+      "A join page that exchanges the link for a purpleUMe token bound to that session's room and the buyer's identity.",
+      "A waiting state in the call until the seller joins, driven by participantJoined events.",
+      "The PAYMENT.CAPTURE.REFUNDED PayPal webhook removes the buyer from the room if a refund happens during or before the session.",
+      "A session log from room.started and room.finished webhooks that the seller can match against their PayPal transactions."
+    ],
+    "flow": [
+      { "from": "Buyer browser", "to": "Next.js server", "label": "create order, then capture" },
+      { "from": "Next.js server", "to": "PayPal", "label": "Orders API: create and capture" },
+      { "from": "Next.js server", "to": "Buyer browser", "label": "join link, then room token" },
+      { "from": "Buyer browser", "to": "purpleUMe", "label": "Room.connect for the paid session" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the buyer's token after the capture is completed, for the session's room only, with a ttl that covers the session." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the join page and publish camera and microphone; getToken asks the server again on reconnect." },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "Switch the buyer's screen from waiting to the call when the seller's identity arrives." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Take the buyer out of the room when PayPal reports a refund." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the session record with its actual start and end times." }
+    ],
+    "steps": [
+      "Register a PayPal REST app, put the client id in a public environment variable and the secret in a server-only one, and add @purpleume/server and @purpleume/rtc to the Next.js app.",
+      "Write app/api/orders/route.ts: look up the session, create an order with its price and currency through the Orders API, and return the order id.",
+      "Write app/api/orders/[id]/capture/route.ts: capture the order, check the status is COMPLETED and the amount matches, then save the capture and create a join link.",
+      "Render the PayPal buttons in a client component on the session page, calling the two Route Handlers in createOrder and onApprove.",
+      "Write the join page and app/api/token/route.ts, which checks the join link against a completed capture and mints the token.",
+      "Add webhook routes for PayPal (verify with PayPal's verification call) and for purpleUMe (verify the signature on the raw body), de-duplicating by event id."
+    ],
+    "notes": [
+      "Never trust the browser for the price or the payment result. The amount comes from your session record, and the capture route checks the captured amount before anything else happens; onApprove in the browser only tells your server to go and capture.",
+      "Decide what happens to a paid session nobody attends and how late a buyer may join. The token ttl and the join link expiry carry those rules, so set them from the session's start time rather than from the moment of payment."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsで、PayPalで支払ってから有料のビデオセッションに入る方法",
+    "description": "PayPalのCheckoutで1回分のビデオセッションの代金を払ってもらいます。Next.jsのサーバーが注文を確定してからルームの接続トークンを作ります。",
+    "keywords": ["PayPal ビデオ通話 決済", "有料 オンラインセッション", "Next.js PayPal Checkout", "PayPal Orders API"],
+    "lede": "講師や占い師、相談員が1回ずつのビデオセッションを売り、買う人はPayPalで支払ってから入ります。PayPalのボタンはNext.jsのサーバーを通して注文を作って確定（capture）し、セッションのルームのトークンは、確定が完了として記録された後にだけ作られます。",
+    "build": [
+      "PayPalのJavaScript SDKのボタンを置いたセッションのページ。注文はサーバー側でセッションの価格から作り、ブラウザーが送った金額は使いません。",
+      "注文を確定するRoute Handler。確定のIDをセッションに保存し、1回だけ使える参加リンクを返します。",
+      "参加ページは、リンクと引き換えに、そのセッションのルームと買った人のidentityに結び付いた接続トークンを受け取ります。",
+      "売る側が入るまでは待ちの画面にし、participantJoinedのイベントで通話の画面に切り替えます。",
+      "PayPalのPAYMENT.CAPTURE.REFUNDEDのWebhookで、セッションの前や途中に返金があれば買った人をルームから外します。",
+      "room.startedとroom.finishedのWebhookでセッションの記録を残し、売る側がPayPalの取引と照らし合わせられるようにします。"
+    ],
+    "flow": [
+      { "from": "買う人のブラウザー", "to": "Next.jsのサーバー", "label": "注文を作り、確定する" },
+      { "from": "Next.jsのサーバー", "to": "PayPal", "label": "Orders APIで作成と確定" },
+      { "from": "Next.jsのサーバー", "to": "買う人のブラウザー", "label": "参加リンク、続いて接続トークン" },
+      { "from": "買う人のブラウザー", "to": "purpleUMe", "label": "支払い済みのセッションにRoom.connect" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "確定が完了してから、セッションのルームだけに入れるトークンを、セッションの時間をまかなう期限で作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "参加ページからルームに入り、カメラとマイクを送信（publish）します。再接続のときはgetTokenでサーバーにもう一度聞きます。" },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "売る側のidentityが入ってきたら、買う人の画面を待ちから通話に切り替えます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "PayPalから返金の知らせが来たら、買う人をルームから外します。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "実際の開始と終了の時刻でセッションの記録を締めます。" }
+    ],
+    "steps": [
+      "PayPalでRESTのアプリを登録し、クライアントIDは公開してよい環境変数、シークレットはサーバー専用の環境変数に入れます。Next.jsのアプリに@purpleume/serverと@purpleume/rtcを入れます。",
+      "app/api/orders/route.tsを書きます。セッションを探し、その価格と通貨でOrders APIの注文を作り、注文IDを返します。",
+      "app/api/orders/[id]/capture/route.tsを書きます。注文を確定し、状態がCOMPLETEDで金額が合っているかを確かめてから、確定を保存して参加リンクを作ります。",
+      "セッションのページのクライアントコンポーネントにPayPalのボタンを出し、createOrderとonApproveから2つのRoute Handlerを呼びます。",
+      "参加ページとapp/api/token/route.tsを書きます。参加リンクが完了した確定に結び付いているかを確かめてからトークンを作ります。",
+      "PayPal（PayPalの検証APIで確かめる）とpurpleUMe（生の本文で署名を確かめる）のWebhookのルートを足し、どちらもイベントIDで重複を除きます。"
+    ],
+    "notes": [
+      "価格と支払いの結果をブラウザーから受け取ってはいけません。金額はセッションの記録から取り、確定のルートではまず確定した金額を確かめます。ブラウザーのonApproveは、サーバーに確定しに行くよう伝えるだけです。",
+      "支払い済みなのに誰も来なかったセッションをどうするか、何分の遅刻まで入れるかを決めておきます。トークンの期限と参加リンクの期限でその決まりを表すので、支払った時刻ではなくセッションの開始時刻から決めます。"
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "name": "random-chat-nuxt",
+  "en": {
+    "title": "How to build a random video chat app with Nuxt",
+    "description": "One-to-one random video chat with Nuxt and purpleUMe: a Nitro matching endpoint with Redis storage, Vue composables for the call, Next, Report and moderation.",
+    "keywords": ["random video chat nuxt", "omegle clone vue", "nuxt webrtc video chat", "vue random chat app", "nuxt 3 video call"],
+    "lede": "Visitors open the site, allow their camera, and are paired with a stranger for a video conversation; Next finds someone new and Report removes a bad partner. In Nuxt the matching queue lives in Nitro's storage layer backed by Redis, a server route mints the purpleUMe token for each pair, and a Vue composable wraps the Web SDK for the call page.",
+    "build": [
+      "A landing page with the rules and an age confirmation, server-rendered so it loads quickly on phones.",
+      "A matching endpoint that keeps waiting visitors in Nitro storage and returns a room and token as soon as a partner is found.",
+      "A useRandomCall composable that holds the call state as refs: searching, connected, partner left.",
+      "Next, which disconnects, remembers the last partner for a few minutes, and asks the match endpoint again.",
+      "Report, which posts to a server route that removes the partner with ban and records the ban so matching skips them.",
+      "Video moderation with blur or block per category, and a webhook that acts on moderation.flagged without waiting for a report."
+    ],
+    "flow": [
+      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/match" },
+      { "from": "Nitro server routes", "to": "Browser (Nuxt page)", "label": "room and token for the pair" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Nitro server routes", "label": "moderation.flagged" },
+      { "from": "Nitro server routes", "to": "purpleUMe", "label": "remove participant with ban" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token for the pair's room in the match route, with the message grant for chat." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the composable, called in onMounted, with getToken pointing at a token route for that room." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Detect that the partner pressed Next or was removed, and show the search state again." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged partner so they cannot come back to that room." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Receive flags in a Nitro route, verify the signature on the raw body, and ban once per event id." },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "Show a notice over a blurred video so the viewer knows why it is blurred." }
+    ],
+    "steps": [
+      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret and webhook secret in private runtimeConfig.",
+      "Configure a Redis driver for Nitro storage in nuxt.config, so the queue and the ban list survive restarts and are shared between instances.",
+      "Write server/api/match.post.ts: if someone suitable is waiting, pop them, create a room name and mint two tokens; otherwise add the caller and return a waiting state the page polls.",
+      "Write the useRandomCall composable and the call page; wrap the video area in ClientOnly, attach tracks on trackSubscribed, and clean up in onBeforeUnmount.",
+      "Add Next and Report: Next disconnects and calls match again, Report posts to server/api/report.post.ts which removes with ban and writes the ban to storage.",
+      "Add server/api/webhooks/purpleume.post.ts: readRawBody, verify, de-duplicate on the event id, then remove and ban the flagged identity.",
+      "Turn on moderation in the dashboard, pick actions per category, deploy to a Node host, and set the webhook URL."
+    ],
+    "notes": [
+      "Nitro storage gives one key-value interface over memory in development and Redis in production; the same match code works in both, but only Redis is shared when you run more than one server instance.",
+      "Strangers meeting on camera needs house rules, a visible Report button and a ban duration decided before launch. Moderation checks video only and does not estimate age, so the age confirmation and the handling of text chat are part of your app."
+    ]
+  },
+  "ja": {
+    "title": "Nuxtでランダムビデオチャットを作る方法",
+    "description": "NuxtとpurpleUMeで1対1のランダムビデオチャットを作ります。Redisを使うNitroのマッチング、Vueのcomposableでの通話、Next・通報・モデレーション付きです。",
+    "keywords": ["ランダムビデオチャット Nuxt", "Vue ビデオチャット", "Nuxt WebRTC", "ランダムチャット 作り方 Vue"],
+    "lede": "訪問者はサイトを開いてカメラを許可すると、知らない人と組になってビデオで話せます。Nextで次の相手を探し、通報で問題のある相手を外します。Nuxtでは、マッチングの待ち行列をRedisを使うNitroのストレージに置き、サーバーのルートが組ごとにpurpleUMeの接続トークンを作り、Vueのcomposableが通話のページのWeb SDKを包みます。",
+    "build": [
+      "ルールと年齢の確認がある最初のページ。サーバーで描くので、スマートフォンでもすぐ表示されます。",
+      "待っている訪問者をNitroのストレージに置き、相手が見つかったらすぐにルームとトークンを返すマッチングのエンドポイント。",
+      "探し中、通話中、相手が退出、という通話の状態をrefで持つuseRandomCallのcomposable。",
+      "切断し、直前の相手を数分覚えておき、もう一度マッチングを呼ぶNext。",
+      "サーバーのルートに送って相手をban付きで外し、マッチングでも避けるようbanを記録する通報。",
+      "カテゴリーごとにぼかしかブロックを選ぶ映像のモデレーションと、通報を待たずにmoderation.flaggedで動くWebhook。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "POST /api/match" },
+      { "from": "Nitroのサーバールート", "to": "ブラウザー（Nuxtのページ）", "label": "組のルームとトークン" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "moderation.flagged" },
+      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチングのルートで組のルームの短い期限のトークンを作り、チャット用にmessageの権限も付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountedで呼ぶcomposableから入ります。getTokenはそのルームのトークンのルートに向けます。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "相手がNextを押したか外されたことを知り、探し中の表示に戻します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした相手を外し、そのルームに戻れないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Nitroのルートで受け、生の本文で署名を確かめ、イベントIDごとに1回banします。" },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "ぼかした映像の上にお知らせを出し、なぜぼかされているのかを見る側に伝えます。" }
+    ],
+    "steps": [
+      "Nuxtのアプリを作り、@purpleume/rtcと@purpleume/serverを入れ、APIキーとWebhookのシークレットはruntimeConfigの公開しない側に置きます。",
+      "nuxt.configでNitroのストレージにRedisのドライバーを設定します。待ち行列とbanの一覧が再起動で消えず、複数のインスタンスで共有されます。",
+      "server/api/match.post.tsを書きます。合う人が待っていれば取り出してルーム名を作り、トークンを2つ作ります。いなければ呼んだ人を加え、ページが定期的に確かめる待ちの状態を返します。",
+      "useRandomCallのcomposableと通話のページを書きます。映像の部分はClientOnlyで包み、trackSubscribedで受信（subscribe）したトラックをつなぎ、onBeforeUnmountで後片付けします。",
+      "NextとReportを足します。Nextは切断してもう一度matchを呼びます。Reportはserver/api/report.post.tsに送り、ban付きで外してbanをストレージに書きます。",
+      "server/api/webhooks/purpleume.post.tsを足します。readRawBodyで読んで署名を確かめ、イベントIDで重複を除き、引っかかったidentityを外してbanします。",
+      "ダッシュボードでモデレーションを有効にしてカテゴリーごとの動作を選び、Nodeのホストに公開して、WebhookのURLを設定します。"
+    ],
+    "notes": [
+      "Nitroのストレージは、開発中はメモリー、本番はRedisを、同じキーと値の形で扱えます。マッチングのコードはどちらでも動きますが、サーバーのインスタンスが複数になったときに共有されるのはRedisだけです。",
+      "知らない人同士がカメラで会うので、ルール、見える場所の通報ボタン、banの長さは公開前に決めておきます。モデレーションが見るのは映像だけで、年齢は推定しません。年齢の確認と文字のチャットの扱いはアプリ側の仕事です。"
+    ]
+  }
+}

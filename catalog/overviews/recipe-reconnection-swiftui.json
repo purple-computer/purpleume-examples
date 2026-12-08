@@ -1,0 +1,83 @@
+{
+  "name": "recipe-reconnection-swiftui",
+  "en": {
+    "title": "How to handle reconnection in a SwiftUI video call",
+    "description": "Give ConnectOptions a tokenProvider, observe the room's published state and reconnect events, and show a reconnecting overlay in a SwiftUI call.",
+    "keywords": ["swiftui webrtc reconnect", "ios video call network change", "purpleume ios tokenProvider", "swift call reconnecting"],
+    "lede": "An iPhone call that keeps its place when the network changes. The purpleUMe iOS SDK reconnects on its own and calls an async tokenProvider closure when it needs a new token; SwiftUI observes the room's published state and draws a reconnecting overlay, and the app returns from the background into the same call.",
+    "build": [
+      "A call view whose model connects with Room.connect(token:options:) and a ConnectOptions carrying tokenProvider.",
+      "An overlay with a ProgressView and the text Reconnecting that SwiftUI shows whenever room.state is reconnecting.",
+      "A toast after reconnected that says whether the session resumed or the call was rejoined.",
+      "Handling of scenePhase: note when the app went to the background, so a reconnect on return is expected rather than alarming.",
+      "A Call ended screen for reconnect_failed with a Rejoin button."
+    ],
+    "flow": [
+      { "from": "SwiftUI app", "to": "Your server", "label": "token for the call" },
+      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect(token:options:)" },
+      { "from": "purpleUMe", "to": "SwiftUI app", "label": "network change: state reconnecting" },
+      { "from": "SwiftUI app", "to": "Your server", "label": "tokenProvider: try await fetch" },
+      { "from": "SwiftUI app", "to": "purpleUMe", "label": "reconnected(resumed:)" }
+    ],
+    "apis": [
+      { "name": "ConnectOptions tokenProvider", "doc": "/docs/ios-sdk/", "use": "Async throwing closure the SDK calls for a fresh token during a reconnect." },
+      { "name": "room.state", "doc": "/docs/ios-sdk/", "use": "Published property (connecting, connected, reconnecting, disconnected) that SwiftUI observes directly." },
+      { "name": "room.events", "doc": "/docs/ios-sdk/", "use": "AsyncStream with reconnecting(attempt:delayMs:) and reconnected(resumed:) for the toast and logs." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "How resumed and rejoined sessions differ and what happens to track ids." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short-lived tokens on your server for the same identity on every request." }
+    ],
+    "steps": [
+      "Add the purpleUMe iOS package and the camera and microphone usage descriptions.",
+      "Write an actor or a small TokenClient with an async fetch method that calls your server with the user's credentials and returns the token.",
+      "Build ConnectOptions with tokenProvider: { try await tokenClient.fetch(room: id) } and connect from the view model's start method.",
+      "Expose the Room to the view and overlay the reconnecting layer with an if on room.state, so no extra state copy is needed.",
+      "Consume room.events in a .task: on reconnected, show the toast with the resumed value; on a disconnect with reconnect_failed, navigate to the ended screen.",
+      "Read @Environment(\\.scenePhase) and log background and active changes next to the reconnect events.",
+      "Test on a device with Control Center's Wi-Fi toggle, airplane mode, and by leaving the app for a minute."
+    ],
+    "notes": [
+      "The tokenProvider closure is @Sendable and async, so capture a token client, not a view or a view model property that may change. It can be called more than once in a long call; return a token for the same identity each time.",
+      "iOS suspends the app in the background, and the SDK reconnects when it comes back; if the room has closed meanwhile, the reconnect fails and the room ends. The SDK does not provide CallKit integration, so a call that must keep running with the screen locked is something the app sets up itself with its audio session settings."
+    ]
+  },
+  "ja": {
+    "title": "SwiftUIのビデオ通話で再接続を扱う方法",
+    "description": "ConnectOptionsにtokenProviderを渡し、ルームの状態と再接続のイベントを見て、SwiftUIの通話に「再接続中」の重ね表示を出します。",
+    "keywords": ["SwiftUI WebRTC 再接続", "iOS ビデオ通話 回線切り替え", "purpleUMe iOS tokenProvider", "Swift 通話 復帰"],
+    "lede": "ネットワークが変わっても同じ通話にとどまるiPhoneのアプリです。purpleUMeのiOS SDKは自分で再接続し、新しいトークンが要るときは非同期のtokenProviderのクロージャーを呼びます。SwiftUIはルームの公開された状態を見て「再接続中」を重ねて描き、アプリはバックグラウンドから同じ通話に戻ります。",
+    "build": [
+      "tokenProviderを持つConnectOptionsとRoom.connect(token:options:)でつなぐモデルを持った通話画面。",
+      "room.stateが再接続中のあいだSwiftUIが出す、ProgressViewと「再接続中」の文字の重ね表示。",
+      "reconnectedの後に、セッションが再開したのか入り直したのかを伝える短い通知。",
+      "scenePhaseの扱い。バックグラウンドに行った時刻を残し、戻ったときの再接続を予期されたものとして扱います。",
+      "reconnect_failedのときの「通話が終了しました」の画面と「もう一度入る」ボタン。"
+    ],
+    "flow": [
+      { "from": "SwiftUIアプリ", "to": "サーバー", "label": "通話のトークン" },
+      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "Room.connect(token:options:)" },
+      { "from": "purpleUMe", "to": "SwiftUIアプリ", "label": "回線が変わって状態がreconnecting" },
+      { "from": "SwiftUIアプリ", "to": "サーバー", "label": "tokenProviderでtry await fetch" },
+      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "reconnected(resumed:)" }
+    ],
+    "apis": [
+      { "name": "ConnectOptions tokenProvider", "doc": "/docs/ios-sdk/", "use": "再接続中にSDKが新しいトークンを求めて呼ぶ、asyncでthrowsのクロージャーです。" },
+      { "name": "room.state", "doc": "/docs/ios-sdk/", "use": "SwiftUIがそのまま見られる公開プロパティです（connecting・connected・reconnecting・disconnected）。" },
+      { "name": "room.events", "doc": "/docs/ios-sdk/", "use": "reconnecting(attempt:delayMs:)とreconnected(resumed:)を流すAsyncStreamで、通知とログに使います。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "再開と入り直しの違いと、トラックのIDがどうなるかの説明です。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで、依頼のたびに同じidentityの短い期限の接続トークンを作ります。" }
+    ],
+    "steps": [
+      "purpleUMeのiOSパッケージを入れ、カメラとマイクの利用目的の文言を書きます。",
+      "利用者の認証情報でサーバーを呼んでトークンを返す非同期のfetchを持つ、actorか小さなTokenClientを書きます。",
+      "tokenProvider: { try await tokenClient.fetch(room: id) }でConnectOptionsを作り、ビューモデルのstartでつなぎます。",
+      "Roomをビューに渡し、room.stateをifで見て再接続中の層を重ねます。状態を別にコピーする必要はありません。",
+      ".taskでroom.eventsを受け、reconnectedならresumedの値で通知を出し、reconnect_failedで切れたら終了画面へ移ります。",
+      "@Environment(\\.scenePhase)を読み、バックグラウンドとアクティブの変化を再接続のイベントと並べてログに残します。",
+      "実機で、コントロールセンターのWi-Fiの切り替え、機内モード、1分ほどアプリを離れる、を試します。"
+    ],
+    "notes": [
+      "tokenProviderのクロージャーは@Sendableでasyncなので、変わりうるビューやビューモデルのプロパティではなく、トークンのクライアントをキャプチャーします。長い通話では何度か呼ばれるので、毎回同じidentityのトークンを返します。",
+      "iOSはバックグラウンドのアプリを止め、戻るとSDKが再接続します。そのあいだにルームが閉じていれば再接続は失敗し、ルームは終わります。SDKはCallKitとの連携を持たないので、画面ロック中も続けたい通話は、アプリが音声セッションの設定を自分で用意します。"
+    ]
+  }
+}

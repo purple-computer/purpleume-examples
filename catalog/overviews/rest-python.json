@@ -1,0 +1,83 @@
+{
+  "name": "rest-python",
+  "en": {
+    "title": "How to manage purpleUMe rooms and participants from Python",
+    "description": "A Python scheduler for booked sessions: open the join window before they start, record who attended, and close purpleUMe rooms at the end time with the REST API.",
+    "keywords": ["purpleume python rest api", "python video room scheduler", "close room api python", "list participants python", "purpleume python sdk"],
+    "lede": "Classes, tutoring slots and consultations run on a timetable, so the rooms can follow it too. This Python sample reads booked sessions from your database, opens the join window a few minutes before each begins so your web app starts minting tokens for its room name, takes attendance from the participant list while it runs, and closes the room when the slot ends. It runs as a small worker next to your web app and talks to purpleUMe with the API key.",
+    "build": [
+      "A worker loop that wakes every minute, finds sessions starting in the next five minutes and marks them joinable; the room itself starts when the first person joins.",
+      "Attendance snapshots: while a session is live the worker lists its participants and stores who was present at each check.",
+      "A two-minute warning sent as a room message on a notice topic, which the client app shows as a banner.",
+      "Room close at the booked end time, so a session cannot quietly run over into the next slot.",
+      "A command-line tool for staff: list live rooms, list participants, remove someone, close a room by name.",
+      "Tokens minted by your web app with the Python server SDK, valid only for the booked room and window."
+    ],
+    "flow": [
+      { "from": "Python worker", "to": "purpleUMe", "label": "list rooms: which sessions have started" },
+      { "from": "Python worker", "to": "purpleUMe", "label": "list participants every minute" },
+      { "from": "Python worker", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages: two minutes left" },
+      { "from": "Python worker", "to": "purpleUMe", "label": "close room at the end time" }
+    ],
+    "apis": [
+      { "name": "Rooms: list, close", "doc": "/docs/api/", "use": "See which booked sessions have started and end each room when the slot is over." },
+      { "name": "Participants: list, remove", "doc": "/docs/api/", "use": "Take attendance during the session and remove someone who should not be there." },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "Send the time warning to everyone in the room from the server." },
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Mint tokens in the web app with a ttl that ends with the booked slot." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Confirm that a room really ended and mark the session complete." }
+    ],
+    "steps": [
+      "Install the purpleume package for tokens and messages and httpx for REST calls the worker makes directly; read the API key secret from an environment variable.",
+      "Write a thin client module with one function per operation (list_rooms, list_participants, remove_participant, close_room) that adds the Bearer key, sets a timeout and raises an exception carrying the error code.",
+      "Write the worker as a loop with time.sleep(60) or as an APScheduler job; each run queries sessions by start and end time and does the matching call.",
+      "Store attendance as rows of session, identity and timestamp; the report later counts minutes present per person from these snapshots.",
+      "Send the warning with send_message on a notice topic two minutes before the end, and close the room at the end time.",
+      "Expose the same client module through a small click or argparse CLI so staff can act on a room from a terminal.",
+      "Run the worker under systemd or as a second process in your container, and listen for room.finished in the web app to mark sessions complete."
+    ],
+    "notes": [
+      "Taking attendance by polling is coarse but needs no public endpoint, which helps while you are developing. For exact join and leave times, add participant.joined and participant.left webhooks and keep polling only as a check.",
+      "Make every action safe to repeat: if the worker restarts in the middle of a minute, it may mark a session joinable twice or close a room that already ended. Treat those error codes as success. Tokens should also stop working after the slot, so set the ttl to the end time rather than a fixed number of hours."
+    ]
+  },
+  "ja": {
+    "title": "PythonでpurpleUMeのルームと参加者を管理する方法",
+    "description": "予約制のセッションをPythonで動かします。開始前に入室を受け付け、出席を記録し、終了時刻にREST APIでルームを閉じます。",
+    "keywords": ["purpleUMe Python REST API", "Python ビデオルーム 予約", "ルーム 終了 API Python", "参加者一覧 Python"],
+    "lede": "授業、個別指導、相談などは時間割どおりに進むので、ルームも時間割に合わせられます。このPythonのサンプルは、データベースにある予約を読み、開始の数分前に入室の受け付けを始めてWebアプリがそのルーム名のトークンを作れるようにし、進行中は参加者の一覧から出席を取り、枠が終わるとルームを閉じます。Webアプリの隣で動く小さなワーカーとして、APIキーでpurpleUMeと話します。",
+    "build": [
+      "1分ごとに起きて、5分以内に始まるセッションを探し、入室できる状態にするワーカー。ルームそのものは最初の人が入ったときに始まります。",
+      "出席の記録。セッションの間、ワーカーが参加者を一覧し、その時点で誰がいたかを保存します。",
+      "終了2分前の予告。noticeのトピックでルームのメッセージを送り、クライアントのアプリが帯で表示します。",
+      "予約の終了時刻にルームを閉じる処理。次の枠まで黙って延びることがなくなります。",
+      "担当者向けのコマンドラインの道具。開いているルームの一覧、参加者の一覧、退出、名前を指定したルームの終了ができます。",
+      "WebアプリがPythonのサーバーSDKで作る接続トークン。予約したルームと時間帯でだけ使えます。"
+    ],
+    "flow": [
+      { "from": "Pythonのワーカー", "to": "purpleUMe", "label": "ルームを一覧し、始まったセッションを知る" },
+      { "from": "Pythonのワーカー", "to": "purpleUMe", "label": "1分ごとに参加者を一覧" },
+      { "from": "Pythonのワーカー", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages：残り2分" },
+      { "from": "Pythonのワーカー", "to": "purpleUMe", "label": "終了時刻にルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "Rooms: list, close", "doc": "/docs/api/", "use": "予約したセッションが始まったかを確かめ、枠が終わったらルームを閉じます。" },
+      { "name": "Participants: list, remove", "doc": "/docs/api/", "use": "セッション中に出席を取り、いるべきでない人を外します。" },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "終了の予告をサーバーからルームの全員に送ります。" },
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Webアプリで、予約の枠の終わりに合わせた期限のトークンを作ります。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが本当に終わったことを確かめ、セッションを完了にします。" }
+    ],
+    "steps": [
+      "トークンとメッセージ用にpurpleumeのパッケージを、ワーカーが直接呼ぶREST用にhttpxを入れます。APIキーのシークレットは環境変数から読みます。",
+      "操作ごとに1つの関数（list_rooms、list_participants、remove_participant、close_room）を持つ薄いクライアントのモジュールを書きます。Bearerのキーを付け、タイムアウトを設定し、エラーはエラーコード付きの例外にします。",
+      "ワーカーはtime.sleep(60)のループか、APSchedulerのジョブにします。毎回、開始と終了の時刻でセッションを探し、それに合った呼び出しをします。",
+      "出席はセッション・参加者・時刻の行で保存します。後でレポートを作るとき、これを数えて1人ずつの在室時間を出します。",
+      "終了の2分前にnoticeのトピックでsend_messageを使って予告を送り、終了時刻にルームを閉じます。",
+      "同じクライアントのモジュールをclickかargparseの小さなCLIからも使えるようにし、担当者が端末からルームを操作できるようにします。",
+      "ワーカーはsystemdか、コンテナーの2つ目のプロセスとして動かします。Webアプリではroom.finishedを受けてセッションを完了にします。"
+    ],
+    "notes": [
+      "一覧を定期的に取る出席の取り方は粗いのですが、公開したエンドポイントがいらないので、開発中は助かります。入退室の正確な時刻が必要なら、participant.joinedとparticipant.leftのWebhookを足し、一覧の取得は確認のためだけに残します。",
+      "どの操作も、繰り返して問題がないようにします。ワーカーが途中で再起動すると、同じセッションを2回受け付けにしたり、終わったルームを閉じようとしたりします。そうしたエラーコードは成功として扱います。トークンも枠の後には使えないように、期限は決まった時間数ではなく終了時刻に合わせます。"
+    ]
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "name": "hls-to-r2",
+  "en": {
+    "title": "How to write HLS from a room to Cloudflare R2 with a Go participant",
+    "description": "A Go participant turns a purpleUMe room into HLS and uploads it to Cloudflare R2, so the stream plays from Cloudflare's cache and stays as an archive.",
+    "keywords": ["hls cloudflare r2", "webrtc to r2 hls", "go hls upload r2", "live stream archive r2", "hls object storage live"],
+    "lede": "Cloudflare R2 holds HLS segments without egress fees and serves them through Cloudflare's cache. A Go program built on the SDK's rtc package joins the room, has FFmpeg write HLS to a local folder, and uploads each finished segment and the updated playlist to R2 through its S3-compatible API. When the room ends, the same objects become an on-demand recording.",
+    "build": [
+      "A Go service that joins a room as a subscribe-only participant and feeds the tracks to FFmpeg, which writes HLS to a working folder.",
+      "An uploader in the same Go process that watches the folder and puts each new segment, then the playlist, into an R2 bucket.",
+      "A custom domain on the bucket with cache rules: playlists cached for a second or two, segments for a long time.",
+      "On room.finished, a final playlist with the end tag, which turns the live stream into a video on demand at the same address.",
+      "A player page using native HLS on Safari and hls.js elsewhere, reading from the custom domain.",
+      "A lifecycle rule on the bucket that deletes old streams after the retention your product promises."
+    ],
+    "flow": [
+      { "from": "Go HLS participant", "to": "purpleUMe", "label": "join, subscribe to tracks" },
+      { "from": "Go HLS participant", "to": "Cloudflare R2", "label": "PUT segments, then playlist" },
+      { "from": "purpleUMe", "to": "Go HLS participant", "label": "room ends: participants leave" },
+      { "from": "Viewer's player", "to": "Cloudflare R2", "label": "GET playlist and segments via cache" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join the room, receive the tracks, and notice when the room empties so the playlist can be closed." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the converter's token with publish: false and a ttl that covers reconnects during a long stream." },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Start a converter for rooms marked for streaming in your app." },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Make sure the final playlist was written, as a safety net if the converter crashed." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The converter receives the highest layer its link allows; give its machine a good connection." }
+    ],
+    "steps": [
+      "Create an R2 bucket, an API token with write access to it, and a custom domain; set CORS on the bucket so player pages on your site may read it.",
+      "Write the Go converter with the rtc package: join with a subscribe-only token, pass the tracks to FFmpeg, and have FFmpeg write two-second H.264 and AAC segments and a playlist into a working folder.",
+      "Add the uploader with the AWS SDK for Go pointed at the account's R2 endpoint and region auto: upload each segment as soon as FFmpeg closes it, then upload the playlist, never the other way round.",
+      "Set content types (application/vnd.apple.mpegurl for playlists, video/mp2t or video/mp4 for segments) and cache headers on upload, and add Cloudflare cache rules to match.",
+      "When the room empties or room.finished arrives, let FFmpeg append the end tag, upload the final playlist, and exit.",
+      "Build the player page and add a lifecycle rule on the bucket for old streams."
+    ],
+    "notes": [
+      "Upload order matters: a playlist that names a segment not yet uploaded gives viewers a 404 and a stall. Upload segments first, and only then the playlist; on a retry, re-upload both. Using one key prefix per stream, such as streams/<room>/<date>/, keeps the live and archive addresses identical and makes deletion one prefix.",
+      "The stream is public to anyone with the address unless you protect it. For paid or private streams, put the custom domain behind a Cloudflare Worker that checks a signed cookie or query parameter your app issues, instead of opening the bucket."
+    ]
+  },
+  "ja": {
+    "title": "Goの参加者でルームのHLSをCloudflare R2に書く方法",
+    "description": "Goの参加者がpurpleUMeのルームをHLSにし、セグメントとプレイリストをCloudflare R2に上げます。Cloudflareのキャッシュから再生でき、そのままアーカイブになります。",
+    "keywords": ["HLS Cloudflare R2", "WebRTC R2 HLS", "Go HLS R2 アップロード", "ライブ配信 アーカイブ R2"],
+    "lede": "Cloudflare R2は転送量の料金なしでHLSのセグメントを置け、Cloudflareのキャッシュから配れます。SDKのrtcパッケージで作ったGoのプログラムがルームに入り、FFmpegにHLSをローカルのフォルダーへ書かせ、書き終わったセグメントと更新したプレイリストをS3互換のAPIでR2に上げます。ルームが終わると、同じオブジェクトがそのままオンデマンドの録画になります。",
+    "build": [
+      "受信だけの参加者としてルームに入り、トラックをFFmpegに渡して作業フォルダーにHLSを書かせるGoのサービス。",
+      "同じGoのプロセスの中のアップローダー。フォルダーを見張り、新しいセグメント、続いてプレイリストをR2のバケットに置きます。",
+      "バケットに付けた独自ドメインとキャッシュのルール。プレイリストは1〜2秒、セグメントは長くキャッシュします。",
+      "room.finishedで終わりの印を付けた最後のプレイリストを書き、ライブ配信を同じアドレスのオンデマンドの動画にします。",
+      "独自ドメインから読む再生ページ。SafariではブラウザーのHLS、それ以外ではhls.jsを使います。",
+      "製品で約束した保存期間を過ぎた配信を消す、バケットのライフサイクルのルール。"
+    ],
+    "flow": [
+      { "from": "GoのHLS参加者", "to": "purpleUMe", "label": "入室してトラックを受信" },
+      { "from": "GoのHLS参加者", "to": "Cloudflare R2", "label": "セグメントを置いてからプレイリスト" },
+      { "from": "purpleUMe", "to": "GoのHLS参加者", "label": "ルーム終了：参加者が抜ける" },
+      { "from": "視聴者のプレーヤー", "to": "Cloudflare R2", "label": "キャッシュ経由でプレイリストとセグメントを取得" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "ルームに入ってトラックを受け取り、ルームが空になったことに気づいてプレイリストを閉じます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "変換用のトークンはpublish: falseにし、ttlは長い配信の途中の再接続までまかなえる長さにします。" },
+      { "name": "room.started", "doc": "/docs/webhooks/", "use": "アプリで配信の印を付けたルームに、変換のプログラムを起動します。" },
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "変換のプログラムが落ちていた場合に備え、最後のプレイリストが書かれたかを確かめます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "変換のプログラムは回線が許すいちばん良い層を受け取るので、そのマシンには良い回線を用意します。" }
+    ],
+    "steps": [
+      "R2のバケット、そのバケットに書けるAPIトークン、独自ドメインを用意します。自分のサイトの再生ページが読めるよう、バケットにCORSを設定します。",
+      "rtcパッケージでGoの変換プログラムを書きます。受信専用のトークンで入室し、トラックをFFmpegに渡して、2秒のH.264とAACのセグメントとプレイリストを作業フォルダーに書かせます。",
+      "AWS SDK for GoをアカウントのR2のエンドポイントとリージョンautoに向けてアップローダーを足します。FFmpegがセグメントを閉じたらすぐ上げ、そのあとでプレイリストを上げます。逆の順にはしません。",
+      "アップロードのときにcontent type（プレイリストはapplication/vnd.apple.mpegurl、セグメントはvideo/mp2tかvideo/mp4）とキャッシュのヘッダーを付け、それに合わせたCloudflareのキャッシュのルールを足します。",
+      "ルームが空になるかroom.finishedが来たら、FFmpegに終わりの印を足させ、最後のプレイリストを上げて終了します。",
+      "再生ページを作り、古い配信のためのライフサイクルのルールをバケットに足します。"
+    ],
+    "notes": [
+      "上げる順番が大事です。まだ上がっていないセグメントを書いたプレイリストを視聴者が読むと、404になって止まります。先にセグメント、そのあとでプレイリストを上げ、やり直すときは両方を上げ直します。streams/<room>/<date>/のように配信ごとにキーの接頭辞を分けると、ライブとアーカイブのアドレスが同じになり、消すときも接頭辞1つで済みます。",
+      "守る仕組みを入れなければ、アドレスを知っている人は誰でも見られます。有料や非公開の配信では、バケットを開くのではなく、アプリが発行する署名付きのCookieやクエリーを確かめるCloudflare Workerを独自ドメインの前に置きます。"
+    ]
+  }
+}

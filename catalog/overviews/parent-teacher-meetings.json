@@ -1,0 +1,83 @@
+{
+  "name": "parent-teacher-meetings",
+  "en": {
+    "title": "How to build parent-teacher video meetings with Next.js",
+    "description": "Parents book 10-minute slots and a teacher meets them back to back, one room per slot, with a Next.js scheduler and purpleUMe calls.",
+    "keywords": ["parent teacher conference app", "parent teacher video meeting", "next.js booking video call", "school meeting scheduler"],
+    "lede": "On conference evening a teacher sees thirty families in ten-minute slots. Parents book a slot in advance, open the link at their time, and the teacher's screen moves from one family to the next without anyone sending new links. Next.js holds the schedule and decides when each family may enter; purpleUMe runs one room per slot.",
+    "build": [
+      "A booking page where parents pick a free 10-minute slot with their child's teacher and get a link by email.",
+      "A wait screen for parents who arrive early, which turns into the call when their slot starts.",
+      "A teacher view with the evening's list, the current family in the call and a Next button.",
+      "A two-minute warning on both screens and an automatic end of the call at the end of the slot.",
+      "A slot that a parent misses stays empty, and the teacher's view moves on by itself."
+    ],
+    "flow": [
+      { "from": "Parent browser", "to": "Next.js app", "label": "slot link, wait until start" },
+      { "from": "Next.js app", "to": "Parent browser", "label": "token valid for this slot" },
+      { "from": "Parent browser", "to": "purpleUMe", "label": "join the slot room" },
+      { "from": "Teacher browser", "to": "purpleUMe", "label": "join each slot room in turn" },
+      { "from": "Next.js app", "to": "purpleUMe", "label": "two-minute warning, close the room at slot end" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the parent's token only from the slot's start, for that slot's room, with a ttl that ends with the slot." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the slot room from the parent's link and from the teacher's view, which disconnects and connects again for each slot." },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Send the two-minute warning from a scheduled job to both participants on a timer topic." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the slot's room at the end time so the next family's slot starts on schedule." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Mark a family as arrived on the teacher's list." }
+    ],
+    "steps": [
+      "Store each conference evening as slots in your database: teacher, start time, length, the booked family and a room name per slot.",
+      "Build the booking page with server actions that reserve a slot in a transaction so two parents cannot book the same one, and email a link that carries a random code for that booking.",
+      "Write app/api/slots/[code]/token/route.ts: before the slot starts it returns the time left, from the start it mints a token for the slot's room with a ttl that ends at the slot's end, and after the end it returns a finished state.",
+      "Build the parent page to poll that route while waiting, show a countdown, and call Room.connect when the token arrives.",
+      "Build the teacher view: list the slots, connect to the current slot's room, and on Next or at the slot's end disconnect and connect to the following slot's room.",
+      "Add a scheduled job (for example a cron route on your host) that sends the two-minute warning on each slot's room and closes rooms whose slot has ended.",
+      "Add the participant.joined webhook to show arrivals, and test an evening with a few teachers and staff playing parents."
+    ],
+    "notes": [
+      "The wait screen is a page of your app: the server mints a parent's token only when the slot starts, so until then the page shows the wait screen. Closing the room at the end, rather than relying on people to leave, keeps the evening on time and frees the teacher for the next slot. Divorced or separated parents may each want to join: allow two parent identities per booking.",
+      "This page describes the call flow only. What the school records, who may book for which child, and how long data is kept are decisions for the school and the builder of the app."
+    ]
+  },
+  "ja": {
+    "title": "Next.jsで保護者面談のビデオ通話を作る方法",
+    "description": "保護者が10分の枠を予約し、先生が枠ごとのルームで次々に面談するしくみを、Next.jsの予約とpurpleUMeの通話で作ります。",
+    "keywords": ["保護者面談 オンライン", "個人面談 ビデオ通話", "Next.js 予約 ビデオ通話", "学校 面談 予約システム"],
+    "lede": "面談の夜、先生は10分ずつ30の家庭と話します。保護者は前もって枠を予約し、自分の時間にリンクを開きます。先生の画面は、誰も新しいリンクを送らなくても次の家庭へ移ります。予定の管理と、いつ各家庭が入れるかの判断はNext.jsが行い、purpleUMeは枠ごとに1つのルームを動かします。",
+    "build": [
+      "保護者が子どもの担任の空いている10分の枠を選び、メールでリンクを受け取る予約の画面。",
+      "早く来た保護者の待ち画面。枠の時間になるとそのまま通話に変わります。",
+      "先生の画面。その夜の一覧、通話中の家庭、次へのボタンがあります。",
+      "残り2分の知らせを両方の画面に出し、枠の終わりで通話を自動で終えます。",
+      "保護者が来なかった枠は空いたままになり、先生の画面は自動で次へ進みます。"
+    ],
+    "flow": [
+      { "from": "保護者のブラウザー", "to": "Next.jsのアプリ", "label": "枠のリンク、開始まで待つ" },
+      { "from": "Next.jsのアプリ", "to": "保護者のブラウザー", "label": "この枠の間だけ有効なトークン" },
+      { "from": "保護者のブラウザー", "to": "purpleUMe", "label": "枠のルームに入る" },
+      { "from": "先生のブラウザー", "to": "purpleUMe", "label": "枠のルームに順に入る" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "残り2分の知らせ、枠の終わりでルームを閉じる" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "保護者の接続トークンは枠の開始時刻からだけ、その枠のルームに対して、枠の終わりで切れるttlで作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "保護者のリンクと先生の画面から枠のルームに入ります。先生の画面は枠ごとに切断して接続し直します。" },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "定期実行の処理から、残り2分の知らせをtimerのトピックで2人に送ります。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "終了時刻に枠のルームを閉じ、次の家庭の枠が予定どおり始まるようにします。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "先生の一覧で、その家庭を「来ている」にします。" }
+    ],
+    "steps": [
+      "面談の夜を枠としてデータベースに持ちます。先生、開始時刻、長さ、予約した家庭、枠ごとのルーム名です。",
+      "予約の画面をServer Actionで作り、枠の確保はトランザクションで行って、2人の保護者が同じ枠を取れないようにします。予約ごとのランダムなコードを入れたリンクをメールで送ります。",
+      "app/api/slots/[code]/token/route.tsを書きます。枠の前なら残り時間を返し、開始からは枠の終わりで切れるttlでその枠のルームのトークンを作り、終わった後は終了を返します。",
+      "保護者の画面は待っている間このルートをポーリングし、カウントダウンを出し、トークンが届いたらRoom.connectします。",
+      "先生の画面を作ります。枠を並べ、今の枠のルームに接続し、次へを押すか枠が終わると切断して次の枠のルームに接続します。",
+      "定期実行の処理（たとえばホスティングのcronのルート）を足し、各枠のルームに残り2分の知らせを送り、終わった枠のルームを閉じます。",
+      "参加を表示するためにparticipant.joinedのWebhookを足し、数人の先生と保護者役の職員で1晩分を試します。"
+    ],
+    "notes": [
+      "待ち画面はアプリのページです。サーバーが保護者のトークンを作るのは枠が始まった時点なので、それまでは待ち画面を出します。参加者が出ていくのに任せず終わりの時刻にルームを閉じれば、夜の予定が崩れず、先生は次の枠に移れます。離れて暮らす両親がそれぞれ参加したい場合もあるので、1つの予約に保護者のIDを2つまで許します。",
+      "このページは通話の流れだけを説明しています。学校が何を記録するか、誰がどの子どもの面談を予約できるか、データをどのくらい残すかは、学校とアプリを作る側が決めることです。"
+    ]
+  }
+}

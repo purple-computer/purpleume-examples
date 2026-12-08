@@ -1,0 +1,87 @@
+{
+  "name": "random-chat-rails",
+  "en": {
+    "title": "How to build a random video chat app with Ruby on Rails",
+    "description": "Random one-to-one video chat in Rails: Action Cable to announce matches, tokens from POST /v1/tokens, Turbo-friendly call page, Next, Report and moderation.",
+    "keywords": ["rails random video chat", "ruby omegle clone", "rails action cable video chat", "rails webrtc random chat", "hotwire video chat"],
+    "lede": "A Rails app pairs strangers for a video conversation: Start, talk, chat, Next. The matching runs in Rails with Redis, Action Cable tells the waiting visitor who they were paired with, and because there is no Ruby server SDK the app requests each purpleUMe token from POST /v1/tokens. The browser joins with the Web SDK and purpleUMe moderates the video.",
+    "build": [
+      "A rules page that records consent and an age confirmation in the session, then shows the Start button.",
+      "A MatchmakingChannel on Action Cable: subscribing puts the visitor in the queue, and a match is broadcast to both visitors with their room and token.",
+      "A call page with a Stimulus controller that connects, publishes camera and microphone, and renders chat lines from room messages.",
+      "Next, which unsubscribes from the current room and re-enters the queue, skipping the last partner.",
+      "Report, a POST to a ReportsController that removes the partner with ban through the REST API and records the ban.",
+      "A webhooks controller for moderation.flagged that bans flagged identities without waiting for a report."
+    ],
+    "flow": [
+      { "from": "Browser (Stimulus)", "to": "Rails app", "label": "subscribe to MatchmakingChannel" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for both visitors" },
+      { "from": "Rails app", "to": "Browser (Stimulus)", "label": "Action Cable broadcast: room and token" },
+      { "from": "Browser (Stimulus)", "to": "purpleUMe", "label": "Room.connect, publish, chat" },
+      { "from": "purpleUMe", "to": "Rails app", "label": "moderation.flagged" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request a token per matched visitor from Rails with the API key as Bearer, for the pair's room and with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller when the match broadcast arrives." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat on a chat topic between the pair." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged partner from the room with an HTTP call from Rails." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Verify the signature against request.raw_post and ban once per event id." },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose blur or block per category; PATCH /v1/moderation/settings can set it from a Rails task." }
+    ],
+    "steps": [
+      "Store the purpleUMe secrets in Rails credentials and write a PurpleumeClient service (Net::HTTP or Faraday) for tokens and for removing participants.",
+      "Give each visitor an anonymous id in an encrypted cookie after they accept the rules, and identify Action Cable connections by it.",
+      "Write MatchmakingChannel: on subscribe, use a Redis transaction or lock to pop a waiting visitor who is not banned or a recent partner, request two tokens, and broadcast to both.",
+      "Pin @purpleume/rtc with importmap and write the call Stimulus controller: connect on the broadcast, attach tracks, render chat, and disconnect in disconnect().",
+      "Add Next and the ReportsController; store bans with an expiry and check them in the channel.",
+      "Add the webhooks controller: skip forgery protection, verify the signature on request.raw_post, de-duplicate, and enqueue a job that removes and bans.",
+      "Deploy with Kamal, run Action Cable with a Redis adapter, and point the webhook in the dashboard at the deployed URL."
+    ],
+    "notes": [
+      "Action Cable is a natural fit for the waiting room of a random chat: the visitor stays subscribed while waiting and the match arrives as a broadcast, with no polling. Use the Redis adapter in production so broadcasts reach visitors connected to any server.",
+      "Token minting is an HTTP call per visitor, so do it in the channel after the pair is fixed, not before. Before launch, decide rules, reports and ban length; moderation checks video only and does not estimate age, and text chat is yours to filter."
+    ]
+  },
+  "ja": {
+    "title": "Ruby on Railsでランダムビデオチャットを作る方法",
+    "description": "Railsで1対1のランダムビデオチャットを作ります。組ができたらAction Cableで知らせ、トークンはPOST /v1/tokens、Next・通報・モデレーション付きです。",
+    "keywords": ["Rails ランダムビデオチャット", "Ruby ビデオチャット", "Action Cable ビデオ", "Hotwire ビデオチャット"],
+    "lede": "Railsのアプリが知らない人同士をビデオの会話につなぎます。Startを押して話し、チャットし、Nextで替わります。マッチングはRailsがRedisで行い、待っている訪問者にはAction Cableで相手が決まったことを伝えます。RubyのサーバーSDKは無いので、purpleUMeの接続トークンはPOST /v1/tokensで1人ずつ求めます。ブラウザーはWeb SDKで入り、映像はpurpleUMeがモデレーションします。",
+    "build": [
+      "同意と年齢の確認をセッションに残してから、Startボタンを出すルールのページ。",
+      "Action CableのMatchmakingChannel。購読すると待ち行列に入り、組ができると2人にルームとトークンが配信されます。",
+      "Stimulusのコントローラーで接続し、カメラとマイクを送信（publish）し、ルームのメッセージからチャットの行を描く通話のページ。",
+      "今のルームを抜けて待ち行列に戻り、直前の相手を避けるNext。",
+      "ReportsControllerへのPOSTで、REST APIを使って相手をban付きで外し、banを記録するReport。",
+      "通報を待たずに、引っかかったidentityをbanするmoderation.flagged用のWebhookのコントローラー。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Stimulus）", "to": "Railsのアプリ", "label": "MatchmakingChannelを購読" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "2人分のPOST /v1/tokens" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（Stimulus）", "label": "Action Cableでルームとトークンを配信" },
+      { "from": "ブラウザー（Stimulus）", "to": "purpleUMe", "label": "Room.connect、送信、チャット" },
+      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "moderation.flagged" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにして、組になった訪問者ごとに、組のルームだけでmessageの権限付きのトークンをRailsから求めます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "組ができた配信が届いたら、Stimulusのコントローラーから入ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "組の2人の間でchatのトピックのチャットを送ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした相手を、RailsからのHTTPの呼び出しでルームから外します。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "request.raw_postで署名を確かめ、イベントIDごとに1回banします。" },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーごとにぼかしかブロックを選びます。RailsのタスクからPATCH /v1/moderation/settingsで設定することもできます。" }
+    ],
+    "steps": [
+      "purpleUMeのシークレットはRailsのcredentialsに置き、トークンと参加者の退出のためのPurpleumeClientのサービスをNet::HTTPかFaradayで書きます。",
+      "ルールを受け入れた訪問者には暗号化したCookieで匿名のIDを与え、Action Cableの接続もそのIDで識別します。",
+      "MatchmakingChannelを書きます。購読のときにRedisのトランザクションかロックで、banされておらず直前の相手でもない待ち人を取り出し、トークンを2つ求めて2人に配信します。",
+      "@purpleume/rtcをimportmapで固定し、通話のStimulusのコントローラーを書きます。配信で接続し、受信（subscribe）したトラックをつなぎ、チャットを描き、disconnect()で切断します。",
+      "NextとReportsControllerを足します。banは期限付きで保存し、チャンネルで確かめます。",
+      "Webhookのコントローラーを足します。CSRFの確認を外し、request.raw_postで署名を確かめ、重複を除いて、外してbanするジョブをキューに入れます。",
+      "Kamalで公開し、Action CableはRedisのアダプターで動かし、ダッシュボードのWebhookの宛先を公開先のURLにします。"
+    ],
+    "notes": [
+      "ランダムチャットの待ち合わせにはAction Cableがよく合います。待っている間は購読を続け、組ができたら配信で届くので、定期的に確かめる必要がありません。本番ではRedisのアダプターを使い、どのサーバーにつながった訪問者にも配信が届くようにします。",
+      "トークンは訪問者ごとのHTTPの呼び出しなので、組が決まってからチャンネルの中で求めます。公開前にルール、通報、banの長さを決めます。モデレーションは映像だけを見て、年齢は推定しません。文字のチャットのフィルターはアプリで用意します。"
+    ]
+  }
+}

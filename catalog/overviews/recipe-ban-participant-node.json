@@ -1,0 +1,81 @@
+{
+  "name": "recipe-ban-participant-node",
+  "en": {
+    "title": "How to remove and ban a participant with Node.js",
+    "description": "Ban someone from a purpleUMe room from Node.js: remove with ban after a report or a moderation.flagged webhook, plus your own ban list for other rooms.",
+    "keywords": ["ban participant node.js video call", "webrtc ban user nodejs", "purpleume remove with ban", "moderation flagged auto ban node"],
+    "lede": "A ban is a removal that sticks. This recipe covers the two ways a ban starts in a community video app: a participant presses Report, or purpleUMe moderation flags someone's camera and sends a moderation.flagged webhook. In both cases a Fastify server removes the person with ban, and records the ban in its own table so the person cannot get a token for other rooms either.",
+    "build": [
+      "A Report button that sends the reported identity and a reason to your server.",
+      "A rule that bans at once on a moderation.flagged webhook for chosen categories, and queues other cases for staff.",
+      "Remove with ban for the room the person is in, so they cannot rejoin it.",
+      "A bans table with the user, the scope (one room or the whole app), the reason and an end date.",
+      "A token route that consults the bans table before minting for any room.",
+      "A staff page to list and lift bans."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Your Node.js server", "label": "POST /report { room, identity, reason }" },
+      { "from": "purpleUMe", "to": "Your Node.js server", "label": "moderation.flagged webhook" },
+      { "from": "Your Node.js server", "to": "purpleUMe", "label": "participants remove with ban" },
+      { "from": "purpleUMe", "to": "Browser", "label": "participantLeft with reason" }
+    ],
+    "apis": [
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the person out of the room and keep them from joining it again." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Start an automatic ban when moderation flags a participant's video." },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose which categories blur or block, so the ban rule only acts on what you consider serious." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint only after checking the user against your bans table." },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "Make the remove call from Fastify with the API key secret kept on the server." }
+    ],
+    "steps": [
+      "Create a bans table (user id, scope, room or null, reason, source, ends at) and an index on user id, in Postgres or whatever your app uses.",
+      "Add POST /report in Fastify: authenticate the reporter, rate-limit reports per user, store the report, and if it is the third report on the same person in a room, ban them.",
+      "Register a raw-body content parser for the webhook route, verify the signature, skip event ids already stored, and on moderation.flagged in your chosen categories ban the flagged identity.",
+      "Write ban(user, room, scope, reason): call participants remove with ban for the room, insert the bans row, and log who or what caused it.",
+      "Change the token route: if an active ban matches the user and room (or the whole app), return 403 with a message the client can show.",
+      "Build the staff page that lists bans with their source and lets staff end one early."
+    ],
+    "notes": [
+      "The ban on the remove call is about the room it was made in. A user banned from your app should also be refused in other rooms, and that is what the bans table and the token check do; keep both in place.",
+      "Automatic bans on a flag act on video only, because moderation looks at video and does not judge audio or chat. Decide which categories ban at once and which wait for a person, and look at incidents before you widen the rule; a mistaken ban is a support ticket."
+    ]
+  },
+  "ja": {
+    "title": "Node.jsで参加者を外して締め出す方法",
+    "description": "Node.jsからpurpleUMeのルームの参加者を締め出します。通報やmoderation.flaggedのWebhookを受けてban付きで外し、他のルームのために自分のban一覧も持ちます。",
+    "keywords": ["Node.js 参加者 ban", "ビデオ通話 通報 締め出し", "purpleUMe ban付きで外す", "moderation.flagged 自動ban"],
+    "lede": "banは、効き目の残る「外す」です。このレシピでは、コミュニティのビデオアプリでbanが始まる2つの経路を扱います。参加者が通報を押す場合と、purpleUMeのモデレーションが誰かのカメラに引っかかってmoderation.flaggedのWebhookを送る場合です。どちらもFastifyのサーバーがその人をban付きで外し、自分のテーブルにも記録して、他のルームのトークンも取れないようにします。",
+    "build": [
+      "通報された人のIDと理由をサーバーに送る通報ボタン。",
+      "moderation.flaggedのWebhookが選んだカテゴリーならすぐbanし、それ以外はスタッフの確認に回す規則。",
+      "その人がいるルームからban付きで外し、同じルームに戻れないようにします。",
+      "利用者・範囲（1つのルームかアプリ全体）・理由・終わる日を持つbanのテーブル。",
+      "どのルームでもトークンを作る前にbanのテーブルを見る、トークンのルート。",
+      "banの一覧と解除のためのスタッフ用ページ。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "自分のNode.jsサーバー", "label": "POST /report { room, identity, reason }" },
+      { "from": "purpleUMe", "to": "自分のNode.jsサーバー", "label": "moderation.flaggedのWebhook" },
+      { "from": "自分のNode.jsサーバー", "to": "purpleUMe", "label": "ban付きでparticipants remove" },
+      { "from": "purpleUMe", "to": "ブラウザー", "label": "理由付きのparticipantLeft" }
+    ],
+    "apis": [
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "その人をルームから外し、同じルームに入り直せないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "モデレーションが参加者の映像に引っかかったら、自動のbanを始めます。" },
+      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "どのカテゴリーをぼかし、どれをブロックするかを選び、banの規則が重いと判断したものだけに働くようにします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "banのテーブルで利用者を確かめてからトークンを作ります。" },
+      { "name": "@purpleume/server", "doc": "/docs/server-sdks/", "use": "サーバーに置いたAPIキーのシークレットで、Fastifyから外す呼び出しを行います。" }
+    ],
+    "steps": [
+      "Postgresなどアプリのデータベースに、banのテーブル（ユーザーID・範囲・ルームまたはnull・理由・きっかけ・終わる日時）とユーザーIDの索引を作ります。",
+      "FastifyにPOST /reportを足します。通報した人を認証し、1人あたりの通報の回数を制限し、通報を保存します。同じルームで同じ人への3件目の通報ならbanします。",
+      "Webhookのルートには本文を生のまま受けるパーサーを登録し、署名を確かめ、保存済みのイベントIDは飛ばします。選んだカテゴリーのmoderation.flaggedなら、引っかかったIDをbanします。",
+      "ban(user, room, scope, reason)を書きます。そのルームでban付きのparticipants removeを呼び、banの行を入れ、誰が（何が）きっかけかを記録します。",
+      "トークンのルートを変えます。利用者とルーム（またはアプリ全体）に有効なbanがあれば、クライアントが表示できる文言付きで403を返します。",
+      "きっかけ付きでbanを並べ、スタッフが早めに解除できるページを作ります。"
+    ],
+    "notes": [
+      "外す呼び出しに付けるbanは、それを行ったルームについてのものです。アプリから締め出した利用者は他のルームでも断る必要があり、それを受け持つのがbanのテーブルとトークンの確認です。両方を残しておきます。",
+      "引っかかったことによる自動のbanは映像だけが対象です。モデレーションが見るのは映像で、音声やチャットは判断しません。どのカテゴリーですぐbanし、どれを人の確認に回すかを決め、規則を広げる前にインシデントを見ておきます。間違ったbanはそのまま問い合わせになります。"
+    ]
+  }
+}

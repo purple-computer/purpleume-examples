@@ -1,0 +1,83 @@
+{
+  "name": "webhook-csharp",
+  "en": {
+    "title": "How to handle purpleUMe webhooks in C# with ASP.NET Core",
+    "description": "An ASP.NET Core minimal API endpoint that verifies purpleUMe webhooks on the raw body, de-duplicates by event id and hands work to a Channel and BackgroundService.",
+    "keywords": ["asp.net core webhook receiver", "c# webhook signature verify", "purpleume webhooks c#", "backgroundservice webhook queue"],
+    "lede": "This ASP.NET Core sample receives purpleUMe webhooks in a minimal API endpoint and acts on two of them. A moderation.flagged event leads to the flagged participant being removed with a ban, and usage.free_tier_threshold sends a note to the account owner. The endpoint verifies the signature on the raw body, drops repeated event ids, and returns 202 while a hosted background service does the work.",
+    "build": [
+      "MapPost(\"/webhooks/purpleume\") that reads HttpRequest.Body into a byte array itself, with no model binding before verification.",
+      "A signature check with the webhook secret from IOptions, rejecting with 401 when it fails.",
+      "De-duplication through an EF Core table with a unique index on the event id, so repeats from retries are acknowledged and skipped.",
+      "A bounded Channel<WebhookEvent> written by the endpoint and read by a BackgroundService, so the endpoint answers 202 at once.",
+      "moderation.flagged handled by calling the REST API to remove the participant with ban through a typed HttpClient; usage.free_tier_threshold handled by an email to the owner.",
+      "On startup, the background service calls GET /v1/events to replay anything missed while the app was stopped."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "ASP.NET Core endpoint", "label": "signed POST: moderation.flagged" },
+      { "from": "ASP.NET Core endpoint", "to": "BackgroundService", "label": "verified event into the Channel" },
+      { "from": "ASP.NET Core endpoint", "to": "purpleUMe", "label": "202 Accepted" },
+      { "from": "BackgroundService", "to": "purpleUMe", "label": "remove participant with ban" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the raw body bytes with the webhook secret before deserializing with System.Text.Json." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Know which participant and track were flagged so the worker can act." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the flagged participant out of the room and keep them from rejoining." },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "Tell the account owner that usage is approaching the free allowance." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Replay events from the last stored id when the service starts." }
+    ],
+    "steps": [
+      "Bind a WebhookOptions class to configuration with the webhook secret and the API key secret, supplied by environment variables or a key store in production.",
+      "In the endpoint, copy Request.Body into a MemoryStream to get the bytes, verify the signature as the webhooks page describes, and return Results.Unauthorized on a mismatch.",
+      "Deserialize the bytes with JsonSerializer into a WebhookEvent record, then insert the event id through EF Core; catch the unique-index violation and return 202 for repeats.",
+      "Write the event to a bounded Channel created with Channel.CreateBounded and registered as a singleton; return Results.Accepted.",
+      "Implement a BackgroundService that reads the Channel with ReadAllAsync and dispatches by event type; the moderation handler calls the remove-with-ban endpoint through a typed client.",
+      "In StartAsync of the same service, page through GET /v1/events from the last stored id before reading the Channel.",
+      "Send webhook.test from the dashboard and watch the logs; then trigger a test flag in a development room to see the ban path end to end."
+    ],
+    "notes": [
+      "A Channel is in memory: if the process stops with items in it, those events are gone from the queue but still recorded as received. Mark an event done only after the handler finishes, and let the startup replay from GET /v1/events pick up anything not marked done.",
+      "Removing someone automatically on a flag is a product decision. For a random video chat it usually fits; for a paid meeting it may be better to notify a host first. Moderation looks at video only, so audio and chat reports still need their own path in your app."
+    ]
+  },
+  "ja": {
+    "title": "C#のASP.NET CoreでpurpleUMeのWebhookを受ける方法",
+    "description": "purpleUMeのWebhookを生の本文で確かめ、イベントIDで重複を除き、ChannelとBackgroundServiceに処理を渡すASP.NET CoreのMinimal APIのエンドポイントです。",
+    "keywords": ["ASP.NET Core Webhook 受信", "C# Webhook 署名 検証", "purpleUMe Webhook C#", "BackgroundService Webhook キュー"],
+    "lede": "このASP.NET Coreのサンプルは、Minimal APIのエンドポイントでpurpleUMeのWebhookを受け、2つのイベントに対応します。moderation.flaggedが来たら検知された参加者をban付きで外し、usage.free_tier_thresholdが来たらアカウントの持ち主に知らせます。エンドポイントは生の本文で署名を確かめ、繰り返されたイベントIDを捨て、202を返します。実際の処理は常駐のバックグラウンドサービスが行います。",
+    "build": [
+      "MapPost(\"/webhooks/purpleume\")。HttpRequest.Bodyを自分でバイト配列に読み、確かめる前にモデルバインドはしません。",
+      "IOptionsから読むWebhookのシークレットで署名を確かめ、合わなければ401で断ります。",
+      "イベントIDに一意インデックスを張ったEF Coreの表で重複を除きます。再送による繰り返しは受け取ったと返して飛ばします。",
+      "エンドポイントが書き込み、BackgroundServiceが読む上限付きのChannel<WebhookEvent>。エンドポイントはすぐに202を返せます。",
+      "moderation.flaggedは、型付きHttpClientでREST APIを呼び、参加者をban付きで外して処理します。usage.free_tier_thresholdは持ち主へのメールで処理します。",
+      "起動時にバックグラウンドサービスがGET /v1/eventsを呼び、アプリが止まっていた間の分をやり直します。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "ASP.NET Coreのエンドポイント", "label": "署名付きPOST: moderation.flagged" },
+      { "from": "ASP.NET Coreのエンドポイント", "to": "BackgroundService", "label": "確かめたイベントをChannelへ" },
+      { "from": "ASP.NET Coreのエンドポイント", "to": "purpleUMe", "label": "202 Accepted" },
+      { "from": "BackgroundService", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
+    ],
+    "apis": [
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "System.Text.Jsonでデシリアライズする前に、本文のバイト列とWebhookのシークレットで署名を確かめます。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "どの参加者のどのトラックが検知されたかを知り、ワーカーが対応できるようにします。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "検知された参加者をルームから外し、入り直せないようにします。" },
+      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "利用量が無料枠に近づいたことをアカウントの持ち主に伝えます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サービスの起動時に、保存した最後のIDからイベントをやり直します。" }
+    ],
+    "steps": [
+      "WebhookのシークレットとAPIキーのシークレットを持つWebhookOptionsのクラスを設定に結び付けます。値は環境変数か、本番ではキーストアから渡します。",
+      "エンドポイントではRequest.BodyをMemoryStreamに写してバイト列を取り、Webhookのページのとおりに署名を確かめ、合わなければResults.Unauthorizedを返します。",
+      "JsonSerializerでバイト列をWebhookEventのrecordにし、EF CoreでイベントIDを挿入します。一意インデックスの違反を捕まえ、繰り返しには202を返します。",
+      "Channel.CreateBoundedで作ってシングルトンに登録した上限付きのChannelにイベントを書き、Results.Acceptedを返します。",
+      "ReadAllAsyncでChannelを読み、イベントの種類で振り分けるBackgroundServiceを書きます。モデレーションの処理は、型付きクライアントでban付きの削除を呼びます。",
+      "同じサービスのStartAsyncで、Channelを読む前に、保存した最後のIDからGET /v1/eventsをページ送りで読みます。",
+      "ダッシュボードからwebhook.testを送ってログを見ます。そのあと開発用のルームで試験の検知を起こし、banまでの流れを通しで確かめます。"
+    ],
+    "notes": [
+      "Channelはメモリーの中にあります。中に項目を残したままプロセスが止まると、そのイベントは受信済みとして記録されたままキューから消えます。処理が終わってから完了の印を付け、印のないものは起動時のGET /v1/eventsのやり直しで拾うようにします。",
+      "検知で自動的に外すかどうかは製品としての判断です。ランダムビデオチャットなら合うことが多く、有料の会議ならまずホストに知らせるほうがよい場合もあります。モデレーションが見るのは映像だけなので、音声やチャットへの通報はアプリの中に別の経路が要ります。"
+    ]
+  }
+}

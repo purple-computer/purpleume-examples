@@ -1,0 +1,83 @@
+{
+  "name": "cloud-run",
+  "en": {
+    "title": "How to run a token and webhook service on Google Cloud Run",
+    "description": "One container on Google Cloud Run mints purpleUMe tokens and receives signed webhooks, with secrets from Secret Manager and events stored in Firestore.",
+    "keywords": ["cloud run video token server", "cloud run webhook receiver", "google cloud webrtc backend", "secret manager api key cloud run", "firestore webhook events"],
+    "lede": "A single small container covers the server side of a purpleUMe app: a token route for your clients and a webhook route for room events. Cloud Run scales it with traffic, Secret Manager injects the API key secret and the webhook secret as environment variables, and Firestore keeps the events.",
+    "build": [
+      "One HTTP service in Go, Node.js or Python with two routes: POST /token and POST /webhooks/purpleume.",
+      "Caller authentication with Firebase Authentication or Identity Platform ID tokens, verified in the token route.",
+      "Secrets from Secret Manager mounted as environment variables on the Cloud Run revision.",
+      "Webhook events written to Firestore with the event id as the document id, so retries overwrite instead of duplicating.",
+      "A Cloud Scheduler job that calls GET /v1/events through a third route to catch up after outages.",
+      "Deploys from source with gcloud run deploy or from a Cloud Build trigger on pushes to main."
+    ],
+    "flow": [
+      { "from": "Client app", "to": "Cloud Run service", "label": "POST /token with Firebase ID token" },
+      { "from": "Cloud Run service", "to": "Client app", "label": "purpleUMe token" },
+      { "from": "Client app", "to": "purpleUMe", "label": "Room.connect" },
+      { "from": "purpleUMe", "to": "Cloud Run service", "label": "signed webhook" },
+      { "from": "Cloud Run service", "to": "purpleUMe", "label": "GET /v1/events (scheduled catch-up)" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in the Go, Node.js or Python server SDK with the Firebase uid as identity." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body and store each event in Firestore keyed by event id." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch events missed while the service was being deployed or scaled to zero." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the web client with a getToken that calls the Cloud Run URL again." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Update the participant's presence document in Firestore so other parts of the app can read it." }
+    ],
+    "steps": [
+      "Write the service with your language's HTTP server and the purpleUMe server SDK, listening on the PORT environment variable.",
+      "Create the API key secret and the webhook secret in Secret Manager and grant the service's runtime service account access to read them.",
+      "In POST /token, verify the Firebase ID token with the Admin SDK, check the room against Firestore, and mint the token with a short ttl.",
+      "In POST /webhooks/purpleume, read the raw body before any JSON parsing, verify the signature, and set the Firestore document named by the event id.",
+      "Add POST /tasks/catch-up protected by Cloud Scheduler's OIDC token, which calls GET /v1/events from the stored cursor.",
+      "Deploy with gcloud run deploy using --set-secrets for both secrets, allow unauthenticated requests on the public routes, and set the minimum instances to one if cold starts matter."
+    ],
+    "notes": [
+      "Cloud Run can scale to zero, so the first token request after a quiet period waits for a container to start. For an app where people join at any hour, one minimum instance is often worth it; for a back-office tool, the catch-up job covers webhooks that arrived during a cold start that failed.",
+      "Allow unauthenticated invocations only because the routes authenticate by themselves: the token route checks Firebase tokens, the webhook route checks the purpleUMe signature, and the catch-up route checks Cloud Scheduler's OIDC token."
+    ]
+  },
+  "ja": {
+    "title": "Google Cloud RunでトークンとWebhookのサービスを動かす方法",
+    "description": "Google Cloud Runの1つのコンテナで接続トークンを作り、署名付きのWebhookを受けます。シークレットはSecret Manager、イベントはFirestoreに置きます。",
+    "keywords": ["Cloud Run トークンサーバー", "Cloud Run Webhook 受信", "Google Cloud WebRTC バックエンド", "Secret Manager Cloud Run"],
+    "lede": "purpleUMeのアプリのサーバー側は、小さなコンテナ1つで足ります。クライアント向けのトークンのルートと、ルームのイベントを受けるWebhookのルートです。Cloud Runがアクセスに合わせて台数を増減し、Secret ManagerがAPIキーのシークレットとWebhookのシークレットを環境変数として渡し、Firestoreがイベントを持ちます。",
+    "build": [
+      "Go・Node.js・Pythonのどれかで書く1つのHTTPのサービス。ルートはPOST /tokenとPOST /webhooks/purpleumeの2つです。",
+      "Firebase AuthenticationかIdentity PlatformのIDトークンで呼び出し元を確かめます。確認はトークンのルートで行います。",
+      "Secret Managerのシークレットを、Cloud Runのリビジョンに環境変数としてマウントします。",
+      "WebhookのイベントはイベントIDをドキュメントIDにしてFirestoreに書きます。届け直しは上書きになり、重複しません。",
+      "Cloud Schedulerのジョブが3つ目のルートを通してGET /v1/eventsを呼び、障害の後の取りこぼしを埋めます。",
+      "gcloud run deployでソースからデプロイするか、mainへのpushでCloud Buildのトリガーから出します。"
+    ],
+    "flow": [
+      { "from": "クライアントのアプリ", "to": "Cloud Runのサービス", "label": "FirebaseのIDトークン付きで POST /token" },
+      { "from": "Cloud Runのサービス", "to": "クライアントのアプリ", "label": "接続トークン" },
+      { "from": "クライアントのアプリ", "to": "purpleUMe", "label": "Room.connect" },
+      { "from": "purpleUMe", "to": "Cloud Runのサービス", "label": "署名付きのWebhook" },
+      { "from": "Cloud Runのサービス", "to": "purpleUMe", "label": "GET /v1/events（定期の取り戻し）" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Go・Node.js・PythonのサーバーSDKで、Firebaseのuidをidentityにしてトークンを作ります。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめ、イベントIDをキーにしてFirestoreに保存します。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "デプロイ中や、台数が0になっていた間に受け損ねたイベントを取ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "WebのクライアントからCloud RunのURLを呼び直すgetToken付きでルームに入ります。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Firestoreの参加者の在室のドキュメントを更新し、アプリのほかの部分から読めるようにします。" }
+    ],
+    "steps": [
+      "使う言語のHTTPサーバーとpurpleUMeのサーバーSDKでサービスを書き、環境変数PORTで待ち受けます。",
+      "Secret ManagerにAPIキーのシークレットとWebhookのシークレットを作り、サービスの実行用のサービスアカウントに読み取りを許します。",
+      "POST /tokenでは、Admin SDKでFirebaseのIDトークンを確かめ、Firestoreでルームを確かめてから、短い期限でトークンを作ります。",
+      "POST /webhooks/purpleumeでは、JSONをパースする前に生の本文を読んで署名を確かめ、イベントIDの名前のFirestoreのドキュメントに書きます。",
+      "Cloud SchedulerのOIDCトークンで守ったPOST /tasks/catch-upを足し、保存したカーソルからGET /v1/eventsを呼びます。",
+      "gcloud run deployで2つのシークレットを--set-secretsで渡してデプロイし、公開するルートは認証なしの呼び出しを許し、コールドスタートが問題なら最小インスタンスを1にします。"
+    ],
+    "notes": [
+      "Cloud Runは台数を0まで減らせるので、しばらく静かだった後の最初のトークンの要求は、コンテナの起動を待ちます。いつでも人が入ってくるアプリなら最小インスタンス1が見合うことが多く、社内向けのツールなら、起動に失敗した間に来たWebhookは取り戻しのジョブで埋まります。",
+      "認証なしの呼び出しを許すのは、各ルートが自分で確かめるからです。トークンのルートはFirebaseのトークンを、WebhookのルートはpurpleUMeの署名を、取り戻しのルートはCloud SchedulerのOIDCトークンを確かめます。"
+    ]
+  }
+}

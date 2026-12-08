@@ -1,0 +1,85 @@
+{
+  "name": "ai-notetaker-go",
+  "en": {
+    "title": "How to build an AI notetaker participant in Go",
+    "description": "A Go program joins purpleUMe meetings with the rtc package, records each speaker's audio to files, and writes notes from the transcript.",
+    "keywords": ["ai notetaker go", "golang meeting bot webrtc", "go meeting recorder transcript", "meeting notes bot golang"],
+    "lede": "A Go service joins each meeting as a quiet participant, saves every speaker's audio to its own file, sends the audio to speech-to-text, and writes meeting notes with a language model when the room closes. Go fits this job: one binary handles many rooms at once with a goroutine per track, and the recordings stay on storage you control.",
+    "build": [
+      "A Go service that receives `room.started` webhooks and starts a notetaker goroutine group per room.",
+      "A participant built with the `rtc` package of the Go SDK that joins without publishing and subscribes to every microphone track.",
+      "One file per speaker track on disk or object storage, named by room, identity and start time, so the recording can be checked against the notes.",
+      "Speech-to-text per track, streamed while the meeting runs, with the identity kept on each line.",
+      "Notes written by a language model when the room finishes: summary, decisions, open questions, with the speaker on each point.",
+      "A message in the room when the notetaker joins and when it stops, and the finished notes posted back with the server messages API."
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Go notetaker service", "label": "room.started webhook" },
+      { "from": "Go notetaker service", "to": "purpleUMe", "label": "joins with the rtc package" },
+      { "from": "purpleUMe", "to": "Go notetaker service", "label": "each speaker's audio track" },
+      { "from": "Go notetaker service", "to": "Storage and models", "label": "audio files, transcript, notes" },
+      { "from": "Go notetaker service", "to": "purpleUMe", "label": "Rooms.SendMessage with the notes" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go SDK)", "doc": "/docs/join-from-server/", "use": "Join the meeting from Go, receive each audio track and send a message when the notetaker starts and stops." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the notetaker's own token in Go with publish false and the message grant." },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "Post the finished notes into the room, or to the host only, from the Go service after the transcript is done." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Start the notetaker for new meetings and finalize files and notes when they end." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up after a restart of the service so meetings that started meanwhile still get a notetaker." }
+    ],
+    "steps": [
+      "Write a Go HTTP handler for the webhook: read the raw body, verify the signature, de-duplicate on the event id, and hand `room.started` to a supervisor that keeps one notetaker per room.",
+      "In the notetaker, mint a token with the Go server SDK, join with the `rtc` package and send a short message saying notes are being taken.",
+      "For each subscribed microphone track, start a goroutine that writes the audio to a file and streams it to speech-to-text; close both when the track is unsubscribed.",
+      "Store transcript lines with the identity and a timestamp in your database as they become final.",
+      "On `room.finished`, wait for the track goroutines to drain, then ask a language model for the notes from the full transcript.",
+      "Send the notes into the room or to the host with `client.Rooms.SendMessage`, and store them for your meeting history page.",
+      "Run the service under systemd or a container with a health check, and use `GET /v1/events` on start to pick up meetings it missed."
+    ],
+    "notes": [
+      "This is recording done by your own participant, not by purpleUMe: the files exist only because the Go program wrote them, and it records only what it subscribed to. Plan storage, retention and deletion requests as part of your app.",
+      "A Go process can sit in many rooms at once, but each one holds network connections and speech-to-text streams. Put a cap on rooms per process and run several instances behind the webhook, assigning a room to one instance with a lock in your database so two notetakers never join the same meeting."
+    ]
+  },
+  "ja": {
+    "title": "GoでAIの議事録係を参加者として作る方法",
+    "description": "Goのプログラムがrtcパッケージで会議に入り、話者ごとの音声をファイルに残し、文字起こしからメモを書きます。",
+    "keywords": ["AI議事録 Go", "Go 会議ボット", "Go 会議 録音 文字起こし", "議事録 自動作成 Go"],
+    "lede": "Goのサービスが会議ごとに静かな参加者として入り、話者ごとの音声を別々のファイルに保存し、音声認識にかけ、ルームが閉じたら言語モデルで議事メモを書きます。この仕事はGoに向いています。トラックごとにgoroutineを立てれば1つのバイナリで多くのルームを同時に扱え、録音は自分の管理する保存先に残ります。",
+    "build": [
+      "`room.started`のWebhookを受け、ルームごとに議事録係のgoroutineの組を起動するGoのサービス。",
+      "Go SDKの`rtc`パッケージで作る参加者。送信（publish）せずに入り、すべてのマイクのトラックを受信（subscribe）します。",
+      "話者のトラックごとのファイル。ディスクかオブジェクトストレージに、ルーム・identity・開始時刻の名前で置き、メモと録音を突き合わせられるようにします。",
+      "トラックごとの音声認識。会議の最中から流し、各行にidentityを残します。",
+      "ルームの終了時に言語モデルが書くメモ。要約、決まったこと、残った問いを、それぞれ発言者付きでまとめます。",
+      "議事録係の参加と終了をルームに知らせるメッセージ。できあがったメモはサーバーのメッセージAPIでルームに返します。"
+    ],
+    "flow": [
+      { "from": "purpleUMe", "to": "Goの議事録サービス", "label": "room.started のWebhook" },
+      { "from": "Goの議事録サービス", "to": "purpleUMe", "label": "rtcパッケージで参加" },
+      { "from": "purpleUMe", "to": "Goの議事録サービス", "label": "話者ごとの音声トラック" },
+      { "from": "Goの議事録サービス", "to": "保存先とモデル", "label": "音声ファイル・文字起こし・メモ" },
+      { "from": "Goの議事録サービス", "to": "purpleUMe", "label": "Rooms.SendMessageでメモを送る" }
+    ],
+    "apis": [
+      { "name": "rtc package (Go SDK)", "doc": "/docs/join-from-server/", "use": "Goから会議に入り、音声トラックを1本ずつ受け取り、議事録係の開始と終了をメッセージで知らせます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "議事録係自身の接続トークンを、Goでpublish falseとmessageの権限（grant）付きで作ります。" },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "文字起こしが終わった後、できたメモをGoのサービスからルーム全体か主催者だけに送ります。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "新しい会議で議事録係を起動し、終わった会議のファイルとメモを仕上げます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サービスを再起動した後に取りこぼしを拾い、その間に始まった会議にも議事録係を入れます。" }
+    ],
+    "steps": [
+      "WebhookのGoのハンドラーを書きます。生の本文を読んで署名を確かめ、イベントIDで重複を除き、`room.started`をルームごとに議事録係を1つ持つ管理役に渡します。",
+      "議事録係ではGoのサーバーSDKでトークンを作り、`rtc`パッケージで入り、メモを取っていることを短いメッセージで知らせます。",
+      "受信したマイクのトラックごとにgoroutineを立て、音声をファイルに書きながら音声認識に流します。トラックの受信が止まったら両方を閉じます。",
+      "確定した文字起こしの行は、identityと時刻を付けてその都度データベースに入れます。",
+      "`room.finished`を受けたら、トラックのgoroutineが書き終えるのを待ち、文字起こし全体から言語モデルにメモを書かせます。",
+      "メモは`client.Rooms.SendMessage`でルームか主催者に送り、会議の履歴ページ用にも保存します。",
+      "サービスはsystemdかコンテナでヘルスチェック付きで動かし、起動時に`GET /v1/events`で取りこぼした会議を拾います。"
+    ],
+    "notes": [
+      "これはpurpleUMeでなく自分の参加者による録音です。ファイルがあるのはGoのプログラムが書いたからで、録音されるのは受信したものだけです。保存場所、保存期間、削除の依頼への対応はアプリの一部として決めます。",
+      "Goのプロセスは多くのルームに同時に入れますが、ルームごとにネットワークの接続と音声認識のストリームを持ちます。1プロセスあたりのルーム数に上限を設け、Webhookの後ろで複数のインスタンスを動かします。データベースのロックでルームを1つのインスタンスに割り当て、同じ会議に議事録係が2人入らないようにします。"
+    ]
+  }
+}

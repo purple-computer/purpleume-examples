@@ -1,0 +1,85 @@
+{
+  "name": "fortune-telling-django",
+  "en": {
+    "title": "How to build a pay-per-minute video reading app with Django",
+    "description": "Paid one-to-one video readings with Django and purpleUMe: booking views, tokens from the Python SDK, and minutes billed from participant webhooks.",
+    "keywords": ["fortune telling app django", "pay per minute video call django", "psychic reading video app", "django webrtc video call", "python video consultation billing"],
+    "lede": "A client picks a reader, tops up a balance and starts a private video reading that is charged by the minute. Django owns the readers, balances and the ledger; the Python server SDK mints the connection tokens, and the minutes come from the participant.joined and participant.left webhooks that purpleUMe sends to a Django view.",
+    "build": [
+      "A reader directory rendered with Django templates: photo, specialities, per-minute rate set by the reader, and an online or busy badge.",
+      "A prepaid balance per client stored in a Django model and topped up through the payment provider you already use.",
+      "A reading room page where the client and the reader join a room named after the Reading row, camera and microphone on.",
+      "A ledger that opens a billing interval when both people are in the room and closes it when either leaves, written from webhooks.",
+      "A countdown on the page based on the balance, and an automatic end of the call when the balance reaches zero.",
+      "A reader dashboard listing today's readings, minutes and earnings, built with the Django admin or a staff view."
+    ],
+    "flow": [
+      { "from": "Browser (Django template)", "to": "Django views", "label": "start a reading for a reader" },
+      { "from": "Django views", "to": "Browser (Django template)", "label": "room name and token from the Python SDK" },
+      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "purpleUMe", "to": "Django views", "label": "participant.joined and participant.left webhooks" },
+      { "from": "Django views", "to": "purpleUMe", "label": "remove the client when the balance runs out" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in the Python SDK for the reading's room, with identity set to the Django user id and a ttl that covers the paid time." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the reading from the template's script, with getToken pointing at a Django view so a reconnect gets a fresh token." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Open and close billing intervals; the view verifies the signature on request.body and stores the event id to skip duplicates." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on events missed while the Django app was down, so no interval stays open forever." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "End the reading for the client when the prepaid balance reaches zero." }
+    ],
+    "steps": [
+      "Create a Django project with apps for readers and readings, add the purpleume Python package, and read the API key secret from an environment variable in settings.py.",
+      "Model Reader, Balance, Reading and BillingInterval; a Reading holds the room name, the two user ids and the rate agreed when it started.",
+      "Write a login-required view that checks the client's balance, creates the Reading, mints one token for the client and one for the reader, and renders the room template.",
+      "In the template, load @purpleume/rtc as a module script, call Room.connect, publish camera and microphone, and attach the other person's tracks to a video element.",
+      "Add a webhook view decorated with csrf_exempt: verify the signature on request.body, de-duplicate on the event id, and open or close a BillingInterval inside a database transaction.",
+      "Run a periodic task (Celery beat or a management command on a timer) that charges closed intervals, recomputes balances and removes clients whose balance is used up.",
+      "Deploy with gunicorn on Render or your own host, set the API key secret and the webhook secret, and register the webhook URL in the dashboard."
+    ],
+    "notes": [
+      "Bill on what both sides did, not on what the page reports: an interval starts at the later participant.joined of the two and ends at the first participant.left. The browser timer is only a display; the webhook timestamps stored in Django are what you charge.",
+      "Django's ORM keeps the ledger consistent: wrap each webhook in transaction.atomic and put a unique constraint on the event id, so a retried webhook cannot charge a minute twice. Moderation looks at video only, so decide your own rules for what readers may say and how clients report a reading."
+    ]
+  },
+  "ja": {
+    "title": "Djangoで分単位課金のビデオ占いアプリを作る方法",
+    "description": "DjangoとpurpleUMeで、1対1の有料ビデオ鑑定を作ります。予約のビュー、Python SDKでの接続トークン発行、参加者のWebhookによる分単位の課金を扱います。",
+    "keywords": ["占いアプリ Django", "ビデオ通話 分課金", "オンライン鑑定 作り方", "Django WebRTC", "Python ビデオ通話"],
+    "lede": "相談者は占い師を選び、残高をチャージして、分単位で課金される1対1のビデオ鑑定を始めます。占い師・残高・課金の台帳はDjangoが持ち、接続トークンはPythonのサーバーSDKで作ります。何分話したかは、purpleUMeがDjangoのビューに送るparticipant.joinedとparticipant.leftのWebhookから数えます。",
+    "build": [
+      "Djangoのテンプレートで描く占い師の一覧。写真、得意分野、占い師が決めた1分あたりの料金、待機中か鑑定中かの表示があります。",
+      "相談者ごとの前払い残高。Djangoのモデルに持ち、チャージはすでに使っている決済サービスで行います。",
+      "鑑定の画面。相談者と占い師がReadingの行にちなんだ名前のルームに入り、カメラとマイクを使います。",
+      "課金の台帳。2人がそろったら課金の区間を開き、どちらかが出たら閉じます。書き込むのはWebhookです。",
+      "残高から計算した残り時間を画面に出し、残高が0になったら通話を自動で終えます。",
+      "占い師向けの画面。今日の鑑定、分数、売上をDjangoの管理画面かスタッフ用のビューで見られます。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "占い師を選んで鑑定を始める" },
+      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "ルーム名とPython SDKで作ったトークン" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "participant.joined・participant.left のWebhook" },
+      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "残高切れの相談者を外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Python SDKで鑑定のルーム用のトークンを作ります。identityはDjangoのユーザーID、ttlは支払い済みの時間をまかなう長さにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "テンプレートのスクリプトから鑑定に入ります。getTokenはDjangoのビューを指し、再接続のときに新しいトークンを取ります。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "課金の区間を開け閉めします。ビューはrequest.bodyで署名を確かめ、イベントIDを保存して重複を飛ばします。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Djangoが止まっていた間に取りこぼしたイベントを取り直し、開いたままの区間を残さないようにします。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "前払いの残高がなくなったら、相談者の鑑定を終えます。" }
+    ],
+    "steps": [
+      "占い師と鑑定のアプリを持つDjangoのプロジェクトを作り、Pythonのpurpleumeパッケージを入れます。APIキーのシークレットはsettings.pyで環境変数から読みます。",
+      "Reader、Balance、Reading、BillingIntervalのモデルを作ります。Readingにはルーム名、2人のユーザーID、開始時に決まった料金を持たせます。",
+      "ログイン必須のビューを書きます。相談者の残高を確かめてReadingを作り、相談者用と占い師用にトークンを1つずつ作って、ルームのテンプレートを返します。",
+      "テンプレートでは@purpleume/rtcをモジュールのスクリプトとして読み込み、Room.connectしてカメラとマイクを送信（publish）し、相手のトラックを受信（subscribe）してvideo要素につなぎます。",
+      "csrf_exemptを付けたWebhookのビューを足します。request.bodyで署名を確かめ、イベントIDで重複を除き、データベースのトランザクションの中でBillingIntervalを開け閉めします。",
+      "定期処理（Celery beatか、タイマーで動かす管理コマンド）で閉じた区間を請求し、残高を計算し直し、残高を使い切った相談者をルームから外します。",
+      "Renderか自分のサーバーでgunicornを使って公開し、APIキーのシークレットとWebhookのシークレットを設定し、ダッシュボードにWebhookのURLを登録します。"
+    ],
+    "notes": [
+      "課金は画面の表示ではなく、両側で実際に起きたことに基づかせます。区間は2人のうち遅い方のparticipant.joinedで始まり、先に来たparticipant.leftで終わります。ブラウザーのタイマーは表示のためだけで、請求に使うのはDjangoに保存したWebhookの時刻です。",
+      "DjangoのORMなら台帳を正しく保つのは難しくありません。Webhookの処理をtransaction.atomicで包み、イベントIDに一意制約を付ければ、送り直されたWebhookで同じ1分を2回請求することはありません。モデレーションが見るのは映像だけなので、占い師が話してよい内容や、相談者が鑑定を通報する方法はアプリ側で決めます。"
+    ]
+  }
+}

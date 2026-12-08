@@ -1,0 +1,87 @@
+{
+  "name": "supabase",
+  "en": {
+    "title": "How to let Supabase Auth users join video rooms in Next.js",
+    "description": "Supabase Auth users join purpleUMe video rooms from Next.js; the token route reads the Supabase session and checks room membership in Postgres.",
+    "keywords": ["supabase video call", "supabase auth webrtc", "nextjs supabase video chat", "supabase rooms membership", "supabase webhook attendance"],
+    "lede": "Your users already sign in with Supabase Auth, and rooms belong to teams stored in your Supabase Postgres. A Next.js route handler reads the Supabase session from the cookies, checks that the user is a member of the room's team, and only then mints a purpleUMe token for that room.",
+    "build": [
+      "Sign-in with Supabase Auth (email link or OAuth) and a session kept in cookies so server code can read it.",
+      "A rooms table and a room_members table in Postgres with row level security, so users only list rooms they belong to.",
+      "A token route that gets the user from the Supabase server client, looks up membership and role, and mints a token with grants from that role.",
+      "A room page that joins with the Web SDK and shows display names from the profiles table.",
+      "A webhook route that writes participant.joined and participant.left into an attendance table with the service role key.",
+      "A Supabase Realtime subscription on the attendance table so the room list shows who is in a call right now."
+    ],
+    "flow": [
+      { "from": "Browser (Next.js page)", "to": "Next.js route handlers", "label": "token request with Supabase cookies" },
+      { "from": "Next.js route handlers", "to": "Supabase", "label": "getUser and membership query" },
+      { "from": "Next.js route handlers", "to": "Browser (Next.js page)", "label": "token for the room" },
+      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "Room.connect and publish" },
+      { "from": "purpleUMe", "to": "Next.js route handlers", "label": "participant webhooks" },
+      { "from": "Next.js route handlers", "to": "Supabase", "label": "insert attendance rows" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint with the Supabase user id as identity, the room id as room, and publish false for members with a viewer role." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with getToken pointing at the token route, which re-checks the session on every reconnect." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write attendance rows, de-duplicated on the event id, which Supabase Realtime pushes to the room list." },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "Look up the newcomer's profile by identity and show the display name on the tile." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Remove someone from a live call when they are removed from the team in your app." }
+    ],
+    "steps": [
+      "Create the Next.js app, add @supabase/ssr and @supabase/supabase-js, @purpleume/rtc and @purpleume/server, and set the Supabase URL, anon key and purpleUMe secret as environment variables.",
+      "Create rooms, room_members (with a role column) and attendance tables, and write row level security policies so members can read only their rooms.",
+      "Write app/api/token/route.ts: create the Supabase server client from cookies, call auth.getUser, select the membership row for the room, and return 403 when it is missing.",
+      "Mint the token with the user id and the grants for the member's role, and return it with the room name.",
+      "Build the room page as a client component that connects, attaches tracks, and loads display names from profiles.",
+      "Write app/api/webhooks/route.ts: verify the signature on request.text(), skip seen event ids, and insert attendance with a Supabase client built from the service role key.",
+      "Subscribe to attendance changes with Supabase Realtime on the room list page, then deploy and point the dashboard webhook at the deployed route."
+    ],
+    "notes": [
+      "Use auth.getUser in the token route rather than trusting getSession alone, because getUser asks Supabase to validate the access token. The token route is where membership is enforced; row level security protects the tables, but purpleUMe only knows what the token says.",
+      "The service role key bypasses row level security, so keep it to the webhook route on the server and never import it into a client component."
+    ]
+  },
+  "ja": {
+    "title": "Supabase Authの利用者をNext.jsのビデオのルームに入れる方法",
+    "description": "Supabase Authでログインした人がNext.jsからpurpleUMeのルームに入ります。トークンのルートがセッションとPostgresのメンバーを確かめます。",
+    "keywords": ["Supabase ビデオ通話", "Supabase Auth WebRTC", "Next.js Supabase ビデオチャット", "Supabase ルーム メンバー", "Supabase Webhook"],
+    "lede": "利用者はすでにSupabase Authでログインしていて、ルームはSupabaseのPostgresにあるチームに属しています。Next.jsのRoute HandlerがCookieからSupabaseのセッションを読み、その人がルームのチームのメンバーかを確かめてから、そのルームのpurpleUMeの接続トークンを作ります。",
+    "build": [
+      "Supabase Authのログイン（メールのリンクやOAuth）。セッションはCookieに置き、サーバーのコードから読めるようにします。",
+      "Postgresのroomsとroom_membersのテーブル。行レベルセキュリティで、自分が属するルームだけが一覧に出ます。",
+      "Supabaseのサーバー用クライアントで利用者を取り、メンバーかどうかと役割を調べ、役割に応じた権限（grant）でトークンを作るルート。",
+      "Web SDKで入り、profilesのテーブルの表示名を出すルームの画面。",
+      "service roleのキーでparticipant.joinedとparticipant.leftを出席のテーブルに書くWebhookのルート。",
+      "出席のテーブルをSupabase Realtimeで購読し、今だれが通話中かをルームの一覧に出します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのRoute Handler", "label": "SupabaseのCookie付きでトークンを頼む" },
+      { "from": "Next.jsのRoute Handler", "to": "Supabase", "label": "getUserとメンバーの確認" },
+      { "from": "Next.jsのRoute Handler", "to": "ブラウザー（Next.jsのページ）", "label": "ルームのトークン" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "Room.connectして送信" },
+      { "from": "purpleUMe", "to": "Next.jsのRoute Handler", "label": "参加者のWebhook" },
+      { "from": "Next.jsのRoute Handler", "to": "Supabase", "label": "出席の行を追加" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "SupabaseのユーザーIDをidentityに、ルームのIDをroomにし、見るだけの役割のメンバーにはpublishをfalseにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "getTokenにトークンのルートを渡します。再接続のたびにセッションを確かめ直せます。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "イベントIDで重複を除いて出席の行を書きます。Supabase Realtimeがその変化をルームの一覧に届けます。" },
+      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "入ってきた人のidentityでprofilesを引き、タイルに表示名を出します。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "アプリでチームから外された人を、通話中のルームからも外します。" }
+    ],
+    "steps": [
+      "Next.jsのアプリを作り、@supabase/ssr、@supabase/supabase-js、@purpleume/rtc、@purpleume/serverを入れ、SupabaseのURLとanonキー、purpleUMeのシークレットを環境変数に入れます。",
+      "rooms、役割の列を持つroom_members、出席のテーブルを作り、メンバーが自分のルームだけを読める行レベルセキュリティのポリシーを書きます。",
+      "app/api/token/route.tsを書きます。CookieからSupabaseのサーバー用クライアントを作り、auth.getUserを呼び、そのルームのメンバーの行を引きます。無ければ403を返します。",
+      "ユーザーIDと役割に応じた権限でトークンを作り、ルーム名と一緒に返します。",
+      "ルームの画面をClient Componentで作ります。接続してトラックを表示し、表示名はprofilesから読みます。",
+      "app/api/webhooks/route.tsを書きます。request.text()の本文で署名を確かめ、処理済みのイベントIDを飛ばし、service roleのキーで作ったクライアントで出席を追加します。",
+      "ルームの一覧の画面で出席の変化をSupabase Realtimeで購読し、公開したらダッシュボードのWebhookの宛先を公開先のルートにします。"
+    ],
+    "notes": [
+      "トークンのルートではgetSessionだけを信じず、auth.getUserを使います。getUserはアクセストークンが正しいかをSupabaseに確かめさせるからです。メンバーかどうかを最終的に決めるのはトークンのルートです。行レベルセキュリティはテーブルを守りますが、purpleUMeが知っているのはトークンに書かれた内容だけです。",
+      "service roleのキーは行レベルセキュリティを通り抜けます。サーバーのWebhookのルートだけで使い、Client Componentには決して読み込ませません。"
+    ]
+  }
+}

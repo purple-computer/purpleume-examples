@@ -1,0 +1,87 @@
+{
+  "name": "ollama-voice-agent",
+  "en": {
+    "title": "How to build a voice agent with a local LLM through Ollama",
+    "description": "Run a voice agent on your own GPU machine: a Python participant joins a purpleUMe room, transcribes locally and answers with a model served by Ollama.",
+    "keywords": ["ollama voice agent", "local llm voice assistant", "self-hosted voice agent webrtc", "ollama python realtime voice", "private ai voice chat"],
+    "lede": "People talk to an assistant in the browser, and every word of the reply is generated on a machine you run. A Python program on that machine joins the purpleUMe room as a participant, turns speech into text, asks a model served by Ollama, and speaks the answer back into the room.",
+    "build": [
+      "A talk page in the browser with a microphone button, the assistant's voice and a running transcript.",
+      "A Python agent on a GPU machine that connects out to purpleUMe; the machine needs no open inbound port.",
+      "Speech recognition and speech synthesis running on the same machine as Ollama, so the conversation text does not go to a hosted model.",
+      "Replies streamed from Ollama and spoken sentence by sentence, so the first words play before the full answer is generated.",
+      "Interruptions: when the user starts talking while the assistant speaks, the agent stops its audio and drops the rest of the reply.",
+      "A model picker on your server (a small model for quick answers, a larger one for detailed questions) passed to the agent per session."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Your web server", "label": "start a conversation" },
+      { "from": "Your web server", "to": "Ollama agent (GPU machine)", "label": "room name, token, model name" },
+      { "from": "Ollama agent (GPU machine)", "to": "purpleUMe", "label": "joins over an outbound connection" },
+      { "from": "Browser", "to": "purpleUMe", "label": "publishes the microphone" },
+      { "from": "purpleUMe", "to": "Ollama agent (GPU machine)", "label": "user's audio track" },
+      { "from": "Ollama agent (GPU machine)", "to": "purpleUMe", "label": "spoken reply and transcripts" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the user's token and the agent's token for the same room; the agent token can be long-lived only for the length of one conversation." },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Join from the GPU machine, receive the user's audio frames and publish the synthesized reply." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Show what the user said and what the assistant answered as captions in the page." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "Send agent state (listening, thinking, speaking) so the page can show what the assistant is doing." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with getToken, publish the microphone and attach the assistant's audio." }
+    ],
+    "steps": [
+      "Install Ollama on the GPU machine and pull the model you want; check how long the first token takes for a short prompt, since that delay is what users hear.",
+      "Pick local speech models: a Whisper-family model for recognition and a local text-to-speech engine, sized so all three fit in the machine's GPU memory together.",
+      "Write the Python agent with purpleume[rtc]: join the room with the token it receives, subscribe to the user's microphone and cut the audio into turns with voice activity detection.",
+      "For each turn, call Ollama's chat endpoint with streaming on, split the streamed text at sentence ends, synthesize each sentence and publish it on the agent's audio track.",
+      "Handle interruptions: if speech starts on the user's track while the agent is speaking, stop the current audio and cancel the Ollama request.",
+      "On your web server, mint both tokens when a user starts a conversation and hand the room to the agent through a small queue the GPU machine polls.",
+      "Build the browser page with the Web SDK, show captions from transcripts and the agent state from messages."
+    ],
+    "notes": [
+      "Running the model yourself moves the cost from per-token billing to the machine, and one GPU handles a limited number of conversations at once. Measure how many parallel sessions keep the reply delay acceptable, and have your server refuse new conversations or queue them when every agent is busy.",
+      "The agent connects out to purpleUMe like any participant, so the GPU machine can sit behind a home or office router. The user's audio still travels through purpleUMe to reach it; what stays on your machine is the transcription, the prompt and the model's answer."
+    ]
+  },
+  "ja": {
+    "title": "Ollamaで動かすローカルLLMの音声エージェントを作る方法",
+    "description": "自分のGPUマシンで音声エージェントを動かします。PythonのプログラムがpurpleUMeのルームに入り、手元で文字起こしし、Ollamaのモデルで答えます。",
+    "keywords": ["Ollama 音声エージェント", "ローカルLLM 音声アシスタント", "自前 GPU 音声AI", "Ollama Python 音声会話"],
+    "lede": "ユーザーはブラウザーでアシスタントと話し、返事の言葉はすべて自分で動かすマシンの上で作られます。そのマシンのPythonのプログラムが参加者としてpurpleUMeのルームに入り、声を文字にしてOllamaのモデルに聞き、答えを声にしてルームに返します。",
+    "build": [
+      "マイクのボタン、アシスタントの声、会話の文字起こしがあるブラウザーの画面。",
+      "GPUマシンで動くPythonのエージェント。purpleUMeへは外向きにつなぐので、マシンに受け付け用のポートを開ける必要はありません。",
+      "音声認識と音声合成もOllamaと同じマシンで動かし、会話の文字を外部のモデルに送りません。",
+      "Ollamaの返事をストリーミングで受け、1文ずつ声にします。答え全体ができる前に最初の言葉が流れます。",
+      "割り込み。アシスタントが話している間にユーザーが話し始めたら、音声を止めて残りの返事を捨てます。",
+      "サーバーでのモデルの選択（短い答えには小さいモデル、詳しい質問には大きいモデル）を会話ごとにエージェントへ渡します。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Webサーバー", "label": "会話を始める" },
+      { "from": "Webサーバー", "to": "Ollamaのエージェント（GPUマシン）", "label": "ルーム名、トークン、モデル名" },
+      { "from": "Ollamaのエージェント（GPUマシン）", "to": "purpleUMe", "label": "外向きの接続でルームに入る" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "マイクを送信" },
+      { "from": "purpleUMe", "to": "Ollamaのエージェント（GPUマシン）", "label": "ユーザーの音声トラック" },
+      { "from": "Ollamaのエージェント（GPUマシン）", "to": "purpleUMe", "label": "声の返事と字幕" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "同じルームにユーザー用とエージェント用の接続トークンを作ります。エージェントのトークンの期限は1回の会話の長さに合わせます。" },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "GPUマシンからルームに入り、ユーザーの音声を受け取り、合成した返事を送信します。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "ユーザーの発言とアシスタントの答えを画面に字幕として出します。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "聞いている・考えている・話しているというエージェントの状態を送り、画面に表示します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーからgetToken付きで入り、マイクを送信し、アシスタントの音声をつなぎます。" }
+    ],
+    "steps": [
+      "GPUマシンにOllamaを入れて使うモデルを取得します。短いプロンプトで最初のトークンが出るまでの時間を測ります。ユーザーが待つのはこの時間です。",
+      "ローカルの音声モデルを選びます。認識にはWhisper系、合成にはローカルの音声合成エンジンを使い、3つが同時にGPUのメモリーに載る大きさにします。",
+      "purpleume[rtc]でPythonのエージェントを書きます。受け取ったトークンでルームに入り、ユーザーのマイクを受信（subscribe）し、無音判定で音声をターンに区切ります。",
+      "ターンごとにOllamaのchatをストリーミングで呼び、届いた文字を文の終わりで区切り、1文ずつ合成してエージェントの音声トラックで送信（publish）します。",
+      "割り込みを扱います。エージェントが話している間にユーザーのトラックで発話が始まったら、今の音声を止め、Ollamaへのリクエストを取り消します。",
+      "Webサーバーでは、会話が始まったら2つのトークンを作り、GPUマシンが取りに来る小さなキューでルームをエージェントに渡します。",
+      "Web SDKでブラウザーの画面を作り、字幕は文字起こしから、エージェントの状態はメッセージから表示します。"
+    ],
+    "notes": [
+      "モデルを自分で動かすと、費用はトークン単位の料金からマシンの費用に変わり、1枚のGPUで同時に扱える会話の数には限りがあります。返事の遅れが許せる範囲に収まる同時会話の数を測り、すべてのエージェントがふさがっているときはサーバーで新しい会話を断るか順番待ちにします。",
+      "エージェントはほかの参加者と同じくpurpleUMeへ外向きにつなぐので、GPUマシンは自宅や事務所のルーターの内側に置けます。ユーザーの音声はpurpleUMeを通ってマシンに届きます。手元に残るのは文字起こし、プロンプト、モデルの答えです。"
+    ]
+  }
+}

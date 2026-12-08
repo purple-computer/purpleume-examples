@@ -1,0 +1,79 @@
+{
+  "name": "recipe-kick-participant-python",
+  "en": {
+    "title": "How to remove a participant from a video room with Python",
+    "description": "Remove people from a purpleUMe room from a Python backend: a FastAPI endpoint for hosts and a Django admin action for staff, both calling the REST API.",
+    "keywords": ["remove participant python webrtc", "fastapi kick participant", "django admin remove user from call", "purpleume python remove participant"],
+    "lede": "There are usually two people who remove someone from a call: the host in the meeting, and your support staff looking at a report later. In a Python backend both end in the same call to the purpleUMe REST API. This recipe writes one function that does the removal and logs it, then exposes it as a FastAPI endpoint for hosts and as an admin action for staff.",
+    "build": [
+      "One remove_participant function with the room, the identity and who asked, used by every entry point.",
+      "A FastAPI endpoint for hosts, protected by a dependency that checks the host role.",
+      "A Django admin action (or a small staff page) that lists live participants of a room and removes the selected ones.",
+      "A log line and a database row for each removal, for support questions later.",
+      "Clients that tell the remaining participants who was removed, from the reason kicked."
+    ],
+    "flow": [
+      { "from": "Host or staff", "to": "Your Python server", "label": "remove this identity from this room" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "participants list, then remove" },
+      { "from": "purpleUMe", "to": "Participants' apps", "label": "participantLeft with reason kicked" },
+      { "from": "purpleUMe", "to": "Your Python server", "label": "participant.left webhook" }
+    ],
+    "apis": [
+      { "name": "participants list", "doc": "/docs/api/", "use": "Show staff who is in a room right now before they choose whom to remove." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Take the identity out of the room from the shared function." },
+      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "Make the REST calls with the API key secret read from the environment." },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Mark the removal as done in your table once the webhook arrives." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Clients read the reason kicked to word the notice." }
+    ],
+    "steps": [
+      "Install the purpleume package and create the client once at startup with the API key secret from the environment.",
+      "Write remove_participant(room, identity, actor): check the actor may act on this room, call the remove endpoint, and insert a removal row with the time.",
+      "In FastAPI, add a dependency that loads the current user and the room and raises 403 unless the user is its host; the endpoint calls remove_participant.",
+      "For staff, add an admin view that calls participants list for a room and offers a remove action on the selected identities.",
+      "Make your token endpoint check the removal table, so someone removed in the last hour cannot get a new token for that room.",
+      "Receive participant.left, verify the signature on the raw request body, ignore event ids you have seen, and mark the matching removal as confirmed."
+    ],
+    "notes": [
+      "If you use Django, which is synchronous by default, call the SDK from the view as usual; in FastAPI, keep the call in an async endpoint or run it in a thread so it does not block the event loop. Either way, the REST call is short, but it is a network request and can fail; show the host an error instead of pretending the person is gone.",
+      "Removal ends the current session only. For someone who should not come back to this room, use remove with ban, and for someone who should not use your app at all, disable the account on your side so your token endpoint refuses them."
+    ]
+  },
+  "ja": {
+    "title": "Pythonでビデオのルームから参加者を外す方法",
+    "description": "Pythonのバックエンドから、purpleUMeのルームの参加者を外します。ホスト向けのFastAPIのエンドポイントと、スタッフ向けのDjangoの管理画面の操作から、同じREST APIを呼びます。",
+    "keywords": ["Python 参加者 退出させる", "FastAPI 参加者 削除", "Django 管理画面 通話", "purpleUMe Python 参加者を外す"],
+    "lede": "通話から人を外すのは、たいてい2種類の人です。会議中のホストと、後から通報を見るサポートのスタッフです。Pythonのバックエンドでは、どちらもpurpleUMeのREST APIの同じ呼び出しにたどり着きます。このレシピでは外して記録する関数を1つ書き、ホスト向けのFastAPIのエンドポイントと、スタッフ向けの管理画面の操作として公開します。",
+    "build": [
+      "ルーム・ID・頼んだ人を受け取るremove_participant関数。どの入口からもこれを使います。",
+      "ホストの役割を確かめる依存関係で守ったFastAPIのエンドポイント。",
+      "ルームの今の参加者を並べ、選んだ人を外すDjangoの管理画面の操作（または小さなスタッフ用ページ）。",
+      "外すたびのログとデータベースの行。後の問い合わせに使います。",
+      "残った参加者に、理由kickedから誰が外されたかを伝えるクライアント。"
+    ],
+    "flow": [
+      { "from": "ホストかスタッフ", "to": "自分のPythonサーバー", "label": "このルームからこのIDを外す" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "participants listの後にremove" },
+      { "from": "purpleUMe", "to": "参加者のアプリ", "label": "理由kickedのparticipantLeft" },
+      { "from": "purpleUMe", "to": "自分のPythonサーバー", "label": "participant.leftのWebhook" }
+    ],
+    "apis": [
+      { "name": "participants list", "doc": "/docs/api/", "use": "スタッフが外す人を選ぶ前に、今ルームにいる人を見せます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "共通の関数から、そのIDをルームから外します。" },
+      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "環境変数から読んだAPIキーのシークレットでREST APIを呼びます。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Webhookが届いたら、テーブルの記録を完了にします。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "クライアントは理由kickedを読んでお知らせの文言を決めます。" }
+    ],
+    "steps": [
+      "purpleumeのパッケージを入れ、起動時に環境変数のAPIキーのシークレットでクライアントを1つ作ります。",
+      "remove_participant(room, identity, actor)を書きます。actorがこのルームを操作できるかを確かめ、外すエンドポイントを呼び、時刻付きで記録の行を入れます。",
+      "FastAPIでは、今の利用者とルームを読み込み、ホストでなければ403にする依存関係を足し、エンドポイントからremove_participantを呼びます。",
+      "スタッフ向けには、ルームのparticipants listを呼んで一覧にし、選んだIDを外す操作を持つ管理画面を足します。",
+      "トークンを返すエンドポイントで記録のテーブルを見て、1時間以内に外された人にはそのルームのトークンを出さないようにします。",
+      "participant.leftを受けます。生のリクエスト本文で署名を確かめ、見たことのあるイベントIDは無視し、対応する記録を確認済みにします。"
+    ],
+    "notes": [
+      "標準では同期で動くDjangoなら、ビューからいつも通りSDKを呼びます。FastAPIでは、イベントループを止めないよう、非同期のエンドポイントで呼ぶかスレッドで動かします。どちらでもREST APIの呼び出しは短いものですが、通信なので失敗はあり得ます。相手がもういないふりはせず、ホストにエラーを見せます。",
+      "外しても終わるのは今回の接続だけです。このルームに戻ってほしくない人にはban付きで外し、アプリ自体を使わせない人は自分の側でアカウントを止めて、トークンのエンドポイントが断るようにします。"
+    ]
+  }
+}

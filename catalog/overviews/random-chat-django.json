@@ -1,0 +1,87 @@
+{
+  "name": "random-chat-django",
+  "en": {
+    "title": "How to build a random video chat app with Django",
+    "description": "Random one-to-one video chat with Django and purpleUMe: Django Channels for the waiting queue, Python SDK tokens, Next, Report and video moderation.",
+    "keywords": ["django random video chat", "python omegle clone", "django channels video chat", "django webrtc random chat", "python random video call"],
+    "lede": "A Django site pairs strangers for one-to-one video calls with chat, Next and Report. Waiting visitors hold a WebSocket to a Django Channels consumer, which pairs them through Redis and sends each a purpleUMe token minted with the Python server SDK; the page joins with the Web SDK, and purpleUMe blurs or blocks flagged video.",
+    "build": [
+      "A rules page rendered by a Django template, with the age confirmation stored in the session.",
+      "A MatchConsumer (an AsyncWebsocketConsumer) that adds the visitor to a Redis-backed queue and sends a room and token when a partner is found.",
+      "A call page whose script connects to purpleUMe, shows the partner's video and a chat panel fed by room messages.",
+      "Next, sent over the same WebSocket, which ends the current pairing and re-queues the visitor while avoiding the last partner.",
+      "Report, a Django view that removes the partner with ban and saves a Ban row with an expiry.",
+      "A moderation webhook view that removes and bans flagged identities, and an admin list of incidents and bans for staff."
+    ],
+    "flow": [
+      { "from": "Browser", "to": "Django Channels", "label": "WebSocket: join the queue" },
+      { "from": "Django Channels", "to": "Browser", "label": "room and token for the pair" },
+      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish, chat" },
+      { "from": "purpleUMe", "to": "Django Channels", "label": "moderation.flagged webhook (HTTP view)" },
+      { "from": "Django Channels", "to": "purpleUMe", "label": "remove with ban" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint both tokens in the consumer with the Python SDK once a pair is formed, with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page script when the consumer sends the token." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines between the pair on a chat topic." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged partner from the room." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Handle flags in a csrf_exempt view, verifying the signature on request.body." },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Pull incidents into the Django admin so staff can check bans." }
+    ],
+    "steps": [
+      "Install channels, channels-redis and the purpleume server package; switch the project to ASGI and configure the Redis channel layer.",
+      "Give each visitor an anonymous id in the session after the rules page, and read it in the consumer through the session middleware.",
+      "Write MatchConsumer: on connect, check bans; atomically pop or push in Redis; when paired, mint two tokens and send each to its consumer through the channel layer.",
+      "Write the call template and script with @purpleume/rtc: connect, publish camera and microphone, attach tracks, render chat, and send Next over the WebSocket.",
+      "Add the Report view and the Ban model, checked by the consumer before pairing.",
+      "Add the webhook view: csrf_exempt, verify the signature on request.body, store the event id to skip repeats, and remove and ban the flagged identity.",
+      "Run with Daphne or Uvicorn behind a proxy that passes WebSocket upgrades, with Redis available to every worker, and set the webhook URL in the dashboard."
+    ],
+    "notes": [
+      "Channels gives the waiting visitor a live connection, so the match arrives the moment a partner shows up; the video itself does not go through Django. Remember that the consumer's database calls need database_sync_to_async, or they block the event loop.",
+      "Write the rules, the report flow and the ban length before launch. Moderation looks only at video and does not estimate age; age confirmation and filtering of text chat are handled by your app. Python can also join rooms from the server, so captions sent with send_transcript can be added later from the same codebase."
+    ]
+  },
+  "ja": {
+    "title": "Djangoでランダムビデオチャットを作る方法",
+    "description": "DjangoとpurpleUMeで1対1のランダムビデオチャットを作ります。待ち行列はDjango Channels、トークンはPythonのSDK、Next・通報・映像のモデレーション付きです。",
+    "keywords": ["Django ランダムビデオチャット", "Python ビデオチャット", "Django Channels ビデオ", "ランダムチャット Python"],
+    "lede": "Djangoのサイトが知らない人同士を1対1のビデオ通話につなぎます。チャット、Next、通報もあります。待っている訪問者はDjango ChannelsのコンシューマーにWebSocketでつながり、コンシューマーがRedisで組を作って、PythonのサーバーSDKで作ったpurpleUMeの接続トークンをそれぞれに送ります。ページはWeb SDKで入り、引っかかった映像はpurpleUMeがぼかすかブロックします。",
+    "build": [
+      "Djangoのテンプレートで描くルールのページ。年齢の確認はセッションに残します。",
+      "訪問者をRedisの待ち行列に入れ、相手が見つかったらルームとトークンを送るMatchConsumer（AsyncWebsocketConsumer）。",
+      "スクリプトがpurpleUMeに接続し、相手の映像と、ルームのメッセージで更新するチャットの欄を出す通話のページ。",
+      "同じWebSocketで送るNext。今の組を終え、直前の相手を避けて待ち行列に戻します。",
+      "相手をban付きで外し、期限付きのBanの行を保存するReportのDjangoのビュー。",
+      "引っかかったidentityを外してbanするモデレーションのWebhookのビューと、スタッフが見る管理画面のインシデントとbanの一覧。"
+    ],
+    "flow": [
+      { "from": "ブラウザー", "to": "Django Channels", "label": "WebSocketで待ち行列に入る" },
+      { "from": "Django Channels", "to": "ブラウザー", "label": "組のルームとトークン" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、送信、チャット" },
+      { "from": "purpleUMe", "to": "Django Channels", "label": "moderation.flaggedのWebhook（HTTPのビュー）" },
+      { "from": "Django Channels", "to": "purpleUMe", "label": "ban付きで外す" }
+    ],
+    "apis": [
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "組ができたら、コンシューマーでPythonのSDKを使い、messageの権限付きのトークンを2つ作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "コンシューマーからトークンが届いたら、ページのスクリプトから入ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "組の2人の間でchatのトピックのチャットを送ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報されたり引っかかったりした相手をルームから外します。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "csrf_exemptのビューで受け、request.bodyで署名を確かめます。" },
+      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "インシデントをDjangoの管理画面に取り込み、スタッフがbanを確かめられるようにします。" }
+    ],
+    "steps": [
+      "channels、channels-redis、purpleUMeのサーバー用パッケージを入れ、プロジェクトをASGIに切り替えて、Redisのチャンネルレイヤーを設定します。",
+      "ルールのページの後に訪問者へセッションで匿名のIDを与え、コンシューマーではセッションのミドルウェアを通して読みます。",
+      "MatchConsumerを書きます。接続時にbanを確かめ、Redisで原子的に取り出すか並べ、組ができたらトークンを2つ作って、チャンネルレイヤーでそれぞれのコンシューマーに送ります。",
+      "@purpleume/rtcで通話のテンプレートとスクリプトを書きます。接続し、カメラとマイクを送信（publish）し、受信（subscribe）したトラックをつなぎ、チャットを描き、NextはWebSocketで送ります。",
+      "ReportのビューとBanのモデルを足し、コンシューマーが組を作る前に確かめるようにします。",
+      "Webhookのビューを足します。csrf_exemptを付け、request.bodyで署名を確かめ、イベントIDを保存して重複を飛ばし、引っかかったidentityを外してbanします。",
+      "WebSocketのアップグレードを通すプロキシの後ろでDaphneかUvicornを動かし、どのワーカーからもRedisを使えるようにして、ダッシュボードにWebhookのURLを設定します。"
+    ],
+    "notes": [
+      "Channelsを使うと待っている訪問者が接続を持ち続けるので、相手が現れた瞬間に組ができたことが届きます。映像そのものはDjangoを通りません。コンシューマーからのデータベースの呼び出しはdatabase_sync_to_asyncで包まないと、イベントループを止めてしまいます。",
+      "ルール、通報の流れ、banの長さは公開前に書いておきます。モデレーションは映像だけを見て、年齢は推定しません。年齢の確認と文字のチャットのフィルターはアプリで扱います。Pythonはサーバーからルームに参加することもできるので、send_transcriptで送る字幕などを、あとから同じコードベースに足せます。"
+    ]
+  }
+}
