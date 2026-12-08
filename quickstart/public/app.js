@@ -37,9 +37,11 @@ $('join').onclick = async () => {
     room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
     room.on('reconnecting', () => show('Reconnecting...'));
     room.on('reconnected', () => show(`Joined as ${identity}`));
-    room.on('disconnected', ({ reason }) => {
+    room.on('disconnected', ({ reason, error }) => {
       reset();
-      show(`Left the room: ${reason}`);
+      show(error?.reason === 'spending_limit'
+        ? 'The room was closed: the account reached its monthly spending limit'
+        : `Left the room: ${reason}`);
     });
     // Some browsers do not play sound until the user clicks something.
     room.on('playbackBlocked', () => { $('unmute').hidden = false; });

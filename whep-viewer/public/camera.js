@@ -26,9 +26,11 @@ $('start').onclick = async () => {
   show('Connecting...');
   try {
     room = await Room.connect(await getToken(), { getToken });
-    room.on('disconnected', ({ reason }) => {
+    room.on('disconnected', ({ reason, error }) => {
       reset();
-      show(`Stopped: ${reason}`);
+      show(error?.reason === 'spending_limit'
+        ? 'Stopped: the account reached its monthly spending limit'
+        : `Stopped: ${reason}`);
     });
     const camera = await room.localParticipant.publishCamera();
     $('stage').append(camera.track.attach());

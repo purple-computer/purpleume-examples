@@ -52,9 +52,11 @@ $('watch').onclick = async () => {
 
     room.on('reconnecting', () => show('Reconnecting...'));
     room.on('reconnected', update);
-    room.on('disconnected', ({ reason }) => {
+    room.on('disconnected', ({ reason, error }) => {
       reset();
-      show(`Stopped: ${reason}`);
+      show(error?.reason === 'spending_limit'
+        ? 'Stopped: the account reached its monthly spending limit'
+        : `Stopped: ${reason}`);
     });
     // Some browsers do not play sound until the user clicks something.
     room.on('playbackBlocked', () => { $('unmute').hidden = false; });
