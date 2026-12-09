@@ -1,3 +1,4 @@
+// purpleume:excerpt start
 // Prints the settings for OBS. The bearer token is the stream key: whoever has
 // it can go live, so it is printed here and never sent to the web page.
 import { accessToken, ROOM } from './config.mjs';
@@ -20,3 +21,4 @@ Server:       https://global.rtc.purpleume.com/whip
 Bearer Token: ${token}
 
 OBS can connect with this token for ${HOURS} hours. Treat it like a password.`);
+// purpleume:excerpt end

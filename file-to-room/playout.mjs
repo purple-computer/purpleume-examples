@@ -12,6 +12,7 @@ export const TOPIC = 'playout';
 // without any file.
 export const TEST_PATTERN = 'test-pattern';
 
+// purpleume:excerpt start
 /**
  * What the playout participant may do: publish one video and one audio track.
  * subscribe: false, because a WHIP publisher receives nothing.
@@ -52,6 +53,7 @@ export function ffmpegArgs({ input, loop, token, whipUrl = WHIP_URL }) {
     '-f', 'whip', '-pkt_size', '1200', '-authorization', token, whipUrl,
   ];
 }
+// purpleume:excerpt end
 
 /** The length of a file in seconds, from ffprobe, or NaN. */
 export function probeDuration(ffprobe, file) {

@@ -36,6 +36,7 @@ export function ChatPanel() {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [lastId]);
 
+  // purpleume:excerpt start
   async function submit(e?: FormEvent) {
     e?.preventDefault();
     const line = text.trim();
@@ -52,6 +53,7 @@ export function ChatPanel() {
       setSending(false);
     }
   }
+  // purpleume:excerpt end
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter sends; Shift+Enter starts a new line.

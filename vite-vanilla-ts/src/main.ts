@@ -127,6 +127,7 @@ function wire(r: Room): void {
   });
 }
 
+// purpleume:excerpt start
 async function publishCamera(r: Room, deviceId?: string): Promise<void> {
   const camera = await r.localParticipant.publishCamera(deviceId ? { deviceId } : {});
   tiles.show(keyOf(r.localParticipant.identity, 'camera'), `${nameInput.value} (you)`, camera.track);
@@ -153,6 +154,7 @@ form.addEventListener('submit', async (event) => {
     reset(describe(err));
   }
 });
+// purpleume:excerpt end
 
 // Mute keeps the track published and sends nothing; the indicator stays on.
 muteButton.addEventListener('click', async () => {

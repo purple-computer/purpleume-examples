@@ -15,6 +15,7 @@ export interface ModerationView {
   text: string;
 }
 
+// purpleume:excerpt start
 export function moderationView(track: TrackState | undefined): ModerationView | null {
   if (!track) return null;
   switch (track.moderation) {
@@ -45,6 +46,7 @@ export function moderationView(track: TrackState | undefined): ModerationView | 
       return null; // off: not moderated
   }
 }
+// purpleume:excerpt end
 
 /** A line for the side panel, from one of the three moderation events. */
 export function describeModeration(e: ModerationEvent): string {

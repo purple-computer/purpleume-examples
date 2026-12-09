@@ -13,6 +13,7 @@ from .events import record_event
 log = logging.getLogger("webhooks")
 
 
+# purpleume:excerpt start
 @csrf_exempt  # purpleUMe has no CSRF token; the signature decides what is trusted
 @require_POST
 def purpleume_webhook(request: HttpRequest) -> HttpResponse:
@@ -32,6 +33,7 @@ def purpleume_webhook(request: HttpRequest) -> HttpResponse:
     # False for a repeat. Either way the answer is 2xx, so the retries stop.
     record_event(event)
     return HttpResponse(status=200)
+# purpleume:excerpt end
 
 
 @require_GET

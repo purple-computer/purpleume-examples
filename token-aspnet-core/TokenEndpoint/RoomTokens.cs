@@ -22,6 +22,7 @@ public sealed class PurpleumeOptions
 
 public static class RoomTokens
 {
+    // purpleume:excerpt start
     /// <summary>Seconds a token can be used to join. People already in the call stay connected after that.</summary>
     public const int Ttl = 600;
 
@@ -56,4 +57,5 @@ public static class RoomTokens
             Grants = RoleGrants[user.FindFirstValue(ClaimTypes.Role)!],
         });
     }
+    // purpleume:excerpt end
 }

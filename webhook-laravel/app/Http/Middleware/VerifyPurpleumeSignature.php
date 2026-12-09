@@ -15,6 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class VerifyPurpleumeSignature
 {
+    // purpleume:excerpt start
     public function handle(Request $request, Closure $next): Response
     {
         $secret = (string) config('services.purpleume.webhook_secret');
@@ -41,4 +42,5 @@ class VerifyPurpleumeSignature
 
         return $next($request);
     }
+    // purpleume:excerpt end
 }

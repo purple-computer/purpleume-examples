@@ -11,6 +11,7 @@ import { purpleume } from '../lib/purpleume.js';
 import { identityOf, isHost } from '../lib/seat.js';
 import { ROOM_RE } from './token.js';
 
+// purpleume:excerpt start
 export async function POST(request) {
   if (!allow(`remove:${clientIp(request)}`, 30, 60_000)) return json({ error: 'too many requests, slow down' }, 429);
   const body = await readJson(request);
@@ -41,3 +42,4 @@ export async function POST(request) {
   console.log(JSON.stringify({ event: 'participant_removed', room, identity, by: host, at: new Date().toISOString() }));
   return new Response(null, { status: 204 });
 }
+// purpleume:excerpt end

@@ -37,6 +37,7 @@ class WhepError extends Error {
   }
 }
 
+// purpleume:excerpt start
 async function start() {
   const { token, whepUrl } = await getToken();
 
@@ -76,6 +77,7 @@ async function start() {
   session = location;
   await peer.setRemoteDescription({ type: 'answer', sdp: await res.text() });
 }
+// purpleume:excerpt end
 
 // Ends the session at once, so that billing for this viewer stops. Without
 // it, the server ends the session about 25 seconds after the connection goes.

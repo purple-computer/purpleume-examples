@@ -1,5 +1,9 @@
 # Checks the examples. On a pull request and on a push to main, only the
-# example folders that changed; by hand (workflow_dispatch), every folder.
+# example folders that changed; every night and by hand (workflow_dispatch),
+# every folder. Each folder's result (what ran, passed or not) is kept, and the
+# run gathers them in the artifact ci-results: the purpleUMe site
+# (scripts/site/examples-sync.mjs) lists an example only when its last full
+# run passed.
 # What runs for a folder is decided by the files in it: see
 # .github/scripts/check-sample.sh. Tests that need a purpleUMe account (a real
 # call) are not run here; they need a project secret.
@@ -10,12 +14,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 18 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: samples-${{ github.ref }}
+  group: samples-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -40,10 +46,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
-      - name: samples.json is current and the overviews pass their checks
+      - name: samples.json and the excerpts are current and the overviews pass their checks
         run: |
-          node catalog/build.mjs
-          git diff --exit-code -- catalog/samples.json
+          node catalog/build.mjs --check
           node catalog/check-overviews.mjs
 
   sample:
@@ -72,6 +77,10 @@ jobs:
           php-version: '8.3'
           extensions: sodium, mbstring, intl, pdo_sqlite, redis
           tools: composer:v2
+      - if: hashFiles(format('{0}/pubspec.yaml', matrix.folder)) != ''
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
       - if: matrix.folder == 'token-without-sdk'
         uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
@@ -81,3 +90,36 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: bash .github/scripts/check-sample.sh "${{ matrix.folder }}"
+        env:
+          RESULT_DIR: ${{ runner.temp }}/results
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.folder }}
+          path: ${{ runner.temp }}/results/${{ matrix.folder }}.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # One file with every folder's result. A folder whose job did not write a
+  # result (cancelled, or the job failed before the check) is not in it.
+  results:
+    needs: [changed, sample]
+    if: always() && needs.changed.outputs.folders != '[]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: results
+          merge-multiple: true
+      - name: ci-results.json
+        env:
+          EVENT: ${{ github.event_name }}
+          FOLDERS: ${{ needs.changed.outputs.folders }}
+        run: node .github/scripts/merge-results.mjs results ci-results.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-results
+          path: ci-results.json
+          retention-days: 30

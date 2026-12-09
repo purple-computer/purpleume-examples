@@ -53,6 +53,7 @@ def json(status: int, body: dict[str, str]) -> JSONResponse:
     return JSONResponse(body, status_code=status, headers={"cache-control": "no-store"})
 
 
+# purpleume:excerpt start
 @app.get("/token")
 def token(request: Request, identity: str = "") -> JSONResponse:
     if not from_this_computer(request):
@@ -70,6 +71,7 @@ def token(request: Request, identity: str = "") -> JSONResponse:
     except ValidationError as err:
         return json(400, {"error": str(err)})
     return json(200, {"token": signed})
+# purpleume:excerpt end
 
 
 # Deliveries can repeat. This remembers the last event ids in memory; in your

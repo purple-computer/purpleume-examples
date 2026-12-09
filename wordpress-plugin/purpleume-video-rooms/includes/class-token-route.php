@@ -84,6 +84,7 @@ final class Token_Route {
 			return new \WP_Error( 'not_configured', __( 'Add the API key in Settings → purpleUMe.', 'purpleume-video-rooms' ), array( 'status' => 500 ) );
 		}
 
+		// purpleume:excerpt start
 		$options = Settings::all();
 		$publish = 'publish' === $access;
 		try {
@@ -108,6 +109,7 @@ final class Token_Route {
 			error_log( 'purpleUMe Video Rooms: ' . $e->getMessage() ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			return new \WP_Error( 'not_configured', __( 'The video room is not set up correctly. See the PHP error log.', 'purpleume-video-rooms' ), array( 'status' => 500 ) );
 		}
+		// purpleume:excerpt end
 
 		$response = new \WP_REST_Response( array( 'token' => $token ) );
 		$response->header( 'Cache-Control', 'no-store' );

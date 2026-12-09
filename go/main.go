@@ -44,6 +44,7 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// purpleume:excerpt start
 	mux.HandleFunc("GET /token", func(w http.ResponseWriter, r *http.Request) {
 		if !fromThisComputer(r) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "this example answers this computer only"})
@@ -74,6 +75,7 @@ func main() {
 			writeJSON(w, http.StatusOK, map[string]string{"token": token})
 		}
 	})
+	// purpleume:excerpt end
 
 	// Deliveries can repeat. This remembers the event ids in memory; in your
 	// application, store them in your database (a unique index on the id is enough).

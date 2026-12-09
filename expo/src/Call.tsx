@@ -40,6 +40,7 @@ export function Call({ session, onLeave }: { session: Session; onLeave: () => vo
           PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
         ]);
       }
+      // purpleume:excerpt start
       try {
         // With getToken, the SDK can fetch a new token when it has to reconnect.
         joined = await Room.connect(await fetchToken(session), { getToken: () => fetchToken(session) });
@@ -77,6 +78,7 @@ export function Call({ session, onLeave }: { session: Session; onLeave: () => vo
         setStatus(`Microphone: ${describe(err)}`);
       }
       refresh();
+      // purpleume:excerpt end
     })();
 
     // Leaving the screen leaves the room, which turns the camera off.

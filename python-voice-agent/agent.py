@@ -268,6 +268,7 @@ async def run(room_name: str, config: Config) -> None:
     like any other, and its minutes count like anyone else's."""
     tokens = AccessToken(config.api_secret)
 
+    # purpleume:excerpt start
     async def mint() -> str:
         return mint_token(tokens, room_name)
 
@@ -296,6 +297,7 @@ async def run(room_name: str, config: Config) -> None:
         agent = Agent(room, voice, config)
         for track in early:
             agent.offer(track)
+    # purpleume:excerpt end
         listening = asyncio.create_task(agent.listen())
         try:
             alone = 0.0

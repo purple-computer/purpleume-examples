@@ -79,6 +79,7 @@ func (c *catchUp) run(ctx context.Context, since time.Time) (result, error) {
 }
 
 func (c *catchUp) read(ctx context.Context, r *result) error {
+	// purpleume:excerpt start
 	cursor := ""
 	for {
 		// Oldest first. nextCursor is empty on the last page; within this
@@ -107,6 +108,7 @@ func (c *catchUp) read(ctx context.Context, r *result) error {
 		}
 		cursor = page.NextCursor
 	}
+	// purpleume:excerpt end
 }
 
 // lastResult is the outcome of the latest run, for GET /status.
