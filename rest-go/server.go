@@ -95,6 +95,7 @@ func (s *server) listRooms(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) getRoom(w http.ResponseWriter, r *http.Request) error {
+	// purpleume:excerpt start
 	ctx, cancel := context.WithTimeout(r.Context(), callTimeout)
 	defer cancel()
 	name := r.PathValue("room")
@@ -112,6 +113,7 @@ func (s *server) getRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"room": room, "participants": participants})
 	return nil
+	// purpleume:excerpt end
 }
 
 func (s *server) closeRoom(w http.ResponseWriter, r *http.Request) error {

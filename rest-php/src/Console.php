@@ -23,6 +23,7 @@ final class Console
     ) {
     }
 
+    // purpleume:excerpt start
     /**
      * The rooms open now. A room exists only while someone is in it.
      *
@@ -62,6 +63,7 @@ final class Console
     {
         $this->client->participants->remove($room, $identity, ban: $ban);
     }
+    // purpleume:excerpt end
 
     /**
      * Stops (or resumes) forwarding a participant's microphone. A mute from the

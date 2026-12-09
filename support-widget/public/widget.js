@@ -176,6 +176,7 @@
     return r.token;
   }
 
+  // purpleume:excerpt start
   async function join(token, agentName) {
     $('.cancel').hidden = true;
     show(`Connecting to ${agentName || 'an agent'}...`);
@@ -211,6 +212,7 @@
       await finish(String(err.message || err));
     }
   }
+  // purpleume:excerpt end
 
   $('.mute').onclick = async () => {
     const muted = $('.mute').textContent === 'Mute';

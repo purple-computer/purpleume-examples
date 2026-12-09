@@ -23,6 +23,7 @@ export function createWebhookHandler({ secret, store, handle }) {
       const raw = new Uint8Array(await request.arrayBuffer());
       if (raw.byteLength > MAX_BODY) return json({ error: 'too large' }, 413);
 
+      // purpleume:excerpt start
       let event;
       try {
         // Checks the HMAC and that the timestamp is at most 5 minutes off,
@@ -52,6 +53,7 @@ export function createWebhookHandler({ secret, store, handle }) {
       }
       await processed.done(event.id);
       return json({ id: event.id, status: 'handled' });
+      // purpleume:excerpt end
     } catch (err) {
       if (err instanceof ConfigError) {
         console.error(err.message);

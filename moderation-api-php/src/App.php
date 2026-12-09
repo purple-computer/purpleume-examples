@@ -141,6 +141,7 @@ final class App
         return self::json(200, ['data' => $data, 'nextCursor' => $page->nextCursor]);
     }
 
+    // purpleume:excerpt start
     /**
      * Takes a participant out of the room. With ?ban=true the identity also
      * cannot join this room again until the tokens it holds expire.
@@ -162,6 +163,7 @@ final class App
 
         return [204, ['Cache-Control' => 'no-store'], ''];
     }
+    // purpleume:excerpt end
 
     /**
      * Keeps {} as {} for the per-category maps, which PHP decodes to [].

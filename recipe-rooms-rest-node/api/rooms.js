@@ -7,6 +7,7 @@ import { json } from '../lib/http.js';
 import { purpleume } from '../lib/purpleume.js';
 import { staffOnly } from '../lib/staff.js';
 
+// purpleume:excerpt start
 export async function GET(request) {
   return staffOnly(request, async () => {
     const query = new URL(request.url).searchParams;
@@ -29,3 +30,4 @@ export async function GET(request) {
     return json({ rooms: page.data, nextCursor: page.nextCursor });
   });
 }
+// purpleume:excerpt end

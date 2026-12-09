@@ -10,8 +10,8 @@
 // The purpleUMe site (purpleUme-go, scripts/site) keeps a copy of this
 // directory; scripts/site/examples-sync.mjs copies it and checks the copy.
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,16 +21,31 @@ const hasCode = (name) => existsSync(join(HERE, '..', name, 'README.md'));
 
 // --- categories --------------------------------------------------------------
 
+// Six categories on the site. The entries below still say "recipe" and
+// "migration": a recipe is shown in the framework category, on the page of the
+// example of its stack (host below), and a migration in the integration one.
 export const CATEGORIES = [
   { id: 'use-case', en: 'Use cases', ja: '用途別' },
-  { id: 'framework', en: 'Frameworks and apps', ja: 'フレームワーク・アプリ別' },
-  { id: 'recipe', en: 'Feature recipes', ja: '機能のレシピ' },
-  { id: 'server', en: 'Server languages', ja: 'サーバーの言語別' },
+  { id: 'framework', en: 'Frameworks, apps and recipes', ja: 'フレームワーク・アプリ・レシピ' },
+  { id: 'server', en: 'Server languages and APIs', ja: 'サーバーの言語・API' },
   { id: 'ai', en: 'AI', ja: 'AI' },
-  { id: 'integration', en: 'Integrations and no-code', ja: '連携・ノーコード' },
   { id: 'media', en: 'Media, IoT and broadcast', ja: 'メディア・IoT・配信' },
-  { id: 'migration', en: 'Migration', ja: '乗り換え' },
+  { id: 'integration', en: 'Integrations and migration', ja: '連携・乗り換え' },
 ];
+const CATEGORY_OF = { recipe: 'framework', migration: 'integration' };
+
+// The example whose page lists the recipes of a stack ("Recipes for this
+// stack"). Used only when that example has code.
+const RECIPE_HOST = {
+  vanilla: 'quickstart',
+  react: 'react',
+  nextjs: 'nextjs',
+  vue: 'vue',
+  node: 'token-node-express',
+  python: 'python-fastapi',
+  go: 'go',
+  php: 'php',
+};
 
 // --- stacks -------------------------------------------------------------------
 // kind decides where the sample deploys (deployOf below).
@@ -509,11 +524,14 @@ export function build() {
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(e.name)) throw new Error(`bad name ${e.name}`);
     names.add(e.name);
   }
+  const verified = readVerified(names);
+  const excerpts = new Map();
   const samples = E.map((e) => {
     const ov = overviewOf(e.name);
+    const code = e.existing || hasCode(e.name);
     const out = {
       name: e.name,
-      category: e.category,
+      category: CATEGORY_OF[e.category] || e.category,
       stack: e.stack,
       stackLabel: STACKS[e.stack].label,
       status: e.existing || hasCode(e.name) ? 'code' : 'overview',
@@ -521,8 +539,22 @@ export function build() {
       deploy: deployOf(e.stack, { redis: !!e.redis }),
       related: relatedOf(e),
     };
+    if (e.category === 'recipe') {
+      out.recipe = true;
+      const host = RECIPE_HOST[e.stack];
+      if (host && (EXISTING.has(host) || hasCode(host))) out.host = host;
+    }
     if (e.portOf) out.portOf = e.portOf;
-    if (e.existing || hasCode(e.name)) out.path = e.name;
+    if (code) {
+      out.path = e.name;
+      const ex = excerptOf(e.name);
+      if (ex.error) console.warn(`${e.name}: no excerpt (${ex.error})`);
+      else {
+        out.excerpt = { file: ex.file, lang: ex.lang, start: ex.start, end: ex.end };
+        excerpts.set(e.name, ex);
+      }
+      if (verified[e.name]) out.verified = verified[e.name];
+    }
     if (ov) {
       out.title = { en: ov.en.title, ja: ov.ja.title };
       out.summary = { en: ov.en.description, ja: ov.ja.description };
@@ -530,23 +562,91 @@ export function build() {
     }
     return out;
   });
+  for (const [name] of Object.entries(verified)) {
+    if (!samples.find((s) => s.name === name && s.path)) throw new Error(`verified.json: ${name} has no code`);
+  }
   const counts = Object.fromEntries(CATEGORIES.map((c) => [c.id, samples.filter((s) => s.category === c.id).length]));
-  return { version: 1, categories: CATEGORIES, counts, total: samples.length, samples };
+  return { catalog: { version: 1, categories: CATEGORIES, counts, total: samples.length, samples }, excerpts };
+}
+
+// --- verified ------------------------------------------------------------------
+// catalog/verified.json: the examples a person ran against purpleUMe as the
+// README says, with the date and how. Only what was really run goes there.
+
+function readVerified(names) {
+  const f = join(HERE, 'verified.json');
+  if (!existsSync(f)) return {};
+  const v = JSON.parse(readFileSync(f, 'utf8'));
+  for (const [name, r] of Object.entries(v)) {
+    if (!names.has(name)) throw new Error(`verified.json: unknown example ${name}`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date || '') || !r.how) throw new Error(`verified.json: ${name} needs date (YYYY-MM-DD) and how`);
+  }
+  return Object.fromEntries(Object.entries(v).map(([n, r]) => [n, { date: r.date, how: r.how }]));
+}
+
+// --- excerpts ------------------------------------------------------------------
+// The code shown on the example's page: the lines between a comment
+// "purpleume:excerpt start" and "purpleume:excerpt end" (one pair, 5 to 40
+// lines, in one file). catalog/excerpts/<name>.json holds the code.
+
+const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', '.next', '.svelte-kit', '.dart_tool', '.react-router', '.nuxt', '.output', 'android', 'ios', 'bin', 'obj', 'test', 'tests', '__pycache__', '.angular']);
+const LANG = { '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'jsx', '.ts': 'typescript', '.tsx': 'tsx', '.go': 'go', '.py': 'python', '.php': 'php', '.cs': 'csharp', '.dart': 'dart', '.kt': 'kotlin', '.swift': 'swift', '.sh': 'bash', '.rb': 'ruby', '.vue': 'vue', '.svelte': 'svelte', '.html': 'javascript' };
+const MARK = /purpleume:excerpt (start|end)\b/;
+
+function* sourceFiles(dir, rel = '') {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.venv') || (name.startsWith('.') && name !== '.')) continue;
+    const full = join(dir, name);
+    const r = rel ? `${rel}/${name}` : name;
+    if (statSync(full).isDirectory()) {
+      if (!SKIP_DIRS.has(name)) yield* sourceFiles(full, r);
+    } else if (LANG[extname(name)]) yield [full, r];
+  }
+}
+
+export function excerptOf(name) {
+  const found = [];
+  for (const [full, rel] of sourceFiles(join(HERE, '..', name))) {
+    const lines = readFileSync(full, 'utf8').split(/\r?\n/);
+    lines.forEach((l, i) => { const m = l.match(MARK); if (m) found.push({ rel, line: i + 1, kind: m[1], lines }); });
+  }
+  if (found.length === 0) return { error: 'no purpleume:excerpt marks' };
+  if (found.length !== 2 || found[0].kind !== 'start' || found[1].kind !== 'end' || found[0].rel !== found[1].rel) {
+    return { error: `the marks must be one start and one end in one file (${found.map((f) => `${f.rel}:${f.line} ${f.kind}`).join(', ')})` };
+  }
+  const [a, b] = found;
+  // Blank lines at either end are dropped (gofmt wants one before a comment
+  // that follows a function).
+  let from = a.line;
+  let to = b.line - 1;
+  while (from < to && !a.lines[from].trim()) from++;
+  while (to > from && !a.lines[to - 1].trim()) to--;
+  const body = a.lines.slice(from, to);
+  if (body.length < 5 || body.length > 40) return { error: `${body.length} lines between the marks (5 to 40)` };
+  const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^[ \t]*/)[0].length));
+  return { file: a.rel, lang: LANG[extname(a.rel)], start: from + 1, end: to, code: body.map((l) => l.slice(indent)).join('\n') + '\n' };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === join(process.argv[1]).replace(/\//g, '\\') || process.argv[1]?.endsWith('catalog/build.mjs') || process.argv[1]?.endsWith('catalog\\build.mjs');
 if (isMain) {
-  const json = JSON.stringify(build(), null, 2) + '\n';
-  const out = join(HERE, 'samples.json');
+  const { catalog, excerpts } = build();
+  const json = JSON.stringify(catalog, null, 2) + '\n';
+  const files = new Map([[join(HERE, 'samples.json'), json]]);
+  for (const [name, ex] of excerpts) files.set(join(HERE, 'excerpts', `${name}.json`), JSON.stringify({ name, ...ex }, null, 2) + '\n');
+  const exDir = join(HERE, 'excerpts');
+  const stale = existsSync(exDir) ? readdirSync(exDir).filter((f) => !excerpts.has(f.replace(/\.json$/, ''))) : [];
   if (process.argv.includes('--check')) {
-    if (!existsSync(out) || readFileSync(out, 'utf8') !== json) {
-      console.error('catalog/samples.json is out of date: run node catalog/build.mjs');
+    const bad = [...files].filter(([f, c]) => !existsSync(f) || readFileSync(f, 'utf8') !== c).map(([f]) => f);
+    if (bad.length || stale.length) {
+      console.error(`catalog is out of date (${[...bad, ...stale].join(', ')}): run node catalog/build.mjs`);
       process.exit(1);
     }
-    console.log('catalog/samples.json is up to date');
+    console.log('catalog/samples.json and catalog/excerpts are up to date');
   } else {
-    writeFileSync(out, json);
-    const c = JSON.parse(json);
-    console.log(`catalog: ${c.total} samples`, c.counts);
+    mkdirSync(exDir, { recursive: true });
+    for (const f of stale) rmSync(join(exDir, f));
+    for (const [f, c] of files) writeFileSync(f, c);
+    const withCode = catalog.samples.filter((s) => s.path);
+    console.log(`catalog: ${catalog.total} samples`, catalog.counts, `code ${withCode.length}, excerpt ${excerpts.size}, verified ${withCode.filter((s) => s.verified).length}`);
   }
 }

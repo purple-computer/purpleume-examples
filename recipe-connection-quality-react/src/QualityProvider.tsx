@@ -4,6 +4,7 @@ import type { ConnectionQuality } from '@purpleume/rtc';
 
 import { HEARTBEAT_MS, parseReport, QUALITY_TOPIC, reportPayload, reportsReducer, type Reports } from './quality';
 
+// purpleume:excerpt start
 // The SDK measures the quality of your own connection (the connectionQuality
 // event, and connectionQuality of your own participant). To show everyone's,
 // each page tells the others its own quality with a room message.
@@ -44,6 +45,7 @@ export function QualityProvider({ children }: { children: ReactNode }) {
 
   return <ReportsContext.Provider value={reports}>{children}</ReportsContext.Provider>;
 }
+// purpleume:excerpt end
 
 /** What the participant last reported; undefined until their first report. */
 export function useReportedQuality(identity: string): ConnectionQuality | undefined {

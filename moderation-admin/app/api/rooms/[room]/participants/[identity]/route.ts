@@ -1,6 +1,7 @@
 import { isIdentity, isRoomName, regionParam } from '@/lib/rules';
 import { adminOnly, audit, json, purpleume } from '@/lib/server';
 
+// purpleume:excerpt start
 // DELETE /api/rooms/<room>/participants/<identity>?ban=1&region=: takes the
 // participant out of the room. With ban=1 purpleUMe also keeps the identity
 // out of this room until the tokens it holds expire; keeping someone out of
@@ -17,3 +18,4 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ r
     return new Response(null, { status: 204 });
   });
 }
+// purpleume:excerpt end

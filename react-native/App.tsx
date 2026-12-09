@@ -44,6 +44,7 @@ export default function App() {
     setBusy(true);
     setStatus('Connecting...');
     let joined: Room;
+    // purpleume:excerpt start
     try {
       // The app asks for the permissions on Android before publishing. iOS
       // asks by itself the first time the camera starts.
@@ -60,6 +61,7 @@ export default function App() {
       setStatus(describe(err));
       return;
     }
+    // purpleume:excerpt end
     roomRef.current = joined;
     for (const name of [
       'participantJoined',

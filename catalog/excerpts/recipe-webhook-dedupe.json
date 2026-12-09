@@ -1,0 +1,8 @@
+{
+  "name": "recipe-webhook-dedupe",
+  "file": "api/webhook.js",
+  "lang": "javascript",
+  "start": 27,
+  "end": 55,
+  "code": "let event;\ntry {\n  // Checks the HMAC and that the timestamp is at most 5 minutes off,\n  // then parses the JSON.\n  event = verifyWebhookRequest(raw, request.headers, webhookSecret);\n} catch (err) {\n  if (err instanceof WebhookSignatureError) {\n    console.warn(`Rejected a delivery: ${err.reason}`);\n    return json({ error: 'invalid signature' }, 400);\n  }\n  throw err;\n}\n\nconst processed = store();\nconst claim = await processed.claim(event.id);\nif (claim !== 'claimed') {\n  // Any 2xx ends the retries, for a duplicate too.\n  console.log(`${event.id} ${event.type}: ${claim === 'done' ? 'already handled' : 'being handled'}, skipped`);\n  return json({ id: event.id, status: claim === 'done' ? 'duplicate' : 'in_progress' });\n}\ntry {\n  await handle(event);\n} catch (err) {\n  await processed.release(event.id);\n  console.error(`Could not handle ${event.id}:`, err);\n  return json({ error: 'try again later' }, 500);\n}\nawait processed.done(event.id);\nreturn json({ id: event.id, status: 'handled' });\n"
+}

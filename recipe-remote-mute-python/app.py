@@ -93,6 +93,7 @@ def healthz() -> dict[str, bool]:
 
 # --- the recipe -------------------------------------------------------------
 
+# purpleume:excerpt start
 Source = Literal["microphone", "camera", "screen"]
 
 
@@ -116,6 +117,7 @@ class MuteRequest(BaseModel):
 def mute(room: str, body: MuteRequest, actor: str = Depends(moderator)) -> Response:
     mute_track(room, body.identity, body.source, muted=body.muted, actor=actor)
     return Response(status_code=204)
+# purpleume:excerpt end
 
 
 @app.get("/api/rooms/{room}/participants")

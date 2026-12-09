@@ -6,6 +6,7 @@ import type { Store } from './store';
 
 type Log = (line: string) => void;
 
+// purpleume:excerpt start
 /**
  * Takes someone out of the call and out of matching for a day: after a
  * report, or when moderation flags their video. The ban in the store comes
@@ -44,6 +45,7 @@ export async function onWebhookEvent(event: WebhookEvent, store: Store, client: 
   }
   // Other event types (and types added later) are accepted and ignored.
 }
+// purpleume:excerpt end
 
 /**
  * Verifies a delivery and acts on it. Answers the status code for purpleUMe:

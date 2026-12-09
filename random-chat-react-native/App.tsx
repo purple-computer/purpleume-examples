@@ -154,6 +154,7 @@ function Chat() {
   }
 
   async function connect(gen: number, token: string): Promise<void> {
+    // purpleume:excerpt start
     setPhase('connecting');
     let r: Room;
     try {
@@ -194,6 +195,7 @@ function Chat() {
       if (gen !== generation.current) return;
       return stopWith(`Camera or microphone: ${describe(err)}`);
     }
+    // purpleume:excerpt end
     refresh();
 
     // The other person may have closed the app just after the match.

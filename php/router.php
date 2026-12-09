@@ -35,6 +35,7 @@ try {
         } elseif (!fromThisComputer()) {
             respond(403, ['error' => 'this example answers this computer only']);
         } else {
+            // purpleume:excerpt start
             // Tokens are signed locally, without a request to purpleUMe.
             // Whoever gets a token can join. In your application, check who is
             // signed in here and take the identity from the session, not the URL.
@@ -47,6 +48,7 @@ try {
                 grants: new Grants(publish: true, subscribe: true, sources: ['camera', 'microphone'], message: false),
             );
             respond(200, ['token' => $token]);
+            // purpleume:excerpt end
         }
     } elseif ($method === 'POST' && $path === '/webhooks/purpleume') {
         if ($webhookSecret === '') {

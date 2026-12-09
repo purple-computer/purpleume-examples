@@ -26,6 +26,7 @@ class PurpleumeWebhookController extends Controller
             return response()->noContent(500);
         }
 
+        // purpleume:excerpt start
         try {
             // The signature covers the exact bytes, so verify the raw body,
             // not $request->json().
@@ -52,6 +53,7 @@ class PurpleumeWebhookController extends Controller
             // checked: see "Before you go live" in the README.
             Log::info($event->type, ['room' => $data['room']['name'] ?? null, 'reason' => $data['reason'] ?? null]);
         }
+        // purpleume:excerpt end
         // Other event types (and types added later) are accepted and ignored.
 
         return response()->noContent();

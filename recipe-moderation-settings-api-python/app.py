@@ -103,6 +103,7 @@ def as_preset(live: ModerationSettings) -> Preset:
     )
 
 
+# purpleume:excerpt start
 def changes(live: ModerationSettings, want: Preset) -> dict[str, object]:
     """What PATCH /v1/moderation/settings has to send to make live look like
     want: the members that differ, and in actions and thresholds only the
@@ -133,6 +134,7 @@ def apply_changes(diff: dict[str, object]) -> ModerationSettings:
         fail_mode=diff.get("failMode"),
         mode=diff.get("mode"),
     )
+# purpleume:excerpt end
 
 
 # --- the page's API ----------------------------------------------------------

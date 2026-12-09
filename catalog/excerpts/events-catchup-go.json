@@ -1,0 +1,8 @@
+{
+  "name": "events-catchup-go",
+  "file": "catchup.go",
+  "lang": "go",
+  "start": 83,
+  "end": 110,
+  "code": "cursor := \"\"\nfor {\n\t// Oldest first. nextCursor is empty on the last page; within this\n\t// run, the cursor of each page leads to the next one.\n\tpage, err := c.events.List(ctx, &purpleume.ListEventsParams{Since: r.Since, Cursor: cursor, Limit: 200})\n\tif err != nil {\n\t\treturn err\n\t}\n\tr.Pages++\n\tfor i := range page.Data {\n\t\tr.Listed++\n\t\thandled, err := c.store.handleOnce(ctx, &page.Data[i], func(ctx context.Context, ev *purpleume.Event) error {\n\t\t\treturn c.handle(ctx, ev, \"catch-up\")\n\t\t})\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif handled {\n\t\t\tr.Handled++\n\t\t}\n\t\t// Read and handled, now or before: the next run can start after it.\n\t\tc.store.advance(page.Data[i].Created)\n\t}\n\tif page.NextCursor == \"\" {\n\t\treturn nil\n\t}\n\tcursor = page.NextCursor\n}\n"
+}

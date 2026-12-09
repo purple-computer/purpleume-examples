@@ -40,6 +40,7 @@ export type VideoCallProps = {
   onEnded: (end: CallEnd) => void;
 };
 
+// purpleume:excerpt start
 /**
  * The call screen: the other person's video, your own preview, mute buttons,
  * Hang up and Report. It joins when it is mounted and leaves when it is
@@ -72,6 +73,7 @@ export function VideoCall(props: VideoCallProps) {
     </RoomProvider>
   );
 }
+// purpleume:excerpt end
 
 function InCall({ peerName, onHangUp, onReport, onEnded, done }: VideoCallProps & { done: { current: boolean } }) {
   const { state, disconnect } = useRoom();
