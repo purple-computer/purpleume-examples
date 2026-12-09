@@ -7,6 +7,10 @@
 #   composer.json  composer install, then php artisan test (Laravel) or composer test
 #   requirements.txt  pip install (with requirements-dev.txt when present), then pytest (or unittest)
 #   *.csproj / *.sln  dotnet test
+#   (Ruby, Java/Kotlin, Elixir, Rust, Deno and Bun examples bring a ci.sh;
+#   the workflow installs the toolchain when it sees Gemfile, pom.xml or
+#   build.gradle(.kts), mix.exs, deno.json(c), bun.lock or bunfig.toml.
+#   Rust is on the runner already.)
 #   Dockerfile     docker build, start it with the values of .env.example, GET /healthz
 #
 # With RESULT_DIR set, it writes $RESULT_DIR/<folder>.json: what ran and
