@@ -41,6 +41,7 @@ export function Call() {
     let left = false;
     let current: Room | undefined;
 
+    // purpleume:excerpt start
     async function join() {
       try {
         const token = await getToken();
@@ -75,6 +76,7 @@ export function Call() {
         await current?.disconnect();
       }
     }
+    // purpleume:excerpt end
     void join();
 
     // Leaving the page leaves the room and turns the camera off.

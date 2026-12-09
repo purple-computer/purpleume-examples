@@ -11,6 +11,7 @@ import {
 
 import { describe } from './describe';
 
+// purpleume:excerpt start
 export function Call({ identity }: { identity: string }) {
   const { state, disconnect } = useRoom();
   const participants = useParticipants();
@@ -26,6 +27,7 @@ export function Call({ identity }: { identity: string }) {
     camera.start().catch(() => {}); // the error is also in camera.error
     microphone.start().catch(() => {});
   }, [state, camera, microphone]);
+// purpleume:excerpt end
 
   if (state !== 'connected' && state !== 'reconnecting') return <p role="status">Connecting...</p>;
 

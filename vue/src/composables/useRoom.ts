@@ -80,6 +80,7 @@ export function useRoom(roomName: string, displayName: string) {
     if (room.value || status.value === 'connecting') return;
     status.value = 'connecting';
     error.value = '';
+    // purpleume:excerpt start
     try {
       // With getToken, the SDK fetches a new token itself when it reconnects.
       const r = await Room.connect(await getToken(), { getToken });
@@ -116,6 +117,7 @@ export function useRoom(roomName: string, displayName: string) {
       status.value = 'disconnected';
       refresh();
     }
+    // purpleume:excerpt end
   }
 
   // Mute keeps the track published and sends nothing; the indicator stays on.

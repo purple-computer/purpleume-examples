@@ -49,6 +49,7 @@ class _CallPageState extends State<CallPage> {
       _busy = true;
       _status = 'Connecting...';
     });
+    // purpleume:excerpt start
     Room? room;
     try {
       // The SDK never asks for permissions. On Android the app asks before
@@ -85,6 +86,7 @@ class _CallPageState extends State<CallPage> {
     } catch (e) {
       setState(() => _status = 'Microphone: ${_describe(e)}');
     }
+    // purpleume:excerpt end
   }
 
   String _describe(Object e) => e is PurpleumeException ? '${e.code.value}: ${e.message}' : '$e';

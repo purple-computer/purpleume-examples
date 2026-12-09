@@ -1,0 +1,8 @@
+{
+  "name": "webhook-csharp",
+  "file": "WebhookReceiver/Program.cs",
+  "lang": "csharp",
+  "start": 54,
+  "end": 91,
+  "code": "var rawBody = buffer.ToArray();\n\nvar result = WebhookSignature.Verify(rawBody, request.Headers[WebhookSignature.Header], webhookSecret, DateTimeOffset.UtcNow);\nif (result != SignatureResult.Valid)\n{\n    log.LogWarning(\"Rejected a delivery: {Result}\", result);\n    return Results.BadRequest(new { error = \"invalid signature\" });\n}\n\n// Only now is the body trusted enough to parse.\nstring id, type;\nlong? created;\ntry\n{\n    using var doc = JsonDocument.Parse(rawBody);\n    var root = doc.RootElement;\n    id = root.GetProperty(\"id\").GetString() ?? \"\";\n    type = root.GetProperty(\"type\").GetString() ?? \"\";\n    created = root.TryGetProperty(\"created\", out var c) && c.TryGetInt64(out var n) ? n : null;\n}\ncatch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)\n{\n    id = type = \"\";\n    created = null;\n}\nif (id == \"\" || type == \"\") return Results.BadRequest(new { error = \"not a purpleUMe event\" });\n\n// Deliveries can repeat (retries, resends). The primary key on the id\n// lets only the first one in; the others are answered 2xx so the retries stop.\nvar stored = new StoredEvent(id, type, System.Text.Encoding.UTF8.GetString(rawBody));\nif (!store.TryAdd(id, type, created, stored.Body))\n{\n    log.LogInformation(\"duplicate {Id}, skipped\", id);\n    return Results.Ok();\n}\nlog.LogInformation(\"accepted {Id} {Type}\", id, type);\nawait queue.Writer.WriteAsync(stored, request.HttpContext.RequestAborted);\nreturn Results.Accepted();\n"
+}

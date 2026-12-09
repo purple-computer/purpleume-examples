@@ -1,0 +1,8 @@
+{
+  "name": "token-django",
+  "file": "rooms/views.py",
+  "lang": "python",
+  "start": 45,
+  "end": 70,
+  "code": "@never_cache\n@require_POST\ndef token(request, slug):\n    # login_required would redirect to the login page; an API answers 401.\n    if not request.user.is_authenticated:\n        return JsonResponse({\"error\": \"sign in first\"}, status=401)\n    tokens = signer()\n    if tokens is None:\n        return JsonResponse({\"error\": \"Set PURPLEUME_API_SECRET on the server\"}, status=500)\n    # Rooms the user is not a member of look the same as rooms that do not exist.\n    membership = Membership.objects.select_related(\"room\").filter(user=request.user, room__slug=slug).first()\n    if membership is None:\n        return JsonResponse({\"error\": \"no such room\"}, status=404)\n    room = membership.room\n    identity = identity_of(request.user)\n    signed = tokens.mint(\n        room=room.name,\n        identity=identity,\n        name=request.user.get_full_name() or request.user.get_username(),\n        ttl=TOKEN_TTL,\n        grants=ROLE_GRANTS[membership.role],\n        # 1080p is for the Business plan and up; a Free or Pro project refuses it.\n        max_resolution=room.max_resolution,\n    )\n    log.info(\"token %s %s %s\", identity, membership.role, room.name)\n    return JsonResponse({\"token\": signed, \"room\": room.name, \"identity\": identity, \"role\": membership.role})\n"
+}

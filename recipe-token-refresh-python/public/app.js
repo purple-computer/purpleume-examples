@@ -13,6 +13,7 @@ let refreshes = 0;
 
 // One request for a token. The session cookie goes with it, so the server
 // knows who is asking; a refused request means the session ended.
+// purpleume:excerpt start
 async function fetchToken() {
   const res = await fetch('/api/token', {
     method: 'POST',
@@ -52,6 +53,7 @@ async function getToken() {
   if (latest && latest.expiresAt - Date.now() > 15000) return latest.token;
   return fetchToken();
 }
+// purpleume:excerpt end
 
 function signedIn(user) {
   me = user;

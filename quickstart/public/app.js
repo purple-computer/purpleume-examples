@@ -23,6 +23,7 @@ function reset() {
   $('unmute').hidden = true;
 }
 
+// purpleume:excerpt start
 $('join').onclick = async () => {
   $('join').disabled = true;
   show('Connecting...');
@@ -55,6 +56,7 @@ $('join').onclick = async () => {
     show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err));
   }
 };
+// purpleume:excerpt end
 
 $('leave').onclick = () => room.disconnect();
 

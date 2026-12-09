@@ -41,6 +41,7 @@ export async function POST(request) {
     const input = parse(await readJson(request));
     if (input.error) return json({ error: input.error }, 400);
 
+    // purpleume:excerpt start
     let identity;
     if (input.seat !== undefined) {
       // The SDK reconnects (getToken): the same participant, same role.
@@ -64,6 +65,7 @@ export async function POST(request) {
       grants: GRANTS[role],
     });
     return json({ token, seat: seatFor(input.room, identity), role });
+    // purpleume:excerpt end
   } catch (err) {
     if (err instanceof ConfigError) {
       console.error(err.message);

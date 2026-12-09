@@ -103,6 +103,7 @@ def create_app(client: Callable[[], Any], passcode: Optional[str]) -> FastAPI:
         audit(request, "update_settings", {"patch": body})
         return settings.raw
 
+    # purpleume:excerpt start
     @staff.get("/moderation/incidents")
     def list_incidents(request: Request) -> Any:
         q = incident_query(request.query_params)
@@ -122,6 +123,7 @@ def create_app(client: Callable[[], Any], passcode: Optional[str]) -> FastAPI:
         client().participants.remove(room, identity, ban=banned, region=r or None)
         audit(request, "ban" if banned else "remove", {"room": room, "identity": identity, "region": r or None})
         return Response(status_code=204)
+    # purpleume:excerpt end
 
     app.include_router(staff)
     return app

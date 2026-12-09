@@ -95,6 +95,7 @@ export function headerJson(keyId) {
 
 const b64url = (s) => Buffer.from(s).toString('base64url');
 
+// purpleume:excerpt start
 /** Step 4: base64url(header).base64url(payload), signed with Ed25519. */
 export function signClaims(secret, claims) {
   const keyId = keyIdFromSecret(secret);
@@ -122,3 +123,4 @@ export function mintToken(secret, { room, identity, ttl = 600, region = 'global'
     maxResolution,
   });
 }
+// purpleume:excerpt end

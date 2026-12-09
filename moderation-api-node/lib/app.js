@@ -49,6 +49,7 @@ export function buildApp({ client, passcode, logger = false }) {
       }
     });
 
+    // purpleume:excerpt start
     // The project's moderation settings, as GET /v1/moderation/settings returns them.
     admin.get('/moderation/settings', async () => client().moderation.getSettings());
 
@@ -82,6 +83,7 @@ export function buildApp({ client, passcode, logger = false }) {
       audit(request, ban ? 'ban' : 'remove', { room, identity, region: region ?? null });
       return reply.code(204).send();
     });
+    // purpleume:excerpt end
   });
 
   return app;

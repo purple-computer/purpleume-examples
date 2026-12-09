@@ -133,6 +133,7 @@ export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
+// purpleume:excerpt start
 /**
  * A connection token for the session's class. The room and the identity come
  * from the server; whether a student may publish comes from the store, where
@@ -166,6 +167,7 @@ export async function mintFor(session: Session, room: string): Promise<string> {
         { publish: false, subscribe: true, sources: [], message: true },
   });
 }
+// purpleume:excerpt end
 
 export { TEACHER_IDENTITY };
 

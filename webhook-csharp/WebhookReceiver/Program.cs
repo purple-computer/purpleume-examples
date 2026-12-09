@@ -50,6 +50,7 @@ app.MapPost("/webhooks/purpleume", async (HttpRequest request, EventStore store,
         if (buffer.Length + read > MaxBodyBytes) return Results.StatusCode(413);
         buffer.Write(chunk, 0, read);
     }
+    // purpleume:excerpt start
     var rawBody = buffer.ToArray();
 
     var result = WebhookSignature.Verify(rawBody, request.Headers[WebhookSignature.Header], webhookSecret, DateTimeOffset.UtcNow);
@@ -88,6 +89,7 @@ app.MapPost("/webhooks/purpleume", async (HttpRequest request, EventStore store,
     log.LogInformation("accepted {Id} {Type}", id, type);
     await queue.Writer.WriteAsync(stored, request.HttpContext.RequestAborted);
     return Results.Accepted();
+    // purpleume:excerpt end
 });
 
 app.Run();

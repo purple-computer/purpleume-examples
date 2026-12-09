@@ -1,0 +1,8 @@
+{
+  "name": "random-chat-react-native",
+  "file": "App.tsx",
+  "lang": "tsx",
+  "start": 158,
+  "end": 197,
+  "code": "setPhase('connecting');\nlet r: Room;\ntry {\n  // With getToken, the SDK can fetch a new token when it has to reconnect.\n  r = await Room.connect(token, { getToken: () => server.token(), messages: true });\n} catch (err) {\n  if (gen !== generation.current) return;\n  if (isSpendingLimit(err)) return stopWith(SPENDING_LIMIT_NOTE);\n  return next(`Could not connect: ${describe(err)}`);\n}\nif (gen !== generation.current) {\n  await r.disconnect();\n  return;\n}\ncurrent.current = r;\nsetRoom(r);\n\nfor (const event of REFRESH_ON) r.on(event, refresh);\nr.on('participantJoined', () => setPhase('talking'));\nr.on('participantLeft', ({ reason }) => {\n  if (gen === generation.current) void next(peerLeftNote(reason));\n});\nr.on('message', ({ payload, from, topic }) => {\n  if (from && topic === 'chat') setLines((l) => [...l, { id: ++lineId.current, from: 'them', text: payload }]);\n});\nr.on('disconnected', ({ reason, error }) => {\n  if (gen !== generation.current) return;\n  const after = afterDisconnect(reason, error?.reason);\n  if (after.stop) void stopWith(after.note);\n  else void next(after.note);\n});\n\nsetPhase(r.remoteParticipants.size > 0 ? 'talking' : 'connecting');\ntry {\n  await r.localParticipant.publishCamera();\n  await r.localParticipant.publishMicrophone();\n} catch (err) {\n  if (gen !== generation.current) return;\n  return stopWith(`Camera or microphone: ${describe(err)}`);\n}\n"
+}

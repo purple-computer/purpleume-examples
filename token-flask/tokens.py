@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from purpleume import AccessToken, Grants
 
+# purpleume:excerpt start
 # Seconds a token can be used to join. People already in the call stay
 # connected after that; the page's getToken asks again when it reconnects.
 TOKEN_TTL = 600
@@ -47,3 +48,4 @@ def mint_for(signer: AccessToken, user: User, room: str, rooms: list[str]) -> st
         raise NotAllowed(room)
     # The identity and the grants come from the session, never from the request.
     return signer.mint(room=room, identity=user.id, name=user.name, ttl=TOKEN_TTL, grants=GRANTS[user.role])
+# purpleume:excerpt end

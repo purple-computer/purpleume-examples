@@ -11,6 +11,7 @@ export function createReceiver({ secret, seenEvents, handleEvent, path = '/webho
     if (new URL(req.url, 'http://localhost').pathname !== path) return reply(404, 'not found');
     if (req.method !== 'POST') return reply(405, 'method not allowed');
 
+    // purpleume:excerpt start
     let event;
     try {
       // The signature covers the exact bytes that were sent, so read them
@@ -38,5 +39,6 @@ export function createReceiver({ secret, seenEvents, handleEvent, path = '/webho
       console.error(`Could not handle ${event.id}:`, err);
       reply(500, 'try again later');
     }
+    // purpleume:excerpt end
   };
 }

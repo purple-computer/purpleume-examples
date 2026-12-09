@@ -1,0 +1,8 @@
+{
+  "name": "token-flask",
+  "file": "tokens.py",
+  "lang": "python",
+  "start": 15,
+  "end": 50,
+  "code": "# Seconds a token can be used to join. People already in the call stay\n# connected after that; the page's getToken asks again when it reconnects.\nTOKEN_TTL = 600\n\n# What each role may do. Written out in full: anything left out of grants is\n# allowed. The page has no chat, so nobody gets the message grant.\nGRANTS = {\n    \"host\": Grants(publish=True, subscribe=True, sources=[\"camera\", \"microphone\", \"screen\"], message=False),\n    \"viewer\": Grants(publish=False, subscribe=True, sources=[], message=False),\n}\n\n\n@dataclass(frozen=True)\nclass User:\n    \"\"\"The signed-in user, as the session keeps it.\"\"\"\n\n    id: str\n    name: str\n    role: str\n\n\nclass NotAllowed(Exception):\n    \"\"\"The user may not enter the room.\"\"\"\n\n\ndef may_enter(user: User, room: str, rooms: list[str]) -> bool:\n    \"\"\"Which room: only the rooms of this app. Look up membership in your database here.\"\"\"\n    return user.role in GRANTS and room in rooms\n\n\ndef mint_for(signer: AccessToken, user: User, room: str, rooms: list[str]) -> str:\n    \"\"\"A token for this user in this room. Raises NotAllowed, or purpleume.ValidationError for a bad room name.\"\"\"\n    if not may_enter(user, room, rooms):\n        raise NotAllowed(room)\n    # The identity and the grants come from the session, never from the request.\n    return signer.mint(room=room, identity=user.id, name=user.name, ttl=TOKEN_TTL, grants=GRANTS[user.role])\n"
+}

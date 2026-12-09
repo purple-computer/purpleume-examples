@@ -70,6 +70,7 @@ export class RoomService {
     this.#roomName = roomName;
     this.#displayName = displayName;
     this.state.set('connecting');
+    // purpleume:excerpt start
     try {
       // With getToken, the SDK fetches a new token itself when it reconnects.
       const room = await Room.connect(await this.#getToken(), { getToken: () => this.#getToken() });
@@ -106,6 +107,7 @@ export class RoomService {
       this.state.set('disconnected');
       this.#refresh();
     }
+    // purpleume:excerpt end
   }
 
   // Mute keeps the track published and sends nothing; the indicator stays on.

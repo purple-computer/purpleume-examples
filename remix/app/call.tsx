@@ -35,6 +35,7 @@ export function Call({ roomId, name, token }: { roomId: string; name: string; to
   // The loader's token, for the first connect only.
   const firstToken = useRef(token);
 
+  // purpleume:excerpt start
   useEffect(() => {
     // Effects run only in the browser, after hydration. In development, Strict
     // Mode runs this effect, its cleanup, and the effect again; the flag stops
@@ -70,6 +71,7 @@ export function Call({ roomId, name, token }: { roomId: string; name: string; to
       void current?.disconnect();
     };
   }, [roomId]);
+  // purpleume:excerpt end
 
   if (ended) {
     return (

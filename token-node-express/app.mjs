@@ -124,6 +124,7 @@ export function createApp(config) {
     next();
   }
 
+  // purpleume:excerpt start
   app.post('/token', requireUser, (req, res) => {
     const room = typeof req.body?.room === 'string' ? req.body.room : '';
     if (!isValidRoom(room)) return res.status(400).json({ error: 'room: 1 to 128 characters of A-Z a-z 0-9 _ . : -' });
@@ -141,6 +142,7 @@ export function createApp(config) {
     log(`token ${req.user.id} ${req.user.role} ${room}`);
     res.json({ token, room, identity: req.user.id, role: req.user.role });
   });
+  // purpleume:excerpt end
 
   app.use(express.static(fileURLToPath(new URL('public/', import.meta.url))));
   app.use((_req, res) => res.status(404).json({ error: 'not found' }));

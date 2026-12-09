@@ -1,0 +1,8 @@
+{
+  "name": "webhooks",
+  "file": "receiver.mjs",
+  "lang": "javascript",
+  "start": 15,
+  "end": 41,
+  "code": "let event;\ntry {\n  // The signature covers the exact bytes that were sent, so read them\n  // before anything parses the body as JSON.\n  const rawBody = await readRawBody(req);\n  // Checks the HMAC and that the timestamp is at most 5 minutes off,\n  // then parses the body.\n  event = verifyWebhookRequest(rawBody, req.headers, secret);\n} catch (err) {\n  if (err instanceof BodyTooLargeError) return reply(413, 'too large');\n  if (err instanceof WebhookSignatureError) {\n    console.warn(`Rejected a delivery: ${err.reason}`);\n    return reply(400, 'invalid signature');\n  }\n  throw err;\n}\n\ntry {\n  const handled = await seenEvents.handleOnce(event, (e) => handleEvent(e, 'webhook'));\n  if (!handled) console.log(`[webhook] ${event.id} already handled, skipped`);\n  // Any 2xx ends the retries, also for a duplicate.\n  reply(204);\n} catch (err) {\n  // Anything but 2xx is retried later, with the same event id.\n  console.error(`Could not handle ${event.id}:`, err);\n  reply(500, 'try again later');\n}\n"
+}

@@ -62,6 +62,7 @@ func (s *server) staff(h func(http.ResponseWriter, *http.Request) error) http.Ha
 	})
 }
 
+// purpleume:excerpt start
 // getSettings answers with the project's moderation settings.
 func (s *server) getSettings(w http.ResponseWriter, r *http.Request) error {
 	settings, err := s.client.Moderation.GetSettings(r.Context())
@@ -93,6 +94,8 @@ func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, settings)
 	return nil
 }
+
+// purpleume:excerpt end
 
 // incidentPage is one page of incidents. nextCursor is null on the last page,
 // as in the REST API.
