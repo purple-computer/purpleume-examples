@@ -5,7 +5,7 @@
 #   package.json   npm ci, then the scripts typecheck, lint, test and build when present
 #   go.mod         go vet and go test
 #   composer.json  composer install, then php artisan test (Laravel) or composer test
-#   requirements.txt  pip install (with requirements-dev.txt when present), then pytest
+#   requirements.txt  pip install (with requirements-dev.txt when present), then pytest (or unittest)
 #   *.csproj / *.sln  dotnet test
 #   Dockerfile     docker build, start it with the values of .env.example, GET /healthz
 #
@@ -79,8 +79,14 @@ if [ -f requirements.txt ]; then
   . .venv-ci/bin/activate
   pip install --quiet -r requirements.txt
   [ -f requirements-dev.txt ] && pip install --quiet -r requirements-dev.txt
-  python -m pytest -q
-  checks+=(pytest)
+  # pytest when the example installs it, otherwise unittest (python-voice-agent).
+  if python -c 'import pytest' 2>/dev/null; then
+    python -m pytest -q
+    checks+=(pytest)
+  else
+    python -m unittest
+    checks+=(unittest)
+  fi
   deactivate
 fi
 
