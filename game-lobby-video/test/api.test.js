@@ -115,7 +115,7 @@ describe('starting the match', () => {
     expect((await call(teamFn, { code, seat: host.seat, match: forged })).status).toBe(403);
     const fine = lib.signMatch({ lobby: lib.lobbyOf(code), id: 'abc', a: [], b: [] });
     expect((await call(teamFn, { code, seat: host.seat, match: fine })).status).toBe(403); // not in it
-    expect((await call(teamFn, { code, seat: host.seat, match: fine.replace(/.$/, 'x') })).status).toBe(403);
+    expect((await call(teamFn, { code, seat: host.seat, match: fine.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')) })).status).toBe(403);
     expect((await call(teamFn, { code: other.code, seat: host.seat, match: fine })).status).toBe(403);
   });
 });

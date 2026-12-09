@@ -10,7 +10,7 @@ test('a visit id made here names its room; a made-up or changed id is refused', 
   expect(room).toBe(`visit-${id.slice(0, 10)}`);
   expect(visitOfRoom(API_SECRET, room)).toBe(id);
   expect(roomOf(API_SECRET, `${id.slice(0, 10)}-000000000000`)).toBeNull();
-  expect(roomOf(API_SECRET.replace(/.$/, 'g'), id)).toBeNull();
+  expect(roomOf(API_SECRET.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')), id)).toBeNull();
   expect(roomOf(API_SECRET, 42)).toBeNull();
   expect(visitOfRoom(API_SECRET, 'other-room')).toBeNull();
 });

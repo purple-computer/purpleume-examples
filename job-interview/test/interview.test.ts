@@ -19,7 +19,7 @@ test('sign-in needs the passcode and sets a signed cookie', async () => {
   assert.equal(res.status, 200);
   const value = /job-interview-session=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')![1];
   assert.equal(interviewerFromValue(value)?.name, 'Ivy');
-  assert.equal(interviewerFromValue(value.replace(/.$/, 'x')), null);
+  assert.equal(interviewerFromValue(value.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A'))), null);
 });
 
 test('only interviewers schedule; the candidate link carries a key that is not stored', async () => {
