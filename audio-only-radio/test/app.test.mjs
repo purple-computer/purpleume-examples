@@ -72,7 +72,7 @@ test('a listener token hears the station, is audio-only, and cannot publish', as
   // getToken after a reconnect: the same identity again.
   assert.equal((await claims(await call('/api/listen', { cookie }))).sub, c.sub);
   // A forged cookie gets a new identity.
-  const forged = await claims(await call('/api/listen', { cookie: `radio-listener=${c.sub.replace(/.$/, '0')}.xyz` }));
+  const forged = await claims(await call('/api/listen', { cookie: `radio-listener=${c.sub.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A'))}.xyz` }));
   assert.notEqual(forged.sub, c.sub);
 });
 

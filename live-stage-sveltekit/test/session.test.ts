@@ -13,7 +13,7 @@ test('the host cookie is accepted until it expires, and only with the same passc
   expect(isHostCookie(API_SECRET, PASSCODE, value, now + (HOST_SESSION_SECONDS + 1) * 1000)).toBe(false);
   // A new passcode signs every host out.
   expect(isHostCookie(API_SECRET, 'another passcode here', value, now)).toBe(false);
-  expect(isHostCookie(API_SECRET.replace(/.$/, 'x'), PASSCODE, value, now)).toBe(false);
+  expect(isHostCookie(API_SECRET.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')), PASSCODE, value, now)).toBe(false);
 });
 
 test('a forged or changed host cookie is refused', () => {

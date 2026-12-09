@@ -19,7 +19,7 @@ test('the passcode is checked, and the session cookie is signed', () => {
   expect(passcodeOk(API_SECRET, INTERVIEWER_PASSCODE, INTERVIEWER_PASSCODE)).toBe(true);
   const value = sessionValue(API_SECRET, 'Ivy');
   expect(interviewerFromValue(API_SECRET, value)?.name).toBe('Ivy');
-  expect(interviewerFromValue(API_SECRET, value.replace(/.$/, 'x'))).toBeNull();
+  expect(interviewerFromValue(API_SECRET, value.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')))).toBeNull();
   expect(interviewerFromValue(API_SECRET, value, Date.now() + 13 * 3600_000)).toBeNull();
 });
 
