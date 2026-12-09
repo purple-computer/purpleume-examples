@@ -1,0 +1,8 @@
+{
+  "name": "webhook-django",
+  "file": "webhooks/views.py",
+  "lang": "python",
+  "start": 17,
+  "end": 35,
+  "code": "@csrf_exempt  # purpleUMe has no CSRF token; the signature decides what is trusted\n@require_POST\ndef purpleume_webhook(request: HttpRequest) -> HttpResponse:\n    secret = settings.PURPLEUME_WEBHOOK_SECRET\n    if not secret:\n        log.error(\"Set PURPLEUME_WEBHOOK_SECRET (see .env.example); webhooks are refused until then.\")\n        return HttpResponse(status=500)\n    try:\n        # request.body is the bytes exactly as sent. Read nothing else first\n        # (not request.POST, not json.loads): the signature covers these bytes.\n        # The SDK checks the HMAC, the 5 minutes of tolerance, and parses the event.\n        event = verify_webhook_request(request.body, request.headers, secret)\n    except WebhookSignatureError as e:\n        log.warning(\"Rejected a delivery: %s\", e.reason)\n        return HttpResponse(status=400)\n\n    # False for a repeat. Either way the answer is 2xx, so the retries stop.\n    record_event(event)\n    return HttpResponse(status=200)\n"
+}

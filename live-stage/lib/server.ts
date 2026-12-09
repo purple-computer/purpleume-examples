@@ -172,6 +172,7 @@ export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
+// purpleume:excerpt start
 /**
  * A viewer's token, decided by the server from what the store says: a
  * view-only token in the audience, a token that can publish on stage.
@@ -199,6 +200,7 @@ export function viewerToken(v: Viewer): string {
     grants: { publish: false, subscribe: true, sources: [], message: false },
   });
 }
+// purpleume:excerpt end
 
 /** The host's token for the browser: camera and microphone, moderated. */
 export function hostToken(): string {

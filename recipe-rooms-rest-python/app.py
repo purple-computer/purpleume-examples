@@ -106,6 +106,7 @@ def room_row(room: Room) -> dict[str, object]:
     }
 
 
+# purpleume:excerpt start
 def close_room(name: str, *, actor: str) -> bool:
     """Close one room. False when nobody was in it any more."""
     try:
@@ -141,6 +142,7 @@ def get_room(name: str, _: str = Depends(admin)) -> JSONResponse:
         "participants": [{"identity": p.identity, "name": p.name, "joinedAt": p.joined_at.isoformat()} for p in people],
     }
     return JSONResponse(body, headers={"cache-control": "no-store"})
+# purpleume:excerpt end
 
 
 @app.post("/api/rooms/{name}/close", status_code=204)

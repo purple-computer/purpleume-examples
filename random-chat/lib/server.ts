@@ -110,6 +110,7 @@ export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
+// purpleume:excerpt start
 /** A connection token for one match: the room and the identity come from the server. */
 export function mint(room: string, identity: string): string {
   return accessToken().mint({
@@ -122,6 +123,7 @@ export function mint(room: string, identity: string): string {
     moderation: true,
   });
 }
+// purpleume:excerpt end
 
 /** Turns a missing setting into a 500 that says what to do. */
 export async function handle(run: () => Promise<Response>): Promise<Response> {

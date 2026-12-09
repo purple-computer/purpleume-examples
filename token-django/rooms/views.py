@@ -41,6 +41,7 @@ def room_page(request, slug):
     return render(request, "rooms/room.html", {"membership": membership})
 
 
+# purpleume:excerpt start
 @never_cache
 @require_POST
 def token(request, slug):
@@ -67,3 +68,4 @@ def token(request, slug):
     )
     log.info("token %s %s %s", identity, membership.role, room.name)
     return JsonResponse({"token": signed, "room": room.name, "identity": identity, "role": membership.role})
+# purpleume:excerpt end

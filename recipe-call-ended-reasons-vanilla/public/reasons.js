@@ -20,6 +20,7 @@ export function endNote({ topic, payload, from }) {
   }
 }
 
+// purpleume:excerpt start
 /**
  * The end screen for `disconnected` ({ reason, error }): a title, a sentence,
  * and whether a Rejoin button can work. `note` is your server's sentence, if
@@ -59,6 +60,7 @@ function screenFor(reason, error) {
       return { title: 'The call ended', detail: `Reason: ${reason}.`, rejoin: true };
   }
 }
+// purpleume:excerpt end
 
 /** A line in the call when someone else leaves (`participantLeft`). */
 export function leftNotice(name, reason) {

@@ -192,6 +192,7 @@ export function closeEndedRoomsSoon(): void {
   });
 }
 
+// purpleume:excerpt start
 /**
  * A connection token for one booking. The room and the identity come from the
  * booking and the role, never from the browser.
@@ -209,6 +210,7 @@ export function mint(booking: Booking, role: Role, ttl: number): string {
     moderation: true,
   });
 }
+// purpleume:excerpt end
 
 /** Turns a missing setting into a 500 that says what to do. */
 export async function handle(run: () => Promise<Response>): Promise<Response> {

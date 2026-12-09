@@ -1,0 +1,8 @@
+{
+  "name": "webhook-laravel",
+  "file": "app/Http/Middleware/VerifyPurpleumeSignature.php",
+  "lang": "php",
+  "start": 19,
+  "end": 44,
+  "code": "public function handle(Request $request, Closure $next): Response\n{\n    $secret = (string) config('services.purpleume.webhook_secret');\n    if ($secret === '') {\n        Log::error('Set PURPLEUME_WEBHOOK_SECRET (see .env.example); webhooks are refused until then.');\n\n        return response()->noContent(500);\n    }\n\n    try {\n        // getContent() is the body exactly as it arrived. Do not verify\n        // $request->all() or $request->json() encoded again: other spacing\n        // and key order give other bytes, and the signature fails. The SDK\n        // checks the HMAC of \"<t>.<body>\" against every v1 in constant\n        // time, and that t is at most 5 minutes from our clock.\n        $event = Webhook::verify($request->getContent(), $request->header('Purpleume-Signature'), $secret);\n    } catch (WebhookSignatureException $e) {\n        Log::warning(\"Rejected a delivery: {$e->getMessage()}\");\n\n        return response()->noContent(400);\n    }\n\n    $request->attributes->set('purpleume_event', $event);\n\n    return $next($request);\n}\n"
+}

@@ -72,6 +72,7 @@ export class Call {
   }
 
   async join(): Promise<void> {
+    // purpleume:excerpt start
     if (this.status !== 'idle') return;
     this.status = 'connecting';
     try {
@@ -111,6 +112,7 @@ export class Call {
       this.status = 'disconnected';
       this.#refresh();
     }
+    // purpleume:excerpt end
   }
 
   // Mute keeps the track published and sends nothing; the indicator stays on.

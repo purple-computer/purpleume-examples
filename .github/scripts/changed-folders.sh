@@ -12,7 +12,7 @@ all() {
   done
 }
 
-if [ "${EVENT:-}" = workflow_dispatch ] || [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+if [ "${EVENT:-}" = workflow_dispatch ] || [ "${EVENT:-}" = schedule ] || [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
   list=$(all)
 else
   list=$(git diff --name-only "$BASE" HEAD | awk -F/ 'NF > 1 { print $1 }' | sort -u |

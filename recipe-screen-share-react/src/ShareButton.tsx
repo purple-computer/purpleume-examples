@@ -5,6 +5,7 @@ import { PurpleumeError } from '@purpleume/rtc';
 import { describe } from './describe';
 import { shouldYield } from './presenter';
 
+// purpleume:excerpt start
 export function ShareButton({ identity }: { identity: string }) {
   // enabled turns false by itself when the browser's own "Stop sharing" bar
   // ends the capture: the SDK unpublishes the track.
@@ -36,3 +37,4 @@ export function ShareButton({ identity }: { identity: string }) {
     </>
   );
 }
+// purpleume:excerpt end

@@ -28,6 +28,7 @@ export async function handlePurpleumeWebhook(
   store: Store,
   options: { now?: Date } = {},
 ): Promise<WebhookResult> {
+  // purpleume:excerpt start
   let event: WebhookEvent;
   try {
     event = verifyWebhookRequest(rawBody, headers, secret, options.now ? { now: options.now } : {});
@@ -68,4 +69,5 @@ export async function handlePurpleumeWebhook(
   await store.remember(key, EVENT_SECONDS);
   console.log(JSON.stringify({ event: event.type, id: event.id, result: note }));
   return { status: 200, note };
+  // purpleume:excerpt end
 }

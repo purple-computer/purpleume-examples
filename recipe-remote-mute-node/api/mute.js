@@ -25,6 +25,7 @@ export async function POST(request) {
   }
   const muted = body.muted;
 
+  // purpleume:excerpt start
   try {
     const teacher = identityOf(room, body.seat);
     if (!isTeacher(teacher)) return json({ error: 'only a teacher of this room can mute people' }, 403);
@@ -57,6 +58,7 @@ export async function POST(request) {
     if (err instanceof ConnectionError) return json({ error: 'purpleUMe could not be reached' }, 502);
     throw err;
   }
+  // purpleume:excerpt end
 }
 
 // Who muted whom, where and when. Keep this in your database.

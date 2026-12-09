@@ -1,0 +1,8 @@
+{
+  "name": "recipe-rooms-rest-python",
+  "file": "app.py",
+  "lang": "python",
+  "start": 110,
+  "end": 144,
+  "code": "def close_room(name: str, *, actor: str) -> bool:\n    \"\"\"Close one room. False when nobody was in it any more.\"\"\"\n    try:\n        client().rooms.close(name)  # DELETE /v1/rooms/{room}\n    except NotFoundError:\n        return False\n    audit(action=\"close\", room=name, actor=actor)\n    return True\n\n\ndef stale_rooms(rooms: list[Room], *, older_than: dt.timedelta, prefix: str, now: dt.datetime) -> list[Room]:\n    \"\"\"The rooms sweep.py closes: their name starts with prefix and they\n    started longer ago than older_than.\"\"\"\n    return [r for r in rooms if r.name.startswith(prefix) and now - r.created_at > older_than]\n\n\n@app.get(\"/api/rooms\")\ndef list_rooms(_: str = Depends(admin)) -> JSONResponse:\n    # GET /v1/rooms, every page. Only rooms with someone in them are listed.\n    rooms = [room_row(r) for r in client().rooms.list_all()]\n    return JSONResponse({\"rooms\": rooms}, headers={\"cache-control\": \"no-store\"})\n\n\n@app.get(\"/api/rooms/{name}\")\ndef get_room(name: str, _: str = Depends(admin)) -> JSONResponse:\n    try:\n        room = client().rooms.get(name)  # GET /v1/rooms/{room}\n        people = list(client().participants.list_all(name))\n    except NotFoundError:\n        raise HTTPException(404, \"Nobody is in this room now\") from None\n    body = {\n        **room_row(room),\n        \"participants\": [{\"identity\": p.identity, \"name\": p.name, \"joinedAt\": p.joined_at.isoformat()} for p in people],\n    }\n    return JSONResponse(body, headers={\"cache-control\": \"no-store\"})\n"
+}

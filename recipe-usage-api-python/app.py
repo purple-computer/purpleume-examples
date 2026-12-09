@@ -94,6 +94,7 @@ def date_range(from_: str, to: str, today: dt.date) -> tuple[dt.date, dt.date]:
     return start, end
 
 
+# purpleume:excerpt start
 def read_usage(start: dt.date, end: dt.date, granularity: str) -> UsageReport:
     # Both dates are inclusive. Today's row grows until the day ends (UTC).
     return client().usage.get(from_date=start, to_date=end, granularity=granularity)
@@ -131,6 +132,7 @@ def report_json(report: UsageReport) -> dict[str, object]:
             "spendingLimitReached": free.spending_limit_reached,
         },
     }
+# purpleume:excerpt end
 
 
 Granularity = Literal["day", "month"]

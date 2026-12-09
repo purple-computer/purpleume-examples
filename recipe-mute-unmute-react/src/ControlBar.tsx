@@ -2,6 +2,7 @@ import { useCamera, useMicrophone } from '@purpleume/react';
 
 import { describe } from './describe';
 
+// purpleume:excerpt start
 // Your own microphone and camera. The labels come from the track's state in
 // the hooks, not from the click, so they stay right when the server mutes you.
 export function ControlBar({ onLeave }: { onLeave: () => void }) {
@@ -37,3 +38,4 @@ export function ControlBar({ onLeave }: { onLeave: () => void }) {
     </div>
   );
 }
+// purpleume:excerpt end

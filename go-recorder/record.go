@@ -37,6 +37,7 @@ func recordTrack(dir string, ev rtc.TrackSubscribed, start time.Time) error {
 		}
 	}()
 	for {
+		// purpleume:excerpt start
 		s, err := ev.Track.ReadSample(context.Background())
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -63,6 +64,7 @@ func recordTrack(dir string, ev rtc.TrackSubscribed, start time.Time) error {
 		if !write {
 			continue
 		}
+		// purpleume:excerpt end
 
 		if out == nil {
 			info := mkvTrack{codec: codec}

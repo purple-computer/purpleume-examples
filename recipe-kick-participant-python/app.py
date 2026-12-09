@@ -103,6 +103,7 @@ def healthz() -> dict[str, bool]:
 # --- the recipe -------------------------------------------------------------
 
 
+# purpleume:excerpt start
 def remove_participant(room: str, identity: str, *, ban: bool, actor: str) -> None:
     """The one place that removes someone. Every entry point (a host in the
     call, staff handling a report) calls this, so the log has every removal."""
@@ -124,6 +125,7 @@ class RemoveRequest(BaseModel):
 def remove(room: str, body: RemoveRequest, actor: str = Depends(host)) -> Response:
     remove_participant(room, body.identity, ban=body.ban, actor=actor)
     return Response(status_code=204)
+# purpleume:excerpt end
 
 
 @app.get("/api/rooms/{room}/participants")

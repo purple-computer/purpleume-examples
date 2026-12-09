@@ -24,6 +24,7 @@ export async function POST(request) {
     const everywhere = body.everywhere === true;
     const reason = typeof body.reason === 'string' ? body.reason.slice(0, 200) : '';
 
+    // purpleume:excerpt start
     // 1. Your list first, so that a token request that arrives in between is
     //    already refused.
     const now = Date.now();
@@ -41,5 +42,6 @@ export async function POST(request) {
     }
     console.log(JSON.stringify({ event: 'participant_banned', room, identity, everywhere, until: new Date(until).toISOString(), reason, by: host, removed }));
     return json({ identity, room: everywhere ? ALL_ROOMS : room, until: new Date(until).toISOString(), removed });
+    // purpleume:excerpt end
   });
 }

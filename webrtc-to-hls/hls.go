@@ -77,6 +77,7 @@ func (h *stream) wants(identity string, kind rtc.Kind, source rtc.Source) bool {
 	return source == rtc.SourceMicrophone
 }
 
+// purpleume:excerpt start
 // read reads one track until it ends.
 func (h *stream) read(ev rtc.TrackSubscribed) {
 	video := ev.Track.Kind() == rtc.KindVideo
@@ -106,6 +107,8 @@ func (h *stream) read(ev rtc.TrackSubscribed) {
 		}
 	}
 }
+
+// purpleume:excerpt end
 
 // video reports whether the frame was of use. If not, a keyframe would be.
 func (h *stream) video(from *rtc.Participant, pub *rtc.Publication, codec rtc.Codec, s *rtc.Sample, at time.Duration, lost bool) bool {
