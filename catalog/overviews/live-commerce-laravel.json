@@ -2,86 +2,84 @@
   "name": "live-commerce-laravel",
   "en": {
     "title": "How to build a live shopping app with Laravel",
-    "description": "Live shopping on Laravel: the PHP SDK mints tokens, a queued job pushes product cards to the room over the REST API, and orders go through your existing checkout.",
+    "description": "Live shopping on Laravel and purpleUMe: a host on camera, product cards sent from the server, comments with a pinned one, and a checkout sheet over the stream.",
     "keywords": ["laravel live shopping", "laravel live commerce", "php live stream shop", "laravel webrtc", "live selling laravel"],
-    "lede": "An online shop built on Laravel adds live shows: a staff member presents products on camera, viewers watch on the product site, and the item being presented appears as a card they can buy from without leaving the stream. Laravel keeps the products, orders and staff accounts, mints tokens with the purpleUMe PHP SDK, and posts product cards into the room through the REST API.",
+    "lede": "A host joins with a passcode and presents today's products on camera; viewers join with a name, watch, comment, and buy the product on screen from a sheet that opens over the video. The Laravel app reads the role from a signed cookie, mints tokens with the PHP server SDK, builds each product card from its own catalog and stock, and sends it to the room through the REST API, so prices never come from a browser. The stock and the card on screen live in Laravel's cache, with a cache lock around each order.",
     "build": [
-      "A Show model linked to the products that will be presented, scheduled by staff in your existing admin.",
-      "A Blade page for staff with the camera preview, Go live, and a Present button next to each product.",
-      "A Blade watch page embedded in the shop's layout, with the video, the current product card and an Add to cart button wired to your existing cart.",
-      "Product cards sent to the room by a queued job that calls POST /v1/rooms/{room}/messages, so a slow request never holds up the presenter's page.",
-      "Viewer questions sent as room messages and listed for the presenter, who can mark one as answered.",
-      "Show statistics built from participant.joined and participant.left webhooks, next to the orders placed during the show."
+      "One Blade page with a join form: with the host passcode the visitor opens the studio, without it they watch; wrong passcodes are counted per address with RateLimiter.",
+      "A token route that gives the host camera and microphone and gives viewers publish: false with the message grant, so they comment but never appear on camera.",
+      "A Show now button per product that posts only the product id; the controller builds the card with price and stock and sends it on the product topic.",
+      "Comments as room messages to everyone, and a Pin button for the host whose message viewers accept only from the host's identity.",
+      "A Buy button that opens a checkout sheet over the playing video, takes one item from the stock under a lock, and sends the new count on every card.",
+      "A late viewer reading the card on screen from the server, and a FrankenPHP image with Redis for Render or Railway."
     ],
     "flow": [
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "GET /shows/{show}/token" },
-      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "token from the PHP SDK" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect; staff publish, viewers watch" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "queued job: POST /v1/rooms/{room}/messages" },
-      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.joined / participant.left" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/join and /api/token" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect; the host publishes, everyone comments" },
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "Show now, or Buy" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "rooms->sendMessage on the product topic" },
+      { "from": "purpleUMe", "to": "Browser (Blade page)", "label": "message event: the card without from" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The PHP SDK mints the presenter's publishing token and the viewers' publish: false tokens in a ShowTokenController." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "A PresentProduct job posts the product card to the room with Laravel's Http client and the API key as Bearer." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "The watch page's script swaps the card when a product message arrives and adds questions to the presenter's list." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Vite bundles @purpleume/rtc; the Blade page passes the token through a data attribute and getToken calls the token route again." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Count viewers over time for the show report; verify the signature on the raw body first." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Staff remove a viewer who floods the questions, and keep them out for the rest of the show." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ShowController mints the host's camera-and-microphone token and the viewers' publish: false token with the message grant, from the role in the signed cookie." },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "The PHP client's rooms->sendMessage puts the product card and every stock change on the product topic for everyone; not_found means the room is not open yet." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "The page sends comments on the comment topic and the host's pin on the pin topic, retrying a first send that fails with not_connected." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "The page shows a card only from a message without from, a pin only from the host, and a comment only from a participant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Vite bundles @purpleume/rtc into the page's script, which joins with messages on and passes getToken for reconnects." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The host's camera goes out in several layers, so viewers on phones and on fast links each receive what fits." }
     ],
     "steps": [
-      "Install the purpleUMe PHP SDK with Composer and @purpleume/rtc with npm, and add the API key secret to .env and config/services.php.",
-      "Create the Show model and migration, with a belongsToMany to Product, and a policy that decides which staff may present a show.",
-      "Write ShowTokenController: authorize the user, then mint a token for the show's room with the right grants and return it as JSON.",
-      "Create the staff and watch Blade views and a resources/js/live.js entry that connects, publishes or subscribes, and listens for messages.",
-      "Write the PresentProduct job: mark the product as current on the show, then post the card on the product topic with Http::withToken; dispatch it from the Present button.",
-      "Add a webhook route outside the web middleware group so CSRF does not apply, read $request->getContent() for the signature check, and record viewer counts.",
-      "Deploy with Forge or your usual PHP host, run a queue worker for the jobs, and build the assets with Vite."
+      "Install the PHP server SDK and predis with Composer and @purpleume/rtc with npm, and read the API key secret, HOST_PASSCODE, SHOW_ROOM and CURRENCY through config/services.php.",
+      "Write a Visitors service that seals the name and the role into an HttpOnly, SameSite=Lax cookie with a key derived from the API key secret, and compares the host passcode by digest.",
+      "Write a Shop service on Laravel's cache: the card from the catalog with the stock left, the product on screen, and order() inside Cache::lock so the last item is sold once.",
+      "Write ShowController: join, token by role, GET and POST /api/show for the card, and buy, which accepts only the product on screen and sends the updated card.",
+      "Build the Blade page and its Vite script: the host publishes camera and microphone, everyone renders the host's track, and comments, pins and cards come from message events.",
+      "Test the routes with a stand-in transport for the REST client and the cache in memory, then deploy the Dockerfile with a Redis service on Render or Railway."
     ],
     "notes": [
-      "Laravel's Http client makes the REST calls short, but keep them out of the request that the presenter is waiting on: a queued job retries on its own and does not slow the Present button. The PHP SDK covers token minting; for messages and room management, call the REST API with the same API key.",
-      "Show the current product in the Blade view on page load as well, from the Show model, since a room message reaches only those connected at that moment. Every viewer counts toward the room size of your plan, and payment stays in your shop: purpleUMe only carries the video and the messages."
+      "The order is a demo and takes no payment. In buy, create your checkout (a Stripe Checkout Session with the price from your database, for example) and move the stock update and the card message to the payment's webhook, verified on the raw body.",
+      "Every viewer is a participant, so the room size of the plan is the audience size: Free 10, Pro 25, Business 100 participants per room. Keep the cache on Redis in production; the file store's lock is not shared between servers."
     ]
   },
   "ja": {
-    "title": "Laravelでライブコマースアプリを作る方法",
-    "description": "Laravelでライブコマースを作ります。PHPのSDKでトークンを作り、キューのジョブがREST APIで商品カードを送り、注文は既存の決済で受けます。",
-    "keywords": ["ライブコマース Laravel", "Laravel ライブ配信", "PHP ライブ販売", "Laravel WebRTC", "ネットショップ ライブ配信"],
-    "lede": "Laravelで作ったネットショップにライブ番組を足します。スタッフがカメラの前で商品を紹介し、視聴者は商品サイトの中で番組を見て、紹介中の商品のカードから配信を離れずに購入できます。商品・注文・スタッフのアカウントはLaravelが持ち、トークンはpurpleUMeのPHP SDKで作り、商品カードはREST APIでルームに送ります。",
+    "title": "Laravelでライブコマースのアプリを作る方法",
+    "description": "LaravelとpurpleUMeで、配信者のカメラ、サーバーから送る商品カード、ピン留めのあるコメント、映像の上に開く購入シートのあるライブコマースを作ります。",
+    "keywords": ["Laravel ライブコマース", "Laravel ライブ配信 EC", "PHP ライブショッピング", "Laravel WebRTC", "ライブ販売 作り方"],
+    "lede": "配信者は合言葉で入り、今日の商品をカメラの前で紹介します。視聴者は名前で入って見て、コメントし、映像の上に開くシートから画面に出ている商品を買います。Laravelのアプリは署名付きのCookieから役割を読み、PHPのサーバーSDKで接続トークンを作り、商品カードを自分のカタログと在庫から作ってREST APIでルームに送ります。価格がブラウザーから来ることはありません。在庫と画面に出ているカードはLaravelのキャッシュに置き、注文ごとにキャッシュのロックを取ります。",
     "build": [
-      "紹介する商品とひもづくShowモデル。スタッフが既存の管理画面で予定を入れます。",
-      "スタッフ用のBladeのページ。カメラのプレビュー、Go live、商品ごとのPresentボタンがあります。",
-      "ショップのレイアウトに入る視聴用のBladeのページ。映像、紹介中の商品カード、既存のカートにつながるカートに入れるボタンがあります。",
-      "POST /v1/rooms/{room}/messagesを呼ぶキューのジョブで送る商品カード。遅いリクエストが紹介役の画面を止めません。",
-      "視聴者の質問はルームのメッセージで送り、紹介役の一覧に並べます。答えたものには印を付けられます。",
-      "participant.joinedとparticipant.leftのWebhookから作る番組の集計。番組中の注文と並べて見られます。"
+      "参加フォームのあるBladeのページ1枚。配信者の合言葉を入れるとスタジオが開き、入れなければ視聴します。間違った合言葉はRateLimiterでアドレスごとに数えます。",
+      "配信者にはカメラとマイクを、視聴者には送信（publish）なしでmessageの権限（grant）だけを渡すトークンのルート。視聴者はコメントできますが、カメラには映りません。",
+      "商品ごとの「Show now」ボタン。送るのは商品IDだけで、価格と在庫の入ったカードはコントローラーが作ってproductのトピックで送ります。",
+      "全員に届くルームのメッセージとしてのコメントと、配信者の「Pin」ボタン。視聴者はピンを配信者の識別子から来たときだけ受け入れます。",
+      "再生中の映像の上に購入シートを開く「Buy」。ロックの中で在庫を1つ減らし、新しい数をすべてのカードに送ります。",
+      "後から来た視聴者がサーバーから画面のカードを読む仕組みと、RenderやRailway向けのRedis付きのFrankenPHPのイメージ。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelアプリ", "label": "GET /shows/{show}/token" },
-      { "from": "Laravelアプリ", "to": "ブラウザー（Bladeのページ）", "label": "PHP SDKで作ったトークン" },
-      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect。スタッフは送信、視聴者は視聴" },
-      { "from": "Laravelアプリ", "to": "purpleUMe", "label": "キューのジョブが POST /v1/rooms/{room}/messages" },
-      { "from": "purpleUMe", "to": "Laravelアプリ", "label": "participant.joined / participant.left" }
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "POST /api/join と /api/token" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、配信者は送信、全員がコメント" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "Show now、またはBuy" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "productのトピックでrooms->sendMessage" },
+      { "from": "purpleUMe", "to": "ブラウザー（Bladeのページ）", "label": "messageイベント：fromの無いカード" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ShowTokenControllerでPHP SDKを使い、紹介役の送信用トークンと、視聴者のpublish: falseのトークンを作ります。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "PresentProductのジョブが、LaravelのHttpクライアントでAPIキーをBearerにして商品カードをルームに送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "視聴ページのスクリプトがproductのメッセージでカードを差し替え、質問は紹介役の一覧に足します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteで@purpleume/rtcをまとめます。Bladeのページはdata属性でトークンを渡し、getTokenはトークンのルートをもう一度呼びます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "番組の報告用に視聴者数の推移を数えます。先に生の本文で署名を確かめます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "質問を連投する視聴者をスタッフが外し、番組の残りの間は戻れないようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ShowControllerで、署名付きのCookieの役割から、配信者にはカメラとマイクの、視聴者にはmessageの権限だけでpublish: falseのトークンを作ります。" },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "PHPのクライアントのrooms->sendMessageで、商品カードと在庫の変化をproductのトピックで全員に送ります。not_foundはルームがまだ開いていないという意味です。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ページはコメントをcommentのトピックで、配信者のピンをpinのトピックで送ります。入った直後の送信がnot_connectedになったら送り直します。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "ページはカードをfromの無いメッセージからだけ、ピンを配信者からだけ、コメントを参加者からだけ表示します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteが@purpleume/rtcをページのスクリプトにまとめます。スクリプトはメッセージを有効にして入り、再接続用にgetTokenを渡します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "配信者のカメラは複数の層で送られ、スマートフォンの視聴者にも速い回線の視聴者にも合った層が届きます。" }
     ],
     "steps": [
-      "ComposerでpurpleUMeのPHP SDKを、npmで@purpleume/rtcを入れ、APIキーのシークレットを.envとconfig/services.phpに足します。",
-      "Showのモデルとマイグレーションを作ってProductとbelongsToManyでつなぎ、どのスタッフがその番組を紹介できるかをポリシーで決めます。",
-      "ShowTokenControllerを書きます。ユーザーを認可し、番組のルームに合った権限（grant）でトークンを作ってJSONで返します。",
-      "スタッフ用と視聴用のBladeのビュー、resources/js/live.jsの入り口を作ります。接続し、送信（publish）か受信（subscribe）をして、メッセージを待ち受けます。",
-      "PresentProductのジョブを書きます。番組の紹介中の商品を更新し、Http::withTokenでproductのトピックにカードを送ります。Presentボタンからdispatchします。",
-      "WebhookのルートはCSRFがかからないようwebのミドルウェアグループの外に置き、$request->getContent()で署名を確かめて視聴者数を記録します。",
-      "Forgeやいつものホスティングで公開し、ジョブ用にキューのワーカーを動かし、Viteでアセットをビルドします。"
+      "ComposerでPHPのサーバーSDKとpredisを、npmで@purpleume/rtcを入れ、APIキーのシークレット、HOST_PASSCODE、SHOW_ROOM、CURRENCYはconfig/services.php経由で読みます。",
+      "Visitorsのサービスを書きます。名前と役割を、APIキーのシークレットから導いた鍵で署名したHttpOnly・SameSite=LaxのCookieに入れ、配信者の合言葉はダイジェストで比べます。",
+      "Laravelのキャッシュの上にShopのサービスを書きます。カタログから残りの在庫付きで作るカード、画面に出ている商品、最後の1個が二重に売れないようにCache::lockの中で行うorder()です。",
+      "ShowControllerを書きます。参加、役割ごとのトークン、カードのGETとPOSTの/api/show、画面に出ている商品だけを受け付けて新しいカードを送るbuyです。",
+      "Bladeのページと、そのViteのスクリプトを作ります。配信者はカメラとマイクを送信し、全員が配信者のトラックを映し、コメント・ピン・カードはmessageイベントから描きます。",
+      "RESTのクライアントを差し替えた送信口と、メモリーのキャッシュでルートをテストし、DockerfileをRedisのサービスと一緒にRenderかRailwayに公開します。"
     ],
     "notes": [
-      "LaravelのHttpクライアントならREST APIの呼び出しは短く書けますが、紹介役が待っているリクエストの中では呼ばないようにします。キューのジョブなら失敗しても自分で再試行し、Presentボタンも遅くなりません。PHP SDKはトークンの発行に使い、メッセージやルームの管理は同じAPIキーでREST APIを呼びます。",
-      "ルームのメッセージが届くのはその時点で接続している人だけなので、紹介中の商品はページを開いたときにもShowモデルからBladeで表示します。視聴者も1人ずつプランのルームの人数に数えられます。支払いはショップの側で行い、purpleUMeが運ぶのは映像とメッセージだけです。"
+      "注文はデモで、支払いは受け取りません。buyの中であなたの決済（たとえばデータベースの価格で作るStripe Checkout Session）を始め、在庫の更新とカードのメッセージは、生のbodyで署名を確かめた支払いのWebhookに移します。",
+      "視聴者も参加者なので、プランのルームの人数がそのまま視聴できる人数です（Freeは10人、Proは25人、Businessは100人）。本番ではキャッシュをRedisにします。fileのロックはサーバー間で共有されません。"
     ]
   }
 }

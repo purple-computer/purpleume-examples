@@ -1,0 +1,8 @@
+{
+  "name": "ai-interpreter",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 200,
+  "end": 221,
+  "code": "async def _interpret(self, said: str, speaker: rtc.Participant, source: str) -> None:\n    segment = self._next_segment()\n    listeners = self.listeners()\n    # Those who read the speaker's language get the words as said.\n    same = listeners.pop(source, None) or [speaker.identity]\n    await self._caption(said, speaker.identity, source, segment, same)\n    for target, identities in listeners.items():\n        await self._state(\"thinking\")\n        translated = await self.translator.translate(said, source, target)\n        if not translated:\n            continue\n        # Each caption goes only to the people who read that language.\n        await self._caption(translated, speaker.identity, target, segment, identities)\n        if self.speak:\n            await self._state(\"speaking\")\n            await self.voice.push(await self.speech.speak(translated, target, RATE))\n    self.translator.remember(speaker.name or speaker.identity, said)\n    await self.voice.drain()\n\nasync def _caption(self, text: str, speaker: str, language: str, segment: str, to: List[str]) -> None:\n    await self._send(rtc.send_transcript(self.room, text[:1000], segment=\"%s-%s\" % (segment, language),\n                                         final=True, speaker=speaker, language=language, to=to[:16]))\n"
+}

@@ -2,88 +2,86 @@
   "name": "support-widget-express",
   "en": {
     "title": "How to build a video support widget with Express",
-    "description": "An embeddable Talk to us video button with an Express backend: per-site CORS, a queue streamed to agents over Server-Sent Events, and tokens from the Node SDK.",
-    "keywords": ["video support widget express", "node video call customer support", "express server sent events queue", "embeddable video chat widget node"],
-    "lede": "A one-line script tag gives any site a button that connects its visitors to a support agent by video. An Express server checks which site is calling, keeps the queue, streams it to the agent console with Server-Sent Events, and mints tokens with the Node server SDK; both sides then meet in a purpleUMe room.",
+    "description": "An embeddable Talk to us video button on Express: an origin check and the cors middleware, a polled queue, an agent console and tokens from the Node SDK.",
+    "keywords": ["video support widget express", "node video call customer support", "express cors widget", "embeddable video chat widget node"],
+    "lede": "A one-line script tag gives any allowed site a button that connects its visitors to a support agent by video. One Express server checks which site is calling, keeps the queue, signs agents in to a console and mints tokens with the Node server SDK; both sides then meet in a purpleUMe room of their own.",
     "build": [
-      "widget.js, built from the same repository with esbuild and served by Express with a versioned path, drawing a button and panel in a shadow DOM.",
-      "A site registry (in Postgres or SQLite) with public site keys and allowed origins, used by the cors middleware's origin function.",
-      "An agent console page that receives queue changes over an EventSource and shows the visitor's page and wait time as they happen.",
-      "Accept, which mints both tokens and wakes the waiting visitor's poll; End, which closes the room.",
-      "Screen share for agents, camera optional for visitors, chat for order numbers.",
-      "room.finished and participant.left webhooks that close calls when a visitor just closes the tab."
+      "widget.js served by Express with Access-Control-Allow-Origin set, drawing a button and a call panel inside a shadow root so the host page's CSS cannot reach it.",
+      "An origin guard on the widget routes that refuses sites missing from ALLOWED_ORIGINS, followed by the cors middleware for the preflight and headers.",
+      "A queue where each visitor gets a ticket and a random key only their widget holds, polled every two seconds until an agent answers.",
+      "An agent console behind a signed passcode cookie that lists who is waiting, the page they came from and how long they have waited.",
+      "Answer, which gives the ticket to one agent and mints both tokens for a new room; Hang up, which closes the room for both sides.",
+      "Screen share for agents only, set by the sources in their token, and a Play sound button when the host page blocks audio."
     ],
     "flow": [
-      { "from": "Widget on customer site", "to": "Express server", "label": "POST /widget/calls with site key" },
-      { "from": "Express server", "to": "Agent console", "label": "new call over Server-Sent Events" },
-      { "from": "Agent console", "to": "Express server", "label": "Accept" },
-      { "from": "Express server", "to": "Widget on customer site", "label": "visitor token" },
-      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, publish microphone" },
-      { "from": "Agent console", "to": "purpleUMe", "label": "Room.connect, publish screen" }
+      { "from": "Widget on customer site", "to": "Express server", "label": "POST /api/visitor/call, then wait every 2 s" },
+      { "from": "Agent console", "to": "Express server", "label": "POST /api/agent/accept" },
+      { "from": "Express server", "to": "Widget on customer site", "label": "visitor token on the next wait" },
+      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Agent console", "to": "purpleUMe", "label": "Room.connect, camera and screen" },
+      { "from": "Express server", "to": "purpleUMe", "label": "close the room on hang up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint both tokens in the Accept handler; the agent's sources include screen, the visitor's do not." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget bundle and from the console bundle, each with its own getToken route." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Agents share a tab or window to show where a setting is." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to hear button in the widget when the host page's rules block audio playback." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "End the support call and update the console when the visitor leaves." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the room for both sides when the agent presses End." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token in the accept route with screen among the sources, and the visitor's in the wait route without it, both for support-<ticket>." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and from the console, each with a getToken that asks its own route again with the same ticket." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Agents share a tab or window to show where a setting is; the widget shows the newest video track." },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Play sound button in the widget when the host page's rules block audio playback." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the room for both sides when either one hangs up after the call was answered." }
     ],
     "steps": [
-      "Create an Express app with @purpleume/server, the cors package and a session for agents; read the API key secret and webhook secret from the environment.",
-      "Configure cors with an origin function that loads the site by key and allows the request only if the Origin header is in that site's list; apply it to the /widget routes only.",
-      "Write the widget routes: create a call, poll its status, and return the token once it is accepted.",
-      "Write GET /console/events as a Server-Sent Events stream that sends queue changes to signed-in agents, and POST routes for Accept and End.",
-      "Build two bundles with esbuild, widget.js and console.js, both including @purpleume/rtc; serve widget.js under a versioned path with a long cache.",
-      "Mount the webhook route with express.raw so the signature is verified on the exact body, de-duplicate on event id, and close calls on participant.left and room.finished.",
-      "Deploy as a long-running Node process behind a proxy that does not buffer the event stream, and register the webhook URL."
+      "npm install express, cors, express-rate-limit, @purpleume/server and @purpleume/rtc, and read the API key secret, the agent passcode and ALLOWED_ORIGINS from the environment.",
+      "Keep the queue in a small module: tickets with a hashed key, a 30-second timeout while waiting, and an accept that gives a ticket to one agent only.",
+      "Mount a guard on /api/visitor that answers 403 unless the Origin header is this server or an allowed site, then app.use the cors middleware for the preflight.",
+      "Write the visitor routes: call puts the visitor in the queue with a strict per-address limit, wait returns the position or the token, end leaves or hangs up.",
+      "Write the agent routes behind the passcode cookie and a same-host check: queue, accept, token for getToken, and end.",
+      "Serve widget.js and the SDK file from node_modules with a public CORS header, the console at /agent, and a demo page; the widget imports the SDK only when a call starts.",
+      "Build the Dockerfile with /healthz, deploy one instance on Render or Railway, and give customers the script tag and the origins for their Content-Security-Policy."
     ],
     "notes": [
-      "Server-Sent Events fit the agent console: one direction, text only, automatic reconnect in the browser, and plain Express can write them with res.write. They live in process memory, so when you run more than one instance, publish queue changes through Redis pub/sub so every instance can tell its own connected agents.",
-      "The widget runs on pages that set their own Content-Security-Policy and iframe rules. Tell customers which script origin and connect origins to allow, and add allow=\"camera; microphone\" if they embed the widget in an iframe."
+      "The Origin header decides which sites can embed the widget, because browsers set it and pages cannot change it; a script outside a browser can, so it is not a sign-in. If your customers' users are signed in, have the customer's server vouch for them with a signed value the widget sends along.",
+      "The queue lives in one Node process, which also makes answering safe without locks. To run several instances, move the queue to Redis and make accept atomic there. The widget runs on pages that set their own Content-Security-Policy and iframe rules: tell customers which script and connect origins to allow, and add allow=\"camera; microphone\" if they embed it in an iframe."
     ]
   },
   "ja": {
-    "title": "Expressでビデオのサポートウィジェットを作る方法",
-    "description": "Expressのサーバーで、埋め込み型のビデオのお問い合わせボタンを作ります。サイトごとのCORS、Server-Sent Eventsで担当者に流す待ち行列、Node SDKのトークンを使います。",
-    "keywords": ["ビデオ サポート ウィジェット Express", "Node.js ビデオ通話 問い合わせ", "Server-Sent Events 待ち行列", "埋め込み ビデオチャット Node"],
-    "lede": "1行のscriptタグで、どのサイトにも訪問者とサポート担当者をビデオでつなぐボタンが付きます。Expressのサーバーがどのサイトからの呼び出しかを確かめ、待ち行列を持ち、それをServer-Sent Eventsで担当者の画面に流し、NodeのサーバーSDKで接続トークンを発行します。そのあと両者はpurpleUMeのルームで会います。",
+    "title": "Expressでビデオサポートのウィジェットを作る方法",
+    "description": "埋め込める「ビデオで相談」のボタンとExpressのバックエンド。Originの確認とcorsのミドルウェア、ポーリングの待ち行列、担当者の画面、Node SDKのトークンで作ります。",
+    "keywords": ["ビデオサポート ウィジェット Express", "Node.js カスタマーサポート ビデオ通話", "Express CORS ウィジェット", "埋め込み ビデオチャット Node"],
+    "lede": "1行のscriptタグで、許可したサイトに、訪問者とサポートの担当者をビデオでつなぐボタンが付きます。1台のExpressのサーバーが呼び出し元のサイトを確かめ、待ち行列を持ち、担当者を画面にサインインさせ、Nodeのサーバー用SDKで接続トークンを作ります。両者はそれぞれ専用のpurpleUMeのルームで会います。",
     "build": [
-      "同じリポジトリからesbuildで作り、Expressが版付きのパスで配るwidget.js。shadow DOMにボタンとパネルを描きます。",
-      "公開のサイトキーと使ってよいOriginを持つサイトの台帳（PostgresかSQLite）。corsのミドルウェアのorigin関数で使います。",
-      "担当者の画面。EventSourceで待ち行列の変化を受け、訪問者がいたページと待ち時間をその場で出します。",
-      "受け付けで2つのトークンを作り、待っている訪問者の問い合わせに答えます。終了でルームを閉じます。",
-      "担当者の画面共有、訪問者の任意のカメラ、注文番号のためのチャット。",
-      "訪問者がタブを閉じただけでも通話を閉じる、room.finishedとparticipant.leftのWebhook。"
+      "Access-Control-Allow-Originを付けてExpressが配るwidget.js。ボタンと通話のパネルをShadow Rootの中に描くので、埋め込み先のCSSは届きません。",
+      "ALLOWED_ORIGINSに無いサイトを断るウィジェットのルートの見張りと、その後ろでプリフライトとヘッダーを扱うcorsのミドルウェア。",
+      "訪問者ごとにチケットと、そのウィジェットだけが持つランダムな鍵を渡し、担当者が応答するまで2秒ごとに聞きに来る待ち行列。",
+      "署名付きの合言葉のCookieで入る担当者の画面。待っている人、来たページ、待ち時間が並びます。",
+      "チケットを1人の担当者に渡し、新しいルームの2人分のトークンを作る「応答」と、両者のルームを閉じる「切る」。",
+      "トークンのsourcesで決める担当者だけの画面共有と、埋め込み先で音が止められたときの「音を出す」のボタン。"
     ],
     "flow": [
-      { "from": "お客様のサイトのウィジェット", "to": "Expressのサーバー", "label": "サイトキー付きで POST /widget/calls" },
-      { "from": "Expressのサーバー", "to": "担当者の画面", "label": "Server-Sent Eventsで新しい通話" },
-      { "from": "担当者の画面", "to": "Expressのサーバー", "label": "受け付け" },
-      { "from": "Expressのサーバー", "to": "お客様のサイトのウィジェット", "label": "訪問者の接続トークン" },
-      { "from": "お客様のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、マイクを送信" },
-      { "from": "担当者の画面", "to": "purpleUMe", "label": "Room.connect、画面を送信" }
+      { "from": "Widget on customer site", "to": "Express server", "label": "POST /api/visitor/callのあと2秒ごとにwait" },
+      { "from": "Agent console", "to": "Express server", "label": "POST /api/agent/accept" },
+      { "from": "Express server", "to": "Widget on customer site", "label": "次のwaitで訪問者のトークン" },
+      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "Agent console", "to": "purpleUMe", "label": "Room.connect、カメラと画面" },
+      { "from": "Express server", "to": "purpleUMe", "label": "切ったらルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "受け付けのハンドラーで2つのトークンを作ります。担当者のsourcesにはscreenを入れ、訪問者には入れません。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットのバンドルと担当者の画面のバンドルから、それぞれ専用のgetTokenのルートで入ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者がタブやウィンドウを共有し、設定の場所を見せます。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "埋め込み先のページの決まりで音が再生できないとき、ウィジェットに「タップして聞く」を出します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "訪問者が抜けたらサポートの通話を終わらせ、担当者の画面を更新します。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "担当者が終了を押したら、両者のルームを終わらせます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "担当者のトークンは応答のルートでsourcesにscreenを含めて、訪問者のトークンはwaitのルートでscreen無しで、どちらもsupport-<チケット>のルームに作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと担当者の画面から入ります。それぞれのgetTokenは同じチケットで自分のルートにもう一度聞きます。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者がタブやウィンドウを共有して設定の場所を見せます。ウィジェットは一番新しい映像のトラックを表示します。" },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "埋め込み先の決まりで音の再生が止められたとき、ウィジェットに「音を出す」のボタンを出します。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "応答したあとにどちらかが切ったら、両者のルームを終わらせます。" }
     ],
     "steps": [
-      "@purpleume/server、corsのパッケージ、担当者用のセッションを入れてExpressのアプリを作り、APIキーとWebhookのシークレットは環境変数から読みます。",
-      "corsにorigin関数を渡し、キーでサイトを読み、Originヘッダーがそのサイトの一覧にあるときだけ許します。これは/widgetのルートにだけかけます。",
-      "ウィジェットのルートを書きます。通話の作成、状態の問い合わせ、受け付け後のトークンの返却です。",
-      "GET /console/eventsをServer-Sent Eventsのストリームとして書き、ログインした担当者に待ち行列の変化を送ります。受け付けと終了はPOSTのルートにします。",
-      "esbuildでwidget.jsとconsole.jsの2つのバンドルを作り、どちらにも@purpleume/rtcを入れます。widget.jsは版付きのパスで長いキャッシュにします。",
-      "Webhookのルートはexpress.rawで登録して届いた本文そのもので署名を確かめ、イベントIDで重複を除き、participant.leftとroom.finishedで通話を閉じます。",
-      "イベントのストリームをためこまないプロキシの裏で、Nodeの常駐プロセスとして公開し、WebhookのURLを登録します。"
+      "express、cors、express-rate-limit、@purpleume/server、@purpleume/rtcをnpmで入れ、APIキーのシークレット、担当者の合言葉、ALLOWED_ORIGINSを環境変数から読みます。",
+      "待ち行列は小さなモジュールに持ちます。鍵のハッシュを持つチケット、待っている間の30秒のタイムアウト、1人の担当者にだけ渡す応答です。",
+      "/api/visitorに、Originのヘッダーがこのサーバーか許可したサイトでなければ403を返す見張りを付け、その後ろにcorsのミドルウェアを付けてプリフライトに答えます。",
+      "訪問者のルートを書きます。callはアドレスごとに厳しく回数を絞って待ち行列に入れ、waitは順番かトークンを返し、endは列から抜けるか通話を切ります。",
+      "担当者のルートを合言葉のCookieと同じホストの確認の後ろに書きます。queue、accept、getToken用のtoken、endです。",
+      "widget.jsとnode_modulesのSDKのファイルを公開のCORSヘッダー付きで配り、担当者の画面を/agentに、試し用のページも置きます。ウィジェットは通話を始めるときにだけSDKを読み込みます。",
+      "/healthz付きのDockerfileを書き、RenderかRailwayに1台で載せ、お客様にはscriptタグと、Content-Security-Policyで許すオリジンを伝えます。"
     ],
     "notes": [
-      "Server-Sent Eventsは担当者の画面に合っています。一方向で文字だけ、ブラウザーが自動でつなぎ直し、Expressならres.writeで書けます。ただしプロセスのメモリーにあるので、2つ以上のインスタンスで動かすときは、待ち行列の変化をRedisのpub/subで流し、どのインスタンスも自分につながっている担当者に伝えられるようにします。",
-      "ウィジェットが動くページは、それぞれのContent-Security-Policyやiframeの決まりを持っています。お客様には許可すべきスクリプトと接続先のOriginを伝え、iframeに入れる場合はallow=\"camera; microphone\"を付けてもらいます。"
+      "どのサイトがウィジェットを埋め込めるかはOriginのヘッダーで決めます。ブラウザーが付け、ページからは変えられないからです。ただしブラウザーの外のスクリプトは変えられるので、サインインの代わりにはなりません。お客様のサイトの利用者がサインインしているなら、そのサイトのサーバーに署名した値を出してもらい、ウィジェットに一緒に送らせてください。",
+      "待ち行列は1つのNodeのプロセスの中にあり、そのおかげで応答はロック無しで安全です。複数台で動かすなら、待ち行列をRedisへ移し、応答をそこで不可分にしてください。ウィジェットは独自のContent-Security-Policyやiframeの決まりを持つページで動きます。許すscriptとconnectのオリジンをお客様に伝え、iframeに入れるならallow=\"camera; microphone\"を足してもらいます。"
     ]
   }
 }

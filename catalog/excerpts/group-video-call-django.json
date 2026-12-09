@@ -1,0 +1,8 @@
+{
+  "name": "group-video-call-django",
+  "file": "meetings/views.py",
+  "lang": "python",
+  "start": 84,
+  "end": 111,
+  "code": "@api\n@require_POST\ndef token(request, code):\n    \"\"\"POST: a token for the meeting's room, for the person who entered their\n    name for this meeting. The page asks again when the SDK reconnects\n    (getToken).\"\"\"\n    meeting = Meeting.objects.filter(code=code).first()\n    if meeting is None:\n        return error(\"no such meeting\", 404)\n    attendee = request.session.get(\"attendee\")\n    if not attendee:\n        return error(\"enter your name first\", 401)\n    # A session from another meeting does not open this one.\n    if attendee[\"meeting\"] != meeting.code:\n        return error(\"enter your name for this meeting\", 403)\n    if slow := limited(request, \"token\", 60, 60):\n        return slow\n\n    signed = access_token().mint(\n        # Both from the server: the room from the meeting row, the identity\n        # from the session.\n        room=meeting.room,\n        identity=attendee[\"identity\"],\n        name=attendee[\"name\"],\n        ttl=TOKEN_TTL,\n        grants=ATTENDEE_GRANTS,\n    )\n    return JsonResponse({\"token\": signed})\n"
+}

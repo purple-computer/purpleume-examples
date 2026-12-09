@@ -2,86 +2,84 @@
   "name": "live-stage-django",
   "en": {
     "title": "How to build a live stream with guests on stage using Django",
-    "description": "Django live broadcast with guests from the audience: hands as room messages, the Python SDK tells the chosen viewer to come up, and an incidents view for staff.",
-    "keywords": ["django live stream", "django live broadcast", "python raise hand stream", "django webrtc stage", "django moderation incidents"],
-    "lede": "A Django site hosts live talks where the speaker can invite people from the audience to ask their question on camera. Viewers raise a hand with a room message to the host; the host's choice goes through a Django view, which records it and tells the viewer to come up with a message from the Python SDK. Staff review moderation incidents for each talk in a Django view.",
+    "description": "A Django live broadcast: viewers watch with view-only tokens, raise a hand, and the host brings them on stage with a new token; moderation checks the stage.",
+    "keywords": ["django live stream", "django live broadcast", "python raise hand stream", "django webrtc stage", "django moderation"],
+    "lede": "A host goes live from the browser or from OBS, and viewers watch. A viewer raises a hand; the host brings them on stage, where they are on camera for everyone, and sends them back afterwards. Django keeps the hands and the stage in its database and the viewer in its session; the Python server SDK signs the tokens and removes guests, and moderation checks the video of everyone on stage.",
     "build": [
-      "A Talk model with a speaker, a room name and a status, scheduled in the Django admin.",
-      "A watch template where the viewer's script sends a hand message to the speaker and listens for a stage message from the server.",
-      "A speaker template with the raised hands in arrival order, and Bring on stage and Send back buttons that post to Django views.",
-      "A stage token view that returns a publishing token only for the viewer the speaker chose, under a per-turn stage identity.",
-      "A moderation page for staff listing the incidents of a talk from the REST API, next to who was on stage at the time.",
-      "OBS support for speakers who present from a studio, through WHIP."
+      "A Viewer model with three places, audience, hand up and on stage, and the stage identity of the current turn.",
+      "A watch page that joins with a view-only token, raises a hand and asks every 2 seconds where the viewer is.",
+      "A host page behind a passcode with Go live, Broadcast from OBS, the raised hands and the guests on stage.",
+      "Bring on stage in one transaction, at most three guests, then a token that can publish for a new stage identity.",
+      "Send back that updates the row first, then removes the stage identity from the room with a ban.",
+      "Tiles that say when moderation blurs or hides a video, and a notice while moderation is paused."
     ],
     "flow": [
-      { "from": "Viewer page", "to": "purpleUMe", "label": "hand message to the speaker" },
-      { "from": "Speaker page", "to": "Django views", "label": "POST bring/<identity>/" },
-      { "from": "Django views", "to": "purpleUMe", "label": "send_message stage, to the viewer" },
-      { "from": "Viewer page", "to": "Django views", "label": "GET stage-token/" },
-      { "from": "Viewer page", "to": "purpleUMe", "label": "rejoin and publish" }
+      { "from": "Viewer page", "to": "Django views", "label": "POST /api/hand, then /api/me every 2 seconds" },
+      { "from": "Host page", "to": "Django views", "label": "POST /api/host/bring" },
+      { "from": "Viewer page", "to": "Django views", "label": "POST /api/token: a token that can publish" },
+      { "from": "Viewer page", "to": "purpleUMe", "label": "join again, publish camera and microphone" },
+      { "from": "Django views", "to": "purpleUMe", "label": "send back: participants.remove with ban" }
     ],
     "apis": [
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "The viewer's page sends a hand message addressed to the speaker's identity." },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "The bring view sends a stage message from the server with to set to the chosen viewer; the page acts only on messages without a sender." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The Python SDK mints view-only tokens with the message grant and stage tokens with camera and microphone sources." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "The send-back view removes the guest's stage identity from the room." },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "Staff see what moderation flagged during a talk, in a Django view behind staff_member_required." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "Speakers broadcast from OBS with a token for the talk's studio identity." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "View-only tokens for viewers, and tokens with camera and microphone and moderation=True for the host, OBS and the guests on stage." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Sending a guest back removes their stage identity from the room; the ban keeps a stage token the page still holds from working." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Each page joins from a module script, with getToken asking the server for a token for where the viewer is now." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The SDK blurs or hides flagged video for everyone; a guest removed by moderation goes back to the audience." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "The host can broadcast from OBS with a 4-hour token for the studio identity." }
     ],
     "steps": [
-      "Install the purpleume package and @purpleume/rtc, add the Talk model and register it in the admin, and read the API key secret from the environment.",
-      "Write the token views: a view-only token for anyone with access to the talk, and a stage token that checks a Stage row the bring view created.",
-      "Write the watch template's script: connect, render the speaker and guests, send a hand message, and on a server stage message disconnect and connect with the stage token.",
-      "Write the speaker template and the bring and send-back views with a permission check that the user is the talk's speaker.",
-      "In the bring view, save a Stage row with a new stage identity and call send_message with the stage topic; in send-back, delete the row and remove the identity with ban.",
-      "Add the staff incidents view that calls the moderation incidents endpoint for the talk's room and shows the results in a table.",
-      "Deploy with gunicorn or uvicorn, and use Postgres for the Stage rows so all workers agree on who is on stage."
+      "Create the Django project with a stage app, add the purpleume package to requirements.txt, and read the API key secret and the host passcode from the environment.",
+      "Add the Viewer model with the audience, raised and stage places, and functions that raise a hand, bring on stage in a transaction and send back.",
+      "Write the viewer views: join and token keep a random id in the session and mint a token that depends on the stored place; me and hand answer the page.",
+      "Write the host views behind a passcode flag in the session: the stage list, bring, send back, the host token and the WHIP token.",
+      "In send back, update the row first, then call participants.remove with ban=True and ignore a not-found error.",
+      "Write the page scripts: watch.js leaves and joins again when the place changes, host.js polls the stage and draws the lists, and both draw the tiles with moderation labels.",
+      "Serve the static files with WhiteNoise, run Gunicorn from a Dockerfile, and deploy with the Render Blueprint or on Railway."
     ],
     "notes": [
-      "The hand list lives only in the speaker's page, built from room messages, so it costs nothing on the server; if the speaker reloads, earlier hands are gone and viewers raise again. Who is on stage, on the other hand, is in the database, because the stage token view must check it.",
-      "Moderation looks at video only, so for talks with questions from the audience decide what happens to a guest whose video is flagged: blur for viewers, or a moderation.flagged webhook that sends the guest back. Audio is not checked."
+      "A token's grants are fixed when the participant joins, so going on stage means leaving and joining again with a new token. Each turn gets its own identity, and the ban on send back keeps an old stage token from bringing the guest back.",
+      "Raised hands travel through the database, because the server decides who is on stage. SQLite is fine on your computer; on a container host use PostgreSQL, and a shared cache if you run more than one process."
     ]
   },
   "ja": {
     "title": "Djangoでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "Djangoで客席の人をゲストに迎えるライブ配信を作ります。挙手はルームのメッセージ、選ばれた視聴者への呼び出しはPython SDK、スタッフ向けにモデレーションの記録画面も作ります。",
+    "description": "Djangoでライブ配信を作ります。視聴者は視聴専用のトークンで見て手を挙げ、ホストは新しいトークンで舞台に上げます。舞台の映像はモデレーションが確かめます。",
     "keywords": ["ライブ配信 Django", "Django ライブ講演", "Python 配信 挙手", "Django WebRTC 登壇", "Django モデレーション"],
-    "lede": "Djangoのサイトでライブの講演を開き、話し手は客席の人をカメラの前に招いて質問してもらえます。視聴者はルームのメッセージで話し手に手を挙げ、話し手の選択はDjangoのビューに届き、ビューは記録したうえでPython SDKのメッセージで視聴者を呼びます。スタッフは講演ごとのモデレーションの記録をDjangoの画面で確かめます。",
+    "lede": "ホストはブラウザーかOBSから配信し、視聴者が見ます。視聴者が手を挙げると、ホストはその人を舞台に上げ、全員の前でカメラに映ってもらい、終わったら客席に戻します。挙手と舞台はDjangoのデータベースに、視聴者はセッションに置きます。PythonのサーバーSDKがトークンに署名してゲストを退出させ、舞台の全員の映像をモデレーションが確かめます。",
     "build": [
-      "話し手、ルーム名、状態を持つTalkモデル。Djangoのadminで予定を入れます。",
-      "視聴のテンプレート。視聴者のスクリプトが話し手にhandのメッセージを送り、サーバーからの舞台の知らせを待ちます。",
-      "話し手のテンプレート。挙がった手を届いた順に並べ、Bring on stageとSend backのボタンはDjangoのビューにPOSTします。",
-      "舞台用トークンのビュー。話し手が選んだ視聴者にだけ、出番ごとの舞台用identityで送信できるトークンを返します。",
-      "スタッフ向けのモデレーションのページ。講演の記録をREST APIから一覧にし、そのとき舞台にいた人と並べます。",
-      "スタジオから話す人のための、WHIPによるOBSの対応。"
+      "客席・挙手・舞台の3つの居場所と、今回の登壇の識別子を持つViewerのモデル。",
+      "視聴専用のトークンで参加し、手を挙げ、2秒ごとに自分の居場所を尋ねる視聴ページ。",
+      "合言葉の奥にあるホストのページ。配信開始、OBSからの配信、挙手の一覧、舞台のゲスト。",
+      "舞台に上げる処理は1つのトランザクションで、ゲストは3人まで。その後、新しい登壇の識別子で送信できるトークン。",
+      "客席に戻す処理は先に行を更新し、それから登壇の識別子をbanつきでルームから外します。",
+      "モデレーションが映像をぼかしたり隠したりしたときに表示するタイルと、モデレーション停止中の案内。"
     ],
     "flow": [
-      { "from": "視聴者のページ", "to": "purpleUMe", "label": "話し手宛てに hand のメッセージ" },
-      { "from": "話し手のページ", "to": "Djangoのビュー", "label": "POST bring/<identity>/" },
-      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "視聴者宛てに stage をsend_message" },
-      { "from": "視聴者のページ", "to": "Djangoのビュー", "label": "GET stage-token/" },
-      { "from": "視聴者のページ", "to": "purpleUMe", "label": "入り直して送信" }
+      { "from": "視聴ページ", "to": "Djangoのビュー", "label": "POST /api/hand、その後2秒ごとに /api/me" },
+      { "from": "ホストのページ", "to": "Djangoのビュー", "label": "POST /api/host/bring" },
+      { "from": "視聴ページ", "to": "Djangoのビュー", "label": "POST /api/token：送信できるトークン" },
+      { "from": "視聴ページ", "to": "purpleUMe", "label": "参加し直し、カメラとマイクを送信" },
+      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "客席に戻す：participants.remove（ban）" }
     ],
     "apis": [
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者のページが、話し手のidentity宛てにhandのメッセージを送ります。" },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "bringのビューがtoを選ばれた視聴者にしてサーバーからstageのメッセージを送ります。ページは送り主のないメッセージにだけ反応します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Python SDKで、messageの権限付きの視聴専用トークンと、cameraとmicrophoneを送れる舞台用のトークンを作ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "send-backのビューが、ゲストの舞台用identityをルームから外します。" },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/moderation/", "use": "講演中にモデレーションが何に引っかかったかを、staff_member_requiredを付けたDjangoのビューでスタッフが見ます。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "話し手は講演のstudioのidentityのトークンでOBSから配信します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者には視聴専用のトークン、ホスト・OBS・舞台のゲストにはカメラとマイクを許しmoderation=Trueを付けたトークンを発行します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストを客席に戻すとき、登壇の識別子をルームから外します。banにより、ページに残った登壇のトークンは使えません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "各ページはモジュールのスクリプトから参加し、getTokenで今の居場所に合うトークンをサーバーに求めます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "SDKが検出された映像を全員に対してぼかすか隠します。モデレーションで外されたゲストは客席に戻ります。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "ホストはstudioの識別子の4時間有効なトークンで、OBSから配信できます。" }
     ],
     "steps": [
-      "purpleumeのパッケージと@purpleume/rtcを入れ、Talkモデルを足してadminに登録し、APIキーのシークレットは環境変数から読みます。",
-      "トークンのビューを書きます。講演に入れる人には視聴専用のトークンを、bringのビューが作ったStageの行がある人には舞台用のトークンを返します。",
-      "視聴のテンプレートのスクリプトを書きます。接続して話し手とゲストを出し、handのメッセージを送り、サーバーからstageのメッセージが来たら切断して舞台用のトークンで接続します。",
-      "話し手のテンプレートと、bringとsend-backのビューを書き、ユーザーがその講演の話し手かどうかを確かめます。",
-      "bringのビューでは新しい舞台用identityでStageの行を保存し、stageのトピックでsend_messageを呼びます。send-backでは行を消し、そのidentityをban付きで外します。",
-      "講演のルームについてモデレーションの記録のエンドポイントを呼び、表にして見せるスタッフ用のビューを足します。",
-      "gunicornかuvicornで公開し、Stageの行はPostgresに置いて、すべてのワーカーで舞台にいる人の認識をそろえます。"
+      "stageアプリを持つDjangoのプロジェクトを作り、requirements.txtにpurpleumeを加え、環境変数からAPIキーのシークレットとホストの合言葉を読みます。",
+      "客席・挙手・舞台の居場所を持つViewerのモデルと、手を挙げる・トランザクションで舞台に上げる・客席に戻す関数を書きます。",
+      "視聴者のビューを書きます。joinとtokenはランダムなidをセッションに置き、保存された居場所に応じたトークンを発行します。meとhandはページに答えます。",
+      "セッションの合言葉フラグの奥にホストのビューを書きます。舞台の一覧、舞台に上げる、客席に戻す、ホストのトークン、WHIPのトークンです。",
+      "客席に戻す処理では先に行を更新し、それからban=Trueでparticipants.removeを呼び、見つからないエラーは無視します。",
+      "ページのスクリプトを書きます。watch.jsは居場所が変わると退出して参加し直し、host.jsは舞台を定期的に読んで一覧を描き、どちらもモデレーションの表示つきでタイルを描きます。",
+      "静的ファイルはWhiteNoiseで配り、DockerfileでGunicornを動かし、RenderのBlueprintかRailwayで公開します。"
     ],
     "notes": [
-      "挙手の一覧はルームのメッセージから話し手のページの中だけで作るので、サーバーの負担はありません。話し手がページを読み込み直すと、それまでの挙手は消え、視聴者が挙げ直すことになります。一方、誰が舞台にいるかはデータベースに置きます。舞台用トークンのビューがそれを確かめるからです。送信（publish）を許すのはサーバーの判断です。",
-      "モデレーションが見るのは映像だけです。客席から質問を受ける講演では、ゲストの映像が引っかかったときにどうするかを決めておきます。視聴者の画面でぼかすか、moderation.flaggedのWebhookでゲストを客席に戻すかです。音声はチェックされません。"
+      "トークンの権限は参加した時点で決まるため、舞台に上がるには退出して新しいトークンで参加し直します。登壇ごとに別の識別子を使い、客席に戻すときのbanで古い登壇のトークンを使えなくします。",
+      "誰を舞台に上げるかはサーバーが決めるので、挙手はデータベースを通ります。手元ではSQLiteで足りますが、コンテナのホストではPostgreSQLを使い、複数のプロセスで動かすなら共有のキャッシュを使います。"
     ]
   }
 }

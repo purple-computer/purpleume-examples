@@ -6,33 +6,34 @@
     "keywords": ["online cooking class app", "two camera live class", "cooking class video platform", "nextjs live cooking lesson"],
     "lede": "A cooking instructor needs to talk to the class and show what is happening on the board and in the pan. In this app the instructor joins from two devices: a laptop facing them with the microphone, and a tablet or webcam computer above the counter that publishes only video. Students see both and choose which is large, and can raise a hand to ask a question.",
     "build": [
-      "Class sessions with a booked list of students, each receiving a viewer token with the message grant.",
-      "An instructor console on the laptop that publishes face camera and microphone and shows a pairing code for the counter device.",
-      "A counter device page that redeems the code and publishes its camera with an identity marking it as the overhead view.",
-      "A student layout with the overhead view large and the face small, swapped with one tap, defaulting to the overhead view during cooking steps.",
-      "Raised hands and questions as room messages, shown as a list on the instructor's console.",
-      "A recipe panel the instructor advances step by step, sent to all students as messages."
+      "Classes opened by a signed-in instructor, with a class link whose key works for four hours; each student enters a name and gets a watch-only token with the message grant.",
+      "An instructor console on the laptop that publishes the face camera and microphone and shows a QR code for the counter device.",
+      "A counter device page that redeems the code and publishes its camera as the participant instructor-counter, receiving nothing.",
+      "A student layout with the counter view large and the face small, swapped with one click, each view asking for its own simulcast layer.",
+      "Raised hands and questions as room messages sent only to the instructor, shown as lists on the console.",
+      "A recipe panel the instructor moves through step by step; late students ask for the current step when their messages open."
     ],
     "flow": [
       { "from": "Instructor laptop", "to": "purpleUMe", "label": "publish face camera and microphone" },
-      { "from": "Counter device", "to": "purpleUMe", "label": "publish overhead camera (no microphone)" },
+      { "from": "Counter device", "to": "purpleUMe", "label": "publish counter camera (no microphone)" },
       { "from": "purpleUMe", "to": "Student browser", "label": "both video tracks and the audio" },
       { "from": "Student browser", "to": "purpleUMe", "label": "raised hand and question messages" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint three kinds of tokens: the instructor laptop, the counter device with camera as its only source, and students with publish false." },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the face camera from the laptop and the overhead camera from the counter device." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Place each incoming video in the right slot by the participant identity it belongs to." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raised hands and questions from students, and recipe steps from the instructor." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let the large view receive a higher layer and the small view a lower one, which keeps two video tracks workable on home connections." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint three kinds of tokens: the instructor laptop, the counter device with camera as its only source and subscribe false, and students with publish false and the message grant." },
+      { "name": "useCamera", "doc": "/docs/react-sdk/", "use": "Publish the face camera from the laptop and the back camera of the counter device from their RoomProvider." },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "Place each camera in the right slot by the identity of the participant it belongs to." },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "Send raised hands and questions from students to the instructor, recipe steps from the instructor, and the sync a late student sends." },
+      { "name": "setQuality", "doc": "/docs/simulcast/", "use": "Ask for the high layer in the large view and the low layer in the small view, which keeps two video tracks workable on home connections." }
     ],
     "steps": [
-      "Create the Next.js app with classes, bookings and instructor accounts; mint tokens in a Route Handler that checks the booking before issuing a student token.",
-      "Build the instructor console: connect, publish face camera and microphone, and show a short-lived pairing code stored in your database.",
-      "Build the counter device page at a separate route: it takes the code, gets a camera-only token with an identity like instructor-counter, and publishes the camera; mount the device on a stand above the work area.",
-      "Build the student page: connect with a viewer token, sort incoming tracks by identity into the overhead and face slots, and add the swap control.",
-      "Add raised hands and questions with room.sendMessage on their own topics, and an instructor list that clears a hand when answered.",
-      "Add the recipe panel: the instructor's next and back buttons send the step number as a message, and late joiners load the current step from the server."
+      "Create the Next.js app with an instructor sign-in, a route that opens a class with a random id, and signed keys for the students' link and the counter device's link.",
+      "Write the token route: the instructor by the session cookie, the counter device by its code, a student by the cookie the join route set after they typed a name; each role has written-out grants.",
+      "Build the instructor console: join with RoomProvider and messages on, publish the face camera and microphone, and show the counter link as a QR code.",
+      "Build the counter device page at its own route: it reads the code after the # in its link, gets a camera-only token as instructor-counter and publishes the back camera; mount the device on a stand above the work area.",
+      "Build the student page: join with a watch-only token, put the counter view large and the face small by identity, set the simulcast quality of each view, and add the swap button.",
+      "Add raised hands and questions with useMessages on their own topics, sent to the instructor only; retry the first send when it is refused with not_connected.",
+      "Add the recipe panel: the instructor's buttons send the step as a message to everyone, and a student who comes in late sends a sync message that the console answers with the current step."
     ],
     "notes": [
       "Each device is its own participant, which is how two cameras from one instructor fit purpleUMe: one participant per device, each with its own token and identity. Keep the counter device's microphone off so the class hears one microphone, and place the laptop where steam and splashes do not reach it.",
@@ -45,33 +46,34 @@
     "keywords": ["オンライン料理教室 作り方", "カメラ2台 配信", "料理教室 ライブ", "Next.js オンラインレッスン"],
     "lede": "料理の講師は、生徒に話しかけながら、まな板や鍋の中も見せる必要があります。このアプリでは講師が2台の端末で入ります。マイク付きで講師の顔に向けたノートPCと、調理台の上から映像だけを送るタブレットやWebカメラ付きのPCです。生徒は両方を受け取り、どちらを大きくするかを選び、手を挙げて質問できます。",
     "build": [
-      "予約した生徒の一覧を持つクラス。生徒にはmessageの権限付きの視聴用のトークンを渡します。",
-      "顔のカメラとマイクを送り、調理台の端末用のペアリングのコードを出すノートPCの講師用画面。",
-      "コードを引き換えて、真上からの映像だと分かるidentityでカメラを送る調理台の端末のページ。",
-      "真上の映像を大きく、顔を小さく出す生徒の配置。タップ1回で入れ替えられ、調理の手順中は真上の映像を既定にします。",
-      "ルームのメッセージで送る挙手と質問。講師の画面に一覧で出ます。",
-      "講師が1手順ずつ進め、メッセージで全員に送るレシピの欄。"
+      "サインインした講師が開くクラス。クラスのリンクの鍵は4時間有効で、生徒は名前を入れるとmessageの権限付きの視聴用のトークンを受け取ります。",
+      "顔のカメラとマイクを送り、調理台の端末用のQRコードを出すノートPCの講師用画面。",
+      "コードを引き換え、instructor-counterという参加者としてカメラだけを送り、何も受け取らない調理台の端末のページ。",
+      "調理台の映像を大きく、顔を小さく出す生徒の配置。クリック1回で入れ替えられ、それぞれの枠が自分に合ったサイマルキャストの層を求めます。",
+      "講師だけに送るルームのメッセージでの挙手と質問。講師の画面に一覧で出ます。",
+      "講師が1手順ずつ進めるレシピの欄。途中から入った生徒は、メッセージが開いたときに今の手順を求めます。"
     ],
     "flow": [
       { "from": "講師のノートPC", "to": "purpleUMe", "label": "顔のカメラとマイクを送信" },
-      { "from": "調理台の端末", "to": "purpleUMe", "label": "真上のカメラを送信（マイクなし）" },
+      { "from": "調理台の端末", "to": "purpleUMe", "label": "調理台のカメラを送信（マイクなし）" },
       { "from": "purpleUMe", "to": "生徒のブラウザー", "label": "2つの映像のトラックと音声" },
       { "from": "生徒のブラウザー", "to": "purpleUMe", "label": "挙手と質問のメッセージ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "講師のノートPC、カメラだけをsourcesにした調理台の端末、publishをfalseにした生徒の3種類のトークンを作ります。" },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "ノートPCからは顔のカメラを、調理台の端末からは真上のカメラを送ります。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "届いた映像を、持ち主の参加者のidentityで正しい枠に置きます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "生徒からは挙手と質問を、講師からはレシピの手順を送ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "大きな表示には高い層を、小さな表示には低い層を届けるので、家庭の回線でも2つの映像を受けられます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "講師のノートPC、カメラだけをsourcesにしてsubscribeをfalseにした調理台の端末、publishをfalseにしてmessageの権限を付けた生徒の3種類のトークンを作ります。" },
+      { "name": "useCamera", "doc": "/docs/react-sdk/", "use": "ノートPCからは顔のカメラを、調理台の端末からは背面のカメラを、それぞれのRoomProviderの中から送ります。" },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "それぞれのカメラを、持ち主の参加者のidentityで正しい枠に置きます。" },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "生徒から講師への挙手と質問、講師からのレシピの手順、途中から入った生徒が送る同期のメッセージを送ります。" },
+      { "name": "setQuality", "doc": "/docs/simulcast/", "use": "大きな枠では高い層を、小さな枠では低い層を求めるので、家庭の回線でも2つの映像を受けられます。" }
     ],
     "steps": [
-      "クラス、予約、講師のアカウントを持つNext.jsのアプリを作ります。トークンはRoute Handlerで作り、生徒のトークンは予約を確かめてから発行します。",
-      "講師用画面を作ります。接続して顔のカメラとマイクを送り、データベースに置いた短い期限のペアリングのコードを表示します。",
-      "調理台の端末のページを別のルートに作ります。コードを受け取り、instructor-counterのようなidentityのカメラだけのトークンを得てカメラを送ります。端末は調理台の上のスタンドに固定します。",
-      "生徒のページを作ります。視聴用のトークンで入り、届いたトラックをidentityで真上と顔の枠に振り分け、入れ替えの操作を付けます。",
-      "挙手と質問をそれぞれのトピックのroom.sendMessageで送り、講師の一覧では答えたら挙手を消します。",
-      "レシピの欄を足します。講師の次へ・戻るのボタンで手順の番号をメッセージで送り、途中から入った人は今の手順をサーバーから読み込みます。"
+      "講師のサインイン、ランダムなidでクラスを開くルート、生徒のリンクと調理台の端末のリンクに付ける署名付きの鍵を持つNext.jsのアプリを作ります。",
+      "トークンのルートを書きます。講師はセッションのCookieで、調理台の端末はコードで、生徒は名前を入れたときにjoinのルートが付けたCookieで確かめ、役割ごとに権限を書き出します。",
+      "講師用画面を作ります。メッセージを有効にしたRoomProviderで入り、顔のカメラとマイクを送り、調理台の端末のリンクをQRコードで出します。",
+      "調理台の端末のページを別のルートに作ります。リンクの#の後のコードを読み、instructor-counterとしてカメラだけのトークンを得て背面のカメラを送ります。端末は調理台の上のスタンドに固定します。",
+      "生徒のページを作ります。視聴用のトークンで入り、identityで調理台の映像を大きく顔を小さく置き、枠ごとにサイマルキャストの品質を決め、入れ替えのボタンを付けます。",
+      "挙手と質問をそれぞれのトピックのuseMessagesで講師だけに送ります。最初の送信がnot_connectedで断られたら送り直します。",
+      "レシピの欄を足します。講師のボタンで手順をメッセージで全員に送り、途中から入った生徒は同期のメッセージを送り、講師の画面が今の手順を返します。"
     ],
     "notes": [
       "端末1台が1人の参加者です。講師1人のカメラ2台は、こうしてpurpleUMeに収めます。端末ごとに別のトークンとidentityを持ちます。生徒に聞こえるマイクが1つになるよう調理台の端末のマイクはオフにし、ノートPCは湯気や水はねが届かない場所に置きます。",

@@ -2,84 +2,82 @@
   "name": "group-video-call-laravel",
   "en": {
     "title": "How to build a group video meeting app with Laravel",
-    "description": "A group meeting with Laravel and purpleUMe: the PHP SDK mints tokens in a controller, Blade and Vite render the grid, queued jobs handle webhooks.",
+    "description": "A group meeting in Laravel and purpleUMe: signed meeting links, a lobby with device choice, a grid that fits the room, a speaking highlight and screen share.",
     "keywords": ["group video call laravel", "laravel video conference", "php video meeting app", "laravel webrtc", "laravel blade video call"],
-    "lede": "Teams schedule meetings in a Laravel app and join them in the browser: a grid of cameras, the current speaker highlighted, and screen share. A controller authorizes the user with a policy and mints the token with the PHP server SDK; a Blade view with a Vite-built script joins purpleUMe, and webhooks become queued jobs that update the meeting record.",
+    "lede": "A host types a passcode and gets a meeting link; whoever opens it picks a camera and microphone in a lobby, enters a name and joins a grid of cameras that reflows as people come and go. A Laravel controller signs the meeting id and the attendee cookie with keys derived from the API key secret, so the app needs no database, and mints each token with the PHP server SDK. The Blade page joins with the Web SDK bundled by Vite, measures who is talking with Web Audio, and switches to a presenter layout while someone shares a screen.",
     "build": [
-      "A meetings resource (index, create, show) behind Laravel's authentication, with invitees stored on the meeting.",
-      "A MeetingPolicy that lets only the owner and invitees join, and only the owner end the meeting.",
-      "A meeting page in Blade with a camera grid, a speaking highlight measured in the browser, and screen share.",
-      "Host controls for the owner: mute someone's microphone or remove a participant through the REST API.",
-      "Attendance stored per meeting from participant.joined and participant.left, shown after the meeting.",
-      "Meeting status set to ended when room.finished arrives."
+      "A host page where the passcode, behind a named rate limiter, creates a meeting link whose id carries its own MAC, so a made-up link is a 404.",
+      "A lobby with a camera preview and device menus, where the visitor enters a name and the server sets a signed, HttpOnly, SameSite=Lax cookie with a random identity.",
+      "A token route that checks the meeting id and that the cookie belongs to this meeting, then mints camera, microphone and screen with messages off.",
+      "A grid of ceil(sqrt(n)) columns with pages of nine, each tile with a connection-quality dot and a muted label.",
+      "A speaking highlight computed in the browser from microphone levels, with a delay before it moves and a hold through short pauses.",
+      "Screen share that moves everyone to a presenter layout, one presenter at a time, and a FrankenPHP image for Render or Railway."
     ],
     "flow": [
-      { "from": "Browser (Blade view)", "to": "Laravel app", "label": "GET /meetings/{meeting}/join" },
-      { "from": "Laravel app", "to": "Browser (Blade view)", "label": "token from the PHP SDK" },
-      { "from": "Browser (Blade view)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "purpleUMe", "to": "Laravel app", "label": "participant and room webhooks" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "mute a track or remove a participant" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/meetings/{id}/join with a name" },
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/meetings/{id}/token with the cookie" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "token from the PHP SDK" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, camera, microphone and screen" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token with the PHP SDK in MeetingJoinController after $this->authorize('join', $meeting)." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from resources/js/meeting.js, loaded with the @vite directive on the meeting page." },
-      { "name": "participants mute and remove", "doc": "/docs/api/", "use": "Let the owner mute a participant's microphone or remove them from a host menu." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write attendance rows from a queued job after the controller verifies the signature." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the meeting as ended so the join button turns into the attendance summary." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "MeetingController mints the token with the room from the signed meeting id and the identity and name from the signed cookie, valid for ten minutes." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The script loaded with @vite joins after the lobby and passes the token request as getToken, so a reconnect asks the controller again." },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish from the devices chosen in the lobby; switching a device in the call unpublishes and publishes again." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the button's click; while a screen track exists everyone sees it large with the cameras in a strip." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Cameras send several layers, so a small tile in a large grid receives a smaller one." },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Show a banner while the SDK restores a lost connection, and turn limit_exceeded into a sentence about room size." }
     ],
     "steps": [
-      "Install the PHP server SDK with Composer and put the API key secret in .env, read through config/services.php.",
-      "Create the Meeting model, migration and resource controller, plus a MeetingPolicy with join, end and moderate abilities.",
-      "Write MeetingJoinController: authorize, mint a token for the meeting's room with the user id as identity, and pass it to the Blade view.",
-      "Write resources/js/meeting.js: connect with the token, build tiles for each participant, attach tracks, measure speaking with the Web Audio API, and wire the toolbar to publishScreen and mute.",
-      "Add a webhook route excluded from CSRF verification; the controller verifies the signature on $request->getContent(), stores the event id, and dispatches a job.",
-      "Write host actions as controller methods guarded by the policy that call the REST API to mute a track or remove a participant.",
-      "Deploy on Laravel Forge, Laravel Cloud or any PHP host, run a queue worker, and register the webhook URL in the dashboard."
+      "Install the PHP server SDK with Composer and @purpleume/rtc with npm, and read the API key secret and HOST_PASSCODE through config/services.php.",
+      "Write a Meetings service: a meeting id of ten random characters plus an HMAC of them, the room name made from the random part, and a sealed cookie value with an expiry.",
+      "Remove the session and CSRF middleware in bootstrap/app.php, since the routes under /api read only signed values, and register the passcode rate limiter in AppServiceProvider.",
+      "Write MeetingController: create checks the passcode by digest, join sets the cookie, token refuses a missing, forged or foreign cookie and mints with explicit grants.",
+      "Build the Blade lobby and call page with @vite, and port the grid, the presenter layout and the device menus to a plain module that redraws on room events.",
+      "Feed every unmuted microphone into a Web Audio AnalyserNode and decide the speaker in a small tested module, then deploy the Dockerfile on Render or Railway."
     ],
     "notes": [
-      "Keep the webhook controller thin: verify, record the event id with a unique index, dispatch a job, return 200. The job does the database work, so a slow query never makes purpleUMe retry, and a retried webhook finds its event id already stored.",
-      "Laravel's policies decide who may join and who may moderate; the token reflects that decision, so a non-owner never gets a token that could be used for host actions, which run on your server anyway. Room size follows the plan (Free 10, Pro 25, Business 100 participants per room)."
+      "Because the meeting lives in its signed link, a link works until the API key changes. If links should expire or be revoked, add an Eloquent model and check it in the token route; the rule that the server picks the room and the identity stays the same.",
+      "Room size follows the plan (Free 10, Pro 25, Business 100 participants per room). The shared screen carries no sound, and the passcode's rate limit counts in the file cache per server, so use Redis as the cache store once you run more than one."
     ]
   },
   "ja": {
     "title": "Laravelでグループビデオ会議アプリを作る方法",
-    "description": "LaravelとpurpleUMeでグループ会議を作ります。PHP SDKでコントローラーがトークンを作り、BladeとViteでグリッドを描き、Webhookはキューのジョブで処理します。",
+    "description": "LaravelとpurpleUMeで、署名付きの会議リンク、機器を選ぶロビー、人数に合わせたグリッド、話し中の強調、画面共有のあるグループ会議を作ります。",
     "keywords": ["グループビデオ通話 Laravel", "Laravel ビデオ会議", "PHP ビデオ会議", "Laravel WebRTC", "Laravel Blade 通話"],
-    "lede": "チームはLaravelのアプリで会議を予定し、ブラウザーで参加します。カメラのグリッド、話している人の強調、画面共有があります。コントローラーがポリシーで利用者を認可し、PHPのサーバーSDKで接続トークンを作ります。BladeのビューとViteでビルドしたスクリプトがpurpleUMeに入り、Webhookはキューのジョブになって会議のレコードを更新します。",
+    "lede": "主催者が合言葉を入れると会議のリンクができます。リンクを開いた人はロビーでカメラとマイクを選び、名前を入れて、人の出入りに合わせて並び直るカメラのグリッドに入ります。Laravelのコントローラーは会議IDと参加者のCookieをAPIキーのシークレットから導いた鍵で署名するので、データベースは要りません。接続トークンはPHPのサーバーSDKで作ります。BladeのページはViteでまとめたWeb SDKで入り、Web Audioで話している人を測り、誰かが画面を共有している間は発表者のレイアウトに切り替えます。",
     "build": [
-      "Laravelの認証の後ろに置く会議のリソース（一覧・作成・詳細）。招待した人は会議に保存します。",
-      "主催者と招待された人だけが参加でき、主催者だけが会議を終えられるMeetingPolicy。",
-      "Bladeの会議ページ。カメラのグリッド、ブラウザーで測る話し中の強調、画面共有があります。",
-      "主催者用の操作。REST APIで誰かのマイクをミュートしたり、参加者を外したりします。",
-      "participant.joinedとparticipant.leftから会議ごとに保存する出席の記録。会議の後に表示します。",
-      "room.finishedが届いたら、会議の状態を終了にします。"
+      "名前付きのレート制限を付けた合言葉で会議リンクを作る主催者のページ。IDに自分のMACを含むので、作り話のリンクは404になります。",
+      "カメラのプレビューと機器のメニューがあるロビー。名前を入れると、サーバーがランダムな識別子を入れた署名付き・HttpOnly・SameSite=LaxのCookieを付けます。",
+      "会議IDと、Cookieがこの会議のものかを確かめてから、カメラ・マイク・画面を許し、メッセージは許さないトークンを作るルート。",
+      "ceil(sqrt(n))列で9枚ごとにページを分けるグリッド。タイルごとに接続品質の点とミュートの表示があります。",
+      "マイクの音量からブラウザーで決める話し中の強調。移る前に少し待ち、短い間なら保ちます。",
+      "全員を発表者のレイアウトに切り替える画面共有（同時に1人）と、RenderやRailway向けのFrankenPHPのイメージ。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeのビュー）", "to": "Laravelのアプリ", "label": "GET /meetings/{meeting}/join" },
-      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのビュー）", "label": "PHP SDKで作った接続トークン" },
-      { "from": "ブラウザー（Bladeのビュー）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "参加者とルームのWebhook" },
-      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "トラックのミュート、参加者の退出" }
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "名前を付けてPOST /api/meetings/{id}/join" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "Cookie付きでPOST /api/meetings/{id}/token" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "PHP SDKで作った接続トークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "MeetingJoinControllerで$this->authorize('join', $meeting)の後に、PHP SDKでトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "会議ページで@viteディレクティブから読み込むresources/js/meeting.jsで参加します。" },
-      { "name": "participants mute and remove", "doc": "/docs/api/", "use": "主催者のメニューから、参加者のマイクをミュートしたり外したりします。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "コントローラーが署名を確かめた後、キューのジョブで出席の行を書きます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "会議を終了にし、参加ボタンを出席のまとめに切り替えます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "MeetingControllerで、署名付きの会議IDからルームを、署名付きのCookieから識別子と名前を取り、10分有効のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "@viteで読み込むスクリプトがロビーの後に入り、トークンの取得をgetTokenにも渡すので、再接続のときもコントローラーに聞き直します。" },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "ロビーで選んだ機器から送信（publish）します。通話中に機器を替えると、送信をやめてから送り直します。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ボタンのクリックから画面を共有します。画面のトラックがある間は、全員がそれを大きく、カメラを横の列で見ます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラは複数の層で送られるので、大きなグリッドの小さなタイルは小さい層を受け取ります。" },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "SDKが切れた接続を戻している間はバナーを出し、limit_exceededはルームの人数の説明文にします。" }
     ],
     "steps": [
-      "ComposerでPHPのサーバーSDKを入れ、APIキーのシークレットは.envに置いてconfig/services.php経由で読みます。",
-      "Meetingのモデル、マイグレーション、リソースコントローラーを作り、join・end・moderateの能力を持つMeetingPolicyを足します。",
-      "MeetingJoinControllerを書きます。認可し、利用者IDをidentityにして会議のルームのトークンを作り、Bladeのビューに渡します。",
-      "resources/js/meeting.jsを書きます。トークンで接続し、参加者ごとにタイルを作ってトラックをつなぎ、Web Audio APIで話し中を測り、ツールバーをpublishScreenとミュートにつなぎます。",
-      "CSRFの検証から外したWebhookのルートを足します。コントローラーは$request->getContent()で署名を確かめ、イベントIDを保存してジョブを投げます。",
-      "主催者の操作をポリシーで守ったコントローラーのメソッドとして書き、REST APIでトラックをミュートしたり参加者を外したりします。",
-      "Laravel Forge、Laravel Cloud、またはPHPが動くホストに公開し、キューのワーカーを動かして、ダッシュボードにWebhookのURLを登録します。"
+      "ComposerでPHPのサーバーSDKを、npmで@purpleume/rtcを入れ、APIキーのシークレットとHOST_PASSCODEはconfig/services.php経由で読みます。",
+      "Meetingsのサービスを書きます。ランダムな10文字とそのHMACからなる会議ID、ランダムな部分から作るルーム名、期限付きの封をしたCookieの値です。",
+      "/apiの下のルートは署名付きの値しか読まないので、bootstrap/app.phpでセッションとCSRFのミドルウェアを外し、AppServiceProviderで合言葉のレート制限を登録します。",
+      "MeetingControllerを書きます。createは合言葉をダイジェストで比べ、joinはCookieを付け、tokenはCookieが無い・偽物・別の会議のものなら断り、権限（grant）を書き出してトークンを作ります。",
+      "Bladeのロビーと通話のページを@viteで作り、グリッド、発表者のレイアウト、機器のメニューを、ルームのイベントで描き直す素のモジュールにします。",
+      "ミュートしていないマイクをすべてWeb AudioのAnalyserNodeに通し、話している人はテストした小さなモジュールで決めます。最後にDockerfileをRenderかRailwayに公開します。"
     ],
     "notes": [
-      "Webhookのコントローラーは薄く保ちます。確かめて、イベントIDを一意のインデックス付きで記録し、ジョブを投げて200を返すだけです。データベースの処理はジョブが行うので、遅いクエリーでpurpleUMeが送り直すことはなく、送り直されたWebhookはイベントIDがすでにあるので無視されます。",
-      "誰が参加でき、誰が場を仕切れるかはLaravelのポリシーが決め、トークンはその結果を反映します。主催者の操作はどのみちサーバーで行うので、主催者でない人のトークンで実行されることはありません。1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。"
+      "会議は署名付きのリンクの中にあるので、リンクはAPIキーを替えるまで使えます。期限や取り消しが要るなら、Eloquentのモデルを足してトークンのルートで確かめます。ルームと識別子をサーバーが決める作りは変わりません。",
+      "1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。共有した画面に音は付きません。合言葉のレート制限はサーバーごとのfileのキャッシュで数えるので、2台以上で動かすならキャッシュをRedisにします。"
     ]
   }
 }

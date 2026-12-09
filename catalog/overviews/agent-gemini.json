@@ -2,86 +2,84 @@
   "name": "agent-gemini",
   "en": {
     "title": "How to build a voice agent with the Gemini API",
-    "description": "A Python voice agent in a purpleUMe room that uses the Gemini API's streaming text generation and function calling, with speech services you choose.",
-    "keywords": ["gemini api voice agent", "gemini python voice assistant", "gemini function calling voice", "google gemini voice bot webrtc", "gemini flash realtime voice"],
-    "lede": "A travel booking site adds a voice assistant that answers questions about trips and checks availability while the customer talks. A Python participant in the purpleUMe room transcribes the customer, asks a Gemini model through the Gemini API with streaming and function calling, and speaks the answer, keeping speech-to-text and text-to-speech as separate services you can swap.",
+    "description": "A Python voice agent in a purpleUMe room that streams its replies from the Gemini API over plain HTTP, with speech services you choose.",
+    "keywords": ["gemini api voice agent", "gemini python voice assistant", "gemini streamGenerateContent sse", "google gemini voice bot webrtc", "gemini flash realtime voice"],
+    "lede": "A travel agency puts a voice assistant on its site that answers questions about trips, dates and prices. A Python participant in the purpleUMe room transcribes the customer, streams the conversation to a Gemini model through the Gemini API's server-sent events, and speaks each sentence as it arrives, keeping speech-to-text and text-to-speech as separate services you can swap.",
     "build": [
-      "A voice assistant panel on the booking page, opened from a microphone button.",
-      "A Python agent with a Gemini chat session per caller, holding the history and the system instruction.",
-      "Function declarations for search_trips and check_availability that the agent runs against your booking API.",
-      "Streamed responses spoken sentence by sentence, with function calls answered in the same turn.",
-      "A page that shows the trips Gemini talked about, sent from the agent as messages next to the spoken answer.",
-      "Captions for the whole conversation."
+      "A page with a passcode and a Start talking button that opens a voice-only room with the assistant.",
+      "A Python server that signs both connection tokens and starts one agent per conversation.",
+      "A Python agent that keeps the conversation as user and model contents and streams each answer with streamGenerateContent and alt=sse.",
+      "A system instruction written for speech, and thought parts kept out of what is spoken.",
+      "A short spoken line when Gemini blocks an answer, so the customer is not left in silence.",
+      "Sentence-by-sentence speech and barge-in: the agent stops talking and cancels the request when the customer speaks."
     ],
     "flow": [
-      { "from": "Booking page", "to": "Booking server", "label": "open assistant: tokens" },
-      { "from": "Booking page", "to": "purpleUMe", "label": "microphone" },
-      { "from": "purpleUMe", "to": "Python Gemini agent", "label": "customer audio" },
-      { "from": "Python Gemini agent", "to": "Booking server", "label": "function calls: search and availability" },
-      { "from": "Python Gemini agent", "to": "purpleUMe", "label": "spoken answer and trip cards as messages" },
-      { "from": "purpleUMe", "to": "Booking page", "label": "agent audio, captions, trip cards" }
+      { "from": "Customer's browser", "to": "purpleUMe", "label": "publishes the microphone" },
+      { "from": "purpleUMe", "to": "Python agent", "label": "customer audio" },
+      { "from": "Python agent", "to": "Gemini API", "label": "contents and system instruction, alt=sse" },
+      { "from": "Gemini API", "to": "Python agent", "label": "text parts, finish reason" },
+      { "from": "Python agent", "to": "purpleUMe", "label": "spoken answer, captions, agent state" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the customer's microphone-only token and the agent's token when the panel opens." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the customer and publish the assistant's voice." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send structured trip cards on a results topic so the page can show what the assistant is talking about." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption the customer and the assistant." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the booking page without leaving it, so the customer can keep browsing during the call." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the customer's microphone-only token and the agent's token for one audio-only room." },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the customer and publish the assistant's voice through an AudioSource." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption the customer and the assistant as the answer grows." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "Send agent state on the agent.state topic so the page shows listening, thinking or speaking." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the travel page with getToken and play the assistant's audio." }
     ],
     "steps": [
-      "Create a Gemini API key and choose a Flash-class model for spoken replies; keep the key with your purpleUMe API key secret on the agent host.",
-      "Write the system instruction for speech: short answers, no markdown, read prices and dates in a speakable form.",
-      "Declare the functions the model may call and implement them in the agent as calls to your booking API.",
-      "Write the agent with purpleume[rtc]: join, subscribe to the customer's microphone, and turn speech into text with the speech-to-text service you chose.",
-      "Send each turn with streaming; speak text parts as they arrive, and when a function call part arrives, run it and send the function response back to continue the turn.",
-      "Send the trips found as messages on a results topic, and captions with send_transcript.",
-      "Close the chat session and the agent when the customer closes the panel or leaves."
+      "Create a Gemini API key and choose a Flash model for spoken replies; keep the key with your purpleUMe API key secret on the server.",
+      "Choose a speech server with the OpenAI-style transcription and speech endpoints, since the agent uses the Gemini API for text only.",
+      "Write the server: check the passcode, pick a room name, sign a token for the page and one with the message grant for the agent, and start the agent.",
+      "Write the agent with purpleume[rtc]: join, subscribe to the customer's microphone, cut the audio into utterances and transcribe each one.",
+      "Send each turn to streamGenerateContent with alt=sse and the key in the x-goog-api-key header; read the text parts from each event and skip thought parts.",
+      "Cut the text into sentences, synthesize each one and push it into the agent's audio track; on a block reason without text, speak a short fallback line.",
+      "Send captions and agent state, and cancel the request when the customer talks over the agent."
     ],
     "notes": [
-      "This sample uses the Gemini API as a text model, with speech handled by separate services. That keeps the speech stack swappable and lets you show structured results on the page. If you want Gemini to hear and speak directly, the gemini-live-vision sample uses the Live API instead.",
-      "Gemini applies its own safety settings to responses; a blocked response arrives without text. Handle that case with a spoken fallback so the customer is not left in silence."
+      "This sample uses the Gemini API as a text model, with speech handled by separate services. That keeps the speech stack swappable. If you want Gemini to hear and speak directly, the gemini-live-vision sample uses the Live API instead.",
+      "Newer Flash models think before they answer, which adds to the wait before the first word. Measure the time to the first sentence with your model and its thinking settings, and keep the free tier's per-minute limits in mind when you set how many conversations run at once."
     ]
   },
   "ja": {
     "title": "Gemini APIで音声エージェントを作る方法",
-    "description": "Gemini APIのストリーミング生成と関数呼び出しを使うPythonの音声エージェントを、purpleUMeのルームに置きます。音声の部分は自分で選びます。",
-    "keywords": ["Gemini API 音声エージェント", "Gemini Python 音声アシスタント", "Gemini 関数呼び出し 音声", "Gemini 音声ボット WebRTC"],
-    "lede": "旅行の予約サイトに、お客様が話している間に旅行の質問に答え、空きを確かめる音声アシスタントを付けます。purpleUMeのルームにいるPythonの参加者がお客様の声を文字にし、Gemini APIのストリーミングと関数呼び出しでGeminiのモデルに聞き、答えを声で返します。音声認識と音声合成は別のサービスにしておき、入れ替えられるようにします。",
+    "description": "Gemini APIの返事を素のHTTPでストリーミングして話すPythonの音声エージェントです。音声認識と音声合成は選んだサービスを使います。",
+    "keywords": ["Gemini API 音声エージェント", "Gemini Python 音声アシスタント", "Gemini ストリーミング SSE", "Gemini 音声ボット"],
+    "lede": "旅行会社がサイトに音声アシスタントを置き、旅行の内容、日程、料金についての質問に答えます。purpleUMeのルームにいるPythonの参加者がお客様の声を文字にし、Gemini APIのserver-sent eventsで会話をGeminiのモデルに送り、届いた文から順に話します。音声認識と音声合成は別のサービスのままなので、差し替えられます。",
     "build": [
-      "予約ページの音声アシスタントの欄。マイクのボタンから開きます。",
-      "お客様ごとにGeminiのチャットのセッションを持ち、履歴とシステムの指示を保つPythonのエージェント。",
-      "search_tripsとcheck_availabilityの関数の宣言。エージェントが予約のAPIに対して実行します。",
-      "ストリーミングの返事を1文ずつ話し、関数呼び出しも同じターンの中で答えます。",
-      "Geminiが話題にした旅行を画面に出します。声の答えと一緒に、エージェントがメッセージで送ります。",
-      "会話全体の字幕。"
+      "合言葉と「話し始める」ボタンのあるページ。アシスタントと話す音声だけのルームを開きます。",
+      "2つの接続トークンに署名し、会話ごとにエージェントを1つ起動するPythonのサーバー。",
+      "会話をuserとmodelのcontentsとして持ち、streamGenerateContentとalt=sseで答えをストリーミングで受け取るPythonのエージェント。",
+      "声で読まれる前提のシステム指示。thoughtの部分は話しません。",
+      "Geminiが答えをブロックしたときは短い一言を話し、お客様を黙って待たせません。",
+      "1文ずつの読み上げと割り込み。お客様が話し始めたら、エージェントは話すのをやめてリクエストを取り消します。"
     ],
     "flow": [
-      { "from": "予約ページ", "to": "予約のサーバー", "label": "アシスタントを開く（トークン）" },
-      { "from": "予約ページ", "to": "purpleUMe", "label": "マイク" },
-      { "from": "purpleUMe", "to": "PythonのGeminiエージェント", "label": "お客様の音声" },
-      { "from": "PythonのGeminiエージェント", "to": "予約のサーバー", "label": "関数呼び出し（検索と空き確認）" },
-      { "from": "PythonのGeminiエージェント", "to": "purpleUMe", "label": "声の答えと旅行のカードのメッセージ" },
-      { "from": "purpleUMe", "to": "予約ページ", "label": "エージェントの音声、字幕、旅行のカード" }
+      { "from": "お客様のブラウザー", "to": "purpleUMe", "label": "マイクを送信" },
+      { "from": "purpleUMe", "to": "Pythonのエージェント", "label": "お客様の音声" },
+      { "from": "Pythonのエージェント", "to": "Gemini API", "label": "contentsとシステム指示（alt=sse）" },
+      { "from": "Gemini API", "to": "Pythonのエージェント", "label": "文字のparts、終了の理由" },
+      { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "声の答え、字幕、エージェントの状態" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "欄が開いたら、マイクだけのお客様のトークンとエージェントのトークンを作ります。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "お客様の声を聞き、アシスタントの声を送信します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "resultsのトピックで構造化した旅行のカードを送り、アシスタントが何の話をしているか画面に出します。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "お客様とアシスタントの字幕を出します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "予約ページから離れずに入るので、お客様は通話中も画面を見続けられます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "音声だけのルームに、お客様のマイクだけの接続トークンとエージェントのトークンを作ります。" },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "お客様の声を聞き、アシスタントの声をAudioSourceで送信（publish）します。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "お客様とアシスタントの発言を、答えが伸びるのに合わせて字幕にします。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "agent.stateのトピックで状態を送り、聞いている、考えている、話しているをページに出します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "旅行のページからgetToken付きで入り、アシスタントの声を再生します。" }
     ],
     "steps": [
-      "GeminiのAPIキーを作り、声の返事にはFlash系のモデルを選びます。キーはpurpleUMeのAPIキーのシークレットと一緒にエージェントのホストに置きます。",
-      "声で読む前提のシステムの指示を書きます。答えは短く、マークダウンを使わず、値段と日付は読み上げやすい形にします。",
-      "モデルが呼べる関数を宣言し、エージェントの中で予約のAPIを呼ぶ処理として実装します。",
-      "purpleume[rtc]でエージェントを書きます。入室してお客様のマイクを受信（subscribe）し、選んだ音声認識で文字にします。",
-      "ターンごとにストリーミングで送り、文字の部分は届いたそばから話します。関数呼び出しの部分が来たら実行し、関数の応答を返してターンを続けます。",
-      "見つかった旅行はresultsのトピックのメッセージで、字幕はsend_transcriptで送ります。",
-      "お客様が欄を閉じるか退出したら、チャットのセッションとエージェントを終わらせます。"
+      "Gemini APIのキーを作り、声の返事に向くFlashのモデルを選びます。キーはpurpleUMeのAPIキーのシークレットと一緒にサーバーに置きます。",
+      "エージェントはGemini APIを文字だけに使うので、OpenAI形式の文字起こしと音声合成の口を持つ音声サーバーを選びます。",
+      "サーバーを書きます。合言葉を確かめ、ルーム名を決め、ページ用のトークンとメッセージの権限（grant）付きのエージェント用のトークンに署名し、エージェントを起動します。",
+      "purpleume[rtc]でエージェントを書きます。入室してお客様のマイクを受信（subscribe）し、音声を発話に区切って1つずつ文字にします。",
+      "ターンごとにalt=sseでstreamGenerateContentを呼びます。キーはx-goog-api-keyのヘッダーに入れ、各イベントの文字のpartsを読み、thoughtのpartsは飛ばします。",
+      "文字を文に切り、1文ずつ合成してエージェントの音声トラックに流します。文字のないままブロックの理由が届いたら、短い代わりの一言を話します。",
+      "字幕とエージェントの状態を送り、お客様が割り込んだらリクエストを取り消します。"
     ],
     "notes": [
-      "このサンプルではGemini APIを文字のモデルとして使い、音声は別のサービスに任せます。音声の部分を入れ替えられ、構造化した結果を画面に出せます。Geminiに直接聞かせて話させたいなら、Live APIを使うgemini-live-visionのサンプルを見てください。",
-      "Geminiは返事に独自の安全設定を当てます。止められた返事は文字なしで届くので、その場合は代わりの一言を話し、お客様を無言のまま待たせないようにします。"
+      "このサンプルはGemini APIを文字のモデルとして使い、音声は別のサービスに任せます。音声の部分を差し替えられるようにするためです。Geminiに直接聞いて話させたいときは、Live APIを使うgemini-live-visionのサンプルを見てください。",
+      "新しいFlashのモデルは答える前に考えるので、最初の一言までの待ちが伸びます。使うモデルと思考の設定で最初の1文までの時間を測り、同時に動かす会話の数は無料枠の分あたりの制限も見て決めます。"
     ]
   }
 }

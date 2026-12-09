@@ -34,7 +34,7 @@ final class Room {
 		$base = plugin_dir_url( PLUGIN_FILE );
 		// The browser SDK is bundled in the plugin (no CDN). WordPress puts both
 		// in an import map, so room.js imports it as '@purpleume/rtc'.
-		wp_register_script_module( self::SDK_ID, $base . 'assets/vendor/purpleume-rtc/index.js', array(), '0.1.0-beta.3' );
+		wp_register_script_module( self::SDK_ID, $base . 'assets/vendor/purpleume-rtc/index.js', array(), '0.1.0-beta.4' );
 		wp_register_script_module( self::MODULE_ID, $base . 'assets/room.js', array( self::SDK_ID ), VERSION );
 		wp_register_style( self::MODULE_ID, $base . 'assets/room.css', array(), VERSION );
 		register_block_type( dirname( PLUGIN_FILE ) . '/block' );

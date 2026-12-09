@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drone feed</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #e8e8ee; background: #15161c; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form, .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #444; border-radius: 6px; background: #22232b; color: inherit; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #4a63d8; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #aab; }
+    main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); gap: 1rem; }
+    #feed { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    #feed video { width: 100%; height: 100%; object-fit: contain; }
+    #quality { position: absolute; right: .5rem; top: .4rem; padding: 0 .5rem; border-radius: 4px; background: rgb(0 0 0 / .6); font-size: .8rem; }
+    #quality.poor, #quality.lost { background: #a33; }
+    #notes { list-style: none; padding: 0; margin: 0; font-size: .9rem; }
+    #notes li { padding: .3rem 0; border-bottom: 1px solid #2c2d36; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Drone feed</h1>
+
+  <form id="join-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <label>Team passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Join the mission</button>
+  </form>
+  <div class="bar" id="controls" hidden>
+    <button id="mic">Mute my microphone</button>
+    <button id="leave">Leave</button>
+  </div>
+  <p id="status" role="status">Not connected</p>
+
+  <main>
+    <div id="feed"><span id="quality">no feed</span></div>
+    <section>
+      <h2>Flight notes</h2>
+      <ul id="notes"></ul>
+    </section>
+  </main>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const err2text = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+    let room;
+    let seat;
+    let aircraft = 'drone-alpha';
+    let pilot = 'pilot';
+    let muted = false;
+
+    async function getToken() {
+      const res = await fetch('/api/team-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      ({ seat, aircraft, pilot } = data);
+      return data.token;
+    }
+
+    const setQuality = (text, cls = '') => { $('quality').textContent = text; $('quality').className = cls; };
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'audio') { el.hidden = true; document.body.append(el); return; }
+          if (participant.identity !== aircraft) return;
+          $('feed').prepend(el);
+          setQuality('live');
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          if (participant.identity === aircraft) setQuality('no feed (landed or link lost)', 'lost');
+        });
+        // The feed's own link: a stall with "poor" or "lost" is not a still scene.
+        room.on('connectionQuality', ({ participant, quality }) => {
+          if (participant.identity === aircraft) setQuality(`feed ${quality}`, quality);
+        });
+        // Flight notes: only from the pilot's identity, which only the server gives out.
+        room.on('message', ({ topic, payload, from, sentAt }) => {
+          if (topic !== 'flight' || from?.identity !== pilot) return;
+          try {
+            const n = JSON.parse(payload);
+            const li = document.createElement('li');
+            li.textContent = `${new Date(sentAt).toLocaleTimeString()} ${n.lat?.toFixed?.(5) ?? '?'}, ${n.lon?.toFixed?.(5) ?? '?'} alt ${n.alt ?? '?'} m ${n.text ?? ''}`;
+            $('notes').prepend(li);
+          } catch {}
+        });
+        room.on('playbackBlocked', () => show('Click anywhere to hear the pilot'));
+        document.addEventListener('click', () => room?.resumePlayback(), { once: true });
+        room.on('reconnecting', () => show('Reconnecting... (the call comes back by itself)'));
+        room.on('reconnected', () => show(`In mission ${room.name}`));
+        room.on('disconnected', ({ reason }) => {
+          $('controls').hidden = true;
+          $('join').disabled = false;
+          document.querySelectorAll('video, audio').forEach((el) => el.remove());
+          setQuality('no feed');
+          show(`Left the mission: ${reason}`);
+        });
+        // Cameras stay off: the token allows the microphone only.
+        await room.localParticipant.publishMicrophone();
+        $('controls').hidden = false;
+        show(`In mission ${room.name}`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err2text(err));
+      }
+    };
+
+    $('mic').onclick = async () => {
+      muted = !muted;
+      await room.localParticipant.setMuted('microphone', muted).catch((err) => show(err2text(err)));
+      $('mic').textContent = muted ? 'Unmute my microphone' : 'Mute my microphone';
+    };
+    $('leave').onclick = () => room?.disconnect();
+    $('join').disabled = false;
+  </script>
+</body>
+</html>

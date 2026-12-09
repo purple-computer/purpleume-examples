@@ -1,0 +1,8 @@
+{
+  "name": "online-class-express",
+  "file": "app.mjs",
+  "lang": "javascript",
+  "start": 103,
+  "end": 130,
+  "code": "// POST /api/token: a token for the visitor's class. The room and the\n// identity come from the session; whether a student may publish comes from\n// the class, where only the teacher can change it. The page asks again to\n// join after Allow to speak, and the SDK asks (getToken) when it reconnects.\napp.post('/api/token', (req, res) => {\n  const session = sessionOf(req);\n  if (!session) return res.status(404).json({ error: 'not in a class' });\n  const info = classes.get(session.code);\n  if (!info) return res.status(410).json({ error: 'the class has ended' });\n\n  const teacher = session.role === 'teacher';\n  const allowed = teacher || classes.isAllowed(session.code, session.identity);\n  const token = signer.mint({\n    room: info.room,\n    identity: session.identity,\n    name: teacher ? 'Teacher' : session.name,\n    metadata: JSON.stringify({ role: session.role }),\n    ttl: TOKEN_TTL,\n    // Written out: a token without grants allows everything. A student who\n    // is not allowed to speak watches, listens and chats; publishing is refused.\n    grants: allowed\n      ? { publish: true, subscribe: true, sources: teacher ? ['camera', 'microphone', 'screen'] : ['camera', 'microphone'], message: true }\n      : { publish: false, subscribe: true, sources: [], message: true },\n    // Moderate this participant's video, whatever the project's default is.\n    moderation: true,\n  });\n  res.json({ token });\n});\n"
+}

@@ -2,84 +2,84 @@
   "name": "fan-meeting-laravel",
   "en": {
     "title": "How to build an online meet-and-greet with Laravel",
-    "description": "Timed one-to-one video calls between a talent and ticketed fans, built with Laravel and purpleUMe: a queue table, delayed jobs that end each slot, Reverb updates.",
-    "keywords": ["laravel meet and greet", "online fan meeting laravel", "laravel timed video call", "php fan queue video call", "laravel reverb queue position"],
-    "lede": "Fans who bought a slot line up online and meet the talent one at a time on video for a fixed number of seconds. Laravel keeps the line in the database, pushes queue positions over Reverb, mints booth tokens with the purpleUMe PHP SDK, and a delayed queued job ends each slot through the REST API.",
+    "description": "Timed one-to-one video turns between a talent and ticketed fans, built with Laravel and purpleUMe: a queue in the cache, a tick under Cache::lock, PHP SDK tokens.",
+    "keywords": ["laravel meet and greet", "online fan meeting laravel", "laravel timed video call", "php fan queue video call", "laravel cache lock queue"],
+    "lede": "Fans with a ticket line up on a Laravel site and meet the talent one at a time on video for a fixed number of seconds. Laravel keeps the tickets and the queue in its Redis cache, mints each fan's token with the purpleUMe PHP SDK only when their turn comes, and ends every turn on time through the REST API, so the talent never has to cut anyone off.",
     "build": [
-      "Tickets tied to an event and a slot length; checking in puts the fan at the end of the line.",
-      "A waiting page that updates the fan's position live and lets them test camera and microphone.",
-      "A talent dashboard with the current fan's name and ticket notes, the countdown, and Next, Skip and Extend.",
-      "One booth room per event; the talent stays connected and only the admitted fan holds a token for it.",
-      "An end-of-slot job that sends a time warning and then removes the fan, so the talent never has to cut anyone off.",
-      "Moderation of fans' cameras, with a flagged fan disconnected and their ticket voided for staff review."
+      "Ticket links with a secret code; redeeming one with a name puts the fan at the end of the queue and keeps the code in a cookie.",
+      "A fan page that shows the place in the queue, joins the talent's room when the turn comes, counts down and ends on a thank-you page.",
+      "A talent page behind a passcode: the room for the whole event, the current fan with the same countdown, and the staff controls to issue tickets, pause the queue and end a turn now.",
+      "One room for the event; the talent stays connected and only the called fan can get a token for it, with a 60-second ttl and moderation on.",
+      "A countdown that starts only once the fan is really in the room, and a fan who does not show up within 45 seconds keeps the ticket while the next one is called.",
+      "Removal with a ban when time is up, so the fan's token cannot bring them back, and rate limits on redeeming tickets and signing in."
     ],
     "flow": [
-      { "from": "Fan browser", "to": "Laravel app", "label": "check in with ticket" },
-      { "from": "Laravel app", "to": "Fan browser", "label": "Reverb: position, then your turn with token" },
-      { "from": "Fan browser", "to": "purpleUMe", "label": "join the booth room" },
-      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.joined: dispatch EndSlot with delay" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "EndSlot job: warning message, remove fan" }
+      { "from": "Fan page (Blade)", "to": "Laravel app", "label": "redeem the ticket, then GET /api/turn every two seconds" },
+      { "from": "Laravel app", "to": "Fan page (Blade)", "label": "your turn: a token for the event's room" },
+      { "from": "Fan page (Blade)", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "participants list, then a turn message with the end time" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "time up: participants remove with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the admitted fan's booth token with the PHP SDK, with a short ttl and a camera and microphone grant." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Start the slot when the fan arrives and dispatch the job that will end it." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send a time warning to the fan a few seconds before the slot ends." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the slot by removing the fan, with ban when moderation or staff removed them." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the booth from the fan page and the talent dashboard." }
+      { "name": "AccessToken::mint", "doc": "/docs/server-sdks/", "use": "Signs the called fan's token for the event's room, with the ticket's identity, camera and microphone, no message grant and moderation on, and the talent's token for the whole event." },
+      { "name": "participants->list", "doc": "/docs/api/", "use": "Checks at most every two seconds whether the called fan has joined, which is when the countdown starts." },
+      { "name": "rooms->sendMessage", "doc": "/docs/messages/", "use": "Sends the end time on the topic turn, so the fan's page and the talent's page start the same countdown at once." },
+      { "name": "participants->remove with ban", "doc": "/docs/api/", "use": "Ends a turn on time or when the staff press End this turn now, and keeps that fan out of the room." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins from the Vite-bundled page scripts with messages on, with getToken pointing at the token route for reconnecting." }
     ],
     "steps": [
-      "Install the purpleUMe PHP SDK with Composer and set the API key secret and webhook secret in .env; set up Reverb and a queue worker (Redis or database driver).",
-      "Create Event, Ticket and QueueEntry models; the check-in controller validates the ticket and creates a QueueEntry with a position.",
-      "Broadcast QueuePositionChanged on each fan's private channel whenever the line moves, and YourTurn with the booth token when the fan is admitted.",
-      "Write BoothController@next for the talent: take the next entry in a database transaction with a row lock, mark it admitted, mint the token and broadcast YourTurn.",
-      "In the webhook controller (outside CSRF), verify the raw body, and on participant.joined for an admitted fan dispatch EndSlot with delay of the slot length; Extend dispatches a new job and the old one checks it is stale.",
-      "EndSlot sends the warning message, waits a few seconds via a second delayed job, then removes the fan and lets the talent call Next.",
-      "Build the fan and talent pages in Blade or Livewire with a Vite script that connects with @purpleume/rtc and listens with Echo."
+      "Create a Laravel app, require purpleume/purpleume and predis, set CACHE_STORE=redis, and read the API key secret, the event's room name and HOST_PASSCODE in config/services.php.",
+      "Remove the session middleware from the web group: the fan is the ticket code in a cookie and the talent a cookie signed with the passcode, so no database or APP_KEY is needed.",
+      "Write a Meeting service over the cache: tickets with a public id and a secret UUID code, the queue as a list of ids, and every change made while holding Cache::lock.",
+      "Write tick: start the countdown when participants->list shows the called fan, send the end time with rooms->sendMessage, end the turn with participants->remove and ban when it passes, and call the next fan.",
+      "Add FanController (redeem, turn, token) and HostController (sign-in, the talent's token, state, tickets, control) in routes/api.php, with a host middleware and named rate limiters.",
+      "Write the two Blade views and their Vite scripts: poll the server, connect with @purpleume/rtc, publish the camera and microphone, show the tiles and the countdown from the turn message.",
+      "Build one container with FrankenPHP and deploy it to Render with a Key Value instance or to Railway with its Redis, checking GET /healthz."
     ],
     "notes": [
-      "Delayed jobs make the timing reliable without a loop: each slot schedules its own end, and a job that finds its slot already ended or extended does nothing. Run the queue worker under Supervisor in production so slots end even when nobody is watching the dashboard.",
-      "The queue is a table in your Laravel database. Lock the row when admitting the next fan so two clicks on Next never admit two people, and keep the token ttl near the slot length so an admitted fan who wanders off cannot come back much later."
+      "The polls are the clock. Every request from an open fan page or the talent page runs tick, so there is no queue worker, scheduler or WebSocket server to run, and the lock in Redis keeps two PHP workers from calling two fans at once. On one computer the file cache store is enough; with several servers keep Redis, because the file store's lock is not shared.",
+      "Decide your rules before the event: what a fan whose connection drops gets back, how tickets are sold and tied to accounts, and which moderation action a category takes. Block stops a flagged fan video before it reaches the talent, while blur lets it through and the talent's SDK blurs it."
     ]
   },
   "ja": {
     "title": "Laravelでオンラインのお話し会を作る方法",
-    "description": "LaravelとpurpleUMeで、タレントとチケットを持つファンが時間を区切って1対1で話すビデオ通話を作ります。列はテーブル、枠の終了は遅延ジョブ、更新はReverbで行います。",
-    "keywords": ["オンラインお話し会 Laravel", "ファンミーティング PHP", "Laravel 時間制 ビデオ通話", "Laravel Reverb 順番待ち"],
-    "lede": "枠を買ったファンがオンラインで列に並び、1人ずつ決まった秒数だけタレントとビデオで会います。Laravelは列をデータベースに持ち、順番をReverbで知らせ、ブースのトークンをpurpleUMeのPHPのSDKで作ります。枠の終わりは遅延させたキューのジョブがREST APIで処理します。",
+    "description": "LaravelとpurpleUMeで、タレントとチケットを持つファンが時間を区切って1対1で話すビデオ通話を作ります。列はキャッシュ、進行はCache::lockの中のtick、トークンはPHPのSDKです。",
+    "keywords": ["オンラインお話し会 Laravel", "ファンミーティング PHP", "Laravel 時間制 ビデオ通話", "Laravel キャッシュ ロック 順番待ち"],
+    "lede": "チケットを持つファンがLaravelのサイトで列に並び、1人ずつ決まった秒数だけタレントとビデオで話します。Laravelはチケットと列をRedisのキャッシュに持ち、番が来たファンにだけpurpleUMeのPHPのSDKで接続トークンを作り、時間が来たらREST APIでその回を終えます。タレントが自分で話を切る必要はありません。",
     "build": [
-      "イベントと枠の長さに紐づくチケット。受付をするとファンが列の最後に並びます。",
-      "順番がその場で更新され、カメラとマイクを試せる待合のページ。",
-      "タレントのダッシュボード。今のファンの名前とチケットのメモ、残り時間、次へ・飛ばす・延長。",
-      "イベントごとに1つのブースのルーム。タレントは接続したままで、トークンを持てるのは呼ばれたファンだけです。",
-      "枠の終わりのジョブが残り時間の知らせを送り、それからファンを外します。タレントが自分で話を切る必要はありません。",
-      "ファンのカメラにモデレーションをかけ、引っかかったファンは切断し、スタッフの確認のためにチケットを無効にします。"
+      "秘密のコードが入ったチケットのリンク。名前を入れて使うと列の最後に並び、コードはcookieに残ります。",
+      "列の順番を出し、番が来たらタレントのルームに入り、残り時間を数え、最後にお礼のページを出すファンのページ。",
+      "合言葉で入るタレントのページ。イベントの間ずっといるルーム、今のファンと同じ残り時間、チケットの発行・列の一時停止・今の回を終えるスタッフの操作があります。",
+      "イベントに1つのルーム。タレントは接続したままで、トークンを受け取れるのは呼ばれたファンだけです。期限は60秒で、モデレーションを有効にします。",
+      "ファンが本当にルームに入ってから始まる残り時間。45秒以内に来なかったファンはチケットを持ったまま列から外れ、次の人が呼ばれます。",
+      "時間が来たらban付きで外すので、そのファンのトークンでは戻れません。チケットを使う操作とサインインには回数制限があります。"
     ],
     "flow": [
-      { "from": "ファンのブラウザー", "to": "Laravelのアプリ", "label": "チケットで受付" },
-      { "from": "Laravelのアプリ", "to": "ファンのブラウザー", "label": "Reverbで順番、番が来たらトークン" },
-      { "from": "ファンのブラウザー", "to": "purpleUMe", "label": "ブースのルームに入る" },
-      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "participant.joinedでEndSlotを遅延投入" },
-      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "EndSlotのジョブが知らせを送りファンを外す" }
+      { "from": "ファンのページ（Blade）", "to": "Laravelのアプリ", "label": "チケットを使い、2秒ごとにGET /api/turn" },
+      { "from": "Laravelのアプリ", "to": "ファンのページ（Blade）", "label": "番が来たらイベントのルームのトークン" },
+      { "from": "ファンのページ（Blade）", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "参加者の一覧、それから終わりの時刻のメッセージ" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "時間切れでban付きで外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHPのSDKで、呼ばれたファンのブースのトークンを作ります。期限は短く、カメラとマイクの権限を付けます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ファンが入ったときに枠を始め、終わらせるジョブを投げます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "枠が終わる数秒前に、ファンへ残り時間の知らせを送ります。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ファンを外して枠を終えます。モデレーションやスタッフが外した場合はbanを付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ファンのページとタレントのダッシュボードからブースに入ります。" }
+      { "name": "AccessToken::mint", "doc": "/docs/server-sdks/", "use": "呼ばれたファンのトークンを、イベントのルームとチケットのidentityで作ります。カメラとマイクの権限（grant）を付け、messageの権限は付けず、モデレーションを有効にします。タレントのトークンもここで作ります。" },
+      { "name": "participants->list", "doc": "/docs/api/", "use": "呼ばれたファンが入ったかを、多くても2秒に1回確かめます。入った時から残り時間が始まります。" },
+      { "name": "rooms->sendMessage", "doc": "/docs/messages/", "use": "終わりの時刻をturnのトピックで送り、ファンとタレントのページが同じ残り時間を同時に数え始めます。" },
+      { "name": "participants->remove with ban", "doc": "/docs/api/", "use": "時間が来たときやスタッフが今の回を終えたときにファンを外し、そのルームに戻れないようにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteでまとめたページのスクリプトから、メッセージを有効にして参加します。再接続のためgetTokenはトークンのルートを呼びます。" }
     ],
     "steps": [
-      "ComposerでpurpleUMeのPHP SDKを入れ、APIキーのシークレットとWebhookのシークレットを.envに書きます。Reverbとキューのワーカー（Redisかdatabaseのドライバー）を用意します。",
-      "Event、Ticket、QueueEntryのモデルを作ります。受付のコントローラーはチケットを確かめ、順番を付けたQueueEntryを作ります。",
-      "列が動くたびに各ファンのプライベートなチャンネルにQueuePositionChangedを流し、呼ばれたファンにはブースのトークン付きのYourTurnを流します。",
-      "タレント用にBoothController@nextを書きます。データベースのトランザクションで行をロックして次の人を取り出し、呼んだ印を付け、トークンを作ってYourTurnを流します。",
-      "Webhookのコントローラー（CSRFの対象外）で生の本文を確かめ、呼ばれたファンのparticipant.joinedが来たら、枠の長さだけ遅らせてEndSlotを投げます。延長では新しいジョブを投げ、古いジョブは自分が古いことを確かめて何もしません。",
-      "EndSlotは知らせのメッセージを送り、もう1つの遅延ジョブで数秒待ってからファンを外し、タレントが次を呼べるようにします。",
-      "ファンとタレントのページはBladeかLivewireで作り、Viteのスクリプトで@purpleume/rtcで接続し、Echoで知らせを受けます。"
+      "Laravelのアプリを作り、purpleume/purpleumeとpredisを入れてCACHE_STORE=redisにします。APIキーのシークレット、イベントのルーム名、HOST_PASSCODEはconfig/services.phpで読みます。",
+      "webのグループからセッションのミドルウェアを外します。ファンはcookieのチケットのコード、タレントは合言葉で署名したcookieなので、データベースもAPP_KEYも要りません。",
+      "キャッシュの上にMeetingのサービスを書きます。チケットは公開のidと秘密のUUIDのコードを持ち、列はidの並びで、変更はすべてCache::lockを持ったまま行います。",
+      "tickを書きます。participants->listに呼ばれたファンが出たら残り時間を始めてrooms->sendMessageで終わりの時刻を送り、過ぎたらparticipants->removeとbanで回を終え、次のファンを呼びます。",
+      "routes/api.phpにFanController（チケットを使う・順番・トークン）とHostController（サインイン・タレントのトークン・状態・チケット・操作）を置き、hostのミドルウェアと名前付きの回数制限を付けます。",
+      "2つのBladeのビューとViteのスクリプトを書きます。サーバーに問い合わせ、@purpleume/rtcで接続してカメラとマイクを送信（publish）し、映像のタイルとturnのメッセージからの残り時間を出します。",
+      "FrankenPHPで1つのコンテナを作り、RenderならKey Value、RailwayならRedisと組み合わせて公開し、GET /healthzで確かめます。"
     ],
     "notes": [
-      "遅延ジョブを使うと、ループを回さずに時間を正確に扱えます。枠ごとに自分の終わりを予約し、すでに終わったか延長された枠のジョブは何もしません。本番ではキューのワーカーをSupervisorの下で動かし、誰もダッシュボードを見ていなくても枠が終わるようにします。",
-      "列はLaravelのデータベースのテーブルです。次の人を呼ぶときは行をロックし、次へを2回押しても2人が入らないようにします。トークンの期限は枠の長さに近づけ、呼ばれたのに席を外したファンがずっと後から戻ってこられないようにします。"
+      "時計の役をするのは問い合わせです。開いているファンのページとタレントのページからの要求のたびにtickが動くので、キューのワーカーもスケジューラーもWebSocketのサーバーも要りません。Redisのロックがあるので、PHPのワーカーが2つ同時に動いても2人を呼ぶことはありません。1台ならfileのキャッシュで足りますが、サーバーが複数ならRedisにします。fileのロックはサーバー間で共有されないからです。",
+      "イベントの前に決まりを決めます。接続が切れたファンに時間を返すか、チケットをどう売ってアカウントに結び付けるか、カテゴリーごとにどのモデレーションの動作にするか。ブロック（block）は引っかかったファンの映像をタレントに届く前に止め、ぼかし（blur）では映像は届き、タレントの側のSDKがぼかします。"
     ]
   }
 }

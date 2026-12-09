@@ -1,0 +1,8 @@
+{
+  "name": "fan-meeting-laravel",
+  "file": "app/Services/Meeting.php",
+  "lang": "php",
+  "start": 176,
+  "end": 210,
+  "code": "public function tick(): ?Ticket\n{\n    return $this->locked(function () {\n        $now = self::now();\n        $turn = $this->current();\n        if ($turn?->status === 'called' && $now - (int) $this->cache->get('fm:checkedAt', 0) >= self::CHECK_EVERY_MS) {\n            $this->cache->forever('fm:checkedAt', $now);\n            if ($this->inRoom($turn->identity())) {\n                $turn = $turn->with(status: 'live', endsAt: $now + $turn->turnSeconds * 1000);\n                $this->save($turn);\n                // Both pages show the same countdown from this end time.\n                $this->purpleume->rooms->sendMessage($this->room, [\n                    'topic' => self::TURN_TOPIC,\n                    'payload' => json_encode(['fan' => $turn->identity(), 'endsAt' => $turn->endsAt]),\n                ]);\n            } elseif ($now - $turn->calledAt > self::JOIN_WINDOW_MS) {\n                // No show: they keep the ticket and can queue again.\n                $this->save($turn->with(status: 'unused'));\n                $this->dequeue($turn);\n                $turn = null;\n            }\n        }\n        if ($turn?->status === 'live' && $now >= $turn->endsAt) {\n            $this->endTurn($turn);\n            $turn = null;\n        }\n        if ($turn === null && ! $this->paused() && ($next = $this->queued()[0] ?? null)) {\n            $turn = $next->with(status: 'called', calledAt: $now);\n            $this->save($turn);\n            $this->cache->forever('fm:turn', $turn->id);\n        }\n\n        return $turn;\n    });\n}\n"
+}

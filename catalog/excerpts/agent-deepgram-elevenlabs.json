@@ -1,0 +1,8 @@
+{
+  "name": "agent-deepgram-elevenlabs",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 184,
+  "end": 207,
+  "code": "async def _converse(self, heard: bytes, speaker: str) -> None:\n    await self._state(\"thinking\")\n    text = (await self.speech.transcribe(heard, RATE)).strip()\n    if not text:\n        return\n    await self._transcript(text, speaker)\n    self._history.append({\"role\": \"user\", \"content\": text})\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        # The model streams the answer; each sentence goes to ElevenLabs as soon as it is complete.\n        async for sentence in sentences(self.llm.chat(self._history[-HISTORY:])):\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            async for pcm in self.speech.speak(sentence, RATE):\n                await self.voice.push(pcm)  # plays while ElevenLabs makes the rest\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        answer = \" \".join(spoken)  # what the user heard (in part) before any interruption\n        if answer:\n            self._history.append({\"role\": \"assistant\", \"content\": answer})\n            await self._transcript(answer, None, segment=segment, final=True)\n"
+}

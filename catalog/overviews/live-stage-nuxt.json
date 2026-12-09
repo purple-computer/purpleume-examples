@@ -3,39 +3,89 @@
   "en": {
     "title": "How to build a live stream with guests on stage using Nuxt",
     "description": "A Nuxt live stream where viewers raise a hand and the host brings them on stage: Nitro routes issue view-only and stage tokens, OBS can go live over WHIP.",
-    "keywords": ["nuxt live stream", "nuxt raise hand stage", "vue live broadcast guests", "nuxt webrtc broadcast", "nuxt whip obs"],
+    "keywords": [
+      "nuxt live stream",
+      "nuxt raise hand stage",
+      "vue live broadcast guests",
+      "nuxt webrtc broadcast",
+      "nuxt whip obs"
+    ],
     "lede": "A host broadcasts to an audience, and any viewer can raise a hand; the host picks one and that viewer appears on camera for everyone until they are sent back. In Nuxt, Nitro server routes decide who may publish by issuing a view-only token or a stage token, and the page switches between them by joining again. The host can go live from the browser or from OBS over WHIP.",
     "build": [
-      "A watch page at / for viewers, and a host page at /host behind a route middleware that checks the host's session.",
+      "A watch page at / for viewers, and a host page at /host whose server routes check a signed host cookie set by a passcode sign-in.",
       "View-only tokens for the audience: they receive the host and the guests, and nothing they send is accepted.",
-      "A Raise hand button that registers the viewer in a list kept in Nitro storage; the host page shows the list with Bring on stage next to each name.",
+      "A Raise hand button that registers the viewer in a list kept in memory, or in Upstash Redis when deployed; the host page shows the list with Bring on stage next to each name.",
       "Coming on stage: the viewer's page leaves, fetches a stage token that can publish camera and microphone, and joins again under a stage identity.",
       "Send back: the server removes the stage identity with ban, and the page rejoins with a view-only token.",
       "An OBS option on the host page: a WHIP address and a long-lived token for the broadcast identity."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/hand" },
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "host: POST /api/stage/bring" },
-      { "from": "Nitro server routes", "to": "Browser (Nuxt page)", "label": "viewer's next poll: on stage, new token" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "rejoin and publish camera and microphone" },
-      { "from": "Nitro server routes", "to": "purpleUMe", "label": "send back: remove stage identity with ban" }
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Nitro server routes",
+        "label": "POST /api/hand"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Nitro server routes",
+        "label": "host: POST /api/host/bring"
+      },
+      {
+        "from": "Nitro server routes",
+        "to": "Browser (Nuxt page)",
+        "label": "viewer's next /api/me: on stage, new token"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "rejoin and publish camera and microphone"
+      },
+      {
+        "from": "Nitro server routes",
+        "to": "purpleUMe",
+        "label": "send back: remove stage identity with ban"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint publish: false tokens for viewers and tokens with camera and microphone sources for the host and guests on stage." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join as a viewer, disconnect and connect again with the stage token when brought on stage." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Send a guest back by removing their stage identity, so the stage token they still hold cannot put them back." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "Let the host broadcast from OBS with the WHIP address and a token for the studio identity as the Bearer token." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "The guest's page sees it was removed (reason kicked) and switches back to watching." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Check the host's and the guests' video, and blur or block what is flagged for everyone watching." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint publish: false tokens for viewers and tokens with camera and microphone sources for the host and guests on stage."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join as a viewer, disconnect and connect again with the stage token when brought on stage."
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "Send a guest back by removing their stage identity, so the stage token they still hold cannot put them back."
+      },
+      {
+        "name": "WHIP",
+        "doc": "/docs/whip/",
+        "use": "Let the host broadcast from OBS with the WHIP address and a token for the studio identity as the Bearer token."
+      },
+      {
+        "name": "disconnected event",
+        "doc": "/docs/web-sdk/",
+        "use": "The guest's page sees it was removed (reason kicked) and joins again with a view-only token."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Check the host's and the guests' video, and blur or block what is flagged for everyone watching."
+      }
     ],
     "steps": [
-      "Create the Nuxt app, add the two purpleUMe packages, keep the API key secret in private runtimeConfig, and give each viewer a random id in a signed cookie with useCookie.",
-      "Write server/api/token.get.ts: read the viewer's state from useStorage and mint either a view-only token or a stage token with its own identity such as <viewer id>.stage-<random>.",
-      "Write the hand, bring and send-back routes; bring only marks the viewer as on stage, and send-back removes the stage identity with ban before marking them as audience.",
-      "Write a useStage composable used by both pages: it polls the viewer's state, and when it changes it disconnects and connects again with a fresh token.",
-      "Protect /host with a named route middleware and the matching server routes with a check in each event handler, since route middleware runs only for page navigation.",
-      "Add the OBS panel: a server route that mints a token for the studio identity with a ttl covering the broadcast, shown once to the host.",
-      "Deploy with a Nitro preset, switch useStorage to a Redis driver so all instances share the hands and the stage, and set the secrets."
+      "Create the Nuxt app, add the two purpleUMe packages, keep the API key secret and the host passcode in private runtimeConfig, and give each viewer a random id in an httpOnly cookie.",
+      "Write server/lib/tokens.ts and the join and token routes: read the viewer's state from the store and mint either a view-only token or a stage token with its own identity such as <viewer id>.stage-<random>.",
+      "Write the hand, bring and send-back routes; bring only marks the viewer as on stage, and send-back marks them as audience and then removes the stage identity with ban.",
+      "Write the viewer's client component: while the hand is up it asks /api/me every 2 seconds, and when it is on stage it disconnects and connects again with a fresh token.",
+      "Protect the host's routes with a signed cookie checked in each event handler under /api/host, and let the /host page show its sign-in form when they answer 401.",
+      "Add the OBS panel: a server route that mints a token for the studio identity with a ttl covering the broadcast, shown to the host.",
+      "Deploy to Vercel with Upstash Redis so all instances share the hands and the stage, or to Render with the Dockerfile, and set the secrets."
     ],
     "notes": [
       "A token's grants are fixed for the connection it opens, so going on stage is always a new connection with a new token. Viewers see the guest's tiles appear a moment after the host clicks; tell the guest on the page that their camera is about to come on.",
@@ -45,39 +95,89 @@
   "ja": {
     "title": "Nuxtでゲストを舞台に上げるライブ配信を作る方法",
     "description": "Nuxtで、視聴者が手を挙げ配信者が舞台に上げるライブ配信を作ります。Nitroのルートが視聴専用と舞台用のトークンを出し、OBSからはWHIPで配信できます。",
-    "keywords": ["ライブ配信 Nuxt", "Nuxt 手を挙げる 登壇", "Vue ライブ配信 ゲスト", "Nuxt WebRTC 配信", "Nuxt WHIP OBS"],
+    "keywords": [
+      "ライブ配信 Nuxt",
+      "Nuxt 手を挙げる 登壇",
+      "Vue ライブ配信 ゲスト",
+      "Nuxt WebRTC 配信",
+      "Nuxt WHIP OBS"
+    ],
     "lede": "配信者が視聴者に向けて配信し、視聴者は誰でも手を挙げられます。配信者が1人を選ぶと、その視聴者はカメラで全員の前に出て、戻されるまで舞台にいます。Nuxtでは、Nitroのサーバールートが視聴専用のトークンか舞台用のトークンを出すことで誰が送信できるかを決め、ページは入り直してトークンを切り替えます。配信者はブラウザーからでも、OBSからWHIPででも配信できます。",
     "build": [
-      "視聴者用の/のページと、配信者のセッションを確かめるルートミドルウェアの後ろにある/hostのページ。",
+      "視聴者用の/のページと、配信者用の/hostのページ。/hostのサーバールートは、合言葉でのサインインで付けた署名付きクッキーを確かめます。",
       "視聴者向けの視聴専用トークン。配信者とゲストを受け取れますが、視聴者が送るものは受け付けられません。",
-      "手を挙げるボタン。視聴者をNitroのストレージの一覧に入れ、配信者のページはその一覧を名前ごとのBring on stage付きで表示します。",
+      "手を挙げるボタン。視聴者を一覧に入れ（手元ではメモリ、公開時はUpstash Redis）、配信者のページはその一覧を名前ごとのBring on stage付きで表示します。",
       "舞台に上がる流れ。視聴者のページはいったん抜け、カメラとマイクを送信できる舞台用のトークンを取り、舞台用のidentityで入り直します。",
       "戻す流れ。サーバーが舞台用のidentityをban付きで外し、ページは視聴専用のトークンで入り直します。",
       "配信者のページのOBSの欄。WHIPのアドレスと、配信用のidentityの長めのトークンを出します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "POST /api/hand" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "配信者：POST /api/stage/bring" },
-      { "from": "Nitroのサーバールート", "to": "ブラウザー（Nuxtのページ）", "label": "視聴者の次の問い合わせ：舞台へ、新しいトークン" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "入り直してカメラとマイクを送信" },
-      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "戻す：舞台用identityをban付きで外す" }
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "Nitroのサーバールート",
+        "label": "POST /api/hand"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "Nitroのサーバールート",
+        "label": "配信者：POST /api/host/bring"
+      },
+      {
+        "from": "Nitroのサーバールート",
+        "to": "ブラウザー（Nuxtのページ）",
+        "label": "視聴者の次の/api/me：舞台へ、新しいトークン"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "入り直してカメラとマイクを送信"
+      },
+      {
+        "from": "Nitroのサーバールート",
+        "to": "purpleUMe",
+        "label": "戻す：舞台用identityをban付きで外す"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者にはpublish: falseのトークン、配信者と舞台のゲストにはcameraとmicrophoneを送れるトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴者として入り、舞台に呼ばれたら切断して舞台用のトークンで入り直します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "舞台用のidentityを外してゲストを客席に戻します。手元に残った舞台用のトークンでは戻れません。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者がOBSから配信できるように、WHIPのアドレスとstudioのidentityのトークンをBearer Tokenとして渡します。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "ゲストのページは自分が外されたこと（reasonがkicked）を知り、視聴に戻ります。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "配信者とゲストの映像をチェックし、引っかかったものは見ている全員の画面でぼかすかブロックします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "視聴者にはpublish: falseのトークン、配信者と舞台のゲストにはcameraとmicrophoneを送れるトークンを作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "視聴者として入り、舞台に呼ばれたら切断して舞台用のトークンで入り直します。"
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "舞台用のidentityを外してゲストを客席に戻します。手元に残った舞台用のトークンでは戻れません。"
+      },
+      {
+        "name": "WHIP",
+        "doc": "/docs/whip/",
+        "use": "配信者がOBSから配信できるように、WHIPのアドレスとstudioのidentityのトークンをBearer Tokenとして渡します。"
+      },
+      {
+        "name": "disconnected event",
+        "doc": "/docs/web-sdk/",
+        "use": "ゲストのページは自分が外されたこと（reasonがkicked）を知り、視聴専用のトークンで入り直します。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "配信者とゲストの映像をチェックし、引っかかったものは見ている全員の画面でぼかすかブロックします。"
+      }
     ],
     "steps": [
-      "Nuxtのアプリを作ってpurpleUMeのパッケージを2つ入れ、APIキーのシークレットは非公開のruntimeConfigに置き、各視聴者にはuseCookieの署名付きクッキーでランダムなIDを渡します。",
-      "server/api/token.get.tsを書きます。useStorageから視聴者の状態を読み、視聴専用のトークンか、<視聴者ID>.stage-<ランダム>のような専用identityの舞台用トークンを作ります。",
-      "hand、bring、send-backのルートを書きます。bringは視聴者を舞台中と記録するだけで、send-backは舞台用のidentityをban付きで外してから客席に戻したと記録します。",
-      "両方のページで使うuseStageのコンポーザブルを書きます。視聴者の状態を問い合わせ、変わったら切断して新しいトークンで接続し直します。",
-      "/hostは名前付きのルートミドルウェアで守り、対応するサーバールートは各イベントハンドラーでも確かめます。ルートミドルウェアはページの遷移でしか動かないからです。",
-      "OBSの欄を足します。studioのidentityに配信の長さをまかなうttlのトークンを作るサーバールートで、配信者に1回だけ見せます。",
-      "Nitroのプリセットで公開し、useStorageをRedisのドライバーに替えて全インスタンスで手と舞台を共有し、シークレットを設定します。"
+      "Nuxtのアプリを作ってpurpleUMeのパッケージを2つ入れ、APIキーのシークレットと配信者の合言葉は非公開のruntimeConfigに置き、各視聴者にはhttpOnlyのクッキーでランダムなIDを渡します。",
+      "server/lib/tokens.tsとjoin・tokenのルートを書きます。ストアから視聴者の状態を読み、視聴専用のトークンか、<視聴者ID>.stage-<ランダム>のような専用identityの舞台用トークンを作ります。",
+      "hand、bring、send-backのルートを書きます。bringは視聴者を舞台中と記録するだけで、send-backは客席に戻したと記録してから舞台用のidentityをban付きで外します。",
+      "視聴者のクライアントコンポーネントを書きます。手を挙げている間は2秒ごとに/api/meに問い合わせ、舞台に上がったら切断して新しいトークンで接続し直します。",
+      "配信者のルートは、/api/hostの各イベントハンドラーで署名付きクッキーを確かめて守り、/hostのページは401が返ったらサインインの欄を出します。",
+      "OBSの欄を足します。studioのidentityに配信の長さをまかなうttlのトークンを作るサーバールートで、配信者に見せます。",
+      "VercelではUpstash Redisを付けて全インスタンスで手と舞台を共有し、RenderではDockerfileで公開して、シークレットを設定します。"
     ],
     "notes": [
       "トークンの権限（grant）は開いた接続の間は変わらないので、舞台に上がるときは必ず新しいトークンで新しく接続します。配信者がクリックしてから少しの間をおいてゲストのタイルが出ます。カメラがもうすぐ入ることを、ゲストのページで知らせておきます。",

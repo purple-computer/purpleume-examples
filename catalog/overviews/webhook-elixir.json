@@ -2,82 +2,84 @@
   "name": "webhook-elixir",
   "en": {
     "title": "How to handle purpleUMe webhooks in Elixir with Phoenix",
-    "description": "A Phoenix endpoint for purpleUMe webhooks: keep the raw body with a custom body_reader, verify it, de-duplicate with an Ecto unique index, run Oban jobs.",
-    "keywords": ["phoenix webhook raw body", "elixir webhook signature verify", "purpleume webhooks elixir", "oban webhook jobs"],
-    "lede": "Phoenix parses JSON before your controller runs, which is exactly what a signature check must avoid. This sample keeps a copy of the raw body with a custom body_reader, verifies each purpleUMe webhook against it, inserts the event id under an Ecto unique index together with an Oban job, and broadcasts room changes over Phoenix.PubSub to a LiveView dashboard of rooms in progress.",
+    "description": "A Phoenix endpoint that verifies purpleUMe webhook signatures on the raw body, applies each event once in a GenServer, and catches up with GET /v1/events.",
+    "keywords": ["phoenix webhook raw body", "elixir webhook signature verify", "purpleume webhooks elixir", "plug parsers body_reader", "elixir genserver dedupe"],
+    "lede": "purpleUMe tells your server when rooms start and finish, when participants come and go, and when moderation flags a video. This Phoenix app receives those deliveries, refuses any it cannot verify, keeps a picture of the rooms, and removes a flagged participant with a ban. It uses only Phoenix, Bandit, Jason and what OTP ships with.",
     "build": [
-      "A CacheBodyReader module passed to Plug.Parsers as body_reader, storing the raw body in conn.assigns only for the webhook path.",
-      "A WebhookController in an api pipeline without CSRF protection, verifying the signature against the cached bytes.",
-      "One Ecto.Multi that inserts the event id into a table with a unique index and inserts an Oban job, so both commit or neither does.",
-      "Oban workers per event type: room.started and room.finished update a rooms table, participant.joined and participant.left update attendees.",
-      "Each worker broadcasts on Phoenix.PubSub, and a LiveView dashboard subscribed to that topic shows the rooms in progress and who is in them.",
-      "An Oban cron job that reads GET /v1/events with Req and inserts any events the endpoint missed."
+      "POST /webhooks/purpleume outside every pipeline, with no session and no CSRF check, because the signature is the authentication.",
+      "A body_reader for Plug.Parsers that keeps the bytes of the webhook body in conn.assigns, so the HMAC runs on what was sent.",
+      "Signature checks with :crypto.mac and Plug.Crypto.secure_compare, a five-minute window, both v1 values during a secret rotation, and a 400 with the reason logged.",
+      "An Events GenServer that applies each event id once and remembers ended rooms and participants by sid, so late or reordered deliveries do nothing.",
+      "A task under Task.Supervisor that removes a participant with ban after moderation.flagged, started after the 200 is sent.",
+      "A start-up task that pages through GET /v1/events with :httpc and feeds the same GenServer."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Phoenix endpoint", "label": "signed POST: participant.joined" },
-      { "from": "Phoenix endpoint", "to": "Postgres (Oban)", "label": "Ecto.Multi: event id and Oban job" },
-      { "from": "Phoenix endpoint", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "Postgres (Oban)", "to": "Phoenix endpoint", "label": "worker runs, PubSub updates the LiveView" }
+      { "from": "purpleUMe", "to": "Phoenix endpoint", "label": "signed POST /webhooks/purpleume" },
+      { "from": "Phoenix endpoint", "to": "Events GenServer", "label": "accept(event) after the signature checks" },
+      { "from": "Phoenix endpoint", "to": "purpleUMe", "label": "200, or 400 when the signature fails" },
+      { "from": "Events GenServer", "to": "purpleUMe", "label": "DELETE participant with ban (moderation.flagged)" },
+      { "from": "Phoenix endpoint", "to": "purpleUMe", "label": "GET /v1/events at start-up" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the cached raw body with the webhook secret before reading any parsed params." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep the list of who is in each room for the LiveView dashboard." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Add and remove rooms from the dashboard as they open and close." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up from an Oban cron job after downtime or a failed delivery." },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Confirm the endpoint and verification from the dashboard before real traffic." }
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Verify Purpleume-Signature on the raw body and handle room, participant and moderation events by id." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Read the events of the last hours at start-up, following nextCursor, to fill in deliveries missed while the app was down." },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove the flagged participant with ban=true so the same identity cannot join that room again." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "moderation.flagged names the room and the identity whose video was flagged." }
     ],
     "steps": [
-      "Write CacheBodyReader with a read_body/2 that calls Plug.Conn.read_body, appends the chunk to conn.assigns.raw_body, and returns the conn; configure it in endpoint.ex on Plug.Parsers.",
-      "Add a scope for /webhooks with a pipeline that accepts JSON and has no protect_from_forgery, and route POST /webhooks/purpleume to the controller.",
-      "In the controller, verify the signature on conn.assigns.raw_body with the webhook secret from runtime.exs as the webhooks page describes; send 401 on a mismatch.",
-      "Build an Ecto.Multi that inserts the event id (with on_conflict: :nothing and a check for an inserted row) and inserts the Oban job; on a repeat, reply 200 and stop.",
-      "Write the Oban workers with a perform/1 per event type that upserts rows and calls Phoenix.PubSub.broadcast on a rooms topic.",
-      "Write the LiveView that subscribes in mount when connected, loads current rooms, and updates its assigns on each broadcast.",
-      "Add an Oban cron entry that pages through GET /v1/events with Req from the last stored id, then send webhook.test from the dashboard."
+      "Create a Phoenix app without Ecto, HTML or LiveView, and read PURPLEUME_WEBHOOK_SECRET and PURPLEUME_API_SECRET in config/runtime.exs.",
+      "Write a body reader that calls Plug.Conn.read_body and appends each chunk to an assign when the path is the webhook path, and pass it to Plug.Parsers in the endpoint.",
+      "Write Signature.verify: split the header into t and the v1 values, compute HMAC-SHA256 of t, a dot and the raw body, compare in constant time, and reject a t older than five minutes.",
+      "Add the route outside the pipelines and a controller that answers 400 on a failed check and 200 on everything else, logging the reason without the body.",
+      "Write the Events GenServer: look up the id, record it, and update rooms and participants keyed by sid so a late room.started cannot reopen a finished room.",
+      "For moderation.flagged, start a supervised task that calls DELETE /v1/rooms/{room}/participants/{identity}?ban=true with :httpc after the answer is sent.",
+      "Add the catch-up task to the supervision tree, then test with the signature vectors and a fake API server on port 0."
     ],
     "notes": [
-      "Cache the raw body only for the webhook path, by checking conn.request_path in the reader; keeping every request body in assigns wastes memory on uploads and large forms.",
-      "Putting the event id and the Oban job in one transaction is what makes this reliable: Oban jobs live in Postgres, so either the event is recorded and will be processed, or neither happened and the retry from purpleUMe tries again."
+      "Plug.Parsers reads the body once and keeps only the decoded map; decoding and encoding the JSON again changes the bytes. The body_reader option is how Phoenix keeps the original bytes without a second read.",
+      "The GenServer handles one message at a time, so two copies of a retry that arrive together are applied once. The seen ids live in memory; when you run several nodes or need them across restarts, keep them in your database with a unique index on the event id.",
+      "Each new delivery should get a 2xx within a few seconds. Keep the work in the request to a lookup and a map update, and put calls to other services in tasks."
     ]
   },
   "ja": {
     "title": "ElixirのPhoenixでpurpleUMeのWebhookを受ける方法",
-    "description": "独自のbody_readerで生の本文を残し、署名を確かめ、Ectoの一意インデックスで重複を除き、Obanのジョブで処理するPhoenixのWebhookの受け口です。",
-    "keywords": ["Phoenix Webhook 生の本文", "Elixir Webhook 署名 検証", "purpleUMe Webhook Elixir", "Oban Webhook ジョブ"],
-    "lede": "Phoenixはコントローラーが動く前にJSONを解釈してしまいます。署名の確認が避けたいのはまさにそれです。このサンプルは、独自のbody_readerで生の本文の写しを残し、purpleUMeのWebhookをそれで確かめ、イベントIDをObanのジョブと一緒にEctoの一意インデックスの下に挿入します。ルームの変化はPhoenix.PubSubで流し、通話中のルームを並べるLiveViewのダッシュボードに映します。",
+    "description": "受け取ったままの本文でpurpleUMeのWebhookの署名を確かめ、GenServerで各イベントを1回だけ反映し、GET /v1/eventsで取りこぼしを埋めるPhoenixのエンドポイントです。",
+    "keywords": ["Phoenix Webhook 生の本文", "Elixir Webhook 署名 検証", "purpleUMe Webhook Elixir", "Plug.Parsers body_reader", "Elixir GenServer 重複排除"],
+    "lede": "purpleUMeは、ルームの開始と終了、参加者の出入り、モデレーションが映像に印を付けたことをサーバーに知らせます。このPhoenixのアプリは届いた通知を受け、確かめられないものは断り、ルームの様子を持ち、印が付いた参加者をbanで外します。使うのはPhoenix・Bandit・JasonとOTPに入っているものだけです。",
     "build": [
-      "Plug.Parsersのbody_readerに渡すCacheBodyReaderのモジュール。Webhookのパスのときだけ、生の本文をconn.assignsに保存します。",
-      "CSRF対策を外したapiのパイプラインに置くWebhookController。保存したバイト列で署名を確かめます。",
-      "一意インデックスのある表へのイベントIDの挿入とObanのジョブの挿入を1つのEcto.Multiで行い、両方確定するか、どちらも確定しないかにします。",
-      "イベントの種類ごとのObanのワーカー。room.startedとroom.finishedでルームの表、participant.joinedとparticipant.leftで参加者の表を更新します。",
-      "各ワーカーはPhoenix.PubSubに流し、そのトピックを購読するLiveViewのダッシュボードが通話中のルームと中にいる人を表示します。",
-      "ReqでGET /v1/eventsを読み、エンドポイントが取りこぼしたイベントを挿入するObanのcronジョブ。"
+      "どのパイプラインにも入れないPOST /webhooks/purpleume。署名が認証なので、セッションもCSRFの確認も使いません。",
+      "Plug.Parsersのbody_reader。Webhookの本文のバイト列をconn.assignsに残し、送られたとおりのバイト列でHMACを計算します。",
+      ":crypto.macとPlug.Crypto.secure_compareでの署名の確認。5分の幅、シークレットの切り替え中の2つのv1、失敗は理由をログに書いて400です。",
+      "イベントIDごとに1回だけ反映し、終わったルームと参加者をsidで覚えておくEventsのGenServer。遅れて届いたものや順が入れ替わったものは何も変えません。",
+      "moderation.flaggedのあと、200を返してからban付きで参加者を外すTask.Supervisorのタスク。",
+      "起動時に:httpcでGET /v1/eventsをページごとに読み、同じGenServerに渡すタスク。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Phoenixのエンドポイント", "label": "署名付きPOST: participant.joined" },
-      { "from": "Phoenixのエンドポイント", "to": "Postgres（Oban）", "label": "Ecto.MultiでイベントIDとObanのジョブ" },
-      { "from": "Phoenixのエンドポイント", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "Postgres（Oban）", "to": "Phoenixのエンドポイント", "label": "ワーカーが動き、PubSubでLiveViewを更新" }
+      { "from": "purpleUMe", "to": "Phoenixのエンドポイント", "label": "署名付きの POST /webhooks/purpleume" },
+      { "from": "Phoenixのエンドポイント", "to": "EventsのGenServer", "label": "署名の確認のあと accept(event)" },
+      { "from": "Phoenixのエンドポイント", "to": "purpleUMe", "label": "200、署名が合わなければ400" },
+      { "from": "EventsのGenServer", "to": "purpleUMe", "label": "ban付きで参加者を DELETE（moderation.flagged）" },
+      { "from": "Phoenixのエンドポイント", "to": "purpleUMe", "label": "起動時に GET /v1/events" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "解釈済みのparamsを読む前に、保存した生の本文とWebhookのシークレットで確かめます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "LiveViewのダッシュボードのために、ルームごとに中にいる人の一覧を保ちます。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームが開いたら一覧に足し、閉じたら外します。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "停止や配信の失敗のあと、Obanのcronジョブから取りこぼしを補います。" },
-      { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "本番の流れの前に、ダッシュボードからエンドポイントと検証を確かめます。" }
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "受け取ったままの本文でPurpleume-Signatureを確かめ、ルーム・参加者・モデレーションのイベントをIDごとに扱います。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "起動時にnextCursorをたどって直近のイベントを読み、アプリが止まっていた間の通知を埋めます。" },
+      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "印が付いた参加者をban=trueで外し、同じidentityがそのルームに戻れないようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "moderation.flaggedには、映像に印が付いたルームとidentityが入っています。" }
     ],
     "steps": [
-      "CacheBodyReaderを書きます。read_body/2でPlug.Conn.read_bodyを呼び、読んだ断片をconn.assigns.raw_bodyに足してconnを返します。endpoint.exのPlug.Parsersに設定します。",
-      "/webhooksのscopeを足し、JSONを受けてprotect_from_forgeryを持たないパイプラインを付け、POST /webhooks/purpleumeをコントローラーにつなぎます。",
-      "コントローラーで、runtime.exsから読んだWebhookのシークレットを使い、Webhookのページのとおりにconn.assigns.raw_bodyの署名を確かめます。合わなければ401を返します。",
-      "イベントIDの挿入（on_conflict: :nothingで、行が入ったかを確かめる）とObanのジョブの挿入をEcto.Multiに組みます。繰り返しなら200を返して終えます。",
-      "イベントの種類ごとにperform/1を持つObanのワーカーを書き、行をupsertして、roomsのトピックにPhoenix.PubSub.broadcastします。",
-      "接続済みのときにmountで購読し、今のルームを読み込み、流れてくるたびにassignsを更新するLiveViewを書きます。",
-      "保存した最後のIDからReqでGET /v1/eventsをページ送りで読むObanのcronを足し、ダッシュボードからwebhook.testを送ります。"
+      "Ecto・HTML・LiveViewを使わずにPhoenixのアプリを作り、PURPLEUME_WEBHOOK_SECRETとPURPLEUME_API_SECRETをconfig/runtime.exsで読みます。",
+      "Plug.Conn.read_bodyを呼び、パスがWebhookのものならチャンクをassignに足していくbody readerを書き、エンドポイントのPlug.Parsersに渡します。",
+      "Signature.verifyを書きます。ヘッダーをtとv1の値に分け、t・ドット・受け取ったままの本文のHMAC-SHA256を計算して一定時間で比べ、5分より古いtは断ります。",
+      "ルートはパイプラインの外に置きます。コントローラーは確認に失敗したら400、それ以外は200を返し、理由はログに書いて本文は書きません。",
+      "EventsのGenServerを書きます。IDを調べて記録し、ルームと参加者はsidをキーにして更新します。遅れて届いたroom.startedが終わったルームを開き直すことはありません。",
+      "moderation.flaggedでは、応答を返したあとに監視下のタスクを起こし、:httpcでDELETE /v1/rooms/{room}/participants/{identity}?ban=trueを呼びます。",
+      "取りこぼしを埋めるタスクを監視ツリーに足し、署名のテストベクターとポート0で立てた偽のAPIサーバーでテストします。"
     ],
     "notes": [
-      "生の本文を残すのは、readerの中でconn.request_pathを見て、Webhookのパスのときだけにします。すべてのリクエストの本文をassignsに持つと、アップロードや大きなフォームでメモリーを無駄にします。",
-      "イベントIDとObanのジョブを1つのトランザクションに入れることが、この作りの要です。ObanのジョブはPostgresにあるので、イベントが記録されてジョブも残るか、どちらも起きずにpurpleUMeの再送がもう一度試すかのどちらかになります。"
+      "Plug.Parsersは本文を一度だけ読み、デコードしたmapだけを残します。JSONをデコードしてもう一度エンコードするとバイト列が変わります。body_readerのオプションを使うと、2回読まずに元のバイト列を残せます。",
+      "GenServerはメッセージを1つずつ処理するので、同時に届いた再送の2通も1回だけ反映されます。見たIDはメモリーにあります。複数のノードで動かすときや再起動をまたいで残したいときは、イベントIDに一意のインデックスを付けてデータベースに入れます。",
+      "新しい通知には数秒のうちに2xxを返します。リクエストの中の仕事は検索とmapの更新までにし、ほかのサービスの呼び出しはタスクに回します。"
     ]
   }
 }

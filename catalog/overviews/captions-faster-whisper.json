@@ -1,85 +1,168 @@
 {
-  "name": "captions-faster-whisper",
-  "en": {
-    "title": "How to add live captions with faster-whisper on your own GPU",
-    "description": "Caption every speaker in a purpleUMe room with faster-whisper running on your own GPU or CPU, delivered to viewers as transcript messages.",
-    "keywords": ["faster-whisper live captions", "self-hosted whisper realtime", "whisper webrtc captions python", "live subtitles own gpu", "open source speech to text captions"],
-    "lede": "Meetings, classes and streams get captions without sending audio to a hosted speech service. A Python participant joins the purpleUMe room, runs faster-whisper on a machine you control, and sends each speaker's words back as transcripts that every client can show under the video.",
-    "build": [
-      "A caption worker that joins a room automatically when it starts and leaves when it finishes.",
-      "One audio buffer per speaker, cut into segments with voice activity detection so Whisper sees whole phrases.",
-      "Two kinds of lines: a quick partial line while someone is speaking and a final line when the phrase is done.",
-      "Captions labelled with the speaker's name, since each microphone arrives as a separate track.",
-      "A caption toggle and a scrolling transcript panel in the client, fed from transcript messages.",
-      "A model size chosen per machine: a small model on CPU for a few rooms, a larger one on a GPU for better accuracy."
-    ],
-    "flow": [
-      { "from": "purpleUMe", "to": "Your server", "label": "room.started webhook" },
-      { "from": "Your server", "to": "Whisper caption worker", "label": "room name and captioner token" },
-      { "from": "purpleUMe", "to": "Whisper caption worker", "label": "every speaker's audio track" },
-      { "from": "Whisper caption worker", "to": "purpleUMe", "label": "send_transcript per phrase" },
-      { "from": "purpleUMe", "to": "Participants", "label": "transcript messages under the video" }
-    ],
-    "apis": [
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Start a caption worker for each new room; room.finished stops it." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the caption worker a token that subscribes to audio and publishes nothing." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Receive each participant's microphone as its own track and its PCM frames." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send partial and final caption lines with the speaker's identity." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Render transcript lines in the web or mobile client and replace partial lines when the final one arrives." }
-    ],
-    "steps": [
-      "Install faster-whisper on the caption machine and pick a model and compute type (int8 on CPU, float16 on GPU); time how long one ten-second segment takes.",
-      "Add a webhook endpoint for room.started and room.finished that starts and stops a worker for the room with a subscribe-only token.",
-      "In the worker, join with purpleume[rtc], subscribe to every microphone track, and keep a 16 kHz mono buffer per participant.",
-      "Run voice activity detection on each buffer; send short windows to Whisper for partial lines, and the whole segment when speech pauses for the final line.",
-      "Send each line with send_transcript, marking it partial or final and naming the speaker.",
-      "In the client, listen for transcript messages, show the latest line per speaker, and keep finals in a transcript panel.",
-      "Load-test with several talking rooms and set how many rooms one machine takes before your server starts a second worker host."
-    ],
-    "notes": [
-      "Whisper works on chunks, not a continuous stream, so captions trail speech by roughly the segment length plus inference time. Shorter segments lower the delay but cut words in half; a partial line every second with a final line at pauses is a workable balance.",
-      "Running the model yourself means the audio is transcribed on your machine, and the cost is the hardware rather than per-minute speech billing. Set language per room when you know it; Whisper's automatic language detection on very short segments can switch languages by mistake."
-    ]
-  },
-  "ja": {
-    "title": "自前のGPUとfaster-whisperでライブ字幕を付ける方法",
-    "description": "purpleUMeのルームの話し手全員に、自分のGPUかCPUで動かすfaster-whisperで字幕を付け、文字起こしのメッセージで届けます。",
-    "keywords": ["faster-whisper ライブ字幕", "Whisper 自前 リアルタイム", "Whisper WebRTC 字幕", "オープンソース 音声認識 字幕"],
-    "lede": "会議、授業、配信に、外部の音声認識サービスへ音声を送らずに字幕を付けます。Pythonの参加者がpurpleUMeのルームに入り、自分で管理するマシンでfaster-whisperを動かし、話し手ごとの言葉を文字起こしとして返します。どのクライアントでも映像の下に表示できます。",
-    "build": [
-      "ルームが始まると自動で入り、終わると抜ける字幕のワーカー。",
-      "話し手ごとの音声のバッファー。無音判定で区切り、Whisperにはひとまとまりのフレーズを渡します。",
-      "2種類の行。話している間にすぐ出る途中の行と、フレーズが終わったときの確定の行です。",
-      "マイクが別々のトラックで届くので、字幕には話し手の名前を付けられます。",
-      "クライアントには字幕のオン・オフと、文字起こしのメッセージから作る流れる記録の欄を付けます。",
-      "マシンに合わせたモデルの大きさ。数ルームならCPUで小さいモデル、精度を上げるならGPUで大きいモデルを使います。"
-    ],
-    "flow": [
-      { "from": "purpleUMe", "to": "アプリのサーバー", "label": "room.startedのWebhook" },
-      { "from": "アプリのサーバー", "to": "Whisperの字幕ワーカー", "label": "ルーム名と字幕用のトークン" },
-      { "from": "purpleUMe", "to": "Whisperの字幕ワーカー", "label": "話し手全員の音声トラック" },
-      { "from": "Whisperの字幕ワーカー", "to": "purpleUMe", "label": "フレーズごとにsend_transcript" },
-      { "from": "purpleUMe", "to": "参加者", "label": "映像の下に出す文字起こしのメッセージ" }
-    ],
-    "apis": [
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "新しいルームごとに字幕のワーカーを起動します。止めるのはroom.finishedです。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "字幕のワーカーに、音声を受信するだけで何も送信しないトークンを渡します。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "参加者のマイクを1本ずつのトラックとして、PCMのフレームで受け取ります。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "途中と確定の字幕の行を、話し手のidentityを付けて送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Webやモバイルのクライアントで字幕の行を表示し、確定の行が来たら途中の行を置き換えます。" }
-    ],
-    "steps": [
-      "字幕用のマシンにfaster-whisperを入れ、モデルと計算の型（CPUならint8、GPUならfloat16）を選び、10秒の区間1つにかかる時間を測ります。",
-      "room.startedとroom.finishedを受けるWebhookのエンドポイントを作り、受信だけのトークンでルームごとのワーカーを起動・停止します。",
-      "ワーカーはpurpleume[rtc]で入り、すべてのマイクのトラックを受信（subscribe）し、参加者ごとに16kHzモノラルのバッファーを持ちます。",
-      "各バッファーに無音判定をかけ、途中の行には短い区間を、話が止まったら区間全体をWhisperに渡して確定の行にします。",
-      "各行をsend_transcriptで送り、途中か確定かと話し手を付けます。",
-      "クライアントで文字起こしのメッセージを受け、話し手ごとに最新の行を出し、確定の行は記録の欄に残します。",
-      "話している複数のルームで負荷を試し、1台で受け持つルーム数を決めます。超えたらサーバーが2台目のワーカーのマシンを使います。"
-    ],
-    "notes": [
-      "Whisperは途切れないストリームではなく区間ごとに処理するので、字幕は区間の長さと推論の時間の分だけ遅れます。区間を短くすると遅れは減りますが言葉が途中で切れます。1秒ごとの途中の行と、間ができたときの確定の行の組み合わせが扱いやすい落としどころです。",
-      "モデルを自分で動かすので、音声は自分のマシンで文字になり、費用は分単位の音声認識の料金ではなく機材になります。言語が分かっているならルームごとに指定してください。とても短い区間ではWhisperの言語の自動判定が別の言語に切り替わることがあります。"
-    ]
-  }
+ "name": "captions-faster-whisper",
+ "en": {
+  "title": "How to add live captions with faster-whisper on your own GPU",
+  "description": "Caption every speaker in a purpleUMe call with faster-whisper on your own GPU or CPU: a Python participant sends partial and final lines as transcripts.",
+  "keywords": [
+   "faster-whisper live captions",
+   "self-hosted whisper realtime",
+   "whisper webrtc captions python",
+   "live subtitles own gpu",
+   "open source speech to text captions"
+  ],
+  "lede": "Meetings, classes and streams get captions without sending audio to a hosted speech service. A Python participant joins the purpleUMe room, runs faster-whisper on a machine you control, and sends each speaker's words back as transcript messages that the page shows under the video with the speaker's name.",
+  "build": [
+   "A call page where people join a room with a passcode and publish camera and microphone; joining also starts the captioner for that room.",
+   "A captioner that publishes nothing and receives each microphone as its own track, so every line already says who spoke.",
+   "Phrases cut from each speaker's 16 kHz audio by loudness, so Whisper sees whole phrases instead of fixed slices.",
+   "A partial line about every second while someone speaks, replaced by the final line with the same segment when they pause.",
+   "One model per process shared by every room, transcribing one phrase at a time and skipping partials when the machine is busy.",
+   "A caption bar with the last two lines, a transcript of final lines, and a local switch that hides the captions."
+  ],
+  "flow": [
+   {
+    "from": "Browser",
+    "to": "Your Python server",
+    "label": "passcode, room and name"
+   },
+   {
+    "from": "Your Python server",
+    "to": "Whisper captioner",
+    "label": "start in this room with a listen-only token"
+   },
+   {
+    "from": "purpleUMe",
+    "to": "Whisper captioner",
+    "label": "each speaker's microphone track"
+   },
+   {
+    "from": "Whisper captioner",
+    "to": "purpleUMe",
+    "label": "send_transcript, partial then final"
+   },
+   {
+    "from": "purpleUMe",
+    "to": "Browser",
+    "label": "transcript messages under the video"
+   }
+  ],
+  "apis": [
+   {
+    "name": "AccessToken.mint",
+    "doc": "/docs/server-sdks/",
+    "use": "Sign tokens for people that may publish but not send messages, and one for the captioner with publish false and the message grant."
+   },
+   {
+    "name": "Python participant (purpleume[rtc])",
+    "doc": "/docs/join-from-server/",
+    "use": "Join with subscribe=\"audio\" and read each microphone as 16 kHz mono PCM with track.stream(16000)."
+   },
+   {
+    "name": "send_transcript",
+    "doc": "/docs/join-from-server/",
+    "use": "Send partial and final caption lines with a segment per phrase, the speaker's identity and the detected language."
+   },
+   {
+    "name": "message event",
+    "doc": "/docs/messages/",
+    "use": "Show transcript lines in the page, accepted only from the captioner's identity, and replace a partial line when its final arrives."
+   }
+  ],
+  "steps": [
+   "Install faster-whisper on the caption machine, choose a model and a compute type (int8 on CPU, float16 on GPU), and time how long a ten-second phrase takes.",
+   "On your server, check who may join, sign a token for the person with the message grant turned off, and start a captioner for the room if none is there.",
+   "Sign the captioner's own token with publish false, subscribe true and the message grant, and join with purpleume[rtc] subscribing to audio only.",
+   "For every subscribed microphone, read 16 kHz PCM and cut it into phrases by loudness, with about 0.3 seconds kept from before each phrase.",
+   "While a phrase grows, transcribe the sound so far about once a second for a partial line; when the speaker pauses, transcribe the whole phrase for the final line with the same segment.",
+   "Send each line with send_transcript, retrying the first send while the message connection is still opening.",
+   "In the page, listen for transcript messages from the captioner only, keep the latest lines in a caption bar and append final lines to the transcript.",
+   "Leave the room after the captioner has been alone for a while, and cap the rooms one machine captions at once."
+  ],
+  "notes": [
+   "Whisper works on chunks, not a continuous stream, so captions trail speech by roughly the phrase length plus inference time. Partial lines every second and a final line at each pause keep the text moving without cutting words in half, and skipping partials on a busy machine keeps the delay from growing.",
+   "Running the model yourself means the audio is transcribed on your machine and the cost is the hardware rather than per-minute speech billing. Set the language when you know it: detection on short phrases can switch languages by mistake."
+  ]
+ },
+ "ja": {
+  "title": "自前のGPUとfaster-whisperでライブ字幕を付ける方法",
+  "description": "purpleUMeの通話の話し手全員に、自分のGPUかCPUで動かすfaster-whisperで字幕を付けます。Pythonの参加者が途中と確定の行を文字起こしのメッセージで送ります。",
+  "keywords": [
+   "faster-whisper ライブ字幕",
+   "Whisper 自前 リアルタイム",
+   "Whisper WebRTC 字幕",
+   "オープンソース 音声認識 字幕"
+  ],
+  "lede": "会議、授業、配信に、外部の音声認識サービスへ音声を送らずに字幕を付けます。Pythonの参加者がpurpleUMeのルームに入り、自分で管理するマシンでfaster-whisperを動かし、話し手ごとの言葉を文字起こしのメッセージとして返します。ページはそれを話し手の名前付きで映像の下に表示します。",
+  "build": [
+   "合言葉でルームに入り、カメラとマイクを送信（publish）する通話のページ。入るとそのルームの字幕係も動き始めます。",
+   "何も送信せず、マイクを1本ずつ別のトラックとして受信（subscribe）する字幕係。どの行も、誰が話したかが最初から分かります。",
+   "話し手ごとの16kHzの音声を音量で区切ったフレーズ。Whisperには決まった長さの切れ端ではなく、ひとまとまりの言葉を渡します。",
+   "話している間は約1秒ごとに途中の行を出し、間ができたら同じsegmentの確定の行で置き換えます。",
+   "モデルは1つのプロセスで1つだけ読み込み、全ルームで共有します。1度に1フレーズずつ処理し、混んでいるときは途中の行を飛ばします。",
+   "直近の2行を出す字幕の帯、確定の行だけを並べる記録、自分の画面だけで字幕を隠すボタン。"
+  ],
+  "flow": [
+   {
+    "from": "ブラウザー",
+    "to": "PythonのWebサーバー",
+    "label": "合言葉・ルーム名・名前"
+   },
+   {
+    "from": "PythonのWebサーバー",
+    "to": "Whisperの字幕係",
+    "label": "受信だけのトークンでこのルームへ"
+   },
+   {
+    "from": "purpleUMe",
+    "to": "Whisperの字幕係",
+    "label": "話し手ごとのマイクのトラック"
+   },
+   {
+    "from": "Whisperの字幕係",
+    "to": "purpleUMe",
+    "label": "send_transcriptで途中→確定"
+   },
+   {
+    "from": "purpleUMe",
+    "to": "ブラウザー",
+    "label": "映像の下に出す文字起こし"
+   }
+  ],
+  "apis": [
+   {
+    "name": "AccessToken.mint",
+    "doc": "/docs/server-sdks/",
+    "use": "参加者には送信はできてもメッセージは送れない接続トークンを、字幕係にはpublishがfalseでメッセージの権限（grant）を持つトークンを発行します。"
+   },
+   {
+    "name": "Python participant (purpleume[rtc])",
+    "doc": "/docs/join-from-server/",
+    "use": "subscribe=\"audio\"で入り、マイクごとにtrack.stream(16000)で16kHzモノラルのPCMを読みます。"
+   },
+   {
+    "name": "send_transcript",
+    "doc": "/docs/join-from-server/",
+    "use": "フレーズごとのsegment、話し手のidentity、判定した言語を付けて、途中と確定の行を送ります。"
+   },
+   {
+    "name": "message event",
+    "doc": "/docs/messages/",
+    "use": "ページで字幕係のidentityから来た文字起こしだけを受け付け、確定の行が来たら途中の行を置き換えます。"
+   }
+  ],
+  "steps": [
+   "字幕用のマシンにfaster-whisperを入れ、モデルと計算の型（CPUならint8、GPUならfloat16）を選び、10秒のフレーズ1つにかかる時間を測ります。",
+   "サーバーで入室してよい人かを確かめ、メッセージの権限を切った接続トークンを発行し、そのルームに字幕係がいなければ起動します。",
+   "字幕係のトークンはpublishをfalse、subscribeをtrue、メッセージの権限ありで発行し、purpleume[rtc]で音声だけを受信する設定で入ります。",
+   "受信したマイクごとに16kHzのPCMを読み、音量でフレーズに区切ります。話し始めの前の約0.3秒も残します。",
+   "フレーズが続く間は、それまでの音声を約1秒ごとに文字にして途中の行にします。話し手が止まったらフレーズ全体を文字にし、同じsegmentの確定の行にします。",
+   "各行をsend_transcriptで送ります。入室直後はメッセージの接続がまだ開いていないことがあるので、最初の送信はやり直せるようにします。",
+   "ページでは字幕係からの文字起こしだけを受け、直近の行を字幕の帯に、確定の行を記録に足していきます。",
+   "字幕係はしばらく一人きりになったら退出させ、1台で同時に字幕を付けるルームの数には上限を設けます。"
+  ],
+  "notes": [
+   "Whisperは途切れないストリームではなく区切った音声ごとに処理するので、字幕はフレーズの長さと推論の時間の分だけ遅れます。1秒ごとの途中の行と、間ができたときの確定の行を組み合わせると、言葉を途中で切らずに文字が動き続けます。混んでいるときに途中の行を飛ばすのは、遅れが積み上がらないようにするためです。",
+   "モデルを自分で動かすので、音声は自分のマシンで文字になり、費用は分単位の音声認識の料金ではなく機材になります。言語が分かっているなら指定してください。とても短いフレーズでは、言語の自動判定が別の言語に切り替わることがあります。"
+  ]
+ }
 }

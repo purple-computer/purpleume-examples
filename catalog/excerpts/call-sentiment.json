@@ -1,0 +1,8 @@
+{
+  "name": "call-sentiment",
+  "file": "scorer.py",
+  "lang": "python",
+  "start": 155,
+  "end": 175,
+  "code": "async def turn(self, speaker: str, text: str) -> None:\n    \"\"\"One turn of the call; a customer turn is scored.\"\"\"\n    customer = not is_staff(speaker)\n    self.lines.append((\"CUSTOMER: \" if customer else \"AGENT: \") + text)\n    self._turns += 1\n    staff = self.staff()\n    if staff:  # the customer never receives the transcript or the scores\n        await self._send(lambda: rtc.send_transcript(self.room, text[:1000], segment=str(self._turns),\n                                                     final=True, speaker=speaker, to=staff))\n    if not customer:\n        return\n    score = await self.tone.score(self.lines[-CONTEXT:])\n    average = self.trend.add(score.score)\n    entry = {\"turn\": self._turns, \"at\": round(time.time()), \"speaker\": speaker, \"text\": text,\n             \"label\": score.label, \"score\": score.score, \"average\": average,\n             \"reason\": score.reason, \"alert\": self.trend.alert}\n    self.timeline.append(entry)\n    log.info(\"%s %+.2f (average %+.2f): %s\", score.label, score.score, average, score.reason)\n    staff = self.staff()\n    if staff:\n        await self._send(lambda: self.room.send_message(json.dumps(entry), topic=TOPIC, to=staff))\n"
+}

@@ -2,78 +2,82 @@
   "name": "token-elixir-phoenix",
   "en": {
     "title": "How to build a purpleUMe token endpoint with Elixir and Phoenix",
-    "description": "A Phoenix controller that issues purpleUMe connection tokens with Req and POST /v1/tokens or Erlang's :crypto Ed25519, and a LiveView hook that joins the room.",
-    "keywords": ["phoenix webrtc token", "elixir video call", "liveview video call hook", "elixir ed25519 jwt"],
-    "lede": "Phoenix apps often render the whole page with LiveView, but media still has to run in the browser. This sample splits the work: a Phoenix controller decides access and returns a purpleUMe connection token, and a LiveView JavaScript hook joins the room with the Web SDK. With no Elixir server SDK, the token comes from POST /v1/tokens through Req or from Erlang's :crypto signing with Ed25519.",
+    "description": "A Phoenix controller that signs purpleUMe connection tokens locally with Erlang's :crypto Ed25519, behind the session and CSRF check, and a page that joins the room.",
+    "keywords": ["phoenix webrtc token", "elixir video call", "elixir ed25519 jwt", "phoenix csrf json api", "erlang crypto eddsa"],
+    "lede": "A Phoenix app decides who may join a room and hands the browser a purpleUMe connection token; the browser joins with the Web SDK. Elixir has no purpleUMe server SDK, so the controller signs the token itself with Erlang's :crypto, and the tests compare the result byte for byte with the tokens of the SDK test vectors.",
     "build": [
-      "A TokenController in the browser pipeline, so it shares the session and CSRF protection of the rest of the app.",
-      "A Purpleume.Tokens context module with issue/3 taking a user, a room and a role, returning {:ok, token} or {:error, reason}.",
-      "REST mode with Req and a receive timeout, or local mode with :crypto.sign(:eddsa, :none, message, [key, :ed25519]).",
-      "A LiveView page with a phx-hook=\"Call\" element; the hook's mounted callback fetches the token and connects, destroyed disconnects.",
-      "The secret read in config/runtime.exs with System.fetch_env!, so a release refuses to boot without it."
+      "A sign-in route that checks a passcode in constant time, renews the session and stores an identity the server picks, standing in for your own login.",
+      "POST /api/rooms/:room/token in a pipeline with fetch_session and protect_from_forgery, answering 401 without a session and 403 without the x-csrf-token header.",
+      "A PurpleumeToken module that derives the Ed25519 seed from the pum_sk_ secret with two HMAC-SHA256, writes the header and claims JSON in the SDKs' member order, and signs with :crypto.sign(:eddsa, ...).",
+      "Grants written out by the server: publish, subscribe, camera and microphone, no messages, ten minutes.",
+      "An EEx page with an import map that loads the Web SDK as one ES module, joins with getToken and attaches the remote tracks.",
+      "A mix release in a Dockerfile, with Render and Railway settings and a /healthz route."
     ],
     "flow": [
-      { "from": "LiveView hook", "to": "Phoenix app", "label": "POST /rooms/:id/token with session and CSRF token" },
-      { "from": "Phoenix app", "to": "purpleUMe", "label": "Req POST /v1/tokens (REST mode)" },
-      { "from": "Phoenix app", "to": "LiveView hook", "label": "json token" },
-      { "from": "LiveView hook", "to": "purpleUMe", "label": "Room.connect, attach tracks" }
+      { "from": "Browser page", "to": "Phoenix app", "label": "POST /session with the passcode" },
+      { "from": "Browser page", "to": "Phoenix app", "label": "POST /api/rooms/:room/token with x-csrf-token" },
+      { "from": "Phoenix app", "to": "Browser page", "label": "token signed with :crypto Ed25519" },
+      { "from": "Browser page", "to": "purpleUMe", "label": "Room.connect with getToken" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Req.post with the Bearer API key and the grants the context module built." },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the Ed25519 JWT with Erlang's :crypto after deriving the key from the pum_sk_ secret." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join inside the LiveView hook, with getToken posting to the controller again on reconnect." },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant when your app revokes their membership, from the same context module." }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Derive the key id and the Ed25519 seed from the API key secret and sign the JWT with Erlang's :crypto, without a network call." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page; getToken posts to the Phoenix route again when a reconnect needs a fresh token." },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "Send the camera and the microphone, which are the only sources the token allows." },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Attach each remote track to the page as it arrives." }
     ],
     "steps": [
-      "Add req to mix.exs, read the secret in config/runtime.exs with System.fetch_env!, and put it in the Purpleume application config.",
-      "Write the Purpleume.Tokens context: build the grants map from the role, and call either the REST function or the local signer depending on config.",
-      "For REST mode, call Req.post with auth set to the bearer secret, json set to the body and a receive_timeout; match on the status and return tagged tuples.",
-      "For local mode, derive the key as the concepts page describes, encode header and claims with Jason and Base.url_encode64 without padding, and sign with :crypto.sign using :eddsa and :ed25519.",
-      "Add the route and TokenController.create: load the membership with your Repo, call the context, and render json; send 403 or 502 with put_status on errors.",
-      "Write the Call hook in assets/js: in mounted, read the CSRF token from the meta tag, post to the route, and call Room.connect with getToken; in destroyed, call room.disconnect. Register it in the LiveSocket hooks.",
-      "Build with mix release and run it with the secret in the environment of the release."
+      "Create a Phoenix app without Ecto or LiveView, and read PURPLEUME_API_SECRET, the passcode and SECRET_KEY_BASE in config/runtime.exs so a release picks them up at boot.",
+      "Write the signing module: take key_ plus the 26-character id from the secret, compute the seed with :crypto.mac twice, and build the header and claims as compact JSON by hand.",
+      "Encode both parts with Base.url_encode64 without padding and sign header.payload with :crypto.sign using :eddsa and :ed25519.",
+      "Copy the SDK token vectors into test/fixtures and assert that your module produces the same tokens, so a change in member order or escaping fails CI.",
+      "Add a session route that keeps the identity and the display name in the signed cookie, then the token route in a pipeline with protect_from_forgery.",
+      "In the page, read the CSRF token from the meta tag, post it in x-csrf-token, call Room.connect with getToken, publish camera and microphone, and attach subscribed tracks.",
+      "Build with mix release in a two-stage Dockerfile and run it with the secret in the release's environment."
     ],
     "notes": [
-      "LiveView re-renders the DOM around the hook, so mark the video container with phx-update=\"ignore\"; otherwise a server render can remove the video elements the SDK attached. Keep call state (muted, connected) in the hook and push only what the server needs with pushEvent.",
-      "If issuing tokens through REST, the call happens in the request process and holds nothing else up; BEAM processes are cheap. Still pass a timeout to Req, so a slow upstream answer surfaces as a clear 502 in the hook rather than a long spinner."
+      "Jason writes maps in its own key order, so the token JSON is assembled from strings. Keep the claim order and the escaping of the SDKs, and let the vector tests catch any drift; the Elixir code then stays a few dozen lines with no dependency beyond OTP.",
+      "Phoenix.ConnTest skips the CSRF check unless you turn it back on with put_private(:plug_skip_csrf_protection, false). Do that in the route tests, or a token route that accepts requests from other sites passes every test.",
+      "The room name comes from the URL here; in your app, check it against your own data before minting, and use your user id as the identity."
     ]
   },
   "ja": {
     "title": "ElixirのPhoenixで接続トークンを発行するエンドポイントを作る方法",
-    "description": "ReqでPOST /v1/tokensを呼ぶか、Erlangの:cryptoのEd25519で署名して接続トークンを出すPhoenixのコントローラーと、ルームに入るLiveViewのフックです。",
-    "keywords": ["Phoenix WebRTC トークン", "Elixir ビデオ通話", "LiveView ビデオ通話 フック", "Elixir Ed25519 JWT"],
-    "lede": "PhoenixのアプリはLiveViewで画面全体を描くことが多いのですが、映像と音声はブラウザーで動かすしかありません。このサンプルは仕事を分けます。Phoenixのコントローラーが入室を判断してpurpleUMeの接続トークンを返し、LiveViewのJavaScriptのフックがWeb SDKでルームに入ります。ElixirのサーバーSDKはないので、トークンはReqでPOST /v1/tokensから受け取るか、Erlangの:cryptoでEd25519の署名をして作ります。",
+    "description": "Erlangの:cryptoのEd25519で接続トークンを手元で署名し、セッションとCSRFの確認の後ろに置いたPhoenixのコントローラーと、ルームに入る画面です。",
+    "keywords": ["Phoenix WebRTC トークン", "Elixir ビデオ通話", "Elixir Ed25519 JWT", "Phoenix CSRF JSON API", "Erlang crypto EdDSA"],
+    "lede": "Phoenixのアプリが誰をルームに入れるかを決めてブラウザーにpurpleUMeの接続トークンを渡し、ブラウザーはWeb SDKでルームに入ります。ElixirにはpurpleUMeのサーバーSDKがないので、コントローラーがErlangの:cryptoで自分で署名します。テストでは、SDKのテストベクターのトークンと1バイトずつ同じになることを確かめます。",
     "build": [
-      "browserのパイプラインに置くTokenController。アプリのほかの部分とセッションとCSRF対策を共有します。",
-      "Purpleume.Tokensのコンテキストモジュール。issue/3がユーザー・ルーム・役割を受け取り、{:ok, token}か{:error, reason}を返します。",
-      "RESTの方法は受信のタイムアウト付きのReq、手元の方法は:crypto.sign(:eddsa, :none, message, [key, :ed25519])です。",
-      "phx-hook=\"Call\"の要素を持つLiveViewの画面。フックのmountedでトークンを取って接続し、destroyedで切断します。",
-      "シークレットはconfig/runtime.exsでSystem.fetch_env!を使って読みます。シークレットがなければリリースは起動しません。"
+      "パスコードを一定時間で比べ、セッションを作り直し、サーバーが決めたidentityを保存するサインインのルート。実際のアプリのログインの代わりです。",
+      "fetch_sessionとprotect_from_forgeryのパイプラインに置いたPOST /api/rooms/:room/token。セッションがなければ401、x-csrf-tokenヘッダーがなければ403を返します。",
+      "pum_sk_のシークレットから2回のHMAC-SHA256でEd25519のシードを導き、ヘッダーとクレームのJSONをSDKと同じメンバーの順で書き、:crypto.sign(:eddsa, ...)で署名するPurpleumeTokenモジュール。",
+      "サーバーが書き出す権限（grant）。送信（publish）と受信（subscribe）、カメラとマイク、メッセージなし、有効期間10分です。",
+      "import mapでWeb SDKを1つのESモジュールとして読み込み、getToken付きでルームに入り、相手のトラックを表示するEExの画面。",
+      "Dockerfileでのmix release、RenderとRailwayの設定、/healthzのルート。"
     ],
     "flow": [
-      { "from": "LiveViewのフック", "to": "Phoenixのアプリ", "label": "セッションとCSRFトークン付きで POST /rooms/:id/token" },
-      { "from": "Phoenixのアプリ", "to": "purpleUMe", "label": "Reqで POST /v1/tokens（RESTの方法）" },
-      { "from": "Phoenixのアプリ", "to": "LiveViewのフック", "label": "トークンのJSON" },
-      { "from": "LiveViewのフック", "to": "purpleUMe", "label": "Room.connect、トラックをつなぐ" }
+      { "from": "ブラウザーの画面", "to": "Phoenixのアプリ", "label": "パスコードを付けて POST /session" },
+      { "from": "ブラウザーの画面", "to": "Phoenixのアプリ", "label": "x-csrf-token付きで POST /api/rooms/:room/token" },
+      { "from": "Phoenixのアプリ", "to": "ブラウザーの画面", "label": ":cryptoのEd25519で署名したトークン" },
+      { "from": "ブラウザーの画面", "to": "purpleUMe", "label": "getToken付きで Room.connect" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "BearerのAPIキーと、コンテキストモジュールが組んだ権限を付けてReq.postを呼びます。" },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "pum_sk_のシークレットから鍵を導き、Erlangの:cryptoでEd25519のJWTに署名します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "LiveViewのフックの中でルームに入ります。再接続ではgetTokenがもう一度コントローラーにPOSTします。" },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "アプリが所属を取り消したとき、同じコンテキストモジュールから参加者を外します。" }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "APIキーのシークレットからキーIDとEd25519のシードを導き、Erlangの:cryptoでJWTに署名します。ネットワークは使いません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "画面からルームに入ります。再接続で新しいトークンが要るときは、getTokenがPhoenixのルートにもう一度POSTします。" },
+      { "name": "publishCamera / publishMicrophone", "doc": "/docs/web-sdk/", "use": "トークンが許しているカメラとマイクだけを送ります。" },
+      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "届いた相手のトラックを順に画面へつなぎます。" }
     ],
     "steps": [
-      "mix.exsにreqを足し、config/runtime.exsでSystem.fetch_env!を使ってシークレットを読み、Purpleumeのアプリケーション設定に入れます。",
-      "Purpleume.Tokensのコンテキストを書きます。役割から権限（grant）のmapを組み、設定に応じてRESTの関数か手元の署名を呼びます。",
-      "RESTの方法では、authにBearerのシークレット、jsonに本文、receive_timeoutを指定してReq.postを呼び、ステータスでパターンマッチしてタグ付きのタプルを返します。",
-      "手元の方法では、コンセプトのページのとおりに鍵を導き、JasonとパディングなしのBase.url_encode64でヘッダーとクレームを作り、:eddsaと:ed25519を指定した:crypto.signで署名します。",
-      "ルートとTokenController.createを足します。Repoで所属を読み、コンテキストを呼んでjsonで返します。エラーのときはput_statusで403か502にします。",
-      "assets/jsにCallのフックを書きます。mountedではmetaタグからCSRFトークンを読み、ルートにPOSTし、getToken付きでRoom.connectを呼びます。destroyedではroom.disconnectを呼びます。フックはLiveSocketのhooksに登録します。",
-      "mix releaseでビルドし、リリースの環境変数にシークレットを入れて動かします。"
+      "EctoとLiveViewを使わずにPhoenixのアプリを作り、PURPLEUME_API_SECRET・パスコード・SECRET_KEY_BASEをconfig/runtime.exsで読みます。こうするとリリースが起動するときに読み込まれます。",
+      "署名のモジュールを書きます。シークレットから26文字のIDを取り出してkey_を付け、:crypto.macを2回呼んでシードを作り、ヘッダーとクレームを文字列で組んだ詰めたJSONにします。",
+      "2つの部分をパディングなしのBase.url_encode64で符号化し、header.payloadを:eddsaと:ed25519を指定した:crypto.signで署名します。",
+      "SDKのトークンのテストベクターをtest/fixturesに置き、モジュールが同じトークンを作ることを確かめます。メンバーの順やエスケープが変わればCIで落ちます。",
+      "identityと表示名を署名付きのクッキーに入れるセッションのルートを足し、続いてprotect_from_forgeryのパイプラインにトークンのルートを置きます。",
+      "画面ではmetaタグからCSRFトークンを読んでx-csrf-tokenで送り、getToken付きでRoom.connectを呼び、カメラとマイクを送信して、受信したトラックを表示します。",
+      "2段のDockerfileでmix releaseを作り、リリースの環境変数にシークレットを入れて動かします。"
     ],
     "notes": [
-      "LiveViewはフックの周りのDOMを描き直すので、videoのコンテナーにはphx-update=\"ignore\"を付けます。付けないと、サーバーからの描画でSDKがつないだvideo要素が消えることがあります。通話の状態（ミュート・接続中）はフックの中に持ち、サーバーに要るものだけをpushEventで送ります。",
-      "RESTでトークンを出す場合、呼び出しはリクエストのプロセスの中で行われ、ほかを止めません。BEAMのプロセスは軽いからです。それでもReqにはタイムアウトを渡し、相手の応答が遅いときに、フックで長く回り続けるのではなく、はっきりした502として見えるようにします。"
+      "Jasonはmapを自分の順で書くので、トークンのJSONは文字列から組み立てます。クレームの順とエスケープはSDKに合わせ、ずれはベクターのテストで見つけます。こうするとElixirのコードは数十行で、OTPのほかに依存がありません。",
+      "Phoenix.ConnTestはput_private(:plug_skip_csrf_protection, false)で戻さない限りCSRFの確認を飛ばします。ルートのテストでは戻しておきます。戻さないと、ほかのサイトからのリクエストを受けてしまうトークンのルートでもテストが通ります。",
+      "このサンプルではルーム名をURLから取ります。実際のアプリでは発行の前に自分のデータで確かめ、identityにはユーザーIDを使います。"
     ]
   }
 }

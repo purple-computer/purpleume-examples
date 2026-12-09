@@ -2,38 +2,38 @@
   "name": "agent-mistral",
   "en": {
     "title": "How to build a voice agent with Mistral",
-    "description": "A Python voice agent in a purpleUMe room that gets its replies from Mistral's chat API, with streaming and function calling for appointment booking.",
-    "keywords": ["mistral voice agent", "mistral api python voice", "mistral function calling voice", "french voice assistant ai", "mistral voice bot webrtc"],
-    "lede": "A chain of hair salons in France and Belgium lets clients book by talking to an assistant on the website, mostly in French. The replies come from a Mistral model through Mistral's chat API; a Python participant in the purpleUMe room transcribes the client, calls Mistral with tools for the booking calendar, and speaks the confirmation back.",
+    "description": "A Python voice agent in a purpleUMe room that hears through Mistral's Voxtral transcription and streams French replies from Mistral's chat API.",
+    "keywords": ["mistral voice agent", "mistral api python voice", "voxtral speech to text agent", "french voice assistant ai", "mistral voice bot webrtc"],
+    "lede": "A chain of hair salons in France and Belgium lets clients ask for an appointment by talking to an assistant on the website, mostly in French. A Python participant in the purpleUMe room transcribes the client with Mistral's Voxtral model, streams the reply from Mistral's chat completions with today's date in the system prompt, and speaks it with a French voice.",
     "build": [
-      "A 'book by voice' button on each salon's page, passing the salon id to your server.",
-      "A Python agent that sends the conversation to Mistral's chat completions with streaming on.",
-      "Tools for find_free_slots and book_slot, run by your agent against the salon's calendar.",
-      "A spoken confirmation, plus a booking summary sent to the page as a message so the client can check the date and time.",
-      "French as the default language, with English answers when the client speaks English.",
-      "A model choice by setting: a small model for quick replies, a larger one if the flows get complex."
+      "A page with a passcode and a Start talking button that opens a voice-only room with the salon assistant.",
+      "A Python agent that sends each utterance to Mistral's transcription endpoint with French set as the language.",
+      "Streamed replies from Mistral's chat completions, with a French system prompt for the salon and the current date and time in every request.",
+      "A prompt that makes the assistant repeat the day and time and ask for confirmation before it notes an appointment.",
+      "Sentence-by-sentence speech with a French voice from an OpenAI-style speech server, and barge-in when the client talks.",
+      "Captions tagged with the language, and the agent's state on the page."
     ],
     "flow": [
-      { "from": "Salon page", "to": "Salon booking server", "label": "book by voice: salon id" },
-      { "from": "Salon booking server", "to": "Python Mistral agent", "label": "room, token, salon id" },
-      { "from": "Salon page", "to": "purpleUMe", "label": "client's microphone" },
-      { "from": "Python Mistral agent", "to": "Salon booking server", "label": "tool calls: free slots, book" },
-      { "from": "Python Mistral agent", "to": "purpleUMe", "label": "spoken reply and booking summary message" }
+      { "from": "Client's browser", "to": "purpleUMe", "label": "publishes the microphone" },
+      { "from": "purpleUMe", "to": "Python Mistral agent", "label": "client audio" },
+      { "from": "Python Mistral agent", "to": "Mistral API", "label": "audio to Voxtral, then chat completions with stream on" },
+      { "from": "Mistral API", "to": "Python Mistral agent", "label": "transcript, then streamed reply" },
+      { "from": "Python Mistral agent", "to": "purpleUMe", "label": "spoken reply in French, captions" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the client's microphone-only token and the agent's token for one booking call." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the client and publish the assistant's voice." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send the booking summary on a booking topic so the page shows it next to the call." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption the conversation so the client can read names and times." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Release slots held during a call that ended without a booking." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the client's microphone-only token and the agent's token for one audio-only room." },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the client and publish the assistant's French voice." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption the conversation with its language so the client can read names, days and times." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "Send the agent's state on the agent.state topic for the page." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the salon's page with getToken and play the assistant's audio." }
     ],
     "steps": [
-      "Create a Mistral API key and choose a model; keep the key and your purpleUMe API key secret on the agent host.",
-      "Write the system prompt in French: the salon's services and durations, how to ask for a date, that replies are spoken and short, and that a booking is only made after the client confirms.",
-      "Declare find_free_slots and book_slot as tools and implement them against your calendar; hold a slot while the client is deciding.",
-      "Write the agent with purpleume[rtc]: join, subscribe to the client, and use a speech-to-text service that handles French well.",
-      "Call Mistral's chat completions with stream on; speak text as it arrives; on a tool call, run it, add the result and continue.",
-      "After book_slot succeeds, send the summary as a message and say the confirmation; on room.finished, release any slot still held."
+      "Create a Mistral API key and choose a chat model and a Voxtral model; keep the key and your purpleUMe API key secret on the server.",
+      "Write the system prompt in French: the salon's services, that replies are spoken and short, and that a day and time are read back before anything is noted.",
+      "Write the server: check the passcode, pick a room name, sign a token for the page and one with the message grant for the agent, and start the agent.",
+      "Write the agent with purpleume[rtc]: join, subscribe to the client's microphone, cut the audio into utterances and send each to Mistral's transcription endpoint.",
+      "Call Mistral's chat completions with stream on and the current date added to the system prompt; speak each sentence as it is complete with a French voice.",
+      "Send captions and agent state, and cancel the request when the client talks over the agent; connect your booking calendar in your own code when the flow is settled."
     ],
     "notes": [
       "Voice booking fails on details: dates said as 'mardi prochain', names spelled out, times like 'quinze heures trente'. Give the model the current date and the salon's time zone in every request, and read the final booking back before saving it.",
@@ -42,42 +42,42 @@
   },
   "ja": {
     "title": "Mistralで音声エージェントを作る方法",
-    "description": "MistralのチャットAPIから返事を得るPythonの音声エージェントをpurpleUMeのルームに置き、ストリーミングと関数呼び出しで予約を受けます。",
-    "keywords": ["Mistral 音声エージェント", "Mistral API Python 音声", "Mistral 関数呼び出し", "フランス語 音声アシスタント"],
-    "lede": "フランスとベルギーにある美容室のチェーンが、サイトのアシスタントに話しかけるだけで予約できるようにします。会話はほとんどフランス語です。返事はMistralのチャットAPIのモデルが作ります。purpleUMeのルームにいるPythonの参加者がお客様の声を文字にし、予約表のツールを付けてMistralを呼び、確認の言葉を声で返します。",
+    "description": "MistralのVoxtralで聞き取り、Mistralのチャットの返事をストリーミングでフランス語で話すPythonの音声エージェントです。",
+    "keywords": ["Mistral 音声エージェント", "Mistral API Python 音声", "Voxtral 音声認識", "フランス語 音声アシスタント"],
+    "lede": "フランスとベルギーの美容院チェーンが、サイト上のアシスタントに話しかけて予約を相談できるようにします。会話はほとんどフランス語です。purpleUMeのルームにいるPythonの参加者がMistralのVoxtralでお客様の声を文字にし、今日の日付をシステムプロンプトに入れてMistralのchat completionsから返事をストリーミングで受け取り、フランス語の声で話します。",
     "build": [
-      "各店舗のページの「声で予約」ボタン。店舗のIDをサーバーに渡します。",
-      "会話をストリーミングでMistralのchat completionsに送るPythonのエージェント。",
-      "find_free_slotsとbook_slotのツール。エージェントが店舗の予約表に対して実行します。",
-      "声での確認に加えて、予約の内容をメッセージで画面に送り、お客様が日時を確かめられるようにします。",
-      "既定の言語はフランス語で、お客様が英語で話せば英語で答えます。",
-      "設定で選ぶモデル。速い返事には小さいモデル、流れが複雑になったら大きいモデルにします。"
+      "合言葉と「話し始める」ボタンのあるページ。美容院のアシスタントと話す音声だけのルームを開きます。",
+      "発話ごとに、言語をフランス語に指定してMistralの文字起こしの口に送るPythonのエージェント。",
+      "Mistralのchat completionsのストリーミングの返事。美容院向けのフランス語のシステムプロンプトに、毎回その時点の日時を入れます。",
+      "予約を書き留める前に、日と時刻を読み上げて確認を取るようにするプロンプト。",
+      "OpenAI形式の音声サーバーのフランス語の声で1文ずつ話し、お客様が話し始めたら割り込みます。",
+      "言語の付いた字幕と、ページに出すエージェントの状態。"
     ],
     "flow": [
-      { "from": "店舗のページ", "to": "予約のサーバー", "label": "声で予約（店舗のID）" },
-      { "from": "予約のサーバー", "to": "PythonのMistralエージェント", "label": "ルーム、トークン、店舗のID" },
-      { "from": "店舗のページ", "to": "purpleUMe", "label": "お客様のマイク" },
-      { "from": "PythonのMistralエージェント", "to": "予約のサーバー", "label": "ツール呼び出し（空き枠、予約）" },
-      { "from": "PythonのMistralエージェント", "to": "purpleUMe", "label": "声の返事と予約内容のメッセージ" }
+      { "from": "お客様のブラウザー", "to": "purpleUMe", "label": "マイクを送信" },
+      { "from": "purpleUMe", "to": "PythonのMistralエージェント", "label": "お客様の音声" },
+      { "from": "PythonのMistralエージェント", "to": "Mistral API", "label": "音声をVoxtralへ、続いてストリーミングのchat completions" },
+      { "from": "Mistral API", "to": "PythonのMistralエージェント", "label": "文字起こし、続いてストリーミングの返事" },
+      { "from": "PythonのMistralエージェント", "to": "purpleUMe", "label": "フランス語の声の返事、字幕" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "1回の予約の通話に、マイクだけのお客様のトークンとエージェントのトークンを作ります。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "お客様の声を聞き、アシスタントの声を送信します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "bookingのトピックで予約の内容を送り、通話の横に表示します。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "会話を字幕にし、名前や時刻を文字で読めるようにします。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "予約せずに終わった通話の間に押さえていた枠を戻します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "音声だけのルームに、お客様のマイクだけの接続トークンとエージェントのトークンを作ります。" },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "お客様の声を聞き、アシスタントのフランス語の声を送信（publish）します。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "言語付きで会話を字幕にし、名前や曜日、時刻を文字で確かめられるようにします。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "agent.stateのトピックでエージェントの状態をページに送ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "美容院のページからgetToken付きで入り、アシスタントの声を再生します。" }
     ],
     "steps": [
-      "MistralのAPIキーを作ってモデルを選びます。キーとpurpleUMeのAPIキーのシークレットはエージェントのホストに置きます。",
-      "システムプロンプトをフランス語で書きます。店舗のメニューと所要時間、日付の聞き方、返事は声で短く、お客様が確認してから予約することです。",
-      "find_free_slotsとbook_slotをツールとして宣言し、予約表に対して実装します。お客様が迷っている間は枠を押さえておきます。",
-      "purpleume[rtc]でエージェントを書きます。入室してお客様を受信（subscribe）し、フランス語に強い音声認識を使います。",
-      "Mistralのchat completionsをストリーミングで呼び、届いた文字から話します。ツール呼び出しが来たら実行し、結果を足して続けます。",
-      "book_slotが成功したら内容をメッセージで送って確認を声で伝えます。room.finishedでは、押さえたままの枠を戻します。"
+      "MistralのAPIキーを作り、チャットのモデルとVoxtralのモデルを選びます。キーはpurpleUMeのAPIキーのシークレットと一緒にサーバーに置きます。",
+      "システムプロンプトをフランス語で書きます。美容院のメニュー、返事は声で読まれるので短くすること、何かを書き留める前に日と時刻を読み返すことです。",
+      "サーバーを書きます。合言葉を確かめ、ルーム名を決め、ページ用のトークンとメッセージの権限（grant）付きのエージェント用のトークンに署名し、エージェントを起動します。",
+      "purpleume[rtc]でエージェントを書きます。入室してお客様のマイクを受信（subscribe）し、音声を発話に区切って、1つずつMistralの文字起こしの口に送ります。",
+      "システムプロンプトにその時点の日付を足してMistralのchat completionsをストリーミングで呼び、文ができるたびにフランス語の声で話します。",
+      "字幕とエージェントの状態を送り、お客様が割り込んだらリクエストを取り消します。流れが固まったら、予約の台帳を自分のコードでつなぎます。"
     ],
     "notes": [
-      "声の予約は細部でつまずきます。「来週の火曜」のような日付、つづりで言われる名前、「15時30分」のような時刻です。毎回のリクエストに今日の日付と店舗のタイムゾーンを入れ、保存する前に予約の内容を読み上げて確かめます。",
-      "MistralのAPIはMistralの基盤で動きます。お客様がデータをヨーロッパに置くことを求めるなら、アカウントのリージョンを確かめてください。音声そのものはカリフォルニア州フリーモントのpurpleUMeを通るので、両方をお客様に説明します。"
+      "声の予約は細かいところでつまずきます。「mardi prochain」のような日付、つづりで言う名前、「quinze heures trente」のような時刻です。毎回のリクエストに今日の日付と店のタイムゾーンを入れ、保存する前に予約の内容を読み返します。",
+      "MistralのAPIはMistralの基盤で動きます。お客様がデータをヨーロッパの中に置くことを求めるなら、アカウントの地域を確かめてください。音声そのものはカリフォルニア州FremontのpurpleUMeを通るので、両方をお客様に説明します。"
     ]
   }
 }

@@ -1,89 +1,183 @@
 {
   "name": "ai-interpreter",
   "en": {
-    "title": "How to build an AI interpreter for video calls with Python",
-    "description": "Two people who share no language talk in one purpleUMe room: a Python participant translates each speaker into captions or synthesized speech for the other.",
-    "keywords": ["ai interpreter video call", "realtime translation webrtc", "live translated captions python", "ai simultaneous interpretation app", "translated speech video chat"],
-    "lede": "A Japanese speaker and a Spanish speaker join the same video call, and each hears or reads the other in their own language. Each person sets the language they speak and the language they want; a Python participant listens to every microphone in the purpleUMe room, translates what was said, and sends it back as captions, as a translated voice track, or both.",
+    "title": "How to build an AI interpreter for voice calls with Python",
+    "description": "People who speak different languages share a purpleUMe room; a Python participant sends each of them captions, and optionally speech, in their own language.",
+    "keywords": [
+      "ai interpreter voice call",
+      "real-time translation captions",
+      "python speech translation webrtc",
+      "multilingual call translation"
+    ],
+    "lede": "Two to four people join one room, each picking the language they speak. A Python program joins as the interpreter: it hears every microphone, writes down what was said in the speaker's language, translates it into the language of each other listener, and sends each person the caption in their language only. A session can also have the translations spoken. purpleUMe carries the voices and routes each caption to its readers.",
     "build": [
-      "A join screen where each person chooses 'I speak' and 'I want to hear' languages, stored in your server's session.",
-      "A video call where everyone publishes camera and microphone as usual.",
-      "An interpreter participant that subscribes to each microphone and translates each finished sentence into the languages the others asked for.",
-      "Translated captions per listener: the interpreter sends each line to the participants who chose that language with the to option of messages.",
-      "Optional dubbed audio: one interpreter audio track per target language, which each listener plays at full volume while lowering the original speaker.",
-      "A transcript in both languages kept by your server when the call ends."
+      "A page where each person types a name, picks a language and opens or joins a session; captions arrive in their language, and they can mute the interpreter's voice.",
+      "A Python server that opens sessions, adds at most four people to each, and writes each person's language into their token's metadata.",
+      "A Python interpreter that joins with `purpleume[rtc]`, reads every microphone at the same time and transcribes each utterance in the speaker's language.",
+      "One translation request per utterance and target language, with the last lines of the conversation as context.",
+      "Captions sent with `send_transcript` and `to`, so each translation reaches only the people who read that language.",
+      "Optional speech of each translation with a voice for its language, on the interpreter's one audio track."
     ],
     "flow": [
-      { "from": "Participants' browsers", "to": "Your server", "label": "join: spoken and wanted languages" },
-      { "from": "Your server", "to": "Python interpreter", "label": "room and language table" },
-      { "from": "Participants' browsers", "to": "purpleUMe", "label": "camera and microphone" },
-      { "from": "purpleUMe", "to": "Python interpreter", "label": "each speaker's audio" },
-      { "from": "Python interpreter", "to": "purpleUMe", "label": "translated captions per listener, dubbed audio" },
-      { "from": "purpleUMe", "to": "Participants' browsers", "label": "messages and interpreter tracks" }
+      {
+        "from": "Browsers",
+        "to": "Your Python server",
+        "label": "name, language, session code"
+      },
+      {
+        "from": "Your Python server",
+        "to": "Python interpreter",
+        "label": "starts one per new session"
+      },
+      {
+        "from": "Browsers",
+        "to": "purpleUMe",
+        "label": "join and publish microphones"
+      },
+      {
+        "from": "Python interpreter",
+        "to": "purpleUMe",
+        "label": "hears everyone, sends captions per language"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browsers",
+        "label": "voices, captions in each reader's language"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint participant tokens with the message grant, and an interpreter token that can subscribe to all audio and publish audio." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear each participant's microphone as a separate track, so the interpreter always knows who spoke." },
-      { "name": "Messages with to", "doc": "/docs/messages/", "use": "Send each translated caption only to the listeners who asked for that language." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send the original-language captions so speakers can check what was recognized." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "On the page, attach the interpreter track for the listener's language and lower the volume of the original speaker." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Update the interpreter's language table when someone joins with a new language pair." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Puts `{\"language\": \"ja\"}` into each person's `metadata`, with a `name` and without the message grant."
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Joins from Python; `participant.metadata` gives each speaker's language and `room.participants` the languages to translate into."
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "Sends each caption with `speaker`, `language` and `to`, the identities that read that language."
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Plays the spoken translations, one after the other, when the session asked for them."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Joins from the browser, plays the others, and shows captions only from the interpreter's identity, with the `lang` attribute set."
+      },
+      {
+        "name": "Participant.name",
+        "doc": "/docs/web-sdk/",
+        "use": "Labels each caption with the speaker's name from their token."
+      }
     ],
     "steps": [
-      "Store each participant's spoken and wanted language on your server when they join, keyed by their identity in the token.",
-      "Start the interpreter for the room with its own token and the language table; refresh the table on participant.joined and participant.left.",
-      "In the Python interpreter, subscribe to every microphone track and run speech-to-text per track in the speaker's language.",
-      "When a sentence is final, translate it into every language that at least one other participant wants, using the translation or language model service you chose.",
-      "Send each translated line as a message with to set to the listeners of that language; send the original with send_transcript.",
-      "For dubbed audio, synthesize the translation and publish it on one interpreter track per target language; on the page, subscribe to the matching track and duck the speaker's audio.",
-      "Write the bilingual transcript from the stored lines when room.finished arrives."
+      "Choose the languages you support and, if your speech server has a voice per language, list the voices.",
+      "On the server, open a session with a new room name, add people with a checked name and language, and sign their tokens with the language in `metadata`.",
+      "Write the interpreter: connect with messages on, publish an `AudioSource`, and start one listener per microphone, skipping people without a language.",
+      "Transcribe each utterance with the speaker's language given to the speech model, then translate it once for each other language present in the room.",
+      "Send the words as said to the readers of the speaker's language and each translation to its readers, with `send_transcript(..., to=...)`.",
+      "If the session asked for speech, synthesise each translation with its language's voice and push it into the `AudioSource`."
     ],
     "notes": [
-      "Translation waits for the end of a sentence, so the other side hears the speaker a few seconds late. Captions arrive sooner than dubbed speech; start with captions, add voice later, and tell users to pause between sentences.",
-      "Because purpleUMe delivers each microphone as its own track, the interpreter never has to separate overlapping voices. Two people talking at once still produce two translations at once; decide whether to queue them or show both."
+      "A caption appears after the speaker pauses, plus one transcription and one translation; speech adds the synthesis and the time to play it. Captions keep up better than voice, especially with three or more languages.",
+      "Everyone hears the interpreter's one track, including the speaker whose words are being translated, so the page lets each person mute it. Machine translation gets names and numbers wrong at times: keep the original words visible next to the translation."
     ]
   },
   "ja": {
-    "title": "PythonでビデオのAI通訳を作る方法",
-    "description": "言葉の通じない2人が同じルームで話せるようにします。Pythonの参加者が話した言葉を翻訳し、相手の言語の字幕や声で返します。",
-    "keywords": ["AI通訳 ビデオ通話", "リアルタイム翻訳 WebRTC", "翻訳字幕 Python", "同時通訳 アプリ 作り方"],
-    "lede": "日本語を話す人とスペイン語を話す人が同じビデオ通話に入り、それぞれが相手の話を自分の言語で聞いたり読んだりします。参加者は自分が話す言語と受け取りたい言語を決めます。Pythonの参加者がpurpleUMeのルームのすべてのマイクを聞き、話された内容を翻訳して、字幕か翻訳した声のトラック、またはその両方で返します。",
+    "title": "PythonでAI通訳を作る方法",
+    "description": "話す言語の違う人たちが同じpurpleUMeのルームに入り、Pythonの参加者が各自の言語で字幕を送り、望めば訳を声でも流します。",
+    "keywords": [
+      "AI通訳 通話",
+      "リアルタイム翻訳 字幕",
+      "Python 音声翻訳",
+      "多言語 通話 翻訳"
+    ],
+    "lede": "2人から4人が1つのルームに入り、それぞれ自分の話す言語を選びます。Pythonのプログラムが通訳として入り、全員のマイクを聞き、話された内容を話し手の言語で文字にし、他の聞き手の言語に訳して、各自にはその人の言語の字幕だけを送ります。セッションによっては訳を声でも流せます。声の運搬と、字幕を読む人への届け分けはpurpleUMeが受け持ちます。",
     "build": [
-      "「話す言語」と「受け取る言語」を選ぶ入室の画面。選んだ内容はサーバーのセッションに保存します。",
-      "全員がいつもどおりカメラとマイクを送信するビデオ通話。",
-      "各マイクを受信（subscribe）し、言い終わった文をほかの参加者が求める言語に訳す通訳の参加者。",
-      "聞き手ごとの翻訳字幕。メッセージのtoを使い、その言語を選んだ参加者にだけ送ります。",
-      "吹き替えの音声（任意）。訳す先の言語ごとに通訳の音声トラックを1本用意し、聞き手はそれを大きく、元の話し手を小さく再生します。",
-      "通話が終わったら、両方の言語の記録をサーバーに残します。"
+      "名前を入れ、言語を選び、セッションを開くか参加するページ。字幕は自分の言語で届き、通訳の声は手元で消せます。",
+      "セッションを開き、1つに4人まで入れ、各自の言語を接続トークンのメタデータに書くPythonのサーバー。",
+      "`purpleume[rtc]`で入り、全員のマイクを同時に読み、発話ごとに話し手の言語で文字にするPythonの通訳。",
+      "発話と訳先の言語ごとに1回の翻訳の要求。直前の数行の会話を文脈として渡します。",
+      "`send_transcript`の`to`で字幕を送り、訳はその言語を読む人にだけ届けます。",
+      "望めば、訳を言語ごとの声で合成し、通訳の1本の音声トラックで流します。"
     ],
     "flow": [
-      { "from": "参加者のブラウザー", "to": "アプリのサーバー", "label": "入室（話す言語と受け取る言語）" },
-      { "from": "アプリのサーバー", "to": "Pythonの通訳", "label": "ルームと言語の表" },
-      { "from": "参加者のブラウザー", "to": "purpleUMe", "label": "カメラとマイク" },
-      { "from": "purpleUMe", "to": "Pythonの通訳", "label": "話し手ごとの音声" },
-      { "from": "Pythonの通訳", "to": "purpleUMe", "label": "聞き手ごとの翻訳字幕、吹き替えの音声" },
-      { "from": "purpleUMe", "to": "参加者のブラウザー", "label": "メッセージと通訳のトラック" }
+      {
+        "from": "ブラウザー",
+        "to": "Pythonのサーバー",
+        "label": "名前、言語、セッションのコード"
+      },
+      {
+        "from": "Pythonのサーバー",
+        "to": "Pythonの通訳",
+        "label": "新しいセッションごとに起動"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "ルームに入りマイクを送信"
+      },
+      {
+        "from": "Pythonの通訳",
+        "to": "purpleUMe",
+        "label": "全員の声を聞き、言語ごとに字幕を送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "声と、読む人の言語の字幕"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "参加者にはmessageの権限付きのトークンを、通訳にはすべての音声を受信して音声を送信できるトークンを作ります。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "参加者のマイクを別々のトラックとして聞くので、誰が話したかが常に分かります。" },
-      { "name": "Messages with to", "doc": "/docs/messages/", "use": "翻訳した字幕を、その言語を選んだ聞き手にだけ送ります。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "元の言語の字幕も送り、話し手が認識された内容を確かめられるようにします。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "画面で聞き手の言語の通訳トラックをつなぎ、元の話し手の音量を下げます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "新しい言語の組み合わせの人が入ったら、通訳の言語の表を更新します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "各自の`metadata`に`{\"language\": \"ja\"}`を入れ、`name`を付け、メッセージの権限（grant）は外して署名します。"
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Pythonから入ります。`participant.metadata`で話し手の言語を、`room.participants`で訳す先の言語を知ります。"
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "字幕を`speaker`、`language`、`to`（その言語を読む人のidentity）付きで送ります。"
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "セッションが望んだとき、訳の声を順番に流します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーから入り、他の人の声を再生し、通訳のidentityから来た字幕だけを`lang`属性を付けて出します。"
+      },
+      {
+        "name": "Participant.name",
+        "doc": "/docs/web-sdk/",
+        "use": "字幕に、トークンにある話し手の名前を添えます。"
+      }
     ],
     "steps": [
-      "入室のときに、参加者が話す言語と受け取る言語を、トークンのidentityをキーにしてサーバーに保存します。",
-      "通訳を専用のトークンと言語の表を付けてルームに入れます。表はparticipant.joinedとparticipant.leftで更新します。",
-      "Pythonの通訳ですべてのマイクのトラックを受信し、トラックごとに話し手の言語で音声認識をかけます。",
-      "文が確定したら、ほかの参加者の誰かが求めている言語すべてに、選んだ翻訳サービスか言語モデルで訳します。",
-      "訳した行は、その言語の聞き手をtoに指定したメッセージで送ります。元の言葉はsend_transcriptで送ります。",
-      "吹き替えにするなら訳文を音声合成し、訳す先の言語ごとに1本の通訳トラックで送信（publish）します。画面では合うトラックを受信し、話し手の音量を下げます。",
-      "room.finishedが届いたら、保存した行から2つの言語の記録を書き出します。"
+      "扱う言語を決めます。音声合成のサーバーが言語ごとの声を持つなら、その声も並べておきます。",
+      "サーバーで、新しいルーム名でセッションを開き、名前と言語を確かめて人を加え、言語を`metadata`に入れてトークンに署名します。",
+      "通訳を書きます。メッセージを有効にして接続し、`AudioSource`を送信し、マイクごとに聞き取りを始めます。言語のない人は飛ばします。",
+      "発話ごとに、話し手の言語を音声認識に渡して文字にし、ルームにいる他の言語それぞれに1回ずつ訳します。",
+      "話し手と同じ言語の人には元の言葉を、他の言語の人にはその訳を`send_transcript(..., to=...)`で送ります。",
+      "声も望まれていれば、訳をその言語の声で合成し、`AudioSource`に流します。"
     ],
     "notes": [
-      "翻訳は文の終わりを待つので、相手には数秒遅れて届きます。字幕は吹き替えより早く届きます。まず字幕から始めて声は後から足し、利用者には文と文の間に少し間を置くよう案内します。",
-      "purpleUMeは各マイクを別のトラックで届けるので、通訳は重なった声を分ける必要がありません。それでも2人が同時に話せば訳も2つ同時に出ます。順番に並べるか、両方を表示するかを決めておきます。"
+      "字幕が出るのは、話し手が区切ってから音声認識1回と翻訳1回の後です。声にするとさらに合成と再生の時間がかかります。3言語以上なら、声より字幕のほうが会話に付いていけます。",
+      "通訳の声は1本のトラックなので、訳されている本人を含め全員に聞こえます。ページで各自が消せるようにしています。機械翻訳は名前や数字を誤ることがあるので、元の言葉も訳の横に見えるようにしてください。"
     ]
   }
 }

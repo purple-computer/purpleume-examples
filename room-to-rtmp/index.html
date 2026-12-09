@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Broadcast to RTMP</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1d1d2b; }
+  input, button { font: inherit; padding: .35rem .7rem; }
+  fieldset { border: 1px solid #ccd; border-radius: 6px; margin: 0 0 1rem; }
+  #badge { display: inline-block; padding: .1rem .6rem; border-radius: 4px; background: #ddd; font-weight: 600; }
+  #badge.on { background: #c00; color: #fff; }
+  #state { color: #555; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<h1>Broadcast to RTMP</h1>
+<p>Sends one person of the room to the RTMP service set on the server. The stream key never leaves the server.</p>
+<fieldset>
+  <label>Producer passcode <input id="passcode" type="password" autocomplete="current-password"></label>
+</fieldset>
+<p>Room <b id="room">?</b> <span id="badge">Off air</span></p>
+<p>
+  <button id="golive">Go live</button>
+  <button id="stop">Stop</button>
+</p>
+<p id="state" role="status"></p>
+<script>
+const $ = (id) => document.getElementById(id);
+// The passcode stays in this tab only, and travels in a header.
+$('passcode').value = sessionStorage.getItem('passcode') || '';
+$('passcode').onchange = () => { sessionStorage.setItem('passcode', $('passcode').value); refresh(); };
+
+async function api(method, body) {
+  const res = await fetch('/api/broadcast', {
+    method,
+    headers: { authorization: 'Bearer ' + $('passcode').value, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+const words = {
+  off: 'Off air. Press Go live.',
+  waiting: 'Go live: waiting for somebody to join the room.',
+  joining: 'Joining the room...',
+  in_room: 'In the room, waiting for video.',
+  error: 'The last try failed; trying again.',
+};
+
+function show(s) {
+  $('room').textContent = s.room;
+  $('badge').textContent = s.onAir ? 'On air: ' + s.showing : 'Off air';
+  $('badge').className = s.onAir ? 'on' : '';
+  $('state').textContent = s.onAir ? 'Sending since ' + new Date(s.since).toLocaleTimeString() : (words[s.state] || s.state) + (s.error ? ' ' + s.error : '');
+}
+
+async function refresh() {
+  if (!$('passcode').value) return;
+  try { show(await api('GET')); } catch (e) { $('state').textContent = e.message; }
+}
+$('golive').onclick = async () => { try { show(await api('POST', { live: true })); } catch (e) { $('state').textContent = e.message; } };
+$('stop').onclick = async () => { try { show(await api('POST', { live: false })); } catch (e) { $('state').textContent = e.message; } };
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

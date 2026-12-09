@@ -2,86 +2,82 @@
   "name": "online-class-django",
   "en": {
     "title": "How to build an online class with Django",
-    "description": "A live class with Django and purpleUMe: Python SDK tokens per seat, Django groups for teacher and student, raised hands, chat and attendance.",
+    "description": "A live class in Django: a class code, students in the session, raised hands and chat as messages, and Allow to speak by joining again with a new token.",
     "keywords": ["django online class", "django video classroom", "python live lesson webrtc", "django raise hand video call"],
-    "lede": "A school or tutoring site built on Django adds a live lesson to each course: the teacher speaks on camera and shares a screen, students raise their hands and talk once allowed, and everyone can chat. Django decides who is a teacher through its auth groups, the Python server SDK mints the seat token, and a template page joins the room with the Web SDK.",
+    "lede": "A teacher starts a class with a passcode and gives students a code. Students watch the teacher's camera and screen, raise a hand and chat; the teacher lets one speak, and their camera and microphone come on for everyone. Django keeps classes and students in its database and the visitor in its session; the Python server SDK signs the tokens, mutes students and sends messages from the server.",
     "build": [
-      "A Lesson model with a ForeignKey to the course and a room name generated once with a slug of the lesson id.",
-      "A join view protected by login_required that checks group membership: the Teachers group gets camera, microphone and screen, enrolled students the microphone only.",
-      "A Django template for the lesson with the teacher's video, the shared screen and student tiles, driven by a static JavaScript module.",
-      "Raise hand and allow to speak as room messages on a hands topic, and chat on a chat topic.",
-      "A teacher panel listing who is in the room, with buttons to mute a microphone or remove a student, backed by Django views that call the REST API.",
-      "An attendance table filled from participant.joined and participant.left webhooks and shown in the Django admin."
+      "A Classroom model with a six-letter code, a room name made by the server and six hours of life, and a Student model with a random identity and an allowed flag.",
+      "Views that start a class behind a passcode, join a student with the code and a name, and keep the role and the identity in request.session.",
+      "A token view whose grants come from the database: the teacher's camera, microphone and screen, a listening student's view-only token, a speaking student's camera and microphone.",
+      "Raise a hand and chat as room messages, and Allow to speak and Stop speaking that update the row, mute through the REST API and send a message from the server.",
+      "A teacher view with the camera, screen share, the students and their hands, and a student view that joins again when the teacher changes their permission.",
+      "End class that deletes the class first and then closes the room for everyone."
     ],
     "flow": [
-      { "from": "Browser (Django template)", "to": "Django views", "label": "GET /lessons/<id>/token/" },
-      { "from": "Django views", "to": "Browser (Django template)", "label": "seat token from the Python SDK" },
-      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, publish, hands and chat" },
-      { "from": "purpleUMe", "to": "Django views", "label": "participant.joined and participant.left" },
-      { "from": "Django views", "to": "purpleUMe", "label": "mute a track or remove a student" }
+      { "from": "Browser (Django template)", "to": "Django views", "label": "class code and name, then POST /api/token" },
+      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, hand and chat messages" },
+      { "from": "Django views", "to": "purpleUMe", "label": "participants.mute and send_message speak" },
+      { "from": "purpleUMe", "to": "Browser (Django template)", "label": "speak message without a sender: join again" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the seat token in a view with the Python SDK, choosing sources from the user's group and adding the message grant." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the template's script, with getToken fetching the token view again on reconnect." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raise hand, allow and chat lines; allow goes to one student with the to option." },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "Post a notice into the room from Django, such as five minutes left, without a browser sending it." },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Mute or remove a student from the teacher panel's views." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Fill the attendance table from participant events, verified on the raw body and de-duplicated on the event id." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token from the session and the Student row, with the message grant and moderation=True for everyone." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines to the class and a raised hand to the teacher only with the to option." },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "Tell one student from the server that they may speak or must stop; the page trusts only messages without a sender for this topic." },
+      { "name": "participants mute", "doc": "/docs/api/", "use": "Stop speaking mutes the student's camera and microphone for the room at once, whatever their page does." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End class disconnects everyone after the class row is gone." }
     ],
     "steps": [
-      "pip install the purpleume server package, read the API key secret from an environment variable in settings.py, and create Teachers and Students groups.",
-      "Add the Lesson, Enrollment and Attendance models with migrations, and register them in the admin so staff can schedule lessons.",
-      "Write the token view: login_required, check the enrollment or the Teachers group, mint a token with the user's pk as identity, and return JsonResponse.",
-      "Write the lesson template and a static module using @purpleume/rtc that connects, publishes by role, attaches tracks, and handles the hands and chat topics.",
-      "Add teacher views for mute and remove that check the Teachers group before calling the REST API, and a management command or scheduled job that sends the time-left notice with send_message.",
-      "Add the webhook view with csrf_exempt, verify the signature on request.body before parsing, store the event id to drop repeats, and write attendance rows.",
-      "Serve with Gunicorn behind a reverse proxy or on a platform such as Railway, and run collectstatic so the call script is served with the other static files."
+      "Create the Django project with a classes app, add the purpleume package to requirements.txt, and read the API key secret and the teacher passcode from the environment.",
+      "Add the Classroom and Student models: a code, a room name and a start time, and per student a random identity, a name and an allowed flag.",
+      "Write the teacher and join views: check the passcode in constant time or look up the code, save the row, and start a new session with the role and the identity.",
+      "Write the token view, which mints from the session and the Student row, and the me view, which a reloaded page uses to go back into the class.",
+      "Write the speak view: update the flag, call participants.mute and rooms.send_message with to set to the student, ignoring not-found errors.",
+      "Write the page scripts: the teacher's tiles, students and chat, and the student's view that joins again on a speak message without a sender.",
+      "Serve the static files with WhiteNoise, run Gunicorn from a Dockerfile, and deploy with the Render Blueprint or on Railway."
     ],
     "notes": [
-      "Django renders the page and holds the rules; the media goes from the browser straight to purpleUMe, so a plain WSGI deployment is enough and Django Channels is not needed for the call itself. Use Channels only if you want your own live features beyond the room messages.",
-      "Students who talk before being allowed are an app rule, not a grant: the token lets them publish a microphone, and the teacher panel can mute that track. If a class should be watch-only, mint student tokens with publish set to false and turn on the microphone for a student by minting a new token after the teacher allows it."
+      "A token's grants are fixed when the student joins, so the permission to speak is in the database and reaches the student as a new token. The mute through the REST API covers the moment before their page has joined again.",
+      "Room size follows the plan (Free 10, Pro 25, Business 100 participants per room). SQLite is fine on your computer; on a container host use PostgreSQL, and a shared cache if you run more than one process."
     ]
   },
   "ja": {
-    "title": "Djangoでオンライン授業のアプリを作る方法",
-    "description": "DjangoとpurpleUMeでライブ授業を作ります。PythonのSDKで席ごとにトークンを発行し、先生と生徒はDjangoのグループで分け、挙手・チャット・出席を扱います。",
-    "keywords": ["Django オンライン授業", "Django ビデオ通話", "Python ライブ授業", "Django 挙手"],
-    "lede": "Djangoで作った学校や塾のサイトに、コースごとのライブ授業を足します。先生はカメラで話して画面を共有し、生徒は手を挙げて、許可されたら話します。チャットは全員が使えます。誰が先生かはDjangoの認証のグループで決め、PythonのサーバーSDKが席の接続トークンを作り、テンプレートのページがWeb SDKでルームに入ります。",
+    "title": "Djangoでオンライン授業を作る方法",
+    "description": "Djangoでライブ授業を作ります。クラスコード、セッションに置く生徒、メッセージでの挙手とチャット、新しいトークンで参加し直す発言の許可を扱います。",
+    "keywords": ["Django オンライン授業", "Django ビデオ教室", "Python ライブ授業 WebRTC", "Django 挙手 ビデオ通話"],
+    "lede": "先生は合言葉で授業を始め、生徒にコードを伝えます。生徒は先生のカメラと画面を見て、手を挙げ、チャットします。先生が発言を許すと、その生徒のカメラとマイクが全員に届きます。授業と生徒はDjangoのデータベースに、利用者はセッションに置きます。PythonのサーバーSDKがトークンに署名し、生徒をミュートし、サーバーからメッセージを送ります。",
     "build": [
-      "コースへのForeignKeyを持つLessonモデル。ルーム名は授業のIDのslugから一度だけ作ります。",
-      "login_requiredで守った参加用のビュー。Teachersのグループならカメラ・マイク・画面、受講登録した生徒ならマイクだけを送信（publish）できます。",
-      "授業のDjangoテンプレート。先生の映像、共有画面、生徒のタイルを並べ、静的なJavaScriptのモジュールで動かします。",
-      "挙手と発言の許可はhandsのトピック、チャットはchatのトピックでルームのメッセージとして送ります。",
-      "ルームにいる人の一覧を出す先生用のパネル。マイクのミュートや生徒の退出のボタンは、REST APIを呼ぶDjangoのビューにつながります。",
-      "participant.joinedとparticipant.leftのWebhookで埋める出席の表。Djangoの管理画面で見られます。"
+      "6文字のコード、サーバーが作るルーム名、6時間の有効期間を持つClassroomのモデルと、ランダムな識別子と発言の可否を持つStudentのモデル。",
+      "合言葉で授業を始め、コードと名前で生徒を参加させ、役割と識別子をrequest.sessionに置くビュー。",
+      "データベースから権限を決めるトークンのビュー。先生はカメラ・マイク・画面、聞くだけの生徒は視聴専用、発言中の生徒はカメラとマイク。",
+      "ルームのメッセージでの挙手とチャット。発言の許可と停止は行を更新し、REST APIでミュートし、サーバーからメッセージを送ります。",
+      "カメラ・画面共有・生徒と挙手の一覧を持つ先生の画面と、権限が変わると参加し直す生徒の画面。",
+      "授業の終了は先に授業の行を消し、それから全員のルームを閉じます。"
     ],
     "flow": [
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "GET /lessons/<id>/token/" },
-      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "PythonのSDKで作った席のトークン" },
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、送信、挙手とチャット" },
-      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "participant.joinedとparticipant.left" },
-      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "トラックのミュートや生徒の退出" }
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "クラスコードと名前、次に POST /api/token" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、挙手とチャットのメッセージ" },
+      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "participants.mute と send_message（speak）" },
+      { "from": "purpleUMe", "to": "ブラウザー（Djangoのテンプレート）", "label": "送り主のない speak のメッセージ：参加し直す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ビューでPythonのSDKを使って席のトークンを作ります。ユーザーのグループからsourcesを選び、messageの権限も付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "テンプレートのスクリプトから入ります。getTokenで再接続のときにトークンのビューをもう一度呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手、許可、チャットを送ります。許可はtoで1人の生徒に送ります。" },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "「残り5分」などのお知らせを、ブラウザーを通さずDjangoからルームに送ります。" },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "先生用パネルのビューから生徒をミュートしたり外したりします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "参加者のイベントで出席の表を埋めます。生の本文で署名を確かめ、イベントIDで重複を除きます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "セッションとStudentの行からトークンに署名します。全員にメッセージの権限とmoderation=Trueを付けます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "チャットはクラス全員に、挙手はtoで先生だけに送ります。" },
+      { "name": "send_message", "doc": "/docs/messages/", "use": "発言してよいか、やめるかをサーバーから1人の生徒に伝えます。ページはこの話題では送り主のないメッセージだけを信じます。" },
+      { "name": "participants mute", "doc": "/docs/api/", "use": "発言の停止では、生徒のページの動きにかかわらず、ルームでその生徒のカメラとマイクをすぐミュートします。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "授業の終了で、授業の行を消したあと全員を切断します。" }
     ],
     "steps": [
-      "pipでpurpleUMeのサーバー用パッケージを入れ、settings.pyでAPIキーのシークレットを環境変数から読みます。TeachersとStudentsのグループを作ります。",
-      "Lesson、Enrollment、Attendanceのモデルをマイグレーションと一緒に足し、管理画面に登録して、スタッフが授業を予定できるようにします。",
-      "トークンのビューを書きます。login_requiredを付け、受講登録かTeachersのグループかを確かめ、ユーザーのpkをidentityにしてトークンを作り、JsonResponseで返します。",
-      "授業のテンプレートと、@purpleume/rtcを使う静的なモジュールを書きます。接続し、役割に応じて送信し、受信（subscribe）したトラックをつなぎ、handsとchatのトピックを扱います。",
-      "ミュートと退出の先生用ビューを足し、Teachersのグループを確かめてからREST APIを呼びます。残り時間のお知らせは管理コマンドか定期ジョブからsend_messageで送ります。",
-      "csrf_exemptを付けたWebhookのビューを足し、解析の前にrequest.bodyで署名を確かめ、イベントIDを保存して重複を捨て、出席の行を書きます。",
-      "Gunicornをリバースプロキシの後ろで動かすかRailwayなどで公開し、collectstaticで通話のスクリプトもほかの静的ファイルと一緒に配信します。"
+      "classesアプリを持つDjangoのプロジェクトを作り、requirements.txtにpurpleumeを加え、環境変数からAPIキーのシークレットと先生の合言葉を読みます。",
+      "ClassroomとStudentのモデルを作ります。コード・ルーム名・開始時刻、生徒ごとにランダムな識別子・名前・発言の可否です。",
+      "先生と参加のビューを書きます。合言葉を一定時間で比べるかコードを探し、行を保存し、役割と識別子で新しいセッションを始めます。",
+      "セッションとStudentの行から発行するトークンのビューと、再読み込みしたページが授業に戻るためのmeのビューを書きます。",
+      "speakのビューを書きます。可否を更新し、participants.muteと、toを生徒にしたrooms.send_messageを呼び、見つからないエラーは無視します。",
+      "ページのスクリプトを書きます。先生のタイル・生徒の一覧・チャットと、送り主のないspeakのメッセージで参加し直す生徒の画面です。",
+      "静的ファイルはWhiteNoiseで配り、DockerfileでGunicornを動かし、RenderのBlueprintかRailwayで公開します。"
     ],
     "notes": [
-      "Djangoはページを描いてルールを持ちますが、映像と音声はブラウザーから直接purpleUMeへ流れます。そのため通常のWSGIの構成で足り、通話のためにDjango Channelsを入れる必要はありません。ルームのメッセージ以外に独自のリアルタイム機能を作りたいときだけChannelsを使います。",
-      "許可の前に話す生徒への対応は、権限（grant）ではなくアプリの決まりです。トークンでマイクの送信は許されているので、先生のパネルでそのトラックをミュートします。見るだけの授業にしたいなら、生徒のトークンはpublishをfalseにし、先生が許可したら新しいトークンを発行してマイクを入れます。"
+      "トークンの権限は生徒が参加した時点で決まるため、発言の許可はデータベースに置き、新しいトークンとして生徒に届けます。ページが参加し直すまでの間は、REST APIでのミュートが効きます。",
+      "1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。手元ではSQLiteで足りますが、コンテナのホストではPostgreSQLを使い、複数のプロセスで動かすなら共有のキャッシュを使います。"
     ]
   }
 }

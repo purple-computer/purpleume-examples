@@ -2,88 +2,86 @@
   "name": "job-interview-django",
   "en": {
     "title": "How to build a video job interview app with Django",
-    "description": "Video interviews in Django: the Python server SDK mints tokens, a template page runs the call, scorecards live in models, and a recorder joins as a participant.",
+    "description": "Video interviews in Django: the Python SDK mints tokens for panel and candidate, scorecards are models, and a Go recorder joins as a participant.",
     "keywords": ["django video interview", "django webrtc", "python video interview app", "django video call", "online interview platform python"],
-    "lede": "Hiring teams book interviews in Django, candidates join from an emailed link, and the panel talks to them on video while writing scores in a form only the panel sees. Django views mint tokens with the purpleUMe Python SDK, the page uses the Web SDK, and a recorder process joins the room as a participant to keep a copy of the interview.",
+    "lede": "Interviewers sign in, schedule an interview and send the candidate a link. The candidate checks the camera, agrees or not to a recording, and talks with the panel, who score them beside the video and pass notes in a chat the candidate never receives. Django views mint the tokens with the purpleUMe Python SDK, the pages use the browser SDK, and a small Go program joins the room as a participant to write the recording.",
     "build": [
-      "Interview, Panel and Score models, edited by recruiters in the Django admin, with an emailed link per candidate that expires after the slot.",
-      "A view that checks the link and the time window, then returns a connection token for that interview's room and nothing else.",
-      "A call template with the video grid, mute buttons and screen share, using @purpleume/rtc from a small JavaScript file.",
-      "A score form per interviewer with criteria from the job opening, saved by a regular Django form view; candidates have no route to it.",
-      "A recorder started by a management command: a Python program with purpleume[rtc], or the Go recorder, joins the room and saves the media.",
-      "A webhook view that stores who joined and left, so the admin shows attendance next to the scores."
+      "A sign-in form and a scheduling form; each Interview row gives a candidate link whose key is a Django signature of the interview id.",
+      "A token view with two answers: interviewers from the session get camera, microphone and messages; the candidate with the link's key gets camera and microphone only.",
+      "A panel chat sent with room.sendMessage and a to list of the other interviewers, so the candidate's identity is never a recipient.",
+      "A Scorecard model per interviewer, saved by a PUT view a moment after each change, and a summary page with the averages.",
+      "Consent stored with its time, and a Start recording button that asks the Go recorder to join only after it is there.",
+      "A webhook view that marks the interview finished on room.finished and refuses tokens after that."
     ],
     "flow": [
-      { "from": "Browser (Django template)", "to": "Django views", "label": "GET /interviews/<id>/token/ with the invite" },
-      { "from": "Django views", "to": "Browser (Django template)", "label": "token minted with the Python SDK" },
-      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, camera, microphone, screen" },
-      { "from": "Recorder (manage.py)", "to": "purpleUMe", "label": "joins as a participant and records" },
-      { "from": "purpleUMe", "to": "Django views", "label": "participant.joined / participant.left" }
+      { "from": "Browser (Django template)", "to": "Django views", "label": "session or link key; POST for a token" },
+      { "from": "Django views", "to": "Browser (Django template)", "label": "token for interview-<id> with the role's grants" },
+      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, camera, microphone, panel messages" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "joins as recorder, subscribes, writes .mkv files" },
+      { "from": "purpleUMe", "to": "Django views", "label": "participant.joined, room.finished webhooks" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The Python SDK mints one token per person for the interview room, with a ttl that matches the slot." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The template's script joins the room and uses getToken to call the Django token view again on reconnect." },
-      { "name": "Join from the server (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "The recorder joins the room from Python, receives the panel's and candidate's tracks and writes them to files." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "A csrf_exempt view verifies the signature on request.body and records attendance once per event id." },
-      { "name": "participants list", "doc": "/docs/api/", "use": "The panel page checks who is in the room before starting, for example to wait until the candidate's camera is up." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End interview closes the room, which also ends the recorder's session." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per person for interview-<id>, with message allowed for interviewers and not for the candidate." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page's module script, with getToken posting to the token view again on reconnect." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send panel notes with topic panel and to set to the other interviewers in the room." },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "The recorder mints a subscribe-only token, joins the room and writes each track to its own file." },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "Take someone out of the wrong interview from a view only interviewers reach, without a ban." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "verify_webhook_request checks request.body; event ids saved in a model make repeats harmless." }
     ],
     "steps": [
-      "Create the Django project, install the purpleume package, and read the API key secret from an environment variable in settings.py.",
-      "Define the Interview, Panel and Score models and register them in the admin so recruiters can schedule interviews without a custom screen.",
-      "Write the token view: look up the interview from a signed invite with django.core.signing, check the time window, and mint a token with identity set to the candidate or the logged-in interviewer.",
-      "Write the call template and a static JavaScript module that connects with @purpleume/rtc, renders a tile per participant and offers screen share.",
-      "Add the score form with LoginRequiredMixin and a check that the user is on the panel for this interview.",
-      "Write a management command, record_interview, that joins the room with purpleume[rtc] as an identity such as recorder and saves the media until the room closes; run it from Celery or a process manager when the slot starts.",
-      "Add the webhook view with csrf_exempt, verify the signature against request.body before parsing, and de-duplicate on the event id.",
-      "Deploy with gunicorn behind your proxy, run the recorder as a worker on a machine with disk space, and set the webhook URL in the dashboard."
+      "Create the Django project with an interviews app, add purpleume to requirements.txt, and read the API key secret, the interviewer passcode, the webhook secret and the recorder's address from the environment.",
+      "Define Interview, Scorecard and WebhookEvent models; the interview's room name is a property built from its id.",
+      "Write the sign-in and scheduling form views; keep the interviewer's identity in request.session and build the candidate link with Django's Signer.",
+      "Write the token view: refuse finished interviews, give interviewers the panel grants, check the candidate's key in constant time, and mint the token.",
+      "Write the two page scripts: tiles that hide the recorder, a Recording badge while it is in the room, panel chat with to, and the scorecard that saves itself.",
+      "Add the record view that calls the recorder's POST /record after consent, and a csrf_exempt view that takes the recorder's report with a shared secret.",
+      "Add the webhook view, then deploy the Django container and the recorder container with the Render Blueprint, and point the dashboard's webhook at the app."
     ],
     "notes": [
-      "Django gives you the admin, auth and forms for free, so most of this app is ordinary Django; purpleUMe only appears in the token view, one script on the call page, the recorder and the webhook view. Keep the token view strict: the browser sends only the invite, and the server decides the room and the identity.",
-      "A Python recorder is a long-running process with its own event loop, so do not run it inside a request. Give it its own token with subscribe allowed and publish off, and decide where recordings are stored, how long they are kept, and how the candidate is told that the interview is recorded."
+      "The browser sends the link's key or nothing; the server decides the room, the identity and the grants. The key sits after # in the link, so it does not appear in request logs, and Django's CSRF check stays on for every view except the two that check a secret.",
+      "Recording is a long-running participant, so it does not belong in a request: the Go program runs as its own service, counts toward the plan's room size like anyone, and writes to its own disk. Decide where the files go, how long they are kept, and show the candidate what is recorded before the interview."
     ]
   },
   "ja": {
     "title": "Djangoでビデオ面接アプリを作る方法",
-    "description": "Djangoでビデオ面接を作ります。トークンはPythonのサーバーSDKで発行し、評価はモデルに保存し、録画は参加者として入るプログラムで行います。",
-    "keywords": ["ビデオ面接 Django", "Django WebRTC", "Python オンライン面接", "Django ビデオ通話", "面接 録画 Python"],
-    "lede": "採用チームがDjangoで面接を予約し、候補者はメールのリンクから入り、面接官はビデオで話しながら、面接官にしか見えないフォームに点数を付けます。トークンはDjangoのビューがpurpleUMeのPython SDKで作り、ページはWeb SDKを使います。録画は、ルームに参加者として入る別のプロセスが受け持ちます。",
+    "description": "Djangoでビデオ面接を作ります。Python SDKが面接官と応募者のトークンを作り、評価はモデルに保存し、Goの録画係が参加者として入ります。",
+    "keywords": ["Django ビデオ面接", "Django WebRTC", "Python 面接アプリ", "Django ビデオ通話", "オンライン面接 Python"],
+    "lede": "面接官はサインインして面接を予定し、応募者にリンクを送ります。応募者はカメラを確かめ、録画してよいかを選んで面接官と話します。面接官は映像の横で評価を付け、応募者には届かないチャットでメモを回します。DjangoのビューがpurpleUMeのPython SDKで接続トークンを作り、ページはブラウザー用SDKを使い、小さなGoのプログラムが参加者としてルームに入って録画を書き出します。",
     "build": [
-      "Interview、Panel、Scoreのモデル。採用担当はDjangoのadminで編集し、候補者には面接の枠が過ぎると使えなくなるリンクをメールで送ります。",
-      "リンクと時間帯を確かめ、その面接のルームだけに入れる接続トークンを返すビュー。",
-      "ビデオの並び、ミュート、画面共有を持つ通話のテンプレート。小さなJavaScriptのファイルから@purpleume/rtcを使います。",
-      "求人ごとの評価項目を並べた面接官用のフォーム。普通のフォームビューで保存し、候補者からはたどれません。",
-      "管理コマンドで起動する録画。purpleume[rtc]を使うPythonのプログラム（またはGoの録画プログラム）がルームに入り、映像と音声を保存します。",
-      "入退室を記録するWebhookのビュー。adminで点数と並べて出席を確かめられます。"
+      "サインインのフォームと予定のフォーム。Interviewの行ごとに応募者用のリンクがあり、その鍵は面接のidに付けたDjangoの署名です。",
+      "答えが2通りあるトークンのビュー。セッションのある面接官にはカメラ・マイク・メッセージを、リンクの鍵を持つ応募者にはカメラとマイクだけを許します。",
+      "room.sendMessageで、宛先（to）をほかの面接官に絞って送る面接官だけのチャット。応募者のidentityが宛先に入ることはありません。",
+      "面接官ごとのScorecardのモデル。変更のたびに少し待ってPUTのビューで保存し、平均を出す集計のページもあります。",
+      "時刻付きで保存する録画の同意と、同意があるときだけGoの録画係を呼ぶ録画開始のボタン。",
+      "room.finishedで面接を終わりにし、それ以降はトークンを出さないWebhookのビュー。"
     ],
     "flow": [
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "招待を付けて GET /interviews/<id>/token/" },
-      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "Python SDKで作ったトークン" },
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面" },
-      { "from": "録画（manage.py）", "to": "purpleUMe", "label": "参加者として入って録画" },
-      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "participant.joined / participant.left" }
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "セッションかリンクの鍵で、トークンをPOST" },
+      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "役割に合う権限でinterview-<id>のトークン" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・面接官のメッセージ" },
+      { "from": "Goの録画係", "to": "purpleUMe", "label": "recorderとして受信だけで入り、.mkvに書き出す" },
+      { "from": "purpleUMe", "to": "Djangoのビュー", "label": "participant.joined、room.finishedのWebhook" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Python SDKで、面接ルームに入るトークンを1人に1つ作ります。ttlは面接の枠に合わせます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "テンプレートのスクリプトがルームに入ります。再接続のときはgetTokenからDjangoのトークンのビューをもう一度呼びます。" },
-      { "name": "Join from the server (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "録画のプログラムがPythonからルームに入り、面接官と候補者のトラックを受け取ってファイルに書きます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "csrf_exemptのビューがrequest.bodyで署名を確かめ、イベントIDごとに1回だけ出席を記録します。" },
-      { "name": "participants list", "doc": "/docs/api/", "use": "始める前に誰がルームにいるかを面接官の画面で確かめます。候補者のカメラが映るまで待つ、といった使い方です。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End interviewでルームを閉じます。録画のプログラムのセッションもそこで終わります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "interview-<id>のトークンを1人ずつ作ります。面接官にはmessageを許し、応募者には許しません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページのモジュールのスクリプトから参加します。つなぎ直すときはgetTokenがトークンのビューに再びPOSTします。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "面接官のメモを、topicをpanel、toをルームにいるほかの面接官にして送ります。" },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "録画係は受信（subscribe）だけのトークンを自分で作ってルームに入り、トラックごとにファイルへ書きます。" },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "別の面接に入ってしまった人を、面接官だけが使えるビューから外します。BANはしません。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "verify_webhook_requestでrequest.bodyを確かめ、モデルに保存したイベントidで重複を無害にします。" }
     ],
     "steps": [
-      "Djangoのプロジェクトを作ってpurpleumeのパッケージを入れ、APIキーのシークレットはsettings.pyで環境変数から読みます。",
-      "Interview、Panel、Scoreのモデルを定義してadminに登録し、採用担当が専用の画面なしで面接を予定できるようにします。",
-      "トークンのビューを書きます。django.core.signingの署名付き招待から面接を引き、時間帯を確かめ、identityを候補者かログイン中の面接官にしてトークンを作ります。",
-      "通話のテンプレートと、静的なJavaScriptのモジュールを書きます。@purpleume/rtcで接続し、参加者ごとにタイルを出し、画面共有のボタンを置きます。",
-      "評価フォームにLoginRequiredMixinを付け、その面接の面接官かどうかも確かめます。",
-      "record_interviewという管理コマンドを書きます。recorderのようなidentityでpurpleume[rtc]からルームに入り、ルームが閉じるまで保存します。枠の開始時にCeleryかプロセス管理ツールから起動します。",
-      "csrf_exemptを付けたWebhookのビューを足し、解析する前にrequest.bodyで署名を確かめ、イベントIDで重複を除きます。",
-      "gunicornで公開し、録画のプログラムはディスクに余裕のあるマシンでワーカーとして動かし、ダッシュボードにWebhookのURLを設定します。"
+      "interviewsアプリを持つDjangoのプロジェクトを作り、requirements.txtにpurpleumeを加え、APIキーのシークレット、面接官の合言葉、Webhookのシークレット、録画係のアドレスを環境変数から読みます。",
+      "Interview、Scorecard、WebhookEventのモデルを作ります。面接のルーム名はidから作るプロパティです。",
+      "サインインと予定のフォームのビューを書きます。面接官のidentityはrequest.sessionに置き、応募者のリンクはDjangoのSignerで作ります。",
+      "トークンのビューを書きます。終わった面接は断り、面接官には面接官の権限を与え、応募者の鍵は一定時間で比べてから、トークンを作ります。",
+      "2つのページのスクリプトを書きます。録画係を隠すタイル、録画係がいる間のRecordingの表示、宛先付きの面接官チャット、自動で保存する評価です。",
+      "同意のあとで録画係のPOST /recordを呼ぶ録画のビューと、共有のシークレットで録画係の報告を受けるcsrf_exemptのビューを加えます。",
+      "Webhookのビューを加え、DjangoのコンテナとGoの録画係のコンテナをRenderのBlueprintで公開し、ダッシュボードのWebhookをアプリに向けます。"
     ],
     "notes": [
-      "Djangoにはadmin、認証、フォームがそろっているので、このアプリの大半は普段どおりのDjangoです。purpleUMeが出てくるのはトークンのビュー、通話ページのスクリプト1つ、録画、Webhookのビューだけです。トークンのビューは厳しくしておきます。ブラウザーが送るのは招待だけで、ルームとidentityはサーバーが決めます。",
-      "Pythonの録画プログラムは独自のイベントループを持つ長く動くプロセスなので、リクエストの中では動かしません。受信（subscribe）だけを許し送信（publish）を止めた専用のトークンを渡します。録画の保存先と保存期間、録画することを候補者にどう伝えるかも決めておきます。"
+      "ブラウザーが送るのはリンクの鍵だけか、何も送りません。ルーム、identity、権限（grant）はサーバーが決めます。鍵はリンクの#の後ろにあるのでアクセスログに残りません。DjangoのCSRFの確認は、シークレットで確かめる2つのビューを除いてすべてで有効です。",
+      "録画は長く動き続ける参加者なので、リクエストの中では動かしません。Goのプログラムは別のサービスとして動き、ほかの参加者と同じくプランの1ルームの人数に数えられ、自分のディスクに書きます。ファイルの置き場所と保存期間を決め、面接の前に何を録画するかを応募者に示してください。"
     ]
   }
 }

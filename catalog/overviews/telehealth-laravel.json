@@ -2,86 +2,86 @@
   "name": "telehealth-laravel",
   "en": {
     "title": "How to build a telehealth video visit app with Laravel",
-    "description": "Video visits with a waiting room in Laravel: an Appointment model and policy, a Livewire lobby for clinicians, and tokens from the PHP SDK minted on admission.",
-    "keywords": ["telehealth app laravel", "laravel video consultation", "php telemedicine video call", "livewire waiting room"],
-    "lede": "Patients open their appointment link, check camera and microphone, and wait; the clinician admits them from a Livewire lobby, and both meet in a two-person video visit. Laravel keeps appointments in Eloquent, decides access with a policy, mints the token with the PHP server SDK, and the browser joins the purpleUMe room with the Web SDK.",
+    "description": "Video visits with a waiting room in Laravel: patient links, a polled lobby, an Admit button that comes before the token, and tokens from the PHP server SDK.",
+    "keywords": ["telehealth app laravel", "laravel video consultation", "php telemedicine video call", "laravel waiting room video"],
+    "lede": "A clinician creates a visit and sends the patient a link; the patient checks camera and microphone, waits, and is let in when the clinician presses Admit. Laravel controllers keep the visits in the cache, decide who may get a token, and mint it with the PHP server SDK, while the Blade pages join the purpleUMe room with the Web SDK bundled by Vite.",
     "build": [
-      "Signed appointment links for patients (URL::temporarySignedRoute) so they reach their visit without creating an account.",
-      "An Appointment model with a status of scheduled, waiting, admitted, in visit or finished, and a policy that says who may view, admit, join and end it.",
-      "A patient visit page in Blade with a device check, a waiting state and the call.",
-      "A clinician lobby built as a Livewire component that refreshes with wire:poll and shows waiting time.",
-      "End visit, which closes the room through the REST API and marks the appointment finished.",
-      "A scheduled command that marks appointments as missed when nobody joined within the slot."
+      "A clinic page behind a route middleware that checks a signed cookie, where the clinician creates visits and copies each patient's link.",
+      "Patient links of the form /v/<key>: the server keeps only a hash of the key, and opening the link starts a session in an HttpOnly cookie and ends the one before it.",
+      "A device check with a camera preview and a round-trip measurement to purpleUMe, then a waiting room that tells the server every two seconds that the patient is still there.",
+      "A lobby that lists who is waiting, with an Admit button; the patient's token route answers 403 until that button is pressed.",
+      "A two-person call with mute, camera off, a reconnecting notice and a text chat over room messages.",
+      "End visit, which closes the room through the REST API and makes the link stop working, and an optional webhook that records when each call began and ended."
     ],
     "flow": [
-      { "from": "Patient browser", "to": "Laravel app", "label": "signed link, wait until admitted" },
-      { "from": "Clinician browser (Livewire)", "to": "Laravel app", "label": "Admit" },
-      { "from": "Laravel app", "to": "Patient browser", "label": "token for the visit room" },
+      { "from": "Patient browser", "to": "Laravel app", "label": "open the link, wait every two seconds" },
+      { "from": "Clinician browser", "to": "Laravel app", "label": "Admit" },
+      { "from": "Laravel app", "to": "Patient browser", "label": "token for the visit's room, only now" },
       { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
       { "from": "Laravel app", "to": "purpleUMe", "label": "close the room on End visit" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted with the PHP SDK in a controller that first calls $this->authorize('join', $appointment)." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joined from a small script on the Blade page, with getToken posting to the same controller." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Tell the clinician that the patient is reconnecting rather than gone." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Short chat in the visit for spelling out names and sending follow-up links." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Called through Laravel's Http client when the clinician ends the visit." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Handled by a queued job that stores the actual times on the appointment." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Called with the PHP SDK for the visit's room, with the identity patient or clinician, the camera and microphone sources and the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joined from the Blade page with a script bundled by Vite, passing the token route as getToken so that a reconnect is checked again." },
+      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "Measures the round trip to purpleUMe during the device check, before the patient has a token." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "The chat beside the video on the topic chat, with the first send tried again while the message channel is still opening." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Called with $client->rooms->close when the clinician ends the visit, which disconnects both sides." },
+      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Verified on the raw body, applied once per event id, and shown in the lobby as the times of the call." }
     ],
     "steps": [
-      "Install the purpleUMe PHP server SDK with Composer, keep the API key secret in .env, and expose it only through config/services.php.",
-      "Create the Appointment model, migration and AppointmentPolicy, and generate signed links for patients with URL::temporarySignedRoute.",
-      "Write the visit controller: show the page, report status, and return a token only after authorize('join') and an admitted status.",
-      "Build the Livewire lobby component for clinicians with wire:poll, admit() and end() methods, and authorization in each.",
-      "Write the Blade visit page and a Vite-bundled script that runs the device check, polls status, connects with the token and attaches tracks.",
-      "Add the webhook route outside the CSRF middleware, verify the signature over $request->getContent(), and dispatch a job per event id.",
-      "Register the missed-appointment command in the scheduler, run a queue worker, deploy behind HTTPS and register the webhook URL."
+      "Install the purpleUMe PHP server SDK with Composer, keep the API key secret in .env, and read it only through config/services.php in a service provider that binds AccessToken and PurpleumeClient.",
+      "Write a Visits service on Laravel's cache that creates a visit with its own room name, stores the hash of the link key, and changes states under Cache::lock.",
+      "Add the clinic's routes behind a clinician middleware: sign in, create a visit, the lobby, Admit, the clinician's token and End visit.",
+      "Add the patient's routes: the link that sets the cookie and redirects, the wait route that keeps them in the waiting room, and a token route that refuses everything but an admitted visit.",
+      "Write the Blade pages and the scripts: the device check, the waiting loop, the call with trackSubscribed and the chat, and the lobby that refreshes every two seconds.",
+      "Add the purpleUMe webhook route in routes/api.php, verify the signature over $request->getContent(), and keep each event id once with Cache::add.",
+      "Deploy the Docker image with FrankenPHP and a Redis instance on Render or Railway, and register the webhook address."
     ],
     "notes": [
-      "Policies keep the rules of the visit in one class: the same AppointmentPolicy guards the page, the Livewire actions and the token controller, so a change in who may join applies everywhere. Signed links let patients in without passwords, and they still get no token until the clinician admits them.",
-      "If the clinician's practice wants an interpreter or a family member in the call, add them as another person on the appointment with their own signed link and token. The room stays small and every participant is known by name."
+      "The waiting room is plain HTTP polling: each waiting page posts every two seconds, and a page that stops for 15 seconds is no longer waiting. PHP workers are not held open, so the same code runs under php artisan serve, FrankenPHP or PHP-FPM. Redis gives every worker the same lock, so a patient is admitted once even when two clicks arrive together.",
+      "The passcode cookie stands in for your clinic's real sign-in. Replace the middleware with Laravel's own authentication, give each visit its clinician, and check that the visit is theirs before admitting, minting or ending it. Keep visit records and notes in your own database under the rules that apply where you work."
     ]
   },
   "ja": {
     "title": "Laravelでオンライン診療のビデオ通話を作る方法",
-    "description": "Laravelで待合室付きのビデオ診療を作ります。Appointmentのモデルとポリシー、医師向けのLivewireの待合、入室許可でPHP SDKが出すトークンを使います。",
-    "keywords": ["オンライン診療 Laravel", "Laravel ビデオ通話", "PHP オンライン診療 作り方", "Livewire 待合室"],
-    "lede": "患者は予約のリンクを開いてカメラとマイクを確かめ、待ちます。医師がLivewireの待合から入室を許すと、2人のビデオ診察になります。予約はLaravelのEloquentに持ち、誰が何をできるかはポリシーで決め、接続トークンはPHPのサーバーSDKで発行し、ブラウザーはWeb SDKでpurpleUMeのルームに入ります。",
+    "description": "Laravelで待合室付きのビデオ診療を作ります。患者のリンク、ポーリングの待合、トークンより先に押す入室許可、PHPのサーバーSDKのトークンを使います。",
+    "keywords": ["オンライン診療 Laravel", "Laravel ビデオ通話", "PHP オンライン診療 作り方", "Laravel 待合室 ビデオ"],
+    "lede": "医師が診察を作って患者にリンクを送ります。患者はカメラとマイクを確かめて待ち、医師が入室を許可すると通話に入れます。Laravelのコントローラーが診察をキャッシュに持ち、誰に接続トークンを出すかを決め、PHPのサーバーSDKで発行します。BladeのページはViteでまとめたWeb SDKでpurpleUMeのルームに入ります。",
     "build": [
-      "患者向けの署名付きの予約リンク（URL::temporarySignedRoute）。アカウントを作らずに自分の診察にたどり着けます。",
-      "予定、待合中、入室許可、診察中、終了の状態を持つAppointmentのモデルと、誰が見る・許す・入る・終えるかを決めるポリシー。",
-      "Bladeの患者の診察のページ。機器の確認、待機、通話があります。",
-      "wire:pollで更新し待ち時間を出す、Livewireのコンポーネントの医師の待合。",
-      "診察終了。REST APIでルームを閉じ、予約を終了にします。",
-      "枠の時間内に誰も来なかった予約を不参加にする定期実行のコマンド。"
+      "署名付きのクッキーを確かめるルートのミドルウェアで守った医師のページ。診察を作り、患者ごとのリンクをコピーします。",
+      "/v/<key>の形の患者のリンク。サーバーはキーのハッシュだけを持ち、リンクを開くとHttpOnlyのクッキーでセッションが始まり、前のセッションは終わります。",
+      "カメラのプレビューとpurpleUMeまでの往復時間の測定による機器の確認と、まだいることを2秒ごとにサーバーに伝える待合室。",
+      "待っている人を並べ、入室許可のボタンを置いた待合の一覧。ボタンが押されるまで、患者のトークンのルートは403を返します。",
+      "ミュート、カメラのオフ、再接続中の表示、ルームのメッセージによる文字のチャットが付いた2人の通話。",
+      "REST APIでルームを閉じてリンクを使えなくする診察終了と、通話の始まりと終わりの時刻を記録する任意のWebhook。"
     ],
     "flow": [
-      { "from": "患者のブラウザー", "to": "Laravelのアプリ", "label": "署名付きリンク、入室許可まで待つ" },
-      { "from": "医師のブラウザー（Livewire）", "to": "Laravelのアプリ", "label": "入室を許可" },
-      { "from": "Laravelのアプリ", "to": "患者のブラウザー", "label": "診察のルームのトークン" },
+      { "from": "患者のブラウザー", "to": "Laravelのアプリ", "label": "リンクを開き、2秒ごとに待つ" },
+      { "from": "医師のブラウザー", "to": "Laravelのアプリ", "label": "入室を許可" },
+      { "from": "Laravelのアプリ", "to": "患者のブラウザー", "label": "診察のルームのトークン（ここで初めて）" },
       { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
       { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "コントローラーでまず$this->authorize('join', $appointment)を呼び、そのあとPHP SDKで作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Bladeのページの小さなスクリプトから入ります。getTokenも同じコントローラーに送ります。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "患者がいなくなったのではなく、つなぎ直していることを医師に伝えます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中の短いチャットで、名前のつづりや次回の案内のリンクを送ります。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "医師が診察を終えたときに、LaravelのHttpクライアントから呼びます。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "キューのジョブで処理し、実際の時刻を予約に保存します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHPのSDKで診察のルーム用に作ります。identityはpatientかclinicianで、カメラとマイクの送信と、メッセージの権限（grant）を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteでまとめたスクリプトで、Bladeのページから入ります。トークンのルートをgetTokenに渡すので、再接続のときもあらためて確かめられます。" },
+      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "機器の確認のときに、患者がまだトークンを持たないうちにpurpleUMeまでの往復時間を測ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "映像の横のチャットをトピックchatで送ります。メッセージの通り道が開く途中なら、最初の送信をやり直します。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "医師が診察を終えたときに$client->rooms->closeで呼び、両方の接続を切ります。" },
+      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめ、イベントIDごとに1回だけ反映し、待合の一覧に通話の時刻として出します。" }
     ],
     "steps": [
-      "ComposerでpurpleUMeのPHPのサーバーSDKを入れ、APIキーのシークレットは.envに置き、config/services.php経由でだけ読みます。",
-      "AppointmentのモデルとマイグレーションとAppointmentPolicyを作り、患者用の署名付きリンクをURL::temporarySignedRouteで作ります。",
-      "診察のコントローラーを書きます。ページの表示、状態の返却、authorize('join')と入室許可の状態を確かめたあとのトークンの返却です。",
-      "医師向けのLivewireの待合のコンポーネントを、wire:poll、admit()とend()のメソッド、それぞれの中での権限の確認で作ります。",
-      "Bladeの診察のページと、Viteでまとめるスクリプトを書きます。機器の確認、状態の問い合わせ、トークンでの接続、トラックの接続をします。",
-      "WebhookのルートはCSRFのミドルウェアの外に置き、$request->getContent()で署名を確かめ、イベントIDごとにジョブを出します。",
-      "不参加のコマンドをスケジューラーに登録し、キューのワーカーを動かし、HTTPSの裏に公開して、WebhookのURLを登録します。"
+      "ComposerでpurpleUMeのPHPのサーバーSDKを入れ、APIキーのシークレットは.envに置き、AccessTokenとPurpleumeClientを登録するサービスプロバイダーでconfig/services.php経由でだけ読みます。",
+      "Laravelのキャッシュの上にVisitsのサービスを書きます。診察ごとにルーム名を作り、リンクのキーのハッシュを持ち、状態はCache::lockの中で変えます。",
+      "医師のミドルウェアの後ろに医師のルートを足します。サインイン、診察の作成、待合の一覧、入室許可、医師のトークン、診察終了です。",
+      "患者のルートを足します。クッキーを付けて転送するリンク、待合室にいることを伝えるwaitのルート、入室許可済みの診察以外は断るトークンのルートです。",
+      "Bladeのページとスクリプトを書きます。機器の確認、待機のループ、trackSubscribedとチャットを使う通話、2秒ごとに更新する待合の一覧です。",
+      "routes/api.phpにpurpleUMeのWebhookのルートを足し、$request->getContent()で署名を確かめ、Cache::addでイベントIDを1回だけ記録します。",
+      "FrankenPHPのDockerイメージとRedisをRenderかRailwayに公開し、WebhookのURLを登録します。"
     ],
     "notes": [
-      "ポリシーを使うと、診察の決まりが1つのクラスに集まります。同じAppointmentPolicyがページ、Livewireの操作、トークンのコントローラーを守るので、誰が入れるかを変えればすべてに効きます。署名付きリンクなら患者はパスワードなしで来られますが、医師が入室を許すまでトークンは出ません。",
-      "通訳や家族も通話に入れたいときは、予約にもう1人を足し、その人にも署名付きリンクとトークンを出します。ルームは小さいままで、参加者は全員が名前で分かります。"
+      "待合室はふつうのHTTPのポーリングです。待っているページが2秒ごとに送り、15秒止まると待合室から外れます。PHPのワーカーを開いたままにしないので、同じコードがphp artisan serveでもFrankenPHPでもPHP-FPMでも動きます。Redisがすべてのワーカーに同じロックを渡すので、2回のクリックが同時に届いても入室許可は1回だけです。",
+      "合言葉のクッキーは、クリニックの本当のサインインの代わりです。ミドルウェアをLaravelの認証に置き換え、診察ごとに担当の医師を持たせ、入室許可、トークン、終了の前にその医師の診察であることを確かめてください。診察の記録やメモは、あなたの地域の決まりに従って自分のデータベースに残します。"
     ]
   }
 }

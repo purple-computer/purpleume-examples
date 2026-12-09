@@ -2,16 +2,16 @@
   "name": "aws-lambda",
   "en": {
     "title": "How to run a purpleUMe token endpoint on AWS Lambda",
-    "description": "Mint purpleUMe connection tokens from an AWS Lambda function behind a Function URL or API Gateway, with the API key secret in Secrets Manager.",
+    "description": "Mint purpleUMe connection tokens from an AWS Lambda function behind an API Gateway HTTP API, with the API key secret in Secrets Manager.",
     "keywords": ["aws lambda video token", "lambda webrtc token endpoint", "api gateway jwt video room", "serverless token server", "lambda secrets manager api key"],
-    "lede": "Your front end is a static site or a mobile app, and the only server code you need is the one that hands out connection tokens. A Node.js or Python Lambda function checks the caller, mints a purpleUMe token for the requested room, and returns it; the API key secret stays in Secrets Manager and never leaves AWS.",
+    "lede": "Your front end is a static site or a mobile app, and the only server code you need is the one that hands out connection tokens. A Node.js Lambda function reads the claims API Gateway has already verified, mints a purpleUMe token for the requested room, and returns it; the API key secret stays in Secrets Manager and never leaves AWS. A second function receives webhooks into DynamoDB.",
     "build": [
       "A POST /token Lambda that accepts a room name and returns a token for the signed-in user.",
       "Authentication by an API Gateway JWT authorizer (Cognito, Auth0 or any OIDC issuer), so the function receives verified claims.",
-      "Grants decided by claims: a group of hosts may publish screen share, others camera and microphone, and anonymous viewers publish false.",
+      "Grants decided by claims: the hosts group may also publish screen share and enter staff- rooms, the viewers group watches with publish set to false, and everyone else publishes camera and microphone.",
       "The API key secret read from Secrets Manager once per container and cached in memory between invocations.",
       "A second Lambda for purpleUMe webhooks that verifies the signature and writes events to DynamoDB with the event id as the key.",
-      "Infrastructure as code with AWS SAM or CDK, including the IAM permission to read only that one secret."
+      "An AWS SAM template with the HTTP API, its JWT authorizer and CORS, both functions, the table, and IAM permission for each function to read only its own secret."
     ],
     "flow": [
       { "from": "Client app", "to": "API Gateway + Lambda", "label": "POST /token with JWT" },
@@ -27,12 +27,12 @@
       { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Understand when the SDK asks for a new token so the endpoint's latency and cold starts matter." }
     ],
     "steps": [
-      "Store the API key secret in Secrets Manager and create the function (Node.js with @purpleume/server or Python with the purpleume package) with permission to read only that secret.",
+      "Store the API key secret in Secrets Manager and create a Node.js function with @purpleume/server that has permission to read only that secret.",
       "Outside the handler, create a promise that loads the secret once, so warm invocations reuse it.",
       "Put the function behind an HTTP API in API Gateway with a JWT authorizer, and read the claims from the request context in the handler.",
       "In the handler, validate the room name format, check the caller may enter it, mint the token with a short ttl, and return it with CORS headers for your site.",
       "Create the webhook function with its own route and no authorizer; check that the body is not base64-decoded twice, verify the signature on the raw string, and put the event into DynamoDB with a conditional write on the event id.",
-      "Deploy with SAM or CDK, set reserved concurrency limits, and use provisioned concurrency if cold starts slow down joins."
+      "Deploy with sam build and sam deploy --guided, passing the secret ARNs, the JWT issuer and audience and your site's origin as parameters; use provisioned concurrency if cold starts slow down joins."
     ],
     "notes": [
       "API Gateway may base64-encode request bodies; decode exactly once to get the bytes purpleUMe signed, and do not parse and re-serialize JSON before verifying. A conditional put on the event id handles retried deliveries.",
@@ -41,16 +41,16 @@
   },
   "ja": {
     "title": "AWS LambdaでpurpleUMeのトークンのエンドポイントを動かす方法",
-    "description": "Function URLかAPI Gatewayの後ろのAWS Lambdaで接続トークンを作ります。APIキーのシークレットはSecrets Managerに置きます。",
+    "description": "API Gateway（HTTP API）の後ろのAWS Lambdaで接続トークンを発行します。APIキーのシークレットはSecrets Managerに置きます。",
     "keywords": ["AWS Lambda ビデオ通話 トークン", "Lambda WebRTC", "API Gateway JWT", "サーバーレス トークンサーバー"],
-    "lede": "フロントエンドは静的なサイトかモバイルアプリで、サーバーのコードとして要るのは接続トークンを渡す部分だけ、という構成です。Node.jsかPythonのLambdaの関数が呼び出し元を確かめ、求められたルームの接続トークンを作って返します。APIキーのシークレットはSecrets Managerにあり、AWSの外に出ません。",
+    "lede": "フロントエンドは静的なサイトかモバイルアプリで、サーバーのコードとして要るのは接続トークンを渡す部分だけ、という構成です。Node.jsのLambdaの関数が、API Gatewayが確かめ済みのクレームを読み、求められたルームの接続トークンを作って返します。APIキーのシークレットはSecrets ManagerにあってAWSの外に出ません。もう1つの関数がWebhookを受けてDynamoDBに書きます。",
     "build": [
       "ルーム名を受け取り、サインイン中の利用者のトークンを返すPOST /tokenのLambda。",
       "API GatewayのJWTオーソライザー（Cognito、Auth0、ほかのOIDCの発行元）で認証し、関数は確かめ済みのクレームを受け取ります。",
-      "クレームで権限（grant）を決めます。hostsのグループは画面共有を、ほかの人はカメラとマイクを送信（publish）でき、匿名の見る人はpublishをfalseにします。",
+      "クレームで権限（grant）を決めます。hostsのグループは画面共有も送信（publish）でき、staff-で始まるルームにも入れます。viewersのグループはpublishをfalseにして見るだけ、ほかの人はカメラとマイクを送信します。",
       "APIキーのシークレットはコンテナごとに1回Secrets Managerから読み、呼び出しの間はメモリーに持っておきます。",
       "purpleUMeのWebhook用のもう1つのLambda。署名を確かめ、イベントIDをキーにしてDynamoDBに書きます。",
-      "AWS SAMかCDKでインフラをコードにし、その1つのシークレットだけを読めるIAMの権限を付けます。"
+      "AWS SAMのテンプレートで、HTTP APIとJWTオーソライザーとCORS、2つの関数、テーブル、それぞれの関数が自分のシークレットだけを読めるIAMの権限をまとめて作ります。"
     ],
     "flow": [
       { "from": "クライアントのアプリ", "to": "API Gateway＋Lambda", "label": "JWT付きで POST /token" },
@@ -66,12 +66,12 @@
       { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKがいつ新しいトークンを求めるかを知り、エンドポイントの遅さやコールドスタートの影響を見積もります。" }
     ],
     "steps": [
-      "APIキーのシークレットをSecrets Managerに入れ、そのシークレットだけを読める権限で関数（@purpleume/serverを使うNode.jsか、purpleumeのパッケージを使うPython）を作ります。",
+      "APIキーのシークレットをSecrets Managerに入れ、そのシークレットだけを読める権限で、@purpleume/serverを使うNode.jsの関数を作ります。",
       "ハンドラーの外でシークレットを1回だけ読むPromiseを作り、温まった呼び出しでは使い回します。",
       "API GatewayのHTTP APIとJWTオーソライザーの後ろに関数を置き、ハンドラーではリクエストのコンテキストからクレームを読みます。",
       "ハンドラーでルーム名の形を確かめ、呼び出し元が入ってよいかを見て、短い期限でトークンを作り、自分のサイト向けのCORSのヘッダーを付けて返します。",
       "Webhookの関数はオーソライザー無しの別のルートで作ります。本文を2回デコードしていないかを確かめ、生の文字列で署名を確かめ、イベントIDの条件付き書き込みでDynamoDBに入れます。",
-      "SAMかCDKでデプロイし、予約済みの同時実行数の上限を決め、コールドスタートで参加が遅くなるならプロビジョニングされた同時実行を使います。"
+      "sam buildとsam deploy --guidedでデプロイし、シークレットのARN、JWTの発行者とaudience、サイトのoriginをパラメーターで渡します。コールドスタートで参加が遅くなるならプロビジョニングされた同時実行を使います。"
     ],
     "notes": [
       "API Gatewayはリクエストの本文をbase64にすることがあります。purpleUMeが署名したバイト列を得るためにデコードはちょうど1回にし、確かめる前にJSONをパースして書き直してはいけません。届け直しはイベントIDの条件付き書き込みで弾けます。",

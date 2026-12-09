@@ -2,86 +2,86 @@
   "name": "live-stage-laravel",
   "en": {
     "title": "How to build a live stream with guests on stage using Laravel",
-    "description": "A Laravel live show where viewers ask to come on camera: Eloquent keeps the queue, gates decide who hosts, and the PHP SDK mints view-only and stage tokens.",
+    "description": "A Laravel live show where viewers raise a hand to come on camera: Redis holds the stage, middleware guards the host, and the PHP SDK mints each token.",
     "keywords": ["laravel live stream", "laravel live broadcast guests", "php raise hand stream", "laravel webrtc stage", "laravel obs whip"],
-    "lede": "A community site on Laravel runs live shows where members watch the host and can ask to join on camera. Laravel keeps members, shows and the queue of raised hands in the database, checks with a gate who may host, and mints tokens with the purpleUMe PHP SDK: view-only for the audience, publishing for the host and the member brought on stage.",
+    "lede": "A host goes live from the browser or from OBS, viewers watch, and a viewer who raises a hand can be brought on stage, on camera for everyone, then sent back to the audience. Laravel controllers keep the raised hands and the stage in the cache, behind one Redis lock, and mint tokens with the purpleUMe PHP SDK: view-only for the audience, publishing for the host and the guests on stage.",
     "build": [
-      "A Show model with a host user, a status and a StageRequest model for raised hands, so the queue survives a server restart.",
-      "A Blade watch page for signed-in members and a Blade host console, both loading a small Vite script that connects to the room.",
-      "Raise hand creates a StageRequest row; the host console lists pending requests, refreshed by a short poll to a JSON route.",
-      "Bring on stage approves a request; the member's page sees the approval, fetches a stage token and joins again with camera and microphone.",
-      "Send back marks the request done and removes the member's stage identity with ban through the REST API from a queued job.",
-      "A Go live with OBS panel showing the WHIP address and a token for the show's studio identity."
+      "A Blade watch page where viewers type a name, watch the host, raise or lower a hand, and step off the stage by themselves.",
+      "A Blade host console at /host behind a passcode, with Go live with camera, the raised hands, the guests on stage and their Bring on stage and Send back buttons.",
+      "A stage of up to three guests, each turn with its own stage identity, kept in Laravel's cache and changed under Cache::lock, so two changes at the same moment never both win.",
+      "Send back that updates the stage first, then removes the stage identity with a ban through the REST API, so a stage token the page still holds is useless.",
+      "A Broadcast from OBS panel with the WHIP address and a four-hour token for the identity studio.",
+      "Moderation turned on in the tokens of everyone who publishes, with the tiles saying when a video is blurred, hidden or not being checked."
     ],
     "flow": [
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /shows/{show}/hand" },
-      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "approved: stage token from the PHP SDK" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "rejoin and publish camera" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "job: remove stage identity with ban" },
-      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.left webhook" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/hand, then /api/me every 2 seconds" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "state stage: a token that can publish" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "joins again and publishes the camera" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "Send back: remove the stage identity with ban" },
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "removed: asks /api/token for a view-only token" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The PHP SDK mints a view-only token per member and a stage token for an approved StageRequest, with a stage identity of its own." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "A SendBackFromStage job calls the REST API with Laravel's Http client to take the guest off stage." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The Vite script joins with the token from a data attribute and reconnects through getToken." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Cancel pending StageRequests of members who left the show; verify the signature on $request->getContent()." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "Let the host broadcast from OBS instead of the browser camera." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Check the host's and guests' video, and use moderation.flagged webhooks to send a flagged guest back." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The Stage service mints a view-only token for a viewer, and for a guest on stage a token with camera, microphone and moderation under a new stage identity." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "`$client->participants->remove($room, $identity, ban: true)` takes a guest off stage when the host sends them back or they leave." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The Vite-built scripts join with a token from the API and pass getToken, so a reconnect asks for a token for where the viewer is now." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "The host can broadcast from OBS with a long-lived token instead of the browser camera." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The host's, the guests' and the OBS tokens set moderation, and the tiles show the moderation state of each video." }
     ],
     "steps": [
-      "Install the PHP SDK with Composer and @purpleume/rtc with npm, and add the API key secret to .env and config/services.php.",
-      "Create the Show and StageRequest models and migrations, and define a host-show gate so only the show's host can approve requests.",
-      "Write a TokenController with one action: it mints a stage token if the member has an approved StageRequest, and a view-only token otherwise.",
-      "Write the Blade views and resources/js/stage.js: connect, render tiles, poll the member's request status, and on approval disconnect and connect with a fresh token.",
-      "Write the host's approve and send-back actions with authorize('host-show', $show), and dispatch the SendBackFromStage job.",
-      "Add the webhook route outside the web middleware group, verify the signature on the raw body, and handle participant.left and moderation.flagged.",
-      "Deploy with your PHP host or Forge, run a queue worker, and build the assets with Vite."
+      "Install the PHP SDK and predis with Composer, put the API key secret and HOST_PASSCODE in .env, and read them through config/services.php.",
+      "Register AccessToken and PurpleumeClient as singletons in AppServiceProvider, and define named rate limiters per viewer, per IP address and for the host's sign-in.",
+      "Write a viewer middleware that gives each visitor a random cookie and derives their id with an HMAC, and a host middleware that checks a cookie signed with a key derived from the secret and the passcode.",
+      "Write StageStore on the cache: touch, setHand, list, bring and sendBack, each holding one cache lock, with hands dropped when the page stops asking for 20 seconds.",
+      "Write the Stage service: the viewer token chosen from the stored state, the host and OBS tokens, and sendToAudience, which updates the store before calling participants remove with ban.",
+      "Add the JSON routes under /api for viewers and under /api/host for the host, and two Blade views that load their scripts with @vite.",
+      "In the viewer script, poll /api/me while a hand is up, leave and join again with a new token when the state becomes stage, and do the same when the room removes the guest.",
+      "Deploy the Dockerfile with FrankenPHP to Render with a Key Value instance, or to Railway with a Redis database, and set the two secrets."
     ],
     "notes": [
-      "Keeping raised hands as Eloquent rows means the host can see who asked, when, and what happened to each request after the show, which is useful for community rules. The cost is polling; a few seconds between requests is fine for most shows, and Laravel's rate limiter keeps it in check.",
-      "Grants are fixed for a connection, so approval always means a new token and a new connection under a stage identity. Removing that identity with ban when the guest goes back stops a stale stage token from working until it expires."
+      "Grants are fixed for the connection a token opens, so moving between the audience and the stage is always leave, fetch a token, join again. The server decides each step from Redis; the page only asks what its state is now.",
+      "Keep CACHE_STORE=redis when more than one PHP worker or server runs: the file store's lock is not shared between servers. Every viewer is a participant, so room size follows the plan (Free 10, Pro 25, Business 100 participants per room)."
     ]
   },
   "ja": {
-    "title": "Laravelでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "Laravelで、会員がカメラで参加を申し出られるライブ番組を作ります。挙手はEloquentで持ち、配信者はゲートで決め、PHPのSDKで視聴用と舞台用のトークンを作ります。",
-    "keywords": ["ライブ配信 Laravel", "Laravel 視聴者参加", "PHP 配信 挙手", "Laravel WebRTC 登壇", "Laravel OBS WHIP"],
-    "lede": "Laravelで作ったコミュニティのサイトでライブ番組を開き、会員は配信者を見ながら、カメラで出たいと申し出られます。会員、番組、挙手の順番はLaravelがデータベースに持ち、誰が配信者になれるかはゲートで確かめます。トークンはpurpleUMeのPHP SDKで作ります。客席には視聴専用、配信者と舞台に呼んだ会員には送信できるトークンです。",
+    "title": "Laravelでゲストが登壇できるライブ配信を作る方法",
+    "description": "Laravelで、視聴者が挙手してカメラで登壇できるライブ配信を作ります。登壇の状態はRedisに置き、主催者はミドルウェアで守り、接続トークンはPHP SDKで作ります。",
+    "keywords": ["Laravel ライブ配信", "Laravel 配信 ゲスト登壇", "PHP 挙手 配信", "Laravel WebRTC ステージ", "Laravel OBS WHIP"],
+    "lede": "主催者がブラウザーかOBSで配信を始め、視聴者が見ます。挙手した視聴者は登壇してカメラで全員に映り、終わったら客席に戻されます。Laravelのコントローラーが挙手と登壇の状態をキャッシュに置き、Redisのロック1つの下で変えます。接続トークンはpurpleUMeのPHP SDKで作り、客席には見るだけのトークン、主催者と登壇者には送信（publish）できるトークンを渡します。",
     "build": [
-      "配信者と状態を持つShowモデルと、挙手を表すStageRequestモデル。サーバーを再起動しても順番が残ります。",
-      "ログインした会員向けのBladeの視聴ページと、Bladeの配信者の管理画面。どちらもルームにつなぐ小さなViteのスクリプトを読み込みます。",
-      "手を挙げるとStageRequestの行ができます。配信者の画面は未処理の申し出を一覧にし、JSONのルートへの短い問い合わせで更新します。",
-      "Bring on stageで申し出を承認すると、会員のページはそれを知って舞台用のトークンを取り、カメラとマイク付きで入り直します。",
-      "Send backは申し出を完了にし、キューのジョブからREST APIで会員の舞台用identityをban付きで外します。",
-      "WHIPのアドレスと番組のstudioのidentityのトークンを表示する、OBSで配信するための欄。"
+      "Bladeの視聴ページ。名前を入れて主催者を見て、手を挙げたり下ろしたりし、自分で降壇できます。",
+      "合言葉で守った/hostのBlade主催者画面。カメラで配信を始めるボタン、挙手の一覧、登壇中のゲスト、登壇させるボタンと客席に戻すボタンがあります。",
+      "最大3人のステージ。登壇のたびに別の登壇用identityを使い、Laravelのキャッシュに置いてCache::lockの下で変えるので、同時に2つの変更が通ることはありません。",
+      "客席に戻す操作は、先にステージの状態を変え、それからREST APIで登壇用identityをBAN付きで退出させます。ページに残った登壇用のトークンは使えなくなります。",
+      "OBSから配信するための欄。WHIPのアドレスと、identityがstudioの4時間有効なトークンを表示します。",
+      "送信する人全員のトークンでモデレーションを有効にし、映像がぼかされたとき、隠されたとき、確認されていないときはタイルに表示します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelアプリ", "label": "POST /shows/{show}/hand" },
-      { "from": "Laravelアプリ", "to": "ブラウザー（Bladeのページ）", "label": "承認：PHP SDKの舞台用トークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "POST /api/hand、その後2秒ごとに/api/me" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "状態がstage：送信できるトークン" },
       { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "入り直してカメラを送信" },
-      { "from": "Laravelアプリ", "to": "purpleUMe", "label": "ジョブ：舞台用identityをban付きで外す" },
-      { "from": "purpleUMe", "to": "Laravelアプリ", "label": "participant.left のWebhook" }
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "客席に戻す：登壇用identityをBAN付きで退出" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "退出させられたら/api/tokenで見るだけのトークン" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKで、会員ごとの視聴専用トークンと、承認されたStageRequest用に専用identityの舞台用トークンを作ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "SendBackFromStageのジョブがLaravelのHttpクライアントでREST APIを呼び、ゲストを舞台から下ろします。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteのスクリプトがdata属性のトークンで入り、getTokenで再接続します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "番組を去った会員の未処理の申し出を取り消します。署名は$request->getContent()で確かめます。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者がブラウザーのカメラの代わりにOBSから配信できるようにします。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "配信者とゲストの映像をチェックし、moderation.flaggedのWebhookで引っかかったゲストを客席に戻します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Stageサービスが、視聴者には見るだけのトークンを、登壇者には新しい登壇用identityでカメラ・マイク・モデレーション付きのトークンを作ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "主催者が客席に戻したときや本人が降壇したときに、`$client->participants->remove($room, $identity, ban: true)`でステージから外します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viteでビルドしたスクリプトが、APIから受け取ったトークンで参加し、getTokenを渡します。再接続のときは今の状態に合ったトークンを取りに行きます。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "主催者はブラウザーのカメラの代わりに、長く使えるトークンでOBSから配信できます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "主催者・登壇者・OBSのトークンでモデレーションを有効にし、タイルには映像ごとのモデレーションの状態を出します。" }
     ],
     "steps": [
-      "ComposerでPHP SDKを、npmで@purpleume/rtcを入れ、APIキーのシークレットを.envとconfig/services.phpに足します。",
-      "ShowとStageRequestのモデルとマイグレーションを作り、host-showのゲートを定義して、その番組の配信者だけが申し出を承認できるようにします。",
-      "アクションが1つのTokenControllerを書きます。会員に承認済みのStageRequestがあれば舞台用のトークンを、なければ視聴専用のトークンを作ります。",
-      "Bladeのビューとresources/js/stage.jsを書きます。接続してタイルを出し、会員の申し出の状態を問い合わせ、承認されたら切断して新しいトークンで接続します。",
-      "配信者の承認と戻す操作をauthorize('host-show', $show)付きで書き、SendBackFromStageのジョブをdispatchします。",
-      "Webhookのルートはwebのミドルウェアグループの外に置き、生の本文で署名を確かめ、participant.leftとmoderation.flaggedを処理します。",
-      "いつものPHPのホスティングかForgeで公開し、キューのワーカーを動かし、Viteでアセットをビルドします。"
+      "ComposerでPHP SDKとpredisを入れ、APIキーのシークレットとHOST_PASSCODEを.envに置いてconfig/services.php経由で読みます。",
+      "AppServiceProviderでAccessTokenとPurpleumeClientをシングルトンとして登録し、視聴者ごと・IPアドレスごと・主催者のサインインの名前付きレートリミッターを定義します。",
+      "訪問者にランダムなCookieを渡してIDをHMACで導くviewerミドルウェアと、シークレットと合言葉から導いた鍵で署名したCookieを確かめるhostミドルウェアを書きます。",
+      "キャッシュの上にStageStoreを書きます。touch・setHand・list・bring・sendBackはどれもキャッシュのロックを1つ取って動き、20秒問い合わせのないページの挙手は消えます。",
+      "Stageサービスを書きます。保存された状態から選ぶ視聴者のトークン、主催者とOBSのトークン、そして状態を先に変えてからparticipants removeをBAN付きで呼ぶsendToAudienceです。",
+      "視聴者用のJSONのルートを/apiに、主催者用を/api/hostに置き、@viteでスクリプトを読み込むBladeのビューを2つ作ります。",
+      "視聴者のスクリプトでは、手を挙げている間/api/meに問い合わせ、状態がstageになったら退出して新しいトークンで入り直します。ルームから退出させられたときも同じように入り直します。",
+      "FrankenPHPのDockerfileを、Key Value付きでRenderに、またはRedisのデータベース付きでRailwayに公開し、2つのシークレットを設定します。"
     ],
     "notes": [
-      "挙手をEloquentの行で持つと、誰がいつ申し出て、それぞれがどうなったかを番組の後でも確かめられ、コミュニティのルールを運用するのに役立ちます。その分、問い合わせが必要です。数秒おきなら大半の番組で十分で、Laravelのレートリミッターで回数も抑えられます。",
-      "権限（grant）は接続の間は変わらないので、承認は必ず舞台用identityでの新しいトークンと新しい接続になります。ゲストを戻すときにそのidentityをban付きで外しておけば、古い舞台用のトークンは期限が切れるまで使えません。送信（publish）できるのは承認された会員だけです。"
+      "権限（grant）はトークンで開いた接続の間は変わらないので、客席とステージの行き来は必ず「退出、トークンを取る、入り直す」になります。どの段階に進むかはサーバーがRedisの状態から決め、ページは今の状態を尋ねるだけです。",
+      "PHPのワーカーやサーバーが複数動くときはCACHE_STORE=redisのままにします。fileストアのロックはサーバーの間で共有されません。視聴者も全員参加者なので、1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "ai-interview-screener",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 247,
+  "end": 269,
+  "code": "async def interview(self) -> None:\n    plan = self.config.plan\n    await self._present.wait()\n    name = self.candidate.name if self.candidate is not None and self.candidate.name else \"there\"\n    await self._say(GREETING.format(name=name, job=plan.job, count=len(plan.questions)))\n    for number, question in enumerate(plan.questions, 1):\n        progress = {\"question\": number, \"of\": len(plan.questions)}\n        await self._send(self.room.send_message(json.dumps(progress), topic=\"interview.progress\"))\n        # The answer starts with the question: a candidate may begin before it ends.\n        self._parts.clear()\n        self._finished.clear()\n        await self._say(question)\n        self._last = time.monotonic()\n        await self._state(\"listening\")\n        self.answers.append((question, await self._answer()))\n    await self._say(CLOSING)\n    await self._state(\"thinking\")\n    summary = await self.screener.summarize(plan, self.answers)\n    record = {\"room\": self.room.name, \"candidate\": name, \"identity\": self.candidate.identity if self.candidate else \"\",\n              \"job\": plan.job, \"finished_at\": int(time.time()), **summary}\n    path = save_summary(self.config.summaries, self.room.name, record)\n    log.info(\"summary saved to %s\", path.name)\n    await self._send(self.room.send_message(json.dumps({\"saved\": True}), topic=\"interview.done\"))\n"
+}

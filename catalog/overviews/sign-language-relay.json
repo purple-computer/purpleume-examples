@@ -4,78 +4,80 @@
     "title": "How to build video calls with a pinned sign-language interpreter in Next.js",
     "description": "A Next.js video call on purpleUMe where a sign-language interpreter joins and stays pinned large for the Deaf participant, with the video quality signing needs.",
     "keywords": ["sign language interpreter video call", "video relay service app", "pinned interpreter view", "deaf accessible video calls"],
-    "lede": "A Deaf participant and a hearing participant talk through a sign-language interpreter who joins the call. For the Deaf participant the interpreter's video is what carries the conversation, so the page pins it large, keeps it visible during screen share, and asks for a video layer sharp and smooth enough to read hands and faces.",
+    "lede": "A Deaf participant and a hearing participant talk through a sign-language interpreter who joins the call. For the Deaf participant the interpreter's video is what carries the conversation, so the page pins it large, keeps it visible during screen share, and asks for the sharpest simulcast layer the connection allows, from a camera set up for a steady frame rate.",
     "build": [
-      "An interpreter role set by your Next.js server, so every page knows which participant is the interpreter.",
-      "A pinned interpreter view for the Deaf participant: the interpreter large, the other caller smaller, fixed in place.",
+      "An interpreter role set by your Next.js server from the link each person opens, so every page knows which participant is the interpreter.",
+      "A pinned interpreter view for the Deaf participant: the interpreter large, the others smaller, fixed in place whoever speaks.",
       "A layout that keeps the interpreter visible when someone shares a screen, as a large side panel rather than a thumbnail.",
-      "An interpreter camera setup screen with framing guidance: hands, face and upper body inside the frame, plain background.",
+      "An interpreter camera setup screen with a framing overlay and a frame-rate check: hands, face and upper body inside the frame, plain background.",
       "Text chat beside the video for spelling names, addresses and numbers.",
-      "Alerts in the Deaf participant's view for events that would otherwise be heard, such as someone joining or leaving."
+      "On-screen notices for events that would otherwise be heard, such as someone joining or leaving."
     ],
     "flow": [
-      { "from": "Participant browser", "to": "Next.js server", "label": "ask for token, learn interpreter identity" },
-      { "from": "Next.js server", "to": "Participant browser", "label": "token and room roles" },
-      { "from": "Interpreter browser", "to": "purpleUMe", "label": "publish camera at a higher resolution" },
-      { "from": "purpleUMe", "to": "Participant browser", "label": "interpreter video, pinned on the page" }
+      { "from": "Participant browser", "to": "Next.js server", "label": "link code: role, interpreter identity, token" },
+      { "from": "Next.js server", "to": "Participant browser", "label": "token with the same maxResolution for everyone" },
+      { "from": "Interpreter browser", "to": "purpleUMe", "label": "publish camera at 30 frames a second" },
+      { "from": "purpleUMe", "to": "Participant browser", "label": "interpreter video, top layer, pinned on the page" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the interpreter's token with a higher maxResolution than the other participants, within what your plan allows." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The pinned large view receives the highest layer the connection allows, while small tiles take lower ones." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Find the interpreter's video by identity and attach it to the pinned view." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Warn the interpreter when their own connection is too weak for clear signing." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat for spelling, and visual alerts for joins and leaves." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint each role's token with the role in metadata and the same maxResolution in every token of the room, since the first participant fixes the room's maximum." },
+      { "name": "setQuality and setPriority", "doc": "/docs/simulcast/", "use": "Ask for the top simulcast layer of the interpreter's video and give it bandwidth first, while small tiles take lower layers." },
+      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "Find the interpreter's camera and any shared screen by identity and source, and place them in the pinned layout." },
+      { "name": "connectionQuality", "doc": "/docs/react-sdk/", "use": "Warn the interpreter when their own connection is too weak for clear signing." },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "Carry chat for spelling on a chat topic, retrying the first send while the message channel is still opening." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the call for everyone from the server when the coordinator presses End the call." }
     ],
     "steps": [
-      "Model calls with their participants and an interpreter assignment; store the interpreter's identity on the call so pages can ask the server who it is.",
-      "Write the token Route Handler: interpreters get a token with a higher maxResolution and their role; other participants get their usual token.",
-      "Build the call page with a layout component that takes the interpreter identity and pins that participant's video large, ignoring active speaker changes.",
+      "Model calls with a link code per role and store the interpreter's identity on the call, so pages can ask the server who it is.",
+      "Write the token Route Handler: the link's code decides the role and identity; every token of the room carries the same maxResolution, and the interpreter may publish the camera and microphone.",
+      "Build the call page with a layout component that takes the interpreter identity and pins that participant's video large, ignoring active speaker changes, and calls setQuality('high') and setPriority on it.",
       "Handle screen share by switching to a two-panel layout where the interpreter keeps a large panel next to the shared screen.",
-      "Add the interpreter setup screen with a camera preview, a framing overlay and a lighting hint, and show connectionQuality during the call.",
-      "Add chat and visual alerts with room.sendMessage, and show participantJoined and participantLeft as on-screen notices."
+      "Add the interpreter setup screen with a camera preview at 30 frames a second, a framing overlay and a warning when the frame rate is low, and show connectionQuality during the call.",
+      "Add chat with useMessages, and show participantJoined and participantLeft as on-screen notices."
     ],
     "notes": [
-      "Signing needs smooth motion more than detail, so a stable frame rate at a medium resolution reads better than a high resolution that stutters. Give the interpreter a wired connection where possible, and test with real interpreters and Deaf users before choosing defaults. 1080p in tokens needs the Business plan; 720p is available on every plan.",
-      "Pinning is a layout decision in your page, not a server setting: every participant still receives every track, and the page decides what is large. Because the pin follows the interpreter identity, a second interpreter taking over mid-call needs the server to update the assignment and the pages to refresh it."
+      "Signing needs smooth motion more than detail, so a stable frame rate at a medium resolution reads better than a high resolution that stutters. The first participant fixes a room's maximum resolution, so give every token of the room the same value: 720p works on every plan, and 1080p in tokens needs the Business plan. Give the interpreter a wired connection where possible, and test with real interpreters and Deaf users before choosing defaults.",
+      "Pinning is a layout decision in your page, not a server setting: every participant still receives every track, and the page decides what is large and which layer it asks for. Because the pin follows the interpreter identity, a second interpreter taking over mid-call needs the server to update the assignment and the pages to ask for it again."
     ]
   },
   "ja": {
     "title": "Next.jsで手話通訳者を固定表示するビデオ通話を作る方法",
     "description": "purpleUMeとNext.jsのビデオ通話に手話通訳者が入り、ろう者の画面で大きく固定表示されます。手話が読める映像の品質も確保します。",
     "keywords": ["手話通訳 ビデオ通話", "電話リレー 手話 アプリ", "手話 オンライン 通訳", "聴覚障害 ビデオ通話"],
-    "lede": "ろう者と聴者が、通話に入った手話通訳者を介して話すためのアプリです。ろう者にとって会話を運ぶのは通訳者の映像なので、ページはそれを大きく固定し、画面共有の間も見えるようにし、手と顔が読める鮮明さと滑らかさの層を求めます。",
+    "lede": "ろう者と聴者が、通話に入った手話通訳者を介して話すためのアプリです。ろう者にとって会話を運ぶのは通訳者の映像なので、ページはそれを大きく固定し、画面共有の間も見えるようにし、回線が許すいちばん鮮明なサイマルキャストの層を求めます。通訳者のカメラは安定したフレームレートが出るように設定します。",
     "build": [
-      "Next.jsのサーバーが決める通訳者の役割。どのページも、どの参加者が通訳者かを知っています。",
-      "ろう者の参加者向けの通訳者の固定表示。通訳者を大きく、相手を小さくし、位置を動かしません。",
+      "それぞれが開くリンクからNext.jsのサーバーが決める役割。どのページも、どの参加者が通訳者かを知っています。",
+      "ろう者の参加者向けの通訳者の固定表示。通訳者を大きく、ほかの人を小さくし、誰が話しても位置を動かしません。",
       "誰かが画面を共有しても、通訳者を小さなサムネイルではなく横の大きな枠に残す配置。",
-      "通訳者のカメラ設定の画面。手、顔、上半身を枠に収め、背景は無地にするよう案内します。",
+      "通訳者のカメラ設定の画面。枠の目安の重ね表示とフレームレートの確認があり、手、顔、上半身を枠に収め、背景は無地にするよう案内します。",
       "名前、住所、数字の確認に使う、映像の横のテキストチャット。",
-      "誰かの入退室のように、本来は音で気づく出来事を、ろう者の画面に表示で知らせます。"
+      "誰かの入退室のように、本来は音で気づく出来事を画面の案内で知らせます。"
     ],
     "flow": [
-      { "from": "参加者のブラウザー", "to": "Next.jsのサーバー", "label": "トークンと通訳者のidentityを求める" },
-      { "from": "Next.jsのサーバー", "to": "参加者のブラウザー", "label": "トークンとルームの役割" },
-      { "from": "通訳者のブラウザー", "to": "purpleUMe", "label": "高めの解像度でカメラを送信" },
-      { "from": "purpleUMe", "to": "参加者のブラウザー", "label": "通訳者の映像、ページで固定表示" }
+      { "from": "参加者のブラウザー", "to": "Next.jsのサーバー", "label": "リンクのコードで役割、通訳者のidentity、トークン" },
+      { "from": "Next.jsのサーバー", "to": "参加者のブラウザー", "label": "全員同じmaxResolutionのトークン" },
+      { "from": "通訳者のブラウザー", "to": "purpleUMe", "label": "毎秒30フレームでカメラを送信" },
+      { "from": "purpleUMe", "to": "参加者のブラウザー", "label": "通訳者の映像のいちばん上の層、ページで固定表示" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "通訳者のトークンは、プランが許す範囲でほかの参加者より高いmaxResolutionで作ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "固定した大きな表示には回線が許すいちばん高い層が、小さなタイルには低い層が届きます。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "identityで通訳者の映像を見つけ、固定表示の枠につなぎます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "通訳者自身の回線が手話を鮮明に送るには弱いとき、本人に知らせます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "つづりの確認のチャットと、入退室の表示による知らせを送ります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "役割をmetadataに入れて各役割のトークンを作ります。ルームの最大解像度は最初の参加者で決まるので、同じルームのトークンにはすべて同じmaxResolutionを入れます。" },
+      { "name": "setQuality and setPriority", "doc": "/docs/simulcast/", "use": "通訳者の映像にはサイマルキャストのいちばん上の層を求め、帯域を優先して割り当てます。小さなタイルには低い層が届きます。" },
+      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "identityとソースで通訳者のカメラと共有画面を見つけ、固定表示の配置に置きます。" },
+      { "name": "connectionQuality", "doc": "/docs/react-sdk/", "use": "通訳者自身の回線が手話を鮮明に送るには弱いとき、本人に知らせます。" },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "つづりの確認のチャットをchatのトピックで送ります。メッセージの通り道がまだ開いていない最初の送信は送り直します。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "調整役が通話の終了を押したら、サーバーからルームを閉じて全員の通話を終えます。" }
     ],
     "steps": [
-      "通話を参加者と通訳者の割り当てとともにモデルにします。通訳者のidentityを通話に保存し、ページがサーバーに誰が通訳者かを聞けるようにします。",
-      "トークンのRoute Handlerを書きます。通訳者には高めのmaxResolutionと役割を、ほかの参加者にはいつものトークンを渡します。",
-      "通訳者のidentityを受け取ってその参加者の映像を大きく固定するレイアウトのコンポーネントで、通話のページを作ります。話している人が変わっても配置は動かしません。",
+      "通話を役割ごとのリンクのコードとともにモデルにします。通訳者のidentityを通話に保存し、ページがサーバーに誰が通訳者かを聞けるようにします。",
+      "トークンのRoute Handlerを書きます。役割とidentityはリンクのコードで決まります。同じルームのトークンにはすべて同じmaxResolutionを入れ、通訳者にはカメラとマイクの送信を許します。",
+      "通訳者のidentityを受け取ってその参加者の映像を大きく固定するレイアウトのコンポーネントで、通話のページを作ります。話している人が変わっても配置は動かさず、その映像にsetQuality('high')とsetPriorityを呼びます。",
       "画面共有のときは2枠の配置に切り替え、通訳者は共有画面の横に大きな枠のまま残します。",
-      "カメラのプレビュー、枠の目安の重ね表示、照明の助言のある通訳者の設定画面を足し、通話中はconnectionQualityを出します。",
-      "room.sendMessageでチャットと表示による知らせを足し、participantJoinedとparticipantLeftを画面の案内として出します。"
+      "毎秒30フレームのカメラのプレビュー、枠の目安の重ね表示、フレームレートが低いときの警告がある通訳者の設定画面を足し、通話中はconnectionQualityを出します。",
+      "useMessagesでチャットを足し、participantJoinedとparticipantLeftを画面の案内として出します。"
     ],
     "notes": [
-      "手話には細かさより動きの滑らかさが要ります。高い解像度でカクつくより、中くらいの解像度で安定したフレームレートのほうが読みやすくなります。通訳者にはできるだけ有線の回線を使ってもらい、既定値を決める前に実際の通訳者とろう者の利用者に試してもらいます。トークンの1080pにはBusinessプランが要り、720pはどのプランでも使えます。",
-      "固定表示はサーバーの設定ではなくページの配置の判断です。参加者は全員すべてのトラックを受け取り、何を大きくするかはページが決めます。固定は通訳者のidentityに従うので、通話の途中で別の通訳者に交代するときは、サーバーで割り当てを更新し、ページがそれを読み直す必要があります。"
+      "手話には細かさより動きの滑らかさが要ります。高い解像度でカクつくより、中くらいの解像度で安定したフレームレートのほうが読みやすくなります。ルームの最大解像度は最初の参加者で決まるので、同じルームのトークンには同じ値を入れます。720pはどのプランでも使え、トークンの1080pにはBusinessプランが要ります。通訳者にはできるだけ有線の回線を使ってもらい、既定値を決める前に実際の通訳者とろう者の利用者に試してもらいます。",
+      "固定表示はサーバーの設定ではなくページの配置の判断です。参加者は全員すべてのトラックを受け取り、何を大きくし、どの層を求めるかはページが決めます。固定は通訳者のidentityに従うので、通話の途中で別の通訳者に交代するときは、サーバーで割り当てを更新し、ページがそれを聞き直す必要があります。"
     ]
   }
 }

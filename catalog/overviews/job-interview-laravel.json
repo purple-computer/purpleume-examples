@@ -2,84 +2,94 @@
   "name": "job-interview-laravel",
   "en": {
     "title": "How to build a video job interview app with Laravel",
-    "description": "Video job interviews with Laravel and purpleUMe: signed invitation emails, Livewire notes for the panel, and a Go recorder driven by queued jobs.",
-    "keywords": ["video interview app laravel", "laravel recruiting video call", "php job interview platform", "laravel livewire video interview", "hiring video interview recording"],
-    "lede": "An applicant tracking app in Laravel adds video interviews: the candidate gets an email with a signed link, the panel interviews on video and fills in a scorecard live, and a recording is kept for the hiring committee. The PHP server SDK mints the tokens, Livewire keeps the notes in sync, and a Go program you run records the interview by joining the room.",
+    "description": "Video job interviews in Laravel: a token controller with two kinds of grants, private scorecards in the cache, panel chat, and a Go recorder you run.",
+    "keywords": ["video interview app laravel", "laravel recruiting video call", "php job interview platform", "laravel webrtc interview", "hiring video interview recording"],
+    "lede": "Interviewers sign in to a Laravel application, schedule an interview and send the candidate a link with a key after the hash. Both sides join from Blade pages whose scripts Vite bundles with the browser SDK; the interviewers score the candidate beside the video and pass notes the candidate never receives. A controller mints the tokens with the PHP server SDK, and when the candidate agreed, the app asks a Go program you run to join the room and record it.",
     "build": [
-      "Interview scheduling on an application record, with panel members picked from your users.",
-      "An invitation email sent with Laravel Mail, carrying a temporary signed URL that expires after the interview window.",
-      "A candidate page that checks the camera and microphone and joins once the panel has started the interview.",
-      "A Livewire scorecard beside the video for each interviewer, autosaved and hidden from the candidate.",
-      "Recording that starts when the panel presses Record, done by a Go recorder that joins with a subscribe-only token.",
-      "A retention rule that deletes recordings after the period your hiring policy sets."
+      "A stand-in sign-in for interviewers: a name and a shared passcode give a signed, HTTP-only cookie, read by a signed-in middleware on the interviewer routes and pages, with a named rate limiter on the sign-in route.",
+      "A token controller that tells the two kinds of people apart: interviewers get camera, microphone and the message grant, the candidate camera and microphone without messages, and the room always comes from the interview record.",
+      "Interviews, consent times, scorecards and recording states in Laravel's cache (Redis in production), changed under a cache lock so two interviewers saving at once do not overwrite each other.",
+      "A scorecard per interviewer, saved 0.7 seconds after the last change to a PUT route that accepts only known criteria and whole scores, and a summary page that averages them.",
+      "Panel chat sent with to set to the other interviewers, disabled while no other interviewer is in the room.",
+      "Start recording, refused until the candidate's consent is stored, which calls the Go recorder with Laravel's HTTP client; the recorder posts its file list back with a shared secret.",
+      "A webhook controller that marks the recorder as joined and the interview as finished, and Remove for someone who joined the wrong interview."
     ],
     "flow": [
-      { "from": "Browser (Blade and Livewire)", "to": "Laravel app", "label": "open the signed link or the panel page" },
-      { "from": "Laravel app", "to": "Browser (Blade and Livewire)", "label": "token from the PHP SDK" },
-      { "from": "Browser (Blade and Livewire)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "Laravel app", "to": "Go recorder", "label": "queued job: record this room" },
-      { "from": "Go recorder", "to": "purpleUMe", "label": "joins with publish false and saves the tracks" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/interviews/{id}/token" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "token from the PHP SDK" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect and publish" },
+      { "from": "Laravel app", "to": "Go recorder", "label": "POST /record with the room name" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "joins and writes each track to a file" },
+      { "from": "Go recorder", "to": "Laravel app", "label": "POST /api/recordings with the files" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "participant.joined / room.finished" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with the PHP SDK: the candidate's from the signed-link controller, the recorder's with publish set to false." },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join as the recorder, subscribe to every track, write files and report back to Laravel when done." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Blade page's script for both candidate and panel." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the interview record and queue the job that stops and finalises the recording." },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "End the interview for everyone when the panel presses End." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "TokenController mints the token with new Grants(...): message true for interviewers, false for the candidate." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The pages join with a getToken callback that posts to the same route, again on every reconnect." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Interviewers send panel lines on the topic panel with to listing the other interviewers." },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "The recorder joins with its own subscribe-only token and writes each track to a Matroska file." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "$client->participants->remove takes someone out of the room without a ban, so the candidate can come back." },
+      { "name": "participant.joined / room.finished", "doc": "/docs/webhooks/", "use": "Webhook::verify on $request->getContent(), then the recorder's state and the end of the interview, each event id once." }
     ],
     "steps": [
-      "Install the PHP server SDK with Composer, add Livewire, and create Interview, Scorecard and Recording models with migrations.",
-      "Send the invitation with a Mailable that contains URL::temporarySignedRoute for the candidate route, and protect that route with the signed middleware.",
-      "Write the candidate controller: check the signature and the interview state, mint a token for the interview room, and render the call view with a device check.",
-      "Build the panel page with the same call view and a Livewire Scorecard component using wire:model with a debounce, authorised so only panel members can load it.",
-      "Write the Go recorder as a small HTTP service; a queued Laravel job calls it with the room name and a subscribe-only token, and the recorder calls a Laravel route when the files are stored.",
-      "Add the webhook controller for room.finished (signature verified on the raw content, event id stored) and a scheduled command that deletes recordings past the retention period.",
-      "Deploy Laravel with a queue worker and the scheduler running, and run the Go recorder on a host with disk and bandwidth reachable only from your app."
+      "Install the PHP server SDK and predis with Composer, put the API key secret, the interviewer passcode and the recorder's address and secret in .env, and read them through config/services.php.",
+      "Register AccessToken, PurpleumeClient and a small Keys service in a service provider; Keys derives the HMAC keys of the session cookie and of the candidate's link from the API key secret.",
+      "Write an Interviews service on Laravel's cache with an update method that changes one interview under Cache::lock, and a scheduling route that answers with the candidate link /i/{id}#k=<key>.",
+      "Write TokenController: find the interview, read the interviewer from the cookie or check the candidate's key, then mint a token for the interview's room with grants for that role.",
+      "Add the consent, scorecard, record and remove routes behind the signed-in middleware where they are the interviewers', and a summary route that averages the scores.",
+      "Build the Blade pages with @vite and the scripts for the call, the panel chat, the scorecard and the summary; the candidate page keeps the key in the browser and sends it only with the token request.",
+      "Copy the Go recorder, then add the route for its report, checked against the Bearer secret, and the webhook controller that verifies the raw body and applies each event id once.",
+      "Deploy the app's Dockerfile with Redis and the recorder's Dockerfile next to it, set each one's address in the other, and register the webhook URL in the dashboard."
     ],
     "notes": [
-      "Signed routes give the candidate access without an account: the link is the credential, it expires, and Laravel rejects a tampered URL before your controller runs. Mint the purpleUMe token only inside that controller, so an old link cannot reach the room.",
-      "Recording is not a purpleUMe feature; the Go recorder is your program, joining like any participant. That keeps the files, their storage and their deletion under your control. Ask for the candidate's consent before pressing Record, and keep scorecards in your database, never in room messages."
+      "The routes under /api run without sessions or CSRF tokens: an interviewer is a signed SameSite=Lax cookie, the candidate the key of the link, the recorder a Bearer secret and purpleUMe a signature. So the app needs no database and no APP_KEY. Removing TrimStrings and ConvertEmptyStringsToNull keeps an empty note an empty string and notes as typed.",
+      "Recording is your own program joining like any participant, so the files stay on your disk and under your retention rules. Ask for consent before pressing Start recording. The recorder counts toward the room size of your plan (Free 10, Pro 25, Business 100 participants per room)."
     ]
   },
   "ja": {
     "title": "Laravelでビデオ面接アプリを作る方法",
-    "description": "LaravelとpurpleUMeでビデオ面接を作ります。署名付きの招待メール、面接官のLivewireのメモ、キューのジョブで動かすGoの録画プログラムで構成します。",
-    "keywords": ["ビデオ面接 Laravel", "Laravel 採用 ビデオ通話", "PHP 面接システム", "Laravel Livewire 面接", "面接 録画 作り方"],
-    "lede": "Laravelの応募者管理アプリにビデオ面接を加えます。候補者には署名付きのリンクが入ったメールが届き、面接官はビデオで面接しながらその場で評価表を埋め、録画は採用の委員会のために残します。接続トークンはPHPのサーバーSDKで作り、メモはLivewireで同期し、録画は自分で動かすGoのプログラムがルームに入って行います。",
+    "description": "Laravelでビデオ面接を作ります。権限を2通りに分けるトークンのコントローラー、キャッシュに置く非公開の評価表、面接官だけのチャット、自分で動かすGoの録画プログラムで構成します。",
+    "keywords": ["ビデオ面接 Laravel", "Laravel 採用 ビデオ通話", "PHP 面接システム", "Laravel WebRTC 面接", "面接 録画 作り方"],
+    "lede": "面接官はLaravelのアプリにサインインして面接を予定し、候補者には#の後ろに鍵の付いたリンクを送ります。両者はViteがブラウザーのSDKをまとめたスクリプトを読むBladeのページから参加し、面接官は映像の横で候補者を評価して、候補者には届かないメモを互いに送ります。接続トークンはコントローラーがPHPのサーバーSDKで作り、候補者が同意していれば、アプリは自分で動かすGoのプログラムにルームへ入って録画するよう頼みます。",
     "build": [
-      "応募のレコードに面接の日程を付け、面接官は利用者の中から選びます。",
-      "Laravel Mailで送る招待メール。面接の時間帯が過ぎると期限が切れる一時的な署名付きURLを載せます。",
-      "カメラとマイクを確かめ、面接官が面接を始めたら参加する候補者のページ。",
-      "映像の横に置く面接官ごとのLivewireの評価表。自動で保存し、候補者には見せません。",
-      "面接官が「録画」を押すと始まる録画。受信だけのトークンで入るGoの録画プログラムが行います。",
-      "採用の方針で決めた期間を過ぎた録画を消す保存期間のルール。"
+      "面接官の仮のサインイン。名前と共通の合言葉で署名付きのHTTP-onlyのCookieを渡し、面接官のルートとページではsigned-inのミドルウェアが読みます。サインインのルートには名前付きのレート制限を付けます。",
+      "2種類の人を見分けるトークンのコントローラー。面接官にはカメラ・マイクとメッセージの権限（grant）を、候補者にはメッセージなしでカメラとマイクを渡し、ルーム名はいつも面接のレコードから取ります。",
+      "面接、同意の時刻、評価表、録画の状態はLaravelのキャッシュ（本番はRedis）に置き、キャッシュのロックの中で変えるので、2人の面接官が同時に保存しても上書きし合いません。",
+      "面接官ごとの評価表。最後の変更から0.7秒後に、決まった項目と整数の点数だけを受け付けるPUTのルートへ保存し、まとめのページで平均を出します。",
+      "toに他の面接官を入れて送る面接官だけのチャット。他の面接官がルームにいない間は入力できません。",
+      "候補者の同意が保存されるまで断る「録画開始」。LaravelのHTTPクライアントでGoの録画プログラムを呼び、録画プログラムは共通の秘密を付けてファイルの一覧を返します。",
+      "録画プログラムの参加と面接の終了を記録するWebhookのコントローラーと、違う面接に入った人を外す「Remove」。"
     ],
     "flow": [
-      { "from": "ブラウザー（BladeとLivewire）", "to": "Laravelのアプリ", "label": "署名付きリンクか面接官のページを開く" },
-      { "from": "Laravelのアプリ", "to": "ブラウザー（BladeとLivewire）", "label": "PHP SDKで作った接続トークン" },
-      { "from": "ブラウザー（BladeとLivewire）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "Laravelのアプリ", "to": "Goの録画プログラム", "label": "キューのジョブで「このルームを録画」" },
-      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "publishをfalseで入り、トラックを保存" }
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "POST /api/interviews/{id}/token" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "PHP SDKで作った接続トークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connectして送信" },
+      { "from": "Laravelのアプリ", "to": "Goの録画プログラム", "label": "ルーム名を付けてPOST /record" },
+      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "参加して、トラックごとにファイルへ書く" },
+      { "from": "Goの録画プログラム", "to": "Laravelのアプリ", "label": "ファイルの一覧をPOST /api/recordings" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "participant.joined / room.finished" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKでトークンを作ります。候補者の分は署名付きリンクのコントローラーで、録画プログラムの分はpublishをfalseにして作ります。" },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "録画プログラムとして参加し、すべてのトラックを受信（subscribe）してファイルに書き、終わったらLaravelに知らせます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "候補者も面接官も、Bladeのページのスクリプトから参加します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "面接のレコードを閉じ、録画を止めて仕上げるジョブをキューに入れます。" },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "面接官が「終了」を押したら、全員の面接を終えます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "TokenControllerがnew Grants(...)でトークンを作ります。面接官はmessageをtrue、候補者はfalseにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページは同じルートへPOSTするgetTokenを渡して参加し、再接続のたびにもう一度呼ばれます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "面接官はトピックpanelで、toに他の面接官を並べてメモを送ります。" },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "録画プログラムは受信（subscribe）だけのトークンを自分で作って参加し、トラックごとにMatroskaのファイルへ書きます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "$client->participants->removeでBANなしにルームから外すので、候補者はもう一度入れます。" },
+      { "name": "participant.joined / room.finished", "doc": "/docs/webhooks/", "use": "$request->getContent()にWebhook::verifyをかけてから、録画プログラムの状態と面接の終了を、イベントIDごとに一度だけ反映します。" }
     ],
     "steps": [
-      "ComposerでPHPのサーバーSDKとLivewireを入れ、Interview・Scorecard・Recordingのモデルとマイグレーションを作ります。",
-      "候補者のルートのURL::temporarySignedRouteを含むMailableで招待を送り、そのルートはsignedのミドルウェアで守ります。",
-      "候補者のコントローラーを書きます。署名と面接の状態を確かめ、面接のルームのトークンを作り、デバイスの確認がある通話のビューを返します。",
-      "面接官のページは同じ通話のビューと、wire:modelを間引いて使うLivewireのScorecardのコンポーネントで作り、面接官だけが読み込めるよう認可します。",
-      "Goの録画プログラムを小さなHTTPのサービスとして書きます。Laravelのキューのジョブがルーム名と受信だけのトークンを渡して呼び、録画プログラムはファイルを保存したらLaravelのルートを呼びます。",
-      "room.finishedのWebhookのコントローラー（生の本文で署名を確かめ、イベントIDを保存）と、保存期間を過ぎた録画を消すスケジュールのコマンドを足します。",
-      "Laravelはキューのワーカーとスケジューラーを動かして公開し、Goの録画プログラムはディスクと帯域があり、アプリからしか届かないホストで動かします。"
+      "ComposerでPHPのサーバーSDKとpredisを入れ、APIキーのシークレット、面接官の合言葉、録画プログラムのアドレスと秘密を.envに置いて、config/services.php経由で読みます。",
+      "サービスプロバイダーにAccessToken、PurpleumeClient、小さなKeysのサービスを登録します。KeysはセッションのCookieと候補者のリンクのHMACの鍵を、APIキーのシークレットから導きます。",
+      "LaravelのキャッシュにInterviewsのサービスを書きます。1件の面接をCache::lockの中で変えるupdateを持たせ、面接を予定するルートは候補者のリンク/i/{id}#k=<鍵>を返します。",
+      "TokenControllerを書きます。面接を探し、Cookieから面接官を読むか候補者の鍵を確かめ、その役割の権限で面接のルームのトークンを作ります。",
+      "同意、評価表、録画、退出のルートを足し、面接官のものはsigned-inのミドルウェアの後ろに置きます。まとめのルートは点数の平均を返します。",
+      "Bladeのページを@viteで作り、通話、面接官のチャット、評価表、まとめのスクリプトを書きます。候補者のページは鍵をブラウザーの中に置き、トークンを頼むときだけ送ります。",
+      "Goの録画プログラムを写し、その報告を受けるルート（Bearerの秘密を確かめます）と、生の本文で署名を確かめてイベントIDごとに一度だけ反映するWebhookのコントローラーを足します。",
+      "アプリのDockerfileをRedisと一緒に、録画プログラムのDockerfileをその隣に公開し、互いのアドレスを設定して、ダッシュボードにWebhookのURLを登録します。"
     ],
     "notes": [
-      "署名付きのルートを使うと、候補者はアカウントなしで入れます。リンクそのものが資格で、期限があり、改ざんされたURLはコントローラーが動く前にLaravelが断ります。purpleUMeのトークンはそのコントローラーの中でだけ作るので、古いリンクではルームに届きません。",
-      "録画はpurpleUMeの機能ではなく、Goの録画プログラムは他の参加者と同じように入る自分のプログラムです。そのためファイル、保存先、削除を自分で管理できます。「録画」を押す前に候補者の同意を取り、評価表はルームのメッセージではなくデータベースに置きます。"
+      "/apiの下のルートはセッションもCSRFトークンも使いません。面接官は署名付きのSameSite=LaxのCookie、候補者はリンクの鍵、録画プログラムはBearerの秘密、purpleUMeは署名で見分けます。そのためデータベースもAPP_KEYも要りません。TrimStringsとConvertEmptyStringsToNullを外しているので、空のメモは空の文字列のまま、メモは書いたとおりに残ります。",
+      "録画は他の参加者と同じように入る自分のプログラムなので、ファイルは自分のディスクに残り、保存期間も自分で決めます。「録画開始」を押す前に同意を取ります。録画プログラムもプランの1ルームの人数（Freeは10人、Proは25人、Businessは100人）に数えます。"
     ]
   }
 }

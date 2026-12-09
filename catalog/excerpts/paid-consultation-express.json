@@ -1,0 +1,8 @@
+{
+  "name": "paid-consultation-express",
+  "file": "app.mjs",
+  "lang": "javascript",
+  "start": 184,
+  "end": 205,
+  "code": "// POST /api/bookings/:id/token?as=client|consultant: a token for the\n// booking's room. Only for a paid booking, only from five minutes before the\n// start, and never valid past the end. The page passes this route as\n// getToken, so a reconnect asks again and is checked again.\napp.post('/api/bookings/:id/token', limit(60_000, 30), (req, res) => {\n  const found = bookingFor(req);\n  if (!found) return res.status(404).json({ error: 'no such booking' });\n  const { booking, role } = found;\n  const decision = tokenDecision(booking, Date.now());\n  if (!decision.ok) return res.status(decision.status).json({ error: decision.error });\n  const token = signer.mint({\n    room: booking.room, // a new room for each booking, made by the server\n    identity: role, // two people per room: \"consultant\" and \"client\"\n    name: role === 'client' ? booking.clientName : 'Consultant',\n    ttl: decision.ttl, // ten minutes, and never past the end of the slot\n    // Written out: a token without grants allows everything.\n    grants: { publish: true, subscribe: true, sources: ['camera', 'microphone'] },\n    // Moderate this participant's video, whatever the project's default is.\n    moderation: true,\n  });\n  res.json({ token });\n});\n"
+}

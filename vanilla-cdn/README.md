@@ -45,7 +45,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 
 ## How it works
 
-1. **The SDK from a CDN.** An import map in `index.html` maps `@purpleume/rtc` to `https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js`. That file is the package's ES module build (`exports["."].import` in its `package.json`) and has no imports of its own, so the browser needs nothing else. The version is in the URL, so the file never changes under you.
+1. **The SDK from a CDN.** An import map in `index.html` maps `@purpleume/rtc` to `https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js`. That file is the package's ES module build (`exports["."].import` in its `package.json`) and has no imports of its own, so the browser needs nothing else. The version is in the URL, so the file never changes under you.
 2. **Integrity.** The import map's `integrity` entry and the `modulepreload` link carry the SHA-384 hash of that file. If the CDN served anything else, the browser would refuse to run it.
 3. **The token.** On **Join**, the page posts the room and the name to `/api/token`. The function checks both, makes a new identity (`guest-<uuid>`), and signs a token for the room `cdn-<room>` that allows the camera and the microphone and nothing else. The token is signed locally with the API key secret, which stays on the server.
 4. **The call.** `Room.connect(token, { getToken })` joins the room; the room starts when the first person joins and ends when the last one leaves. The page publishes the camera and the microphone, and every `trackSubscribed` event adds a video to that person's tile. `participantLeft` removes the tile.

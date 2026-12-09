@@ -3,39 +3,89 @@
   "en": {
     "title": "How to build a random chat matching queue with Cloudflare Durable Objects",
     "description": "A Cloudflare Worker and one Durable Object pair strangers for random video chat, then get purpleUMe tokens from POST /v1/tokens for each pair.",
-    "keywords": ["cloudflare durable objects matchmaking", "random video chat cloudflare workers", "omegle clone workers", "durable object websocket queue", "workers webrtc token"],
+    "keywords": [
+      "cloudflare durable objects matchmaking",
+      "random video chat cloudflare workers",
+      "omegle clone workers",
+      "durable object websocket queue",
+      "workers webrtc token"
+    ],
     "lede": "Random video chat needs one place that knows who is waiting, and a Durable Object is exactly one place. Browsers open a WebSocket to a Worker, the Worker routes them to a single matching Durable Object that pairs them, and for each pair the object requests purpleUMe tokens and sends each person their room.",
     "build": [
-      "A Worker that serves the page and upgrades /match requests to WebSockets bound to one matching Durable Object.",
-      "A Durable Object that holds the waiting list in memory, pairs the two longest-waiting compatible visitors, and keeps a short recent-pairs list to avoid instant repeats.",
+      "A Worker that serves the page as static assets, gives each browser a signed visitor cookie, and upgrades /api/match requests to WebSockets bound to one matching Durable Object.",
+      "A Durable Object that keeps the waiting visitors in its sockets' attachments, pairs the two longest-waiting ones who are different people, and remembers recent pairs for ten minutes to avoid instant repeats.",
       "Tokens from POST /v1/tokens, called by the Durable Object with the API key secret as a Bearer header, one per person, for a fresh room name.",
-      "WebSocket hibernation so waiting visitors do not keep the object billed while idle.",
-      "A Report action that calls the REST API to remove the other person with ban and stores the ban in the object's storage.",
+      "WebSocket hibernation and automatic ping answers, so waiting visitors do not keep the object in memory while idle.",
+      "A Report action that bans the other person from the queue for a day, by identity and IP address, in the object's storage, then calls the REST API to remove them with ban.",
       "A webhook Worker route for moderation.flagged that verifies the signature with Web Crypto and bans the flagged identity from the queue."
     ],
     "flow": [
-      { "from": "Browser", "to": "Matching Durable Object", "label": "WebSocket: join the queue" },
-      { "from": "Matching Durable Object", "to": "purpleUMe", "label": "POST /v1/tokens for both people" },
-      { "from": "Matching Durable Object", "to": "Browser", "label": "room name and token over the socket" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect" },
-      { "from": "purpleUMe", "to": "Matching Durable Object", "label": "moderation.flagged via the Worker" }
+      {
+        "from": "Browser",
+        "to": "Matching Durable Object",
+        "label": "WebSocket via the Worker: join the queue"
+      },
+      {
+        "from": "Matching Durable Object",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens for both people"
+      },
+      {
+        "from": "Matching Durable Object",
+        "to": "Browser",
+        "label": "room name and token over the socket"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Matching Durable Object",
+        "label": "moderation.flagged via the Worker"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Get a token per person from inside the Durable Object, since Workers have no purpleUMe server SDK." },
-      { "name": "Concepts: tokens and grants", "doc": "/docs/concepts/", "use": "Alternatively sign the Ed25519 JWT inside the Worker with Web Crypto, following the token format." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the pair's room from the page and publish camera and microphone." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported person from the room and keep them out." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Receive flags in the Worker and forward the identity to the matching object's ban list." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Pick blur or block per category for video between strangers." }
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "Get a token per person from inside the Durable Object, since Workers have no purpleUMe server SDK."
+      },
+      {
+        "name": "Concepts: tokens and grants",
+        "doc": "/docs/concepts/",
+        "use": "The other way: sign the Ed25519 JWT inside the object with Web Crypto, following the token format; this sample keeps the REST call."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join the pair's room from the page and publish camera and microphone."
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "Remove a reported person from the room and keep them out."
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "Receive flags in the Worker and forward the identity to the matching object's ban list."
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "Pick blur or block per category for video between strangers."
+      }
     ],
     "steps": [
-      "Create a Worker project with Wrangler, declare a MatchQueue Durable Object binding and its migration, and put the API key secret and webhook secret in Worker secrets.",
-      "In the Worker's fetch handler, serve the page, and for /match get the object with idFromName on a fixed name and forward the WebSocket upgrade to it.",
-      "In MatchQueue, accept sockets with the hibernation API, add each visitor to the waiting list, and when two are compatible remove them and create a room name.",
-      "Call POST /v1/tokens twice from the object with fetch, then send each socket its room name and token and close it.",
-      "On the page, call Room.connect with the token and a getToken that asks a small /token route for a refresh; show Next, which disconnects and reopens the WebSocket.",
-      "Add /report and /webhooks routes in the Worker: report calls the REST API to remove with ban, the webhook verifies with crypto.subtle and tells the object to ban the identity.",
-      "Deploy with wrangler deploy and point the dashboard webhook at the Worker's URL."
+      "Create a Worker project with Wrangler, declare a MatchQueue Durable Object binding with a new_sqlite_classes migration, serve the page from a public folder, and put the API key secret and webhook secret in Worker secrets.",
+      "In the Worker's fetch handler, set a visitor cookie with an HMAC, and for /api/match check the cookie and the Origin, get the object with idFromName on a fixed name, and forward the WebSocket upgrade with the identity in a header.",
+      "In MatchQueue, accept sockets with the hibernation API, store the identity and arrival time with serializeAttachment, and on each arrival pick the two longest-waiting compatible visitors and mark them before any request goes out.",
+      "Call POST /v1/tokens twice from the object with fetch, store the pair under the new room name, then send each socket its room name and token and close it.",
+      "On the page, call Room.connect with the token and a getToken that posts the room to /api/token, which the object answers only for the two identities of that pair; Next closes the call and reopens the WebSocket.",
+      "Add /api/report and /webhooks/purpleume: the object bans and removes the reported or flagged identity, and the webhook verifies the signature with crypto.subtle first.",
+      "Test pairing, bans and the webhook in workerd with the Vitest integration, deploy with wrangler deploy, and point the dashboard webhook at the Worker's URL."
     ],
     "notes": [
       "One Durable Object with a fixed name is a single queue for the world, which is right for a small or medium service. When it gets busy, shard by language or interest with one object per shard name; each object is still single-threaded, so pairing logic needs no locks.",
@@ -45,39 +95,88 @@
   "ja": {
     "title": "CloudflareのDurable Objectsでランダムチャットのマッチングを作る方法",
     "description": "Cloudflare Workersと1つのDurable Objectで知らない人同士を組にし、組ごとにPOST /v1/tokensで接続トークンを取ってランダムビデオチャットにします。",
-    "keywords": ["Durable Objects マッチング", "ランダムビデオチャット Cloudflare Workers", "Workers WebSocket 待ち行列", "Cloudflare WebRTC"],
+    "keywords": [
+      "Durable Objects マッチング",
+      "ランダムビデオチャット Cloudflare Workers",
+      "Workers WebSocket 待ち行列",
+      "Cloudflare WebRTC"
+    ],
     "lede": "ランダムビデオチャットには、誰が待っているかを知る場所が1つ要ります。Durable Objectはまさにその1か所になります。ブラウザーはWorkerにWebSocketを開き、Workerはそれをマッチング用の1つのDurable Objectに渡し、そこで組を作ります。組ができるとオブジェクトがpurpleUMeの接続トークンを取り、それぞれにルームを知らせます。",
     "build": [
-      "ページを返し、/matchのリクエストをマッチング用のDurable ObjectにつないだWebSocketに切り替えるWorker。",
-      "待っている人の一覧をメモリーに持ち、条件の合う一番長く待っている2人を組にするDurable Object。直前の組をしばらく覚え、すぐ同じ相手にならないようにします。",
+      "画面を静的アセットとして返し、ブラウザーごとに署名付きの訪問者Cookieを渡し、/api/matchのリクエストをマッチング用のDurable ObjectにつないだWebSocketに切り替えるWorker。",
+      "待っている人をソケットの添付データに持ち、別人同士で一番長く待っている2人を組にするDurable Object。直前の組を10分覚え、すぐ同じ相手にならないようにします。",
       "トークンはDurable ObjectがAPIキーのシークレットをBearerのヘッダーに付けてPOST /v1/tokensを呼んで取ります。新しいルーム名で1人に1つです。",
-      "WebSocketのハイバネーションで、待っている人がいる間もオブジェクトを起こしっぱなしにしません。",
-      "通報はREST APIで相手をban付きで外し、そのbanをオブジェクトのストレージに残します。",
+      "WebSocketのハイバネーションとpingへの自動応答で、待っている人がいる間もオブジェクトをメモリーに置きっぱなしにしません。",
+      "通報は相手をidentityとIPアドレスで1日待ち行列から締め出してオブジェクトのストレージに残し、REST APIでban付きで外します。",
       "moderation.flagged用のWorkerのWebhookのルート。Web Cryptoで署名を確かめ、引っかかったidentityを待ち行列から締め出します。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "マッチングのDurable Object", "label": "WebSocketで待ち行列へ" },
-      { "from": "マッチングのDurable Object", "to": "purpleUMe", "label": "2人分の POST /v1/tokens" },
-      { "from": "マッチングのDurable Object", "to": "ブラウザー", "label": "ソケットでルーム名とトークン" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect" },
-      { "from": "purpleUMe", "to": "マッチングのDurable Object", "label": "Worker経由でmoderation.flagged" }
+      {
+        "from": "ブラウザー",
+        "to": "マッチングのDurable Object",
+        "label": "Worker経由のWebSocketで待ち行列へ"
+      },
+      {
+        "from": "マッチングのDurable Object",
+        "to": "purpleUMe",
+        "label": "2人分の POST /v1/tokens"
+      },
+      {
+        "from": "マッチングのDurable Object",
+        "to": "ブラウザー",
+        "label": "ソケットでルーム名とトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "マッチングのDurable Object",
+        "label": "Worker経由でmoderation.flagged"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "WorkersにはpurpleUMeのサーバーSDKが無いので、Durable Objectの中から1人ずつトークンを取ります。" },
-      { "name": "Concepts: tokens and grants", "doc": "/docs/concepts/", "use": "代わりに、トークンの形式に沿ってWorkerの中でWeb CryptoでEd25519のJWTに署名することもできます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから組のルームに入り、カメラとマイクを送信（publish）します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された人をルームから外し、戻れないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Workerで受けて、identityをマッチングのオブジェクトのbanの一覧に渡します。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "知らない人同士の映像に合わせて、カテゴリーごとにぼかしかブロックを選びます。" }
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "WorkersにはpurpleUMeのサーバーSDKが無いので、Durable Objectの中から1人ずつトークンを取ります。"
+      },
+      {
+        "name": "Concepts: tokens and grants",
+        "doc": "/docs/concepts/",
+        "use": "もう一つのやり方として、トークンの形式に沿ってオブジェクトの中でWeb CryptoでEd25519のJWTに署名することもできます。このサンプルはRESTの呼び出しを使います。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ページから組のルームに入り、カメラとマイクを送信（publish）します。"
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "通報された人をルームから外し、戻れないようにします。"
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "Workerで受けて、identityをマッチングのオブジェクトのbanの一覧に渡します。"
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "知らない人同士の映像に合わせて、カテゴリーごとにぼかしかブロックを選びます。"
+      }
     ],
     "steps": [
-      "WranglerでWorkerのプロジェクトを作り、MatchQueueのDurable Objectのバインディングとマイグレーションを書き、APIキーのシークレットとWebhookのシークレットをWorkerのシークレットに入れます。",
-      "Workerのfetchのハンドラーでページを返し、/matchでは決まった名前のidFromNameでオブジェクトを取り、WebSocketのアップグレードをそこへ渡します。",
-      "MatchQueueではハイバネーションのAPIでソケットを受け、訪問者を待ちの一覧に入れ、条件の合う2人がそろったら一覧から外してルーム名を作ります。",
-      "オブジェクトからfetchでPOST /v1/tokensを2回呼び、それぞれのソケットにルーム名とトークンを送ってから閉じます。",
-      "ページでは、トークンと、小さな/tokenのルートに取り直しに行くgetTokenでRoom.connectします。Nextで切断し、WebSocketを開き直します。",
-      "Workerに/reportと/webhooksのルートを足します。通報はREST APIでban付きで外し、Webhookはcrypto.subtleで署名を確かめて、オブジェクトにそのidentityのbanを伝えます。",
-      "wrangler deployで公開し、ダッシュボードのWebhookの宛先をWorkerのURLにします。"
+      "WranglerでWorkerのプロジェクトを作り、MatchQueueのDurable Objectのバインディングとnew_sqlite_classesのマイグレーションを書き、画面はpublicフォルダーから配り、APIキーのシークレットとWebhookのシークレットをWorkerのシークレットに入れます。",
+      "Workerのfetchのハンドラーで、HMAC付きの訪問者Cookieを渡します。/api/matchではCookieとOriginを確かめ、決まった名前のidFromNameでオブジェクトを取り、identityをヘッダーに付けてWebSocketのアップグレードを渡します。",
+      "MatchQueueではハイバネーションのAPIでソケットを受け、serializeAttachmentでidentityと来た時刻を持たせます。人が来るたびに条件の合う一番長く待っている2人を選び、リクエストを出す前に印を付けます。",
+      "オブジェクトからfetchでPOST /v1/tokensを2回呼び、新しいルーム名で組を保存し、それぞれのソケットにルーム名とトークンを送ってから閉じます。",
+      "ページでは、トークンと、ルーム名を/api/tokenにPOSTするgetTokenでRoom.connectします。オブジェクトはその組の2人のidentityにだけ答えます。Nextで通話を閉じ、WebSocketを開き直します。",
+      "/api/reportと/webhooks/purpleumeを足します。オブジェクトが通報された、または検知されたidentityを締め出して外します。Webhookは先にcrypto.subtleで署名を確かめます。",
+      "Vitestの統合でworkerdの中で組作り・ban・Webhookを試し、wrangler deployで公開し、ダッシュボードのWebhookの宛先をWorkerのURLにします。"
     ],
     "notes": [
       "決まった名前の1つのDurable Objectは世界で1つの待ち行列になり、小さめから中くらいのサービスにはそれで合います。混んできたら言語や趣味で分け、分けた名前ごとにオブジェクトを1つにします。各オブジェクトは1本のスレッドで動くので、組を作る処理にロックは要りません。",

@@ -2,84 +2,164 @@
   "name": "support-widget-django",
   "en": {
     "title": "How to build a video support widget with Django",
-    "description": "An embeddable video support button backed by Django: models and admin for sites, an htmx agent queue, dynamic CORS per site and tokens from the Python SDK.",
-    "keywords": ["video support widget django", "django video call customer support", "htmx agent console", "python embeddable video chat"],
-    "lede": "Businesses add a script tag to their site, and their visitors can press Talk to us to reach a support agent by video. Django holds the sites, calls and agents, the Django admin is where you set up customers, an htmx page lists the waiting visitors for agents, and the Python server SDK mints the tokens for the purpleUMe room.",
+    "description": "An embeddable video support button backed by Django: a SupportCall model for the queue, staff users as agents, CORS per origin and tokens from the Python SDK.",
+    "keywords": [
+      "video support widget django",
+      "django video call customer support",
+      "django embeddable video chat",
+      "python support agent video call"
+    ],
+    "lede": "A site owner pastes one script tag, and visitors get a Talk to us on video button that puts them in a queue. Agents are staff users who sign in through Django's own login page, see the queue in a console and answer; Django views mint each side's purpleUMe token with the Python server SDK, and both browsers join a room of their own with the Web SDK.",
     "build": [
-      "A widget.js collected as a static file that puts a button and call panel in a shadow DOM on the customer's page.",
-      "Site and SupportCall models managed in the Django admin: site key, allowed origins, which agents serve which site.",
-      "An agent queue page that reloads its list every few seconds with htmx and shows the visitor's page and wait time.",
-      "Accept and End buttons that post to Django views: Accept mints both tokens, End closes the room.",
-      "Agent screen share, optional visitor camera and text chat for order numbers.",
-      "Webhook handling that marks calls finished and keeps call lengths per site."
+      "A widget.js served as a Django static file that draws the button and the call panel in a shadow root on the customer's page and loads @purpleume/rtc from the CDN when a call starts.",
+      "A SupportCall model that is both the queue and the record of every call, listed for staff in the Django admin.",
+      "Widget views for call, wait and end that answer only origins in ALLOWED_ORIGINS, authorised by a ticket and a key only the widget holds.",
+      "An agent console at /agent/ for staff users, polling the queue every two seconds, with Answer, mute, camera and screen sharing.",
+      "An accept view that locks the visitor's row with select_for_update, so only one agent gets each visitor.",
+      "Hanging up from either side closes the room through the REST API, which disconnects whoever is still in it."
     ],
     "flow": [
-      { "from": "Widget on customer site", "to": "Django app", "label": "POST /widget/calls/ with site key" },
-      { "from": "Django app", "to": "Widget on customer site", "label": "token after an agent accepts" },
-      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, publish microphone" },
-      { "from": "purpleUMe", "to": "Django app", "label": "room.finished webhook" }
+      {
+        "from": "Widget on the customer's site",
+        "to": "Django",
+        "label": "POST /api/visitor/call/, then wait every 2 seconds"
+      },
+      {
+        "from": "Agent console",
+        "to": "Django",
+        "label": "Answer: accept with the session and CSRF token"
+      },
+      {
+        "from": "Django",
+        "to": "Widget on the customer's site",
+        "label": "token for room support-<ticket>"
+      },
+      {
+        "from": "Widget on the customer's site",
+        "to": "purpleUMe",
+        "label": "Room.connect, camera and microphone"
+      },
+      {
+        "from": "Django",
+        "to": "purpleUMe",
+        "label": "rooms close when either side hangs up"
+      }
     ],
     "apis": [
-      { "name": "AccessToken (Python)", "doc": "/docs/server-sdks/", "use": "Mint the visitor's and agent's tokens in the Accept view, with screen in the agent's sources only." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and from the agent page's script." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "The agent shares a screen to walk the visitor through a setting." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Exchange order numbers and links in the panel during the call." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the call for both sides from the End view." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Received in a csrf_exempt view to close out the SupportCall." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the agent's token in the accept view and the visitor's in the wait view; only the agent's sources include screen."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the widget and from the console, each with getToken pointing at its own view for reconnects."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Let the agent show the visitor their screen; the widget shows the newest video track."
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "End an answered call from the end views with the Python Client, so both sides leave."
+      }
     ],
     "steps": [
-      "Install the purpleUMe Python SDK, read the API key secret from an environment variable in settings.py, and register Site and SupportCall in admin.py.",
-      "Install django-cors-headers and connect a handler to its check_request_enabled signal that allows a request only when its origin belongs to the site named by the key.",
-      "Write the widget views: create a call, return its status for polling, and return the visitor's token once the call is active.",
-      "Build the agent pages with Django templates and htmx: a queue fragment with hx-trigger every 3s, and Accept and End forms protected by login_required and the agent's site permissions.",
-      "Write widget.js (bundled with esbuild so @purpleume/rtc is inside), place it in static files, and serve it through WhiteNoise or your CDN.",
-      "Add a webhook view with csrf_exempt that verifies the signature over request.body, ignores event ids already stored, and updates the call.",
-      "Deploy with gunicorn behind HTTPS and register the webhook URL in the dashboard."
+      "Install Django, WhiteNoise and the purpleume Python package, read PURPLEUME_API_SECRET and ALLOWED_ORIGINS in settings.py, and turn on transaction_mode IMMEDIATE for SQLite.",
+      "Create the SupportCall model with a UUID ticket, the SHA-256 of the widget's key, name, page, origin, state, agent and timestamps, and register it in admin.py.",
+      "Write a widget_endpoint decorator that answers the preflight, refuses origins outside the list, adds the CORS headers and marks the view csrf_exempt, since the widget sends no cookies.",
+      "Write the call, wait and end views: call saves the ticket and returns the key once, wait keeps a waiting ticket alive and returns the token after an agent answers, end hangs up.",
+      "Write the console views for staff users: the queue as JSON, accept inside transaction.atomic with select_for_update, a token view for reconnects and an end view.",
+      "Put widget.js and the console script in static files; the console page uses an import map with an integrity hash, the widget imports the pinned CDN URL.",
+      "Deploy the Dockerfile with Gunicorn on Render or Railway, create the first agent with the superuser variables, and add the customer sites to ALLOWED_ORIGINS."
     ],
     "notes": [
-      "The Django admin covers the back office for free: adding a customer site, its origins and its agents needs no extra screens. Use the same Site model in the CORS signal handler so an origin added in the admin works on the next request.",
-      "Because Python can also join a room from the server, a later version can add a Python program that joins support calls to produce captions with send_transcript. Keep that separate from the web process; it is a long-running participant, not a request handler."
+      "Two kinds of callers meet in one Django project: the widget runs on someone else's site without cookies, so its views skip CSRF and check the Origin header and the ticket key instead, while the console keeps Django's sessions, login_required and the CSRF header. Keeping the two sets of views apart makes that difference visible.",
+      "SQLite with IMMEDIATE transactions serialises the accept view on one server. On PostgreSQL the same select_for_update locks the row across servers; move the request counters from the local memory cache to Redis or the database cache at the same time. Visitors are strangers to your agents, so decide whether their tokens should turn moderation on."
     ]
   },
   "ja": {
     "title": "Djangoでビデオのサポートウィジェットを作る方法",
-    "description": "Djangoで、サイトに埋め込むビデオのお問い合わせボタンを作ります。サイトのモデルと管理画面、htmxの待ち行列、サイトごとのCORS、Python SDKのトークンを使います。",
-    "keywords": ["ビデオ サポート ウィジェット Django", "Django ビデオ通話 問い合わせ", "htmx 担当者画面", "Python 埋め込み ビデオチャット"],
-    "lede": "事業者が自分のサイトにscriptタグを足すと、訪問者は「お問い合わせ」を押してサポート担当者とビデオで話せます。サイト、通話、担当者はDjangoが持ち、お客様の登録はDjangoの管理画面で行い、待っている訪問者の一覧はhtmxのページで担当者に見せます。purpleUMeのルームに入る接続トークンはPythonのサーバーSDKで発行します。",
+    "description": "Djangoで、サイトに埋め込むビデオのお問い合わせボタンを作ります。待ち行列はSupportCallのモデル、担当者はスタッフのユーザー、OriginごとのCORS、トークンはPythonのSDKです。",
+    "keywords": [
+      "ビデオ サポート ウィジェット Django",
+      "Django ビデオ通話 問い合わせ",
+      "Django 埋め込み ビデオチャット",
+      "Python サポート担当 ビデオ通話"
+    ],
+    "lede": "サイトの持ち主がscriptタグを1行貼ると、訪問者に「ビデオで問い合わせる」ボタンが出て、押すと待ち行列に入ります。担当者はDjangoのログイン画面からサインインするスタッフのユーザーで、コンソールで待ち行列を見て応答します。それぞれの接続トークンはDjangoのビューがPythonのサーバーSDKで作り、2つのブラウザーはWeb SDKで訪問者ごとのルームに入ります。",
     "build": [
-      "静的ファイルとして集めるwidget.js。お客様のページのshadow DOMにボタンと通話のパネルを置きます。",
-      "Djangoの管理画面で扱うSiteとSupportCallのモデル。サイトキー、使ってよいOrigin、どの担当者がどのサイトを受け持つかを持ちます。",
-      "担当者の待ち行列のページ。数秒ごとにhtmxで一覧を読み直し、訪問者がいたページと待ち時間を出します。",
-      "Djangoのビューに送る受け付けと終了のボタン。受け付けで2つのトークンを作り、終了でルームを閉じます。",
-      "担当者の画面共有、訪問者の任意のカメラ、注文番号のための文字のチャット。",
-      "通話を終了にし、サイトごとの通話の長さを残すWebhookの処理。"
+      "Djangoの静的ファイルとして配るwidget.js。お客様のページのshadow rootにボタンと通話のパネルを描き、通話を始めるときに@purpleume/rtcをCDNから読み込みます。",
+      "待ち行列であり、すべての通話の記録でもあるSupportCallのモデル。スタッフはDjangoの管理画面で一覧を見ます。",
+      "ALLOWED_ORIGINSに載るOriginにだけ答える、call・wait・endのウィジェット用ビュー。認可はチケットと、ウィジェットだけが持つキーで行います。",
+      "スタッフのユーザー向けの/agent/のコンソール。2秒ごとに待ち行列を読み、応答、ミュート、カメラ、画面共有ができます。",
+      "訪問者の行をselect_for_updateでロックするacceptのビュー。1人の訪問者を受け持つのは1人の担当者だけです。",
+      "どちらが切っても、REST APIでルームを閉じ、残っている人を切断します。"
     ],
     "flow": [
-      { "from": "お客様のサイトのウィジェット", "to": "Djangoのアプリ", "label": "サイトキー付きで POST /widget/calls/" },
-      { "from": "Djangoのアプリ", "to": "お客様のサイトのウィジェット", "label": "担当者が受け付けたら接続トークン" },
-      { "from": "お客様のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、マイクを送信" },
-      { "from": "purpleUMe", "to": "Djangoのアプリ", "label": "room.finished のWebhook" }
+      {
+        "from": "お客様のサイトのウィジェット",
+        "to": "Django",
+        "label": "POST /api/visitor/call/、その後2秒ごとにwait"
+      },
+      {
+        "from": "担当者のコンソール",
+        "to": "Django",
+        "label": "応答：セッションとCSRFトークンでaccept"
+      },
+      {
+        "from": "Django",
+        "to": "お客様のサイトのウィジェット",
+        "label": "ルームsupport-<ticket>のトークン"
+      },
+      {
+        "from": "お客様のサイトのウィジェット",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイク"
+      },
+      {
+        "from": "Django",
+        "to": "purpleUMe",
+        "label": "どちらかが切ったらrooms close"
+      }
     ],
     "apis": [
-      { "name": "AccessToken (Python)", "doc": "/docs/server-sdks/", "use": "受け付けのビューで訪問者と担当者のトークンを作ります。sourcesにscreenを入れるのは担当者だけです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと担当者のページのスクリプトから入ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者が画面を共有し、設定の手順を案内します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "通話中にパネルで注文番号やリンクをやり取りします。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "終了のビューから、両方の通話を終わらせます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "csrf_exemptのビューで受け、SupportCallを閉じます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "acceptのビューで担当者の、waitのビューで訪問者のトークンを作ります。sourcesにscreenが入るのは担当者だけです。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ウィジェットとコンソールから入ります。再接続のためのgetTokenはそれぞれのビューを指します。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "担当者が画面を見せます。ウィジェットは新しく届いた映像を表に出します。"
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "endのビューからPythonのClientで、応答済みの通話を終わらせ、双方を退出させます。"
+      }
     ],
     "steps": [
-      "purpleUMeのPython SDKを入れ、settings.pyで環境変数からAPIキーのシークレットを読み、admin.pyにSiteとSupportCallを登録します。",
-      "django-cors-headersを入れ、そのcheck_request_enabledのシグナルにハンドラーをつなぎます。キーが示すサイトのOriginからのリクエストだけを許します。",
-      "ウィジェット用のビューを書きます。通話の作成、問い合わせ用の状態、通話中になったあとの訪問者のトークンです。",
-      "担当者のページはDjangoのテンプレートとhtmxで作ります。hx-triggerを3秒ごとにした待ち行列の部分と、login_requiredと担当サイトの権限で守った受け付けと終了のフォームです。",
-      "widget.jsはesbuildで@purpleume/rtcごとまとめて静的ファイルに置き、WhiteNoiseかCDNで配ります。",
-      "csrf_exemptのWebhookのビューを足し、request.bodyで署名を確かめ、保存済みのイベントIDは無視して、通話を更新します。",
-      "HTTPSの裏でgunicornを動かして公開し、ダッシュボードにWebhookのURLを登録します。"
+      "Django、WhiteNoise、purpleUMeのPythonパッケージを入れ、settings.pyでPURPLEUME_API_SECRETとALLOWED_ORIGINSを読み、SQLiteのtransaction_modeをIMMEDIATEにします。",
+      "UUIDのチケット、ウィジェットのキーのSHA-256、名前、ページ、Origin、状態、担当者、時刻を持つSupportCallのモデルを作り、admin.pyに登録します。",
+      "widget_endpointのデコレーターを書きます。プリフライトに答え、一覧にないOriginを断り、CORSのヘッダーを付けます。ウィジェットはcookieを送らないので、ビューはcsrf_exemptにします。",
+      "call・wait・endのビューを書きます。callはチケットを保存してキーを一度だけ返し、waitは待っているチケットを生かしておき、担当者が応答したらトークンを返し、endは通話を切ります。",
+      "スタッフ向けのビューを書きます。待ち行列のJSON、transaction.atomicとselect_for_updateで行うaccept、再接続のためのトークン、終了です。",
+      "widget.jsとコンソールのスクリプトを静的ファイルに置きます。コンソールのページはintegrity付きのimport mapを使い、ウィジェットは版を固定したCDNのURLをimportします。",
+      "DockerfileをGunicornでRenderかRailwayに配備し、スーパーユーザーの環境変数で最初の担当者を作り、お客様のサイトをALLOWED_ORIGINSに足します。"
     ],
     "notes": [
-      "裏方の画面はDjangoの管理画面でまかなえます。お客様のサイト、そのOrigin、担当者を足すのに専用の画面は要りません。CORSのシグナルのハンドラーでも同じSiteのモデルを読めば、管理画面で足したOriginが次のリクエストから使えます。",
-      "Pythonはサーバーからルームに参加できるので、あとでサポートの通話に入ってsend_transcriptで字幕を作るPythonのプログラムを足せます。それはWebのプロセスとは分けて動かします。リクエストの処理ではなく、常駐する参加者だからです。"
+      "1つのDjangoのプロジェクトに2種類の呼び出し元があります。ウィジェットはcookieなしで他人のサイトから呼ぶので、そのビューはCSRFを使わず、OriginのヘッダーとチケットのキーとをCSRFの代わりに確かめます。コンソールはDjangoのセッション、login_required、CSRFのヘッダーをそのまま使います。ビューを2つの組に分けておくと、この違いがコードで見えます。",
+      "1台のサーバーなら、SQLiteのIMMEDIATEのトランザクションでacceptが順番に処理されます。PostgreSQLに移すと、同じselect_for_updateが複数のサーバーにまたがって行をロックします。そのときはリクエストの回数の数え方も、プロセスのメモリーからRedisかデータベースのキャッシュに移します。訪問者は担当者にとって知らない人なので、そのトークンでモデレーションを有効にするかを決めておきます。"
     ]
   }
 }

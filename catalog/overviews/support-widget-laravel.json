@@ -2,84 +2,80 @@
   "name": "support-widget-laravel",
   "en": {
     "title": "How to build a video support widget with Laravel",
-    "description": "An embeddable Talk to us video widget backed by Laravel: Eloquent call queue, a Livewire agent console, origin checks per site and tokens from the PHP SDK.",
-    "keywords": ["video support widget laravel", "laravel video call customer support", "livewire agent console", "php embeddable video chat widget"],
-    "lede": "Customers paste one script tag into their site and visitors get a Talk to us button that opens a video call with a support agent. Laravel stores the sites, the waiting calls and the agents, a Livewire console shows the queue, and the PHP server SDK mints the tokens both sides use to join the purpleUMe room.",
+    "description": "An embeddable Talk to us video widget backed by Laravel: a queue in the cache under a lock, an agent console, origin checks with CORS, and tokens from the PHP SDK.",
+    "keywords": ["video support widget laravel", "laravel video call customer support", "php embeddable video chat widget", "laravel cors widget api"],
+    "lede": "A site owner pastes one script tag into their pages and visitors get a Talk to us on video button that opens a call with a support agent. Laravel keeps the queue in the cache, checks which sites may use the widget, and mints each side's token with the PHP server SDK, while the widget and the agent console join the purpleUMe room with the Web SDK built by Vite.",
     "build": [
-      "A widget.js served from the Laravel app's public folder that draws a button and call panel in a shadow DOM and talks only to the widget API.",
-      "A sites table with a public site key and the origins allowed to use it, checked by middleware on every widget request.",
-      "A support_calls table (waiting, active, ended) that the widget polls while the visitor waits.",
-      "A Livewire agent console behind Laravel's login that refreshes the queue, shows the page and wait time, and has Accept and End.",
-      "Screen share for the agent and optional camera for the visitor, both decided by the grants in each token.",
-      "A scheduled command that ends calls nobody accepted within a few minutes and tells the visitor to leave a message instead."
+      "A widget.js served by a Laravel route that draws a button and call panel in a shadow root and loads the SDK only when the visitor starts a call.",
+      "An origin check on every widget request against ALLOWED_ORIGINS and the server itself, with Laravel's CORS middleware answering the preflight for the same sites.",
+      "A queue in Laravel's cache, changed under one cache lock: each visitor holds a ticket and a random key, polls every two seconds, and drops out after 30 seconds of silence.",
+      "An agent console behind a signed SameSite cookie that lists the queue, shows the page each visitor came from, and has Answer and Hang up.",
+      "A new room for each visitor, with tokens that let only the agent share their screen.",
+      "Hanging up from either side, which closes the room through the REST API so the other side leaves too."
     ],
     "flow": [
-      { "from": "Widget on customer site", "to": "Laravel app", "label": "POST /api/widget/calls with site key" },
-      { "from": "Laravel app", "to": "Widget on customer site", "label": "token once an agent accepts" },
-      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, publish microphone" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "close the room when the agent ends" }
+      { "from": "Widget on customer site", "to": "Laravel app", "label": "POST /api/visitor/call, then wait every two seconds" },
+      { "from": "Agent console", "to": "Laravel app", "label": "Answer" },
+      { "from": "Laravel app", "to": "Widget on customer site", "label": "token for the visitor's own room" },
+      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "close the room on hang up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the visitor's and the agent's tokens with the PHP SDK when the agent accepts; only the agent's grants include screen." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and from the console page, with getToken pointing at the call's own token route." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let the agent show a settings page or a dashboard to the visitor." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Pass order numbers and links in the panel's chat during the call." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the call for both sides when the agent presses End." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the support call ended and store its length for reporting." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Called with the PHP SDK for the room support-<ticket>, with identities the server chose; the agent's sources include screen and the visitor's do not." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joined from the widget and from the console, each passing its own token route as getToken so a reconnect gets a new token from the same ticket." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Lets the agent show a page to the visitor; the widget shows the newest video, so the screen covers the camera while it is shared." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Called with $client->rooms->close when either side hangs up an answered call, which disconnects whoever is still in it." }
     ],
     "steps": [
-      "Install the purpleUMe PHP server SDK with Composer and put the API key secret in .env, read through config/services.php.",
-      "Create the Site and SupportCall models and migrations, and a middleware that matches the Origin header against the site's allowed origins and sets CORS headers for that origin only.",
-      "Add routes/api.php endpoints for the widget: create a call, poll its status, and fetch a token once it is active.",
-      "Install Breeze for agent login and write a Livewire component for the queue with wire:poll; Accept sets the call active and mints both tokens, End closes the room.",
-      "Write widget.js (bundled with Vite, including @purpleume/rtc) that loads nothing until the button is pressed and then posts to the API and polls until accepted.",
-      "Add the webhook route, exclude it from CSRF, verify the signature on $request->getContent(), and dispatch a queued job that updates the call.",
-      "Schedule the cleanup command, deploy behind HTTPS with a queue worker running, and register the webhook URL in the dashboard."
+      "Install the purpleUMe PHP server SDK with Composer, put the API key secret in .env, and read it through config/services.php.",
+      "Write a route middleware that refuses widget requests whose Origin is not in ALLOWED_ORIGINS or the server itself, and list the same origins in config/cors.php for the preflight.",
+      "Keep the queue in Laravel's cache with Redis behind it, and change it under Cache::lock so two agents cannot answer the same visitor.",
+      "Add routes/api.php endpoints for the widget (call, wait, end) and for the console (sign in, queue, accept, token, end), with rate limits on starting calls and signing in.",
+      "Build @purpleume/rtc as its own Vite entry, and serve widget.js and a redirect to that file with Access-Control-Allow-Origin set, so other sites can import it.",
+      "Mint both tokens with the PHP SDK, close the room with the REST client on hang up, and deploy the container with Redis and HTTPS."
     ],
     "notes": [
-      "The widget runs on other people's sites, so config/cors.php with a fixed list is not enough: each site has its own origins. Doing the check in middleware against the sites table lets a customer add a domain from your admin page without a deploy, and the site key in the script tag stays a public name, never a secret.",
-      "Livewire polling is enough for a queue that changes every few seconds. If you later want the console to update instantly, Laravel broadcasting can push call events to agents, but the widget should keep polling, because it runs on origins you do not control."
+      "Vite drops the exports of an entry file in an application build, so the SDK entry that other sites import needs preserveEntrySignatures set to exports-only. The files under /build also need Access-Control-Allow-Origin, which the Caddyfile in the container adds.",
+      "A script outside a browser can send any Origin header, so the origin check decides which sites can embed the widget and does not stop a determined caller. If your customers are signed in to their site, have that site's server vouch for them."
     ]
   },
   "ja": {
     "title": "Laravelでビデオのサポートウィジェットを作る方法",
-    "description": "Laravelで、サイトに埋め込むビデオのお問い合わせウィジェットを作ります。Eloquentの待ち行列、Livewireの担当者画面、サイトごとのOriginの確認、PHP SDKのトークンを使います。",
-    "keywords": ["ビデオ サポート ウィジェット Laravel", "Laravel ビデオ通話 問い合わせ", "Livewire 担当者画面", "PHP 埋め込み ビデオチャット"],
-    "lede": "お客様が自分のサイトにscriptタグを1行貼ると、訪問者に「お問い合わせ」のボタンが出て、サポート担当者とのビデオ通話が開きます。サイト、待っている通話、担当者はLaravelが持ち、待ち行列はLivewireの画面に出し、両者がpurpleUMeのルームに入る接続トークンはPHPのサーバーSDKで発行します。",
+    "description": "Laravelで、サイトに埋め込むビデオのお問い合わせウィジェットを作ります。ロックをかけたキャッシュの待ち行列、担当者の画面、OriginとCORSの確認、PHP SDKのトークンを使います。",
+    "keywords": ["ビデオ サポート ウィジェット Laravel", "Laravel ビデオ通話 問い合わせ", "PHP 埋め込み ビデオチャット", "Laravel CORS ウィジェット"],
+    "lede": "サイトの持ち主がページにscriptタグを1行貼ると、訪問者に「ビデオで相談」のボタンが出て、サポート担当者との通話が開きます。待ち行列はLaravelのキャッシュが持ち、どのサイトがウィジェットを使えるかを確かめ、両者の接続トークンをPHPのサーバーSDKで発行します。ウィジェットと担当者の画面は、Viteでビルドしたweb SDKでpurpleUMeのルームに入ります。",
     "build": [
-      "Laravelのpublicフォルダーから配るwidget.js。shadow DOMの中にボタンと通話のパネルを描き、ウィジェット用のAPIとだけ話します。",
-      "公開してよいサイトキーと、使ってよいOriginを持つsitesのテーブル。ウィジェットのリクエストのたびにミドルウェアで確かめます。",
-      "support_callsのテーブル（待ち、通話中、終了）。訪問者が待つ間、ウィジェットが状態を問い合わせます。",
-      "Laravelのログインの奥に置くLivewireの担当者画面。待ち行列を更新し、訪問者がいたページと待ち時間を出し、受け付けと終了のボタンがあります。",
-      "担当者の画面共有と、訪問者の任意のカメラ。どちらも各トークンの権限（grant）で決まります。",
-      "数分たっても誰も受け付けなかった通話を終わらせ、訪問者に伝言を勧める定期実行のコマンド。"
+      "Laravelのルートが配るwidget.js。shadow rootの中にボタンと通話のパネルを描き、訪問者が通話を始めたときに初めてSDKを読み込みます。",
+      "ウィジェットのリクエストのたびに、OriginをALLOWED_ORIGINSとサーバー自身に照らす確認。同じサイトへのプリフライトにはLaravelのCORSミドルウェアが答えます。",
+      "Laravelのキャッシュに置き、1つのロックの下で変える待ち行列。訪問者ごとにチケットとランダムな鍵を持ち、2秒ごとに問い合わせ、30秒途切れたら列から外れます。",
+      "署名付きのSameSiteクッキーの奥に置く担当者の画面。待ち行列と、訪問者がいたページを出し、応答と通話終了のボタンがあります。",
+      "訪問者ごとの新しいルーム。画面共有を許すのは担当者のトークンだけです。",
+      "どちらの側からでも切れる通話。REST APIでルームを閉じるので、相手も抜けます。"
     ],
     "flow": [
-      { "from": "お客様のサイトのウィジェット", "to": "Laravelのアプリ", "label": "サイトキー付きで POST /api/widget/calls" },
-      { "from": "Laravelのアプリ", "to": "お客様のサイトのウィジェット", "label": "担当者が受け付けたら接続トークン" },
-      { "from": "お客様のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、マイクを送信" },
-      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "担当者が終えたらルームを閉じる" }
+      { "from": "お客様のサイトのウィジェット", "to": "Laravelのアプリ", "label": "POST /api/visitor/call、その後2秒ごとに待つ" },
+      { "from": "担当者の画面", "to": "Laravelのアプリ", "label": "応答" },
+      { "from": "Laravelのアプリ", "to": "お客様のサイトのウィジェット", "label": "訪問者専用のルームの接続トークン" },
+      { "from": "お客様のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "通話終了でルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "担当者が受け付けたときに、PHP SDKで訪問者と担当者のトークンを作ります。screenを許すのは担当者のトークンだけです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと担当者の画面から入ります。getTokenはその通話専用のトークンのルートに向けます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者が設定の画面や管理画面を訪問者に見せます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "通話中にパネルのチャットで注文番号やリンクを渡します。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "担当者が終了を押したら、両方の通話を終わらせます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "サポートの通話を終了にし、集計用に長さを記録します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKでルームsupport-<ticket>のトークンを作ります。identityはサーバーが決め、sourcesにscreenが入るのは担当者だけです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと担当者の画面から入ります。それぞれ自分のトークンのルートをgetTokenに渡すので、再接続のときは同じチケットから新しいトークンを受け取ります。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "担当者がページを訪問者に見せます。ウィジェットはいちばん新しい映像を出すので、共有中は画面がカメラの上に出ます。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "応答済みの通話をどちらかが切ったときに$client->rooms->closeを呼び、残っている人を切断します。" }
     ],
     "steps": [
       "ComposerでpurpleUMeのPHPのサーバーSDKを入れ、APIキーのシークレットは.envに置いてconfig/services.php経由で読みます。",
-      "SiteとSupportCallのモデルとマイグレーションを作り、OriginヘッダーをサイトのOriginの一覧と照らし、そのOriginにだけCORSのヘッダーを返すミドルウェアを書きます。",
-      "routes/api.phpにウィジェット用のエンドポイントを足します。通話の作成、状態の問い合わせ、通話中になったあとのトークンの取得です。",
-      "担当者のログインにはBreezeを入れ、待ち行列をwire:pollで更新するLivewireのコンポーネントを書きます。受け付けで通話中にして2つのトークンを作り、終了でルームを閉じます。",
-      "widget.js（Viteで@purpleume/rtcごとまとめる）を書きます。ボタンが押されるまで何も読み込まず、押されたらAPIに送り、受け付けられるまで問い合わせます。",
-      "Webhookのルートを足してCSRFの対象から外し、$request->getContent()で署名を確かめ、通話を更新するジョブをキューに入れます。",
-      "後片付けのコマンドを定期実行に登録し、キューのワーカーを動かした状態でHTTPSの裏に公開して、ダッシュボードにWebhookのURLを登録します。"
+      "OriginがALLOWED_ORIGINSにもサーバー自身にも当たらないウィジェットのリクエストを断るルートのミドルウェアを書き、同じOriginをプリフライト用にconfig/cors.phpにも並べます。",
+      "待ち行列はRedisを裏に置いたLaravelのキャッシュに持ち、Cache::lockの下で変えて、2人の担当者が同じ訪問者に応答しないようにします。",
+      "routes/api.phpに、ウィジェット用（call、wait、end）と担当者の画面用（サインイン、待ち行列、応答、トークン、終了）のエンドポイントを足し、通話の開始とサインインに回数の制限をかけます。",
+      "@purpleume/rtcをViteの独立したエントリーとしてビルドし、widget.jsとそのファイルへのリダイレクトをAccess-Control-Allow-Origin付きで配って、他のサイトから読み込めるようにします。",
+      "両方のトークンをPHP SDKで作り、通話終了でRESTのクライアントからルームを閉じ、RedisとHTTPSと一緒にコンテナを公開します。"
     ],
     "notes": [
-      "ウィジェットは他人のサイトで動くので、config/cors.phpの固定の一覧では足りません。サイトごとにOriginが違うからです。sitesのテーブルと照らすミドルウェアにしておけば、お客様は管理画面からドメインを足せ、公開し直す必要がありません。scriptタグのサイトキーは公開してよい名前で、シークレットではありません。",
-      "数秒ごとに変わる待ち行列なら、Livewireの問い合わせで足ります。担当者の画面をすぐに更新したくなったら、Laravelのブロードキャストで通話のイベントを担当者に送れます。ただし、ウィジェットは自分で管理していないOriginで動くので、問い合わせのまま残します。"
+      "Viteはアプリのビルドでエントリーのexportを落とすので、他のサイトが読み込むSDKのエントリーにはpreserveEntrySignaturesをexports-onlyにする必要があります。/buildの下のファイルにもAccess-Control-Allow-Originが要り、コンテナではCaddyfileが付けます。",
+      "ブラウザの外のスクリプトはどんなOriginヘッダーでも送れるので、Originの確認はどのサイトがウィジェットを埋め込めるかを決めるものです。しつこく呼んでくる相手は止められません。お客様が自分のサイトにログインしているなら、そのサイトのサーバーに保証させます。"
     ]
   }
 }

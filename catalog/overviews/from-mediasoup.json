@@ -8,32 +8,32 @@
     "build": [
       "The same React call screen as before, now fed by the React SDK's hooks and components instead of mediasoup-client device, transport and consumer objects.",
       "A token route on your existing Node backend that replaces the mediasoup signaling handshake: it checks who the user is and mints a token for one room with that user's grants.",
-      "Producers become published tracks: camera, microphone and screen share each come from one publish call, and remote tracks arrive through trackSubscribed without a consume round trip.",
+      "Producers become published tracks: camera, microphone and screen share come from useCamera, useMicrophone and useScreenShare, and remote tracks arrive in useParticipants without a consume round trip.",
       "Your simulcast encodings move into the SDK: senders publish layers and each viewer gets the layer its bandwidth allows.",
       "Data producer and consumer channels (chat, hand raise, reactions) become room messages on topics, sent from the browser or from your server.",
-      "Host actions that used to close a peer's transports on your SFU become REST calls: remove a participant, remove with ban, or mute a track from the server."
+      "Host actions that used to pause a peer's producers or close its transports on your SFU become REST calls: pause the microphone or webcam by source, resume, or remove the peer."
     ],
     "flow": [
       { "from": "React app", "to": "Your Node backend", "label": "asks for a token for a room (was: getRouterRtpCapabilities)" },
       { "from": "Your Node backend", "to": "React app", "label": "token with the user's grants" },
       { "from": "React app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Your Node backend", "label": "participant.joined and room.finished webhooks" },
-      { "from": "Your Node backend", "to": "purpleUMe", "label": "remove or mute a participant over REST" }
+      { "from": "purpleUMe", "to": "React app", "label": "other peers' tracks and chat messages" },
+      { "from": "Your Node backend", "to": "purpleUMe", "label": "pause a source, resume, or remove a peer over REST" }
     ],
     "apis": [
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces the join handshake of your signaling server: one token per user and room, with publish, subscribe, sources and message grants decided by your app's roles." },
       { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Hooks and components that hold the room, participants and tracks in React state, replacing the stores you kept for producers and consumers." },
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The single connect call under the React layer; pass getToken so reconnects fetch a fresh token from your backend." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carries what went over mediasoup data channels: chat, raised hands and reactions on named topics." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Replaces the encodings array you passed to transport.produce and the preferred-layer calls on consumers." },
-      { "name": "participants remove and mute", "doc": "/docs/api/", "use": "Server-side host controls that replace closing a peer's producers or transports in your SFU process." },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "Carries what went over mediasoup data channels: chat, raised hands and reactions on named topics, to everyone or with to to one peer." },
+      { "name": "adaptiveStream", "doc": "/docs/simulcast/", "use": "Replaces the encodings array you passed to transport.produce and the preferred-layer calls on consumers: the layer follows the size of each video element." },
+      { "name": "participants.mute and participants.remove", "doc": "/docs/api/", "use": "Server-side host controls that replace pausing or closing a peer's producers or transports in your SFU process." },
       { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Room and participant lifecycle events that replace the hooks you had on router and transport close." }
     ],
     "steps": [
       "List what your mediasoup server does today beyond media: auth on join, room creation, role checks, kicks, data channels, recording through a PlainTransport, and any stats you collect. Each item maps to a token grant, a REST call, a message topic or a server-side participant.",
       "Add @purpleume/server to the Node backend and write one token route that checks the session and mints a token for the requested room, with publish: false for viewers and the sources each role may send. Keep the API key secret out of the React bundle.",
       "Add @purpleume/react and @purpleume/rtc to the React app. Replace the mediasoup-client Device, the send and receive transports and the consume flow with the React SDK's room connection, passing a getToken function that calls your token route.",
-      "Rewrite the call screen's state: remote video tiles come from subscribed tracks rather than your consumer map, and mute indicators come from trackMuted, so the producer and consumer bookkeeping can be deleted.",
+      "Rewrite the call screen's state: remote video tiles come from useParticipants rather than your consumer map, and pause indicators come from the muted state of each track, so the producer and consumer bookkeeping can be deleted.",
       "Move data channel traffic to room messages on topics such as chat and hand, and give the message grant only to roles that may send.",
       "Replace SFU-side admin actions with REST calls from your backend, and subscribe to participant.joined, participant.left and room.finished webhooks for anything you logged when transports closed.",
       "If you recorded through a PlainTransport and FFmpeg, move recording to a Go or Python program that joins the room as a participant and writes the files.",
@@ -52,32 +52,32 @@
     "build": [
       "これまでと同じReactの通話画面。mediasoup-clientのdevice・transport・consumerの代わりに、React SDKのフックとコンポーネントからデータを受け取ります。",
       "既存のNodeのバックエンドに置くトークンのルート。mediasoupのシグナリングのやり取りの代わりに、利用者を確かめて、1つのルームだけに入れるトークンをその人の権限で作ります。",
-      "producerは送信するトラックになります。カメラ・マイク・画面共有はそれぞれ1回の呼び出しで送り、相手のトラックはconsumeの往復なしでtrackSubscribedで届きます。",
+      "producerは送信するトラックになります。カメラ・マイク・画面共有はuseCamera・useMicrophone・useScreenShareから送り、相手のトラックはconsumeの往復なしでuseParticipantsに届きます。",
       "自分で決めていたsimulcastのencodingsはSDKに任せます。送る側が複数の層を出し、見る側はそれぞれの帯域に合う層を受け取ります。",
       "data producerとdata consumerで流していたチャット・挙手・リアクションは、トピック付きのルームのメッセージにします。ブラウザーからもサーバーからも送れます。",
-      "SFUで参加者のtransportを閉じていた主催者の操作は、RESTの呼び出しになります。参加者を外す、ban付きで外す、サーバーからトラックをミュートする、の3つです。"
+      "SFUで参加者のproducerを止めたりtransportを閉じたりしていた主催者の操作は、RESTの呼び出しになります。マイクやwebcamを種類ごとに止める、再開する、参加者を外す、の3つです。"
     ],
     "flow": [
       { "from": "Reactアプリ", "to": "Nodeのバックエンド", "label": "ルームのトークンを求める（旧 getRouterRtpCapabilities）" },
       { "from": "Nodeのバックエンド", "to": "Reactアプリ", "label": "その人の権限を入れたトークン" },
       { "from": "Reactアプリ", "to": "purpleUMe", "label": "接続し、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Nodeのバックエンド", "label": "participant.joined と room.finished のWebhook" },
-      { "from": "Nodeのバックエンド", "to": "purpleUMe", "label": "RESTで参加者を外す・ミュートする" }
+      { "from": "purpleUMe", "to": "Reactアプリ", "label": "ほかの参加者のトラックとチャットのメッセージ" },
+      { "from": "Nodeのバックエンド", "to": "purpleUMe", "label": "RESTで種類ごとに止める・再開する・外す" }
     ],
     "apis": [
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "シグナリングサーバーの入室の手順の代わりです。利用者とルームごとに1つ作り、publish・subscribe・sources・messageの権限（grant）はアプリのロールで決めます。" },
       { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "ルーム・参加者・トラックをReactの状態として持つフックとコンポーネントです。producerとconsumerのために作っていたストアの代わりになります。" },
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Reactの層の下で動く接続の呼び出しです。getTokenを渡すと、再接続のときにバックエンドから新しいトークンを取り直します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "mediasoupのデータチャンネルで送っていたチャット・挙手・リアクションを、名前付きのトピックで送ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "transport.produceに渡していたencodingsの配列と、consumerで優先する層を選ぶ処理の代わりです。" },
-      { "name": "participants remove and mute", "doc": "/docs/api/", "use": "SFUのプロセスで参加者のproducerやtransportを閉じていた主催者の操作を、サーバーからの呼び出しに置き換えます。" },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "mediasoupのデータチャンネルで送っていたチャット・挙手・リアクションを、名前付きのトピックで全員へ、またはtoで1人へ送ります。" },
+      { "name": "adaptiveStream", "doc": "/docs/simulcast/", "use": "transport.produceに渡していたencodingsの配列と、consumerで優先する層を選ぶ処理の代わりです。層はvideo要素の大きさで決まります。" },
+      { "name": "participants.mute and participants.remove", "doc": "/docs/api/", "use": "SFUのプロセスで参加者のproducerやtransportを止めたり閉じたりしていた主催者の操作を、サーバーからの呼び出しに置き換えます。" },
       { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "routerやtransportが閉じたときに仕掛けていた処理を、ルームと参加者のイベントで受けるようにします。" }
     ],
     "steps": [
       "今のmediasoupのサーバーが映像以外にしていることを書き出します。入室時の認証、ルームの作成、ロールの確認、強制退出、データチャンネル、PlainTransportでの録画、集めている統計などです。それぞれがトークンの権限、RESTの呼び出し、メッセージのトピック、サーバー側の参加者のどれかに対応します。",
       "Nodeのバックエンドに@purpleume/serverを入れ、セッションを確かめて指定のルームのトークンを作るルートを1つ書きます。視聴だけの人はpublish: falseにし、ロールごとに送れるsourcesを決めます。APIキーのシークレットはReactのバンドルに入れません。",
       "Reactアプリに@purpleume/reactと@purpleume/rtcを入れます。mediasoup-clientのDevice、送信用と受信用のtransport、consumeの流れをReact SDKのルームの接続に置き換え、トークンのルートを呼ぶgetTokenを渡します。",
-      "通話画面の状態を書き直します。相手の映像のタイルはconsumerの一覧ではなく受信したトラックから作り、ミュートの表示はtrackMutedで切り替えます。これでproducerとconsumerの管理のコードは消せます。",
+      "通話画面の状態を書き直します。相手の映像のタイルはconsumerの一覧ではなくuseParticipantsから作り、止められた表示は各トラックのミュートの状態で切り替えます。これでproducerとconsumerの管理のコードは消せます。",
       "データチャンネルの通信を、chatやhandといったトピックのルームのメッセージに移します。messageの権限は送ってよいロールにだけ付けます。",
       "SFU側で行っていた管理の操作はバックエンドからのRESTの呼び出しにし、transportが閉じたときに記録していたものはparticipant.joined・participant.left・room.finishedのWebhookで受けます。",
       "PlainTransportとFFmpegで録画していた場合は、ルームに参加者として入ってファイルを書くGoかPythonのプログラムに移します。",

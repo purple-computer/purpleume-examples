@@ -590,7 +590,7 @@ function readVerified(names) {
 // lines, in one file). catalog/excerpts/<name>.json holds the code.
 
 const SKIP_DIRS = new Set(['node_modules', 'vendor', 'dist', 'build', '.next', '.svelte-kit', '.dart_tool', '.react-router', '.nuxt', '.output', 'android', 'ios', 'bin', 'obj', 'test', 'tests', '__pycache__', '.angular']);
-const LANG = { '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'jsx', '.ts': 'typescript', '.tsx': 'tsx', '.go': 'go', '.py': 'python', '.php': 'php', '.cs': 'csharp', '.dart': 'dart', '.kt': 'kotlin', '.swift': 'swift', '.sh': 'bash', '.rb': 'ruby', '.vue': 'vue', '.svelte': 'svelte', '.html': 'javascript' };
+const LANG = { '.js': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript', '.jsx': 'jsx', '.ts': 'typescript', '.tsx': 'tsx', '.go': 'go', '.py': 'python', '.php': 'php', '.cs': 'csharp', '.dart': 'dart', '.kt': 'kotlin', '.swift': 'swift', '.sh': 'bash', '.rb': 'ruby', '.ex': 'elixir', '.exs': 'elixir', '.rs': 'rust', '.java': 'java', '.vue': 'vue', '.svelte': 'svelte', '.html': 'javascript' };
 const MARK = /purpleume:excerpt (start|end)\b/;
 
 function* sourceFiles(dir, rel = '') {

@@ -2,84 +2,182 @@
   "name": "ai-game-master",
   "en": {
     "title": "How to build an AI voice game master for a tabletop game",
-    "description": "A Python participant runs a tabletop session by voice: it narrates, hears each player, rolls dice and keeps the game state in messages.",
-    "keywords": ["ai game master voice", "ai dungeon master video call", "tabletop rpg voice agent python", "online ttrpg ai narrator"],
-    "lede": "Four friends meet on video to play a tabletop role-playing game, and the game master is a voice in the room. A Python participant narrates scenes, hears who says what on each player's track, rolls dice in code, and keeps the party's sheet in your database while the table sees the state update in a shared panel.",
+    "description": "Up to four players talk at one table; a Python participant hears them all, tells the story, rolls the dice the model asks for and shows each roll.",
+    "keywords": [
+      "ai game master voice",
+      "ai dungeon master tabletop",
+      "python voice agent multiplayer",
+      "online tabletop rpg voice"
+    ],
+    "lede": "Friends sit down at a virtual table and play a short adventure by voice. A Python program joins the room as the game master: it hears every player, gathers what they said while it was busy, narrates the next scene and speaks it. When an action could fail, the model asks for a roll; the program rolls the dice, and every player sees the result. purpleUMe carries the voices and the rolls.",
     "build": [
-      "A table page with each player's video, a shared panel for the scene, initiative order and dice results, and a push-to-talk button for addressing the game master.",
-      "A Python game master participant that publishes narration audio and subscribes to each player's microphone.",
-      "Turn handling: the game master listens to the player whose turn it is and to anyone holding the address button, and ignores table chatter otherwise.",
-      "Dice rolled by your code, not by the language model, with the result announced and shown in the panel.",
-      "Character sheets and the story so far stored in your database and summarized into the model's context each turn.",
-      "A pause button for the host that stops narration and lets the players talk among themselves."
+      "A table page: a name, an optional table code, the story as captions, who is at the table, and a column of dice rolls.",
+      "A Python server that opens tables (the room name is the code to share), seats at most four players at each, and signs tokens with each player's name.",
+      "A Python game master that joins with `purpleume[rtc]` and reads every player's microphone at the same time, each with its own utterance detection.",
+      "Turns for a group: lines that arrive while the game master speaks wait, and go to the model together as `Name: words`.",
+      "A `roll_dice` tool in the chat request; the program checks the arguments, rolls with a system random generator and reports the roll to the table.",
+      "The story spoken sentence by sentence, with captions and state messages for the pages."
     ],
     "flow": [
-      { "from": "Player page", "to": "purpleUMe", "label": "speaks with push-to-talk" },
-      { "from": "purpleUMe", "to": "Python game master", "label": "that player's audio and a turn message" },
-      { "from": "Python game master", "to": "Game state store", "label": "dice roll, sheet update" },
-      { "from": "Python game master", "to": "purpleUMe", "label": "narration audio and a state message" },
-      { "from": "purpleUMe", "to": "Player page", "label": "narration and the updated panel" }
+      {
+        "from": "Browsers (players)",
+        "to": "Your Python server",
+        "label": "name and table code"
+      },
+      {
+        "from": "Your Python server",
+        "to": "Python game master",
+        "label": "starts one per new table"
+      },
+      {
+        "from": "Browsers (players)",
+        "to": "purpleUMe",
+        "label": "join and publish microphones"
+      },
+      {
+        "from": "Python game master",
+        "to": "purpleUMe",
+        "label": "hears all players, publishes the story"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browsers (players)",
+        "label": "voices, captions and game.roll messages"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the game master, hear each player on their own track and speak the narration." },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Send push-to-talk and pause from players, and scene, initiative and dice state from the game master." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Show what the game master says so players can re-read a clue." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint player tokens with camera, microphone and message, and the game master's token with microphone only." },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Update the party when a player drops out, and let the game master skip their turn." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs each player's token with a `name` and without the message grant, and the game master's with it, all for an audio-only room."
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Joins from Python with `subscribe=\"audio\"`; every player's microphone arrives as `TrackSubscribed` with `participant.name`."
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Plays the introduction and the story into the game master's one track."
+      },
+      {
+        "name": "Room.send_message",
+        "doc": "/docs/messages/",
+        "use": "Sends each roll as `{player, reason, sides, rolls, total}` on the topic `game.roll`."
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "Shows each player's lines with their identity as `speaker`, and the story as it is spoken."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Joins from the browser, plays the game master and the other players, and maps identities to names from `remoteParticipants`."
+      }
     ],
     "steps": [
-      "Create a campaign record with the party, character sheets and a short setting; a session is one room named after the campaign and date.",
-      "Build the table page with the Web SDK: tiles for players, the shared panel, and a push-to-talk button that sends an `address` message while held.",
-      "Start the Python game master when the host opens the session; it subscribes to every microphone and transcribes only the active player and whoever is addressing it.",
-      "Give the language model tools for `roll(dice)`, `update_sheet` and `next_turn`, implemented in your code against the game state store.",
-      "Speak narration with your text-to-speech, send it with `send_transcript`, and send the panel state on a `state` topic after every change.",
-      "Summarize the story at the end of each scene and keep that summary, not the full transcript, in the model's context.",
-      "Handle the host's pause message by stopping narration and ignoring audio until the host resumes."
+      "Write the scenario and the instructions: short spoken narration, players addressed by name, and a rule for when to roll.",
+      "On the server, open a table with a new room name and a game master, seat players with a checked name, and refuse a fifth player.",
+      "Write the game master: connect, publish an `AudioSource`, speak the introduction, and start one listener per player's microphone.",
+      "Transcribe each utterance and add `Name: words` to a waiting list; after the current answer, wait a moment for others and send the whole list as one message.",
+      "Declare `roll_dice` as a tool; when the model calls it, check the arguments, roll, send the roll to the room and return the result to the model.",
+      "Speak the story sentence by sentence, and show the captions and rolls on the pages from the game master's identity only."
     ],
     "notes": [
-      "Keep the rules in code: dice, hit points and turn order should never be decided by the language model, or players will notice inconsistent results. The model narrates and proposes; your functions decide.",
-      "Players talk over each other at a table. Push-to-talk toward the game master keeps narration from being interrupted by jokes, and transcribing each player's track separately tells the model which character is acting."
+      "At a table people talk over each other, so the game master does not stop when somebody speaks; it collects the lines and answers them together. Headphones keep it from hearing its own voice through a player's microphone.",
+      "The dice are rolled by your code, not by the model, and the roll reaches the players before the narration, so nobody has to trust the model with the numbers."
     ]
   },
   "ja": {
     "title": "テーブルトークRPGのAIゲームマスターを声で作る方法",
-    "description": "Pythonの参加者が声でセッションを進めます。語り、各プレイヤーの声を聞き、ダイスを振り、ゲームの状態をメッセージで共有します。",
-    "keywords": ["AI ゲームマスター", "TRPG AI 音声", "オンラインTRPG ビデオ通話", "AI GM Python"],
-    "lede": "4人の友人がビデオ通話でテーブルトークRPGを遊び、ゲームマスターはルームの中の声です。Pythonの参加者が場面を語り、プレイヤーのトラックごとに誰が何を言ったかを聞き、ダイスはコードで振ります。パーティーのキャラクターシートはデータベースに持ち、卓の全員が共有パネルで状態の変化を見ます。",
+    "description": "最大4人のプレイヤーが1つの卓で話し、Pythonの参加者が全員の声を聞いて物語を語り、モデルが求めたダイスを振って結果を全員に見せます。",
+    "keywords": [
+      "AIゲームマスター",
+      "TRPG AI 音声",
+      "Python 音声エージェント 複数人",
+      "オンラインTRPG ボイス"
+    ],
+    "lede": "友だち同士が仮想の卓につき、短い冒険を声で遊びます。Pythonのプログラムがゲームマスターとしてルームに入り、全員の声を聞き、話している間に届いた発言をまとめて、次の場面を語ります。成否のある行動ではモデルがダイスを求め、プログラムが振って、結果を全員の画面に出します。声とダイスの結果はpurpleUMeが運びます。",
     "build": [
-      "プレイヤーの映像、場面・行動順・ダイスの結果を出す共有パネル、ゲームマスターに話しかけるときに押すボタンのある卓の画面。",
-      "語りの音声を送信（publish）し、各プレイヤーのマイクを受信（subscribe）するPythonのゲームマスター。",
-      "手番の扱い。手番のプレイヤーとボタンを押している人の声だけを聞き、それ以外の雑談は聞き流します。",
-      "言語モデルでなく自分のコードで振るダイス。結果は読み上げてパネルにも出します。",
-      "キャラクターシートとそれまでの物語はデータベースに保存し、手番ごとに要約してモデルの文脈に入れます。",
-      "ホスト用の一時停止ボタン。語りを止め、プレイヤー同士で相談できるようにします。"
+      "卓のページ。名前と、あれば卓のコードを入れます。物語の字幕、卓にいる人、ダイスの結果の欄を表示します。",
+      "卓を開き（ルーム名が共有するコードになります）、1卓に4人まで座らせ、各プレイヤーの名前入りの接続トークンに署名するPythonのサーバー。",
+      "`purpleume[rtc]`で入り、全員のマイクを同時に、それぞれ別の発話検出で読むPythonのゲームマスター。",
+      "複数人向けの順番の扱い。ゲームマスターが話している間の発言は待たせ、`名前: 発言`の形でまとめてモデルに渡します。",
+      "チャットの要求に`roll_dice`のツールを付けます。プログラムが引数を確かめ、システムの乱数で振り、結果を卓に知らせます。",
+      "物語を1文ずつ声にし、字幕と状態のメッセージをページに送ります。"
     ],
     "flow": [
-      { "from": "プレイヤーのページ", "to": "purpleUMe", "label": "ボタンを押して話す" },
-      { "from": "purpleUMe", "to": "Pythonのゲームマスター", "label": "そのプレイヤーの音声と手番のメッセージ" },
-      { "from": "Pythonのゲームマスター", "to": "ゲームの状態の保存先", "label": "ダイスの結果、シートの更新" },
-      { "from": "Pythonのゲームマスター", "to": "purpleUMe", "label": "語りの音声と状態のメッセージ" },
-      { "from": "purpleUMe", "to": "プレイヤーのページ", "label": "語りと更新されたパネル" }
+      {
+        "from": "ブラウザー（プレイヤー）",
+        "to": "Pythonのサーバー",
+        "label": "名前と卓のコード"
+      },
+      {
+        "from": "Pythonのサーバー",
+        "to": "Pythonのゲームマスター",
+        "label": "新しい卓ごとに起動"
+      },
+      {
+        "from": "ブラウザー（プレイヤー）",
+        "to": "purpleUMe",
+        "label": "ルームに入りマイクを送信"
+      },
+      {
+        "from": "Pythonのゲームマスター",
+        "to": "purpleUMe",
+        "label": "全員の声を聞き、物語を送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー（プレイヤー）",
+        "label": "声、字幕、game.rollのメッセージ"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "ゲームマスターとして入り、プレイヤーをそれぞれのトラックで聞き、語りを話します。" },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "プレイヤーからは話しかけと一時停止を、ゲームマスターからは場面・行動順・ダイスの状態を送ります。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "ゲームマスターの語りを文字でも出し、手がかりを読み返せるようにします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "プレイヤーにはカメラ・マイク・messageの権限（grant）を、ゲームマスターにはマイクだけの接続トークンを作ります。" },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "プレイヤーが抜けたらパーティーを更新し、ゲームマスターがその手番を飛ばせるようにします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "プレイヤーのトークンには`name`を入れてメッセージの権限（grant）を外し、ゲームマスターのトークンには付けます。どれも音声だけのルームです。"
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Pythonから`subscribe=\"audio\"`で入ります。全員のマイクが`participant.name`付きの`TrackSubscribed`で届きます。"
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "導入と物語を、ゲームマスターの1本のトラックに流します。"
+      },
+      {
+        "name": "Room.send_message",
+        "doc": "/docs/messages/",
+        "use": "ダイスの結果を`{player, reason, sides, rolls, total}`として`game.roll`のトピックで送ります。"
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "プレイヤーの発言をidentityを`speaker`にして出し、物語も話すのに合わせて出します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーから入り、ゲームマスターと他のプレイヤーの声を再生し、`remoteParticipants`でidentityを名前に置き換えます。"
+      }
     ],
     "steps": [
-      "パーティー、キャラクターシート、短い舞台設定を持つキャンペーンの記録を作ります。1回のセッションは、キャンペーン名と日付で名付けた1つのルームです。",
-      "Web SDKで卓の画面を作ります。プレイヤーの映像、共有パネル、押している間`address`メッセージを送るボタンです。",
-      "ホストがセッションを開いたらPythonのゲームマスターを起動します。すべてのマイクを受信し、文字起こしするのは手番のプレイヤーと話しかけている人だけにします。",
-      "言語モデルには`roll(dice)`、`update_sheet`、`next_turn`のツールを渡し、中身はゲームの状態の保存先を使う自分のコードで書きます。",
-      "語りは使う音声合成で話し、`send_transcript`でも送り、変化のたびに`state`トピックでパネルの状態を送ります。",
-      "場面の終わりに物語を要約し、モデルの文脈には文字起こし全体でなくその要約を入れます。",
-      "ホストの一時停止のメッセージを受けたら語りを止め、再開まで音声を聞き流します。"
+      "シナリオと指示を書きます。語りは短く話し言葉で、プレイヤーを名前で呼び、いつダイスを振るかの決まりを入れます。",
+      "サーバーで、新しいルーム名とゲームマスターで卓を開き、名前を確かめてプレイヤーを座らせ、5人目は断ります。",
+      "ゲームマスターを書きます。接続して`AudioSource`を送信し、導入を話し、プレイヤーのマイクごとに聞き取りを始めます。",
+      "発話ごとに文字にして`名前: 発言`を待ち行列に足します。いまの返事が終わったら他の人が話し終えるのを少し待ち、まとめて1つのメッセージで送ります。",
+      "`roll_dice`をツールとして宣言します。モデルが呼んだら引数を確かめて振り、結果をルームに送り、モデルに返します。",
+      "物語を1文ずつ話し、字幕とダイスの結果は、ゲームマスターのidentityから来たものだけをページに出します。"
     ],
     "notes": [
-      "ルールはコードに置きます。ダイス、HP、行動順を言語モデルに決めさせると、結果の食い違いにプレイヤーが気づきます。モデルは語って提案し、決めるのは自分の関数です。",
-      "卓ではプレイヤー同士の声が重なります。ゲームマスターに話しかけるときのボタンがあれば、冗談で語りが止まることはありません。プレイヤーのトラックごとに文字起こしすれば、どのキャラクターの行動かもモデルに伝わります。"
+      "卓では人の話が重なるので、ゲームマスターは誰かが話しても止まらず、発言を集めてまとめて答えます。プレイヤーにはヘッドホンを勧めると、ゲームマスターが自分の声を拾いません。",
+      "ダイスを振るのはモデルではなくあなたのコードで、結果は語りより先にプレイヤーに届くので、数字をモデル任せにせずに済みます。"
     ]
   }
 }

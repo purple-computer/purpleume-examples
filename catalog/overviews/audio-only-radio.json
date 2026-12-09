@@ -6,11 +6,11 @@
     "keywords": ["internet radio webrtc", "low delay audio stream whip", "ffmpeg opus whip radio", "live audio broadcast web player"],
     "lede": "A community radio or a DJ set runs from a mixing desk. The desk's output goes into a computer where FFmpeg encodes Opus and publishes it over WHIP; listeners open a player page that joins the room with an audio-only token. Delay stays at the level of a call, so a host can read out chat requests and react to them live.",
     "build": [
-      "A studio computer that takes the mixer's line output through an audio interface and runs FFmpeg with an Opus encoder and the whip output.",
-      "A player page with a large play button, a volume slider and the current show and track, built on the Web SDK.",
-      "Listener tokens with publish false and maxResolution audio, so the page never receives video even if someone publishes it.",
-      "Now-playing updates sent from the playout software through your server as room messages.",
-      "A request box for listeners that sends messages the host reads in a studio panel."
+      "A studio script that checks for FFmpeg 8.1 or later, fetches a WHIP token from your server, and runs FFmpeg with an Opus encoder and the whip output, starting a new session when one fails.",
+      "A player page with a Listen button, a volume slider, the on-air state and the current track, built on the Web SDK.",
+      "Listener tokens with publish false and maxResolution audio, so the room carries no video and minutes are billed as audio.",
+      "Now-playing titles set from a studio panel or from playout software, sent by your server as room messages.",
+      "A request box for listeners that sends messages the host reads in the studio panel, with the listener count beside them."
     ],
     "flow": [
       { "from": "Studio (FFmpeg)", "to": "purpleUMe", "label": "WHIP: Opus from the mixer" },
@@ -25,19 +25,20 @@
       { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to listen button when the browser refuses to start audio by itself." },
       { "name": "Send a message from the server", "doc": "/docs/messages/", "use": "Push now-playing titles to every listener on a nowplaying topic." },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send listener requests on a requests topic to the studio panel." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Count listeners for the studio display and for your own reports." }
+      { "name": "Participants list", "doc": "/docs/api/", "use": "Count listeners and see whether the studio is on air, for the studio panel." }
     ],
     "steps": [
-      "Connect the mixer's line out to an audio interface on the studio computer and check the level with FFmpeg's ebur128 or a meter in your playout software.",
-      "Run FFmpeg 8: capture the interface with alsa, pulse, avfoundation or dshow depending on the OS, encode libopus at 96 to 128 kbit/s stereo, and send to the room's WHIP URL with a studio token.",
-      "Write the listener token route: mint tokens for the station room with publish false, maxResolution audio, message allowed, and a ttl long enough for a show.",
-      "Build the player page: Room.connect on the play press, attach the studio's audio track to an audio element, and handle playbackBlocked and reconnecting with clear states.",
-      "Add a webhook or polling hook in your playout software that tells your server the current track; the server sends it as a message, and the page shows it.",
-      "Build a small studio panel that joins with a message-only token to show requests and the listener count."
+      "Install FFmpeg 8.1 or later built with OpenSSL on the studio computer, and connect the mixer's line out to an audio interface.",
+      "Write the studio token route behind a passcode: a token that may publish only the microphone source, with maxResolution audio, returned with the WHIP URL.",
+      "Run FFmpeg from a small script: capture the interface with pulse, alsa, avfoundation or dshow, encode libopus stereo at 128 kbit/s, and send with -f whip, -pkt_size 1200 and the token; fetch a new token and retry when a session does not come up.",
+      "Write the listener token route: mint tokens for the station room with publish false, maxResolution audio, message allowed, and the identity kept in a signed cookie for getToken.",
+      "Build the player page: Room.connect on the Listen press, attach the studio's audio track to an audio element, and handle playbackBlocked and reconnecting with clear states.",
+      "Add a now-playing route that your panel or playout software calls; the server sends the title as a message without a sender, and the page shows it.",
+      "Build a small studio panel that joins with a message-only token to show requests, and asks the server for the listener count."
     ],
     "notes": [
       "Every listener is a participant, so the room size of your plan is the number of listeners at once. A large audience on a Free or Pro room will fill it; plan the station around the size you expect, or run several rooms fed by one studio.",
-      "Browsers do not start sound without a gesture, so the player must begin with a press. Opus handles music well at these bitrates, but turn off the speech-oriented options you would use for calls, and keep the mixer's own limiter on so peaks do not clip after encoding."
+      "Browsers do not start sound without a gesture, so the player begins with a press. FFmpeg uses only the first ICE candidate of the WHIP answer, so a session can fail when that candidate is TCP or IPv6; the studio script tries a new session a few times. Keep the mixer's own limiter on so peaks do not clip after encoding."
     ]
   },
   "ja": {
@@ -46,11 +47,11 @@
     "keywords": ["インターネットラジオ WebRTC", "低遅延 音声配信 WHIP", "FFmpeg Opus WHIP", "ライブ音声 Webプレーヤー"],
     "lede": "コミュニティラジオやDJの配信はミキサーから始まります。ミキサーの出力をコンピューターに入れ、FFmpegでOpusにしてWHIPで送ります。リスナーはプレーヤーのページを開き、音声だけのトークンでルームに入ります。遅れは通話と同じくらいなので、パーソナリティはチャットのリクエストを読み上げてその場で応えられます。",
     "build": [
-      "ミキサーのライン出力をオーディオインターフェースで受け、Opusのエンコーダーとwhipの出力でFFmpegを動かすスタジオのコンピューター。",
-      "大きな再生ボタン、音量のスライダー、番組名と曲名を出すプレーヤーのページ。Web SDKで作ります。",
-      "publishがfalseでmaxResolutionがaudioのリスナー用トークン。誰かが映像を送っても、ページには届きません。",
-      "送出ソフトからサーバーを通してルームのメッセージで流す、今かかっている曲の情報。",
-      "リスナーのリクエスト欄。メッセージで送り、パーソナリティがスタジオの画面で読みます。"
+      "FFmpeg 8.1以降かを確かめ、自社のサーバーからWHIPのトークンを受け取り、Opusのエンコーダーとwhipの出力でFFmpegを動かすスタジオのスクリプト。失敗したセッションは新しく始め直します。",
+      "聞くボタン、音量のスライダー、放送中かどうか、今の曲名を出すプレーヤーのページ。Web SDKで作ります。",
+      "publishがfalseでmaxResolutionがaudioのリスナー用トークン。ルームには映像が流れず、分数は音声として課金されます。",
+      "スタジオの画面か送出ソフトから設定し、サーバーがルームのメッセージで流す、今かかっている曲の名前。",
+      "リスナーのリクエスト欄。メッセージで送り、パーソナリティがリスナー数と並べてスタジオの画面で読みます。"
     ],
     "flow": [
       { "from": "スタジオ（FFmpeg）", "to": "purpleUMe", "label": "WHIPでミキサーのOpus" },
@@ -65,19 +66,20 @@
       { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "ブラウザーが自動で音を出さないときに「タップして聞く」のボタンを出します。" },
       { "name": "Send a message from the server", "doc": "/docs/messages/", "use": "今の曲名をnowplayingのトピックで全リスナーに送ります。" },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "リスナーのリクエストをrequestsのトピックでスタジオの画面へ送ります。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "スタジオの表示と自社の集計のためにリスナーを数えます。" }
+      { "name": "Participants list", "doc": "/docs/api/", "use": "スタジオの画面のために、リスナーを数え、スタジオが放送中かを確かめます。" }
     ],
     "steps": [
-      "ミキサーのライン出力をスタジオのコンピューターのオーディオインターフェースにつなぎ、FFmpegのebur128か送出ソフトのメーターでレベルを確かめます。",
-      "FFmpeg 8を動かします。OSに合わせてalsa、pulse、avfoundation、dshowでインターフェースを取り込み、libopusのステレオ96〜128kbit/sにして、スタジオ用トークンでルームのWHIPのURLへ送ります。",
-      "リスナー用トークンのルートを書きます。放送のルームに入れて、publishはfalse、maxResolutionはaudio、messageは許可、ttlは番組の長さに足りる値にします。",
-      "プレーヤーのページを作ります。再生ボタンでRoom.connectし、スタジオの音声トラックをaudio要素につなぎ、playbackBlockedとreconnectingをわかりやすい状態で出します。",
-      "送出ソフトのWebhookかポーリングで今の曲をサーバーに伝えます。サーバーはそれをメッセージで送り、ページに出します。",
-      "メッセージだけのトークンで参加し、リクエストとリスナー数を出す小さなスタジオの画面を作ります。"
+      "スタジオのコンピューターにOpenSSL付きでビルドしたFFmpeg 8.1以降を入れ、ミキサーのライン出力をオーディオインターフェースにつなぎます。",
+      "パスコードで守ったスタジオ用トークンのルートを書きます。マイクのソースだけを送れてmaxResolutionがaudioのトークンを、WHIPのURLと一緒に返します。",
+      "小さなスクリプトからFFmpegを動かします。pulse、alsa、avfoundation、dshowでインターフェースを取り込み、libopusのステレオ128kbit/sにして、-f whip、-pkt_size 1200とトークンで送ります。セッションが始まらなければ新しいトークンでやり直します。",
+      "リスナー用トークンのルートを書きます。放送のルームに入れて、publishはfalse、maxResolutionはaudio、messageは許可にし、getTokenのためにIDは署名付きのCookieに持ちます。",
+      "プレーヤーのページを作ります。聞くボタンでRoom.connectし、スタジオの音声トラックをaudio要素につなぎ、playbackBlockedとreconnectingをわかりやすい状態で出します。",
+      "スタジオの画面か送出ソフトが呼ぶ曲名のルートを足します。サーバーは曲名を送り主なしのメッセージで送り、ページに出します。",
+      "メッセージだけのトークンで参加してリクエストを出し、サーバーにリスナー数を聞く小さなスタジオの画面を作ります。"
     ],
     "notes": [
       "リスナー1人ひとりが参加者なので、プランのルームの人数が同時に聞ける人数になります。FreeやProのルームでは大勢のリスナーで埋まるので、見込む人数に合わせて局を設計するか、1つのスタジオから複数のルームに流します。",
-      "ブラウザーは操作なしに音を出さないので、プレーヤーは押してから始める作りにします。この程度のビットレートならOpusは音楽もよく扱えますが、通話向けの音声用の設定は使わず、ミキサーのリミッターを入れたままにしてエンコード後にピークが割れないようにします。"
+      "ブラウザーは操作なしに音を出さないので、プレーヤーは押してから始めます。FFmpegはWHIPの応答の最初のICE候補しか使わないため、それがTCPやIPv6だとセッションが失敗することがあり、スタジオのスクリプトは新しいセッションを何回か試します。ミキサーのリミッターは入れたままにして、エンコード後にピークが割れないようにします。"
     ]
   }
 }

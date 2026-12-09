@@ -2,80 +2,80 @@
   "name": "summarize-to-slack",
   "en": {
     "title": "How to post a meeting summary to Slack when a room finishes",
-    "description": "A Python participant transcribes a purpleUMe meeting, and when the room.finished webhook arrives it summarizes the notes and posts them to Slack.",
-    "keywords": ["meeting summary slack", "video call summary bot", "python transcription participant", "room finished webhook slack", "meeting notes to slack"],
-    "lede": "When a meeting ends, the team's Slack channel gets a short summary with decisions and follow-ups. A Python program sits in the room as a quiet participant, writes down who said what, and a webhook handler turns the transcript into a summary as soon as purpleUMe reports that the room has finished.",
+    "description": "A Python participant transcribes a purpleUMe meeting, and when the last person has left and the room ends, it summarizes the transcript and posts it to Slack.",
+    "keywords": ["meeting summary slack", "video call summary bot", "python transcription participant", "meeting notes to slack", "slack incoming webhook meeting"],
+    "lede": "When a meeting ends, the team's Slack channel gets a short summary with decisions and action items. A Python program sits in the room as a quiet participant, writes down who said what and shows it as captions. When everybody else has left, it leaves too, which ends the room, and posts the summary through a Slack incoming webhook.",
     "build": [
+      "A meeting page with a passcode: the first person starts a meeting and gets a link, others join the same room with it.",
       "A note-taker participant that joins each meeting room, subscribes to every microphone and never publishes media.",
-      "A transcript stored line by line with the speaker's identity and time, in your own database.",
+      "Utterances cut by loudness, transcribed and kept as lines with the time and the speaker's display name.",
       "Live captions sent to the room with send_transcript, so people can see the note-taker is listening.",
-      "A webhook handler for room.finished that loads the transcript, asks a language model for a summary, decisions and action items, and posts them to Slack.",
-      "A mapping from room to Slack channel, set when the meeting is created.",
-      "A per-room opt-out: the host can say in the room page that this meeting should not be summarized."
+      "An end of meeting: once the note-taker has been alone for a few seconds it leaves, and purpleUMe ends the empty room.",
+      "A summary with decisions and action items from a language model, posted to a Slack incoming webhook with the names of the people who spoke, escaped so that nothing said becomes a mention."
     ],
     "flow": [
-      { "from": "Python note-taker", "to": "purpleUMe", "label": "joins and subscribes to microphones" },
-      { "from": "Python note-taker", "to": "Your summary service", "label": "transcript lines with speaker" },
-      { "from": "purpleUMe", "to": "Your summary service", "label": "room.finished webhook" },
-      { "from": "Your summary service", "to": "Slack", "label": "summary and action items" }
+      { "from": "Browser", "to": "Your Python server", "label": "passcode and name; a token, a note-taker for a new meeting" },
+      { "from": "purpleUMe", "to": "Your Python server", "label": "every microphone reaches the note-taker" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "captions with send_transcript" },
+      { "from": "Your Python server", "to": "Slack", "label": "summary and action items after the last person leaves" }
     ],
     "apis": [
       { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "The note-taker joins with purpleume[rtc] and receives each participant's audio track." },
       { "name": "send_transcript", "doc": "/docs/messages/", "use": "Show live captions in the room while the transcript is being written." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Know when the meeting is over, verify the signature, and run the summary once per event id." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record who attended, so the summary can list participants." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the note-taker a token with publish false and the message grant for captions." }
+      { "name": "Room.participants", "doc": "/docs/join-from-server/", "use": "Notice that everybody else has left, so the note-taker leaves and the room ends." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the note-taker a token with publish false and the message grant for captions, and people a microphone without the message grant, all audio-only." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page, publish the microphone and show captions only from the note-taker's identity." }
     ],
     "steps": [
-      "Create a Python service with purpleume[rtc], a speech-to-text engine of your choice, a language model client and a Slack incoming webhook URL per channel.",
-      "When a meeting is created, store the room name and its Slack channel, then start the note-taker for that room.",
-      "In the note-taker, subscribe to each microphone track, transcribe it, save every line with identity and time, and send it as a caption with send_transcript.",
-      "Add a webhook endpoint: read the raw body, verify the signature, skip event ids you have seen, and handle room.finished.",
-      "On room.finished, load the transcript, ask the model for a summary, decisions and action items with owners, and post the result to the room's Slack channel.",
-      "Let the note-taker leave when the room finishes, and delete the raw transcript after the retention period you choose."
+      "Create a Python service with purpleume[rtc], an OpenAI-style speech-to-text and chat model, and a Slack incoming webhook for the channel.",
+      "When a meeting is created, pick its room name and start the note-taker for that room; refuse joins to a room whose note-taker has left.",
+      "In the note-taker, subscribe to each microphone track, cut it into utterances, transcribe each one, keep the line with time and name, and send it as a caption with send_transcript.",
+      "Count the seconds in which the note-taker is alone; after a few, leave the room, so that it ends.",
+      "Wait for the transcriptions still running, ask the model for a summary, decisions and action items with owners, and post it to the webhook with a head line; try again on 429 and 5xx.",
+      "To survive restarts, write each line to your database as it comes and delete the transcript after the retention period you choose."
     ],
     "notes": [
-      "room.finished is the moment to summarize because the transcript is complete then; summarizing on participant.left would run several times per meeting. The webhook can arrive while the note-taker is still flushing its last lines, so wait a few seconds or wait for the worker to report it is done before you build the summary.",
-      "Tell people a note-taker is in the room: give it a clear name in the participant list and keep its captions visible. Decide who can read the Slack channel, since the summary carries what was said."
+      "The note-taker leaving last is what ends the room here, so the summary needs no webhook endpoint. When the transcript is in your database, the room.finished webhook is another place to start the summary: verify its signature on the raw body and handle each event id once, since summarizing on participant.left would run several times per meeting.",
+      "Tell people a note-taker is in the room: give it a clear name in the participant list and keep its captions visible. Decide who can read the Slack channel, since the summary carries what was said, and keep the webhook URL as secret as a password."
     ]
   },
   "ja": {
     "title": "ルームが終わったら会議の要約をSlackに投稿する方法",
-    "description": "Pythonの参加者がpurpleUMeの会議を文字に起こし、room.finishedのWebhookが届いたら要約を作ってSlackに投稿します。",
-    "keywords": ["会議 要約 Slack", "ビデオ会議 議事録 自動", "Python 文字起こし 参加者", "room.finished Webhook", "議事録 Slack 投稿"],
-    "lede": "会議が終わると、チームのSlackのチャンネルに決まったことと宿題をまとめた短い要約が届きます。Pythonのプログラムが静かな参加者としてルームにいて、誰が何を言ったかを書き留めます。purpleUMeからルームが終わった知らせが届いたら、Webhookの受け口が文字起こしを要約に変えます。",
+    "description": "Pythonの参加者がpurpleUMeの会議を文字に起こし、最後の人が退出してルームが終わったら、要約を作ってSlackに投稿します。",
+    "keywords": ["会議 要約 Slack", "ビデオ会議 議事録 自動", "Python 文字起こし 参加者", "議事録 Slack 投稿", "Slack Incoming Webhook 会議"],
+    "lede": "会議が終わると、チームのSlackのチャンネルに決まったことと宿題をまとめた短い要約が届きます。Pythonのプログラムが静かな参加者としてルームにいて、誰が何を言ったかを書き留め、字幕として表示します。ほかの全員が退出したら自分も退出してルームを終わらせ、SlackのIncoming Webhookで要約を投稿します。",
     "build": [
+      "合言葉で入る会議のページ。最初の人が会議を始めてリンクを受け取り、ほかの人はそのリンクで同じルームに入ります。",
       "会議のルームごとに入り、全員のマイクを受信（subscribe）し、自分では映像も音声も送らない記録係の参加者。",
-      "話した人のidentityと時刻付きで1行ずつ自社のデータベースに保存する文字起こし。",
+      "音の大きさで区切った発話を文字に起こし、時刻と話した人の表示名付きの行として残す処理。",
       "send_transcriptでルームに流す字幕。記録係が聞いていることが参加者にもわかります。",
-      "room.finishedを受けて文字起こしを読み込み、言語モデルで要約・決定事項・宿題を作ってSlackに投稿する受け口。",
-      "会議を作るときに決める、ルームとSlackのチャンネルの対応。",
-      "ホストがルームの画面から「この会議は要約しない」と選べる設定。"
+      "会議の終わりの判定。記録係が数秒ひとりになったら退出し、空になったルームをpurpleUMeが終わらせます。",
+      "言語モデルが作る要約・決定事項・宿題を、話した人の名前付きでSlackのIncoming Webhookに投稿する処理。話した内容がメンションにならないようエスケープします。"
     ],
     "flow": [
-      { "from": "Pythonの記録係", "to": "purpleUMe", "label": "参加してマイクを受信" },
-      { "from": "Pythonの記録係", "to": "自社の要約サービス", "label": "話した人付きの文字起こし" },
-      { "from": "purpleUMe", "to": "自社の要約サービス", "label": "room.finishedのWebhook" },
-      { "from": "自社の要約サービス", "to": "Slack", "label": "要約と宿題" }
+      { "from": "ブラウザー", "to": "自分のPythonサーバー", "label": "合言葉と名前を送り、トークンを受け取る。新しい会議なら記録係が起動" },
+      { "from": "purpleUMe", "to": "自分のPythonサーバー", "label": "全員のマイクが記録係に届く" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "send_transcriptの字幕" },
+      { "from": "自分のPythonサーバー", "to": "Slack", "label": "最後の人が退出した後の要約と宿題" }
     ],
     "apis": [
       { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "記録係がpurpleume[rtc]でルームに入り、参加者それぞれの音声トラックを受け取ります。" },
       { "name": "send_transcript", "doc": "/docs/messages/", "use": "文字起こしを書いている間、ルームに字幕を出します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "会議が終わったことを知り、署名を確かめ、イベントIDごとに1回だけ要約を作ります。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "出席した人を記録し、要約に参加者の一覧を載せます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "記録係にはpublishをfalseにし、字幕用にmessageの権限（grant）を付けた接続トークンを渡します。" }
+      { "name": "Room.participants", "doc": "/docs/join-from-server/", "use": "ほかの全員が退出したことに気づき、記録係が退出してルームを終わらせます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "記録係にはpublishをfalseにし字幕用にmessageの権限（grant）を付けたトークンを、参加者にはmessageの権限なしでマイクだけのトークンを、どちらも音声だけで渡します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから入ってマイクを送信（publish）し、記録係のidentityから届いた字幕だけを表示します。" }
     ],
     "steps": [
-      "Pythonのサービスを作り、purpleume[rtc]、選んだ文字起こしのエンジン、言語モデルのクライアントを入れ、チャンネルごとのSlackのIncoming WebhookのURLを用意します。",
-      "会議を作るときにルーム名とSlackのチャンネルを保存し、そのルームの記録係を起動します。",
-      "記録係はマイクのトラックを受信して文字に起こし、identityと時刻付きで1行ずつ保存し、send_transcriptで字幕として送ります。",
-      "Webhookの受け口を作ります。生の本文を読んで署名を確かめ、処理済みのイベントIDは飛ばし、room.finishedを扱います。",
-      "room.finishedが届いたら文字起こしを読み込み、要約・決定事項・担当者付きの宿題をモデルに作らせ、そのルームのSlackのチャンネルに投稿します。",
-      "ルームが終わったら記録係を退出させ、決めた保存期間が過ぎたら元の文字起こしを消します。"
+      "Pythonのサービスを作り、purpleume[rtc]、OpenAI形式の文字起こしとチャットのモデル、チャンネルのSlackのIncoming Webhookを用意します。",
+      "会議を作るときにルーム名を決め、そのルームの記録係を起動します。記録係が退出したルームへの参加は断ります。",
+      "記録係はマイクのトラックを受信して発話に区切り、1つずつ文字に起こし、時刻と名前付きで行を残し、send_transcriptで字幕として送ります。",
+      "記録係がひとりでいる秒数を数え、数秒たったら退出してルームを終わらせます。",
+      "まだ動いている文字起こしを待ち、要約・決定事項・担当者付きの宿題をモデルに作らせ、見出しの行を付けてWebhookに投稿します。429と5xxのときはやり直します。",
+      "再起動に耐えるには、行が届くたびに自社のデータベースに書き、決めた保存期間が過ぎたら文字起こしを消します。"
     ],
     "notes": [
-      "要約はroom.finishedのときに作ります。そのときには文字起こしがそろっているからです。participant.leftで作ると1つの会議で何回も動いてしまいます。Webhookは記録係が最後の行を書き終える前に届くことがあるので、数秒待つか、ワーカーから書き終えた知らせを受けてから要約を始めます。",
-      "記録係がいることは参加者に伝えます。参加者の一覧でわかる名前を付け、字幕を見えるようにしておきます。要約には話した内容が入るので、Slackのチャンネルを誰が読めるかも決めておきます。"
+      "ここでは記録係が最後に退出することでルームが終わるので、要約にWebhookの受け口は要りません。文字起こしを自社のデータベースに置くなら、room.finishedのWebhookから要約を始めることもできます。生の本文で署名を確かめ、イベントIDごとに1回だけ処理します。participant.leftで作ると1つの会議で何回も動いてしまいます。",
+      "記録係がいることは参加者に伝えます。参加者の一覧でわかる名前を付け、字幕を見えるようにしておきます。要約には話した内容が入るので、Slackのチャンネルを誰が読めるかを決め、WebhookのURLはパスワードと同じように秘密にします。"
     ]
   }
 }

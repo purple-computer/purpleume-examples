@@ -1,0 +1,8 @@
+{
+  "name": "pipecat",
+  "file": "transport.py",
+  "lang": "python",
+  "start": 77,
+  "end": 100,
+  "code": "class PurpleumeOutputTransport(BaseOutputTransport):\n    def __init__(self, transport: \"PurpleumeTransport\", params: TransportParams, **kwargs: object) -> None:\n        super().__init__(params, **kwargs)\n        self._transport = transport\n\n    async def start(self, frame: StartFrame) -> None:\n        await super().start(frame)\n        await self.set_transport_ready(frame)\n\n    async def write_audio_frame(self, frame: OutputAudioRawFrame) -> bool:\n        voice = self._transport.voice\n        await voice.push(frame.audio)  # at self.sample_rate, the rate of the AudioSource\n        # Return at the pace the room plays it, like a sound card, so that\n        # Pipecat knows when the agent speaks and an interruption drops little.\n        while voice.queued > AHEAD:\n            await asyncio.sleep(0.01)\n        return True\n\n    async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:\n        await super().process_frame(frame, direction)\n        if isinstance(frame, InterruptionFrame):\n            dropped = self._transport.voice.clear()  # the caller talks over the agent\n            if dropped:\n                log.info(\"interrupted, %.1f seconds not spoken\", dropped)\n"
+}

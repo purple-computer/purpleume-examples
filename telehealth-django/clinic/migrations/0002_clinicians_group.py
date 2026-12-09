@@ -1,0 +1,13 @@
+from django.db import migrations
+
+
+def create_group(apps, schema_editor):
+    apps.get_model("auth", "Group").objects.get_or_create(name="Clinicians")
+
+
+class Migration(migrations.Migration):
+    """The group whose members may use the lobby. Add clinicians to it in the admin."""
+
+    dependencies = [("clinic", "0001_initial"), ("auth", "0012_alter_user_first_name_max_length")]
+
+    operations = [migrations.RunPython(create_group, migrations.RunPython.noop)]

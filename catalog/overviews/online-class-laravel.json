@@ -4,84 +4,82 @@
     "title": "How to build an online class with Laravel",
     "description": "A live class in Laravel and purpleUMe: the teacher shows camera and screen, students raise hands, are allowed to speak, and chat beside the video.",
     "keywords": ["laravel online class", "laravel video classroom", "php live class webrtc", "laravel raise hand video", "virtual classroom laravel"],
-    "lede": "A teacher opens a lesson page, turns on the camera and shares a slide deck; students join from a link on their course page, watch, raise a hand and speak when the teacher lets them. Laravel owns the courses, enrolments and who may do what, mints a connection token per seat with the PHP server SDK, and the Blade page joins the room with the Web SDK.",
+    "lede": "A teacher starts a class with a passcode and gives the students a six-letter code; students join with the code and a name, watch the teacher's camera and screen, raise a hand and speak when the teacher allows it. A Laravel controller keeps the classes in Redis through the cache, mints each token with the PHP server SDK from the visitor's session, and calls the REST API to mute, message and close the room. The Blade page joins with the Web SDK, bundled by Vite.",
     "build": [
-      "A lesson record per class in Eloquent; its room name is derived from the lesson id, so the same lesson always maps to the same room.",
-      "A join route guarded by auth and a Gate: the teacher gets a token that may publish camera, microphone and screen, an enrolled student gets one that may publish the microphone only.",
-      "A Blade lesson page with the teacher's camera large, the shared screen beside it, and a strip of student tiles.",
-      "Raise hand, lower hand and allow to speak, sent as room messages on a hands topic; the student's microphone is published only after the teacher's allow message arrives.",
-      "Class chat on a chat topic, with the last lines stored in the database by a server route so late joiners see what they missed.",
-      "A teacher control to mute a student's microphone or remove a disruptive student, done by the Laravel app through the REST API."
+      "A passcode sign-in for the teacher that starts a class, makes a class code and a room name nobody types, and sets an HttpOnly session cookie whose value points to the session in the cache.",
+      "A join route where a student sends only the code and a name, and the server makes the identity the class will see.",
+      "A token route that reads the session and mints camera, microphone and screen for the teacher, and a watch-and-chat token for students who may not speak yet.",
+      "Raised hands sent to the teacher only on a hand topic, and an Allow to speak button that makes the student's page rejoin with a token that may publish.",
+      "Stop speaking, which mutes the student's camera and microphone from the server at once, and End class, which closes the room for everyone.",
+      "Named rate limiters for the API and the passcode, a chat on its own topic, notices for video hidden by moderation, and a FrankenPHP image with Redis for Render or Railway."
     ],
     "flow": [
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "GET /lessons/{id}/join" },
-      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "token for the lesson room, role-based grants" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "hands and chat messages" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "mute a track or remove a student" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/token with the session cookie" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "token with the grants of the role" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, publish, hands and chat" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "mute, speak message, close the room" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the seat token in a controller with the PHP SDK: teacher with camera, microphone and screen sources, students with microphone only, both with the message grant." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the lesson room from the Blade page, with getToken pointing back at the join route for reconnects." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the teacher's slides or editor next to the camera; screen audio is not sent, so the teacher narrates over the microphone." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carry raise hand, allow to speak and chat lines on separate topics." },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Mute a student's microphone track or remove a student from the lesson from a teacher-only Laravel route." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record attendance per lesson in a webhook controller, de-duplicated on the event id." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in ClassController from the session's role, with the message grant and moderation on, and publish false for students who may not speak." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the script that the Blade view loads with @vite, with messages on, and pass getToken so a reconnect posts to the token route again." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the teacher's screen as a second video track; students show it large with the camera beside it." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raised hands to the teacher only and chat lines to everyone, on separate topics." },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "Tell one student from the server with rooms->sendMessage that they may speak or must stop; the page trusts only messages without a sender." },
+      { "name": "Participants mute and Rooms close", "doc": "/docs/api/", "use": "Mute a student's camera and microphone with participants->mute when the teacher stops them, and close the room with rooms->close when the class ends." }
     ],
     "steps": [
-      "Install the PHP server SDK with Composer, put the API key secret in .env and read it through config/services.php so it is cached with the rest of the config.",
-      "Create Lesson and Enrolment models and a LessonPolicy that answers two questions: may this user join, and may this user teach.",
-      "Write LessonJoinController: authorize with the policy, then mint a token whose identity is the user id and whose grants follow the role; return it as JSON for the page script.",
-      "Build the Blade view and a small Vite-bundled script with @purpleume/rtc: connect, publish the teacher's camera and screen, attach subscribed tracks, and lay out tiles on trackSubscribed and participantLeft.",
-      "Add the hands and chat topics: students send raise hand, the teacher's page lists raised hands and sends allow to one identity with the to option, and the student's page then calls publishMicrophone.",
-      "Add teacher-only routes that call the REST API to mute a microphone track or remove a participant, and a webhook route for participant.joined that writes attendance.",
-      "Exclude the webhook route from CSRF verification, verify the signature on the raw request body instead, and deploy with Forge or Vapor with the secrets set in the environment."
+      "Install the PHP server SDK and predis with Composer and @purpleume/rtc with npm; read the API key secret and the teacher's passcode through config/services.php.",
+      "Write a Classes service on Laravel's cache: Cache::add for a free class code, one key per student and per allowed speaker, and sessions behind a random cookie value, all expiring with the class.",
+      "Write the teacher and join routes in a controller: compare the passcode by digest behind throttle:passcode, start the session, and never take a room or an identity from the browser.",
+      "Write the token route: reject without a session or after the class ended, then mint with the grants of the role and whether the student is allowed to speak.",
+      "Build the Blade view and its Vite script: connect, publish by role, redraw tiles after room events, and render chat and hands from message events.",
+      "Write the speak route: record the decision, mute or unmute with the REST API, and send the student a speak message so their page joins again with a new token.",
+      "Write End class to forget the class first and then close the room, and deploy the Dockerfile with a Redis service on Render or Railway."
     ],
     "notes": [
-      "Laravel's policies are where the classroom rules live: the token is the only thing the browser can show purpleUMe, so a student who edits the page script still cannot publish a camera or a screen, because the grants were decided in the controller. The allow-to-speak step is enforced by the app; if a student publishes the microphone anyway, the teacher's mute route stops it.",
-      "Room size depends on the plan, so check the participant limit against your largest class before you sell seats. For large lectures where only the teacher appears, mint students as viewers with publish set to false, and let simulcast give each student the video layer their connection can carry."
+      "Grants cannot change on an open connection, so allowing a student to speak is a rejoin with a new token. Stopping does not wait for that: the server mute takes effect at once and holds for that identity until the room closes, and the student's page cannot lift it.",
+      "Keep the cache on Redis: the file store is not shared between servers and the array store forgets everything after each request. Room size follows the plan (Free 10, Pro 25, Business 100 participants per room), so check it against your largest class."
     ]
   },
   "ja": {
     "title": "Laravelでオンライン授業のアプリを作る方法",
     "description": "LaravelとpurpleUMeで、先生がカメラと画面を見せ、生徒が挙手して発言を許可され、チャットもできるオンライン授業を作ります。",
     "keywords": ["Laravel オンライン授業", "Laravel ビデオ通話", "PHP オンライン教室", "挙手 ビデオ授業 作り方"],
-    "lede": "先生は授業のページを開いてカメラを入れ、スライドを画面共有します。生徒はコースのページのリンクから入り、見て、手を挙げ、先生に許可されたら話します。コース、受講登録、誰が何をしてよいかはLaravelが持ち、PHPのサーバーSDKで席ごとに接続トークンを発行します。BladeのページはWeb SDKでルームに入ります。",
+    "lede": "先生は合言葉で授業を始め、6文字の授業コードを生徒に伝えます。生徒はコードと名前で入り、先生のカメラと画面を見て、手を挙げ、許可されたら話します。Laravelのコントローラーは授業をキャッシュ経由でRedisに持ち、訪問者のセッションからPHPのサーバーSDKで接続トークンを作り、REST APIでミュート、メッセージ、ルームを閉じる操作をします。BladeのページはViteでまとめたWeb SDKで入ります。",
     "build": [
-      "授業ごとのレコードをEloquentで持ちます。ルーム名は授業のIDから作るので、同じ授業はいつも同じルームになります。",
-      "認証とGateで守った参加用のルート。先生にはカメラ・マイク・画面を送信（publish）できるトークン、受講登録した生徒にはマイクだけを送信できるトークンを渡します。",
-      "Bladeの授業ページ。先生のカメラを大きく、共有画面をその横に、生徒のタイルを一列に並べます。",
-      "挙手、手を下ろす、発言の許可は、handsのトピックでルームのメッセージとして送ります。生徒のマイクは先生の許可のメッセージが届いてから送信します。",
-      "chatのトピックで授業中のチャット。最近の行はサーバーのルートでデータベースに残し、遅れて来た生徒も読めるようにします。",
-      "先生用の操作で、生徒のマイクを止めたり、授業を妨げる生徒を外したりします。LaravelのアプリがREST APIで行います。"
+      "先生が合言葉で授業を始めるサインイン。授業コードと、誰も入力しないルーム名を作り、キャッシュの中のセッションを指すHttpOnlyのCookieを付けます。",
+      "生徒はコードと名前だけを送り、授業の中で見える識別子はサーバーが作る参加のルート。",
+      "セッションを読んでトークンを作るルート。先生はカメラ・マイク・画面、まだ話す許可の無い生徒は見る・聞く・チャットだけのトークンです。",
+      "handのトピックで先生だけに届く挙手と、生徒のページを送信（publish）できるトークンで入り直させる「話してもらう」のボタン。",
+      "サーバーから生徒のカメラとマイクをすぐにミュートする「話すのをやめる」と、全員のルームを閉じる「授業を終える」。",
+      "APIと合言葉の名前付きレート制限、専用のトピックのチャット、モデレーションで隠された映像のお知らせ、RenderやRailway向けのRedis付きのFrankenPHPのイメージ。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "GET /lessons/{id}/join" },
-      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "役割に応じた権限のトークン" },
-      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "挙手とチャットのメッセージ" },
-      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "トラックのミュートや生徒の退出" }
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "セッションのCookie付きでPOST /api/token" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "役割に合った権限のトークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、送信、挙手とチャット" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "ミュート、発言のメッセージ、ルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "コントローラーでPHPのSDKを使い席のトークンを作ります。先生はカメラ・マイク・画面、生徒はマイクだけで、どちらにもmessageの権限を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Bladeのページから授業のルームに入ります。getTokenは参加用のルートに向け、再接続のときに取り直します。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生のスライドやエディターをカメラの横に共有します。画面の音声は送られないので、説明はマイクで話します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手、発言の許可、チャットを別々のトピックで送ります。" },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "先生だけが呼べるLaravelのルートから、生徒のマイクのトラックをミュートしたり、生徒を授業から外したりします。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Webhookのコントローラーで授業ごとの出席を記録します。イベントIDで重複を除きます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ClassControllerでセッションの役割からトークンを作ります。messageの権限（grant）とモデレーションを付け、話す許可の無い生徒はpublish falseにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Bladeのビューが@viteで読み込むスクリプトから、メッセージを有効にして入ります。getTokenを渡し、再接続のときにトークンのルートへもう一度POSTします。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生の画面を2本目の映像のトラックとして共有します。生徒のページは画面を大きく、カメラを横に並べます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手は先生だけに、チャットは全員に、別々のトピックで送ります。" },
+      { "name": "sendMessage", "doc": "/docs/messages/", "use": "サーバーからrooms->sendMessageで1人の生徒に、話してよい・やめてほしいを伝えます。ページは送り主の無いメッセージだけを信じます。" },
+      { "name": "Participants mute and Rooms close", "doc": "/docs/api/", "use": "先生が止めたらparticipants->muteで生徒のカメラとマイクをミュートし、授業が終わったらrooms->closeでルームを閉じます。" }
     ],
     "steps": [
-      "ComposerでPHPのサーバーSDKを入れます。APIキーのシークレットは.envに置き、config/services.phpから読んで、ほかの設定と一緒にキャッシュされるようにします。",
-      "LessonとEnrolmentのモデルを作り、LessonPolicyで「この人は入れるか」「この人は教えるか」の2つに答えます。",
-      "LessonJoinControllerを書きます。ポリシーで認可してから、identityをユーザーIDにし、役割に合わせた権限（grant）でトークンを作り、ページのスクリプト向けにJSONで返します。",
-      "BladeのビューとViteでまとめる小さなスクリプトを@purpleume/rtcで作ります。接続し、先生のカメラと画面を送信し、受信（subscribe）したトラックをつなぎ、trackSubscribedとparticipantLeftでタイルを並べ直します。",
-      "handsとchatのトピックを足します。生徒は挙手を送り、先生のページは挙手した人を一覧にして、toで1人に許可を送ります。生徒のページはそれを受けてpublishMicrophoneを呼びます。",
-      "先生だけが使えるルートから、REST APIでマイクのトラックをミュートしたり参加者を外したりします。participant.joinedのWebhookのルートでは出席を書き込みます。",
-      "WebhookのルートはCSRFの確認から外し、代わりに生の本文で署名を確かめます。ForgeかVaporで公開し、シークレットは環境変数に入れます。"
+      "ComposerでPHPのサーバーSDKとpredisを、npmで@purpleume/rtcを入れます。APIキーのシークレットと先生の合言葉はconfig/services.phpから読みます。",
+      "Laravelのキャッシュの上にClassesのサービスを書きます。空いている授業コードはCache::addで取り、生徒と話してよい人は1人ずつ別のキーに、セッションはCookieのランダムな値の後ろに置き、どれも授業と一緒に期限が切れます。",
+      "先生と参加のルートをコントローラーに書きます。合言葉はハッシュで比べてthrottle:passcodeで試行を絞り、セッションを始め、ルームや識別子をブラウザーから受け取ることはしません。",
+      "トークンのルートを書きます。セッションが無いときや授業が終わったあとは断り、役割と、その生徒が話してよいかに合わせた権限で作ります。",
+      "BladeのビューとViteのスクリプトを作ります。接続し、役割に応じて送信し、ルームのイベントのたびにタイルを描き直し、messageイベントでチャットと挙手を描きます。",
+      "発言のルートを書きます。決めたことを記録し、REST APIでミュートを掛けるか外し、生徒にspeakのメッセージを送って、新しいトークンで入り直させます。",
+      "「授業を終える」は先に授業を消してからルームを閉じます。DockerfileとRedisのサービスでRenderかRailwayに載せます。"
     ],
     "notes": [
-      "授業のルールはLaravelのポリシーに置きます。ブラウザーがpurpleUMeに見せられるのはトークンだけなので、生徒がページのスクリプトを書き換えても、コントローラーで決めた権限を超えてカメラや画面を送ることはできません。発言の許可はアプリ側の決まりなので、許可の前にマイクを送る生徒がいれば、先生のミュートのルートで止めます。",
-      "ルームに入れる人数はプランで決まるので、席を売る前に一番大きな授業の人数と照らし合わせてください。先生だけが映る大人数の講義なら、生徒をpublishをfalseにした視聴者として発行し、サイマルキャストで各生徒の回線に合う映像の層を届けます。"
+      "開いている接続の権限は変えられないので、生徒に話してもらうのは新しいトークンでの入り直しです。止めるときはそれを待ちません。サーバーのミュートはすぐに効き、ルームが閉じるまでその識別子に残り、生徒のページからは外せません。",
+      "キャッシュはRedisにしてください。fileのストアはサーバーの間で共有されず、arrayのストアは要求のたびに忘れます。1ルームの人数はプランに従うので（Freeは10人、Proは25人、Businessは100人）、一番大きな授業の人数と照らし合わせてください。"
     ]
   }
 }

@@ -4,82 +4,82 @@
     "title": "How to put a LangChain agent behind a voice participant",
     "description": "Join a purpleUMe room from a Python program that listens, runs a LangChain agent with tools, and answers by voice with captions.",
     "keywords": ["langchain voice agent", "langchain webrtc", "python ai voice participant", "langchain speech agent", "ai agent video room"],
-    "lede": "People talk in a video room, and one of the participants is a LangChain agent. A Python program joins the room with the purpleUMe Python SDK, turns what it hears into text, hands it to an agent that can call your tools, and speaks the answer back while posting captions as room messages.",
+    "lede": "People talk in a video room, and one of the participants is a LangChain agent. A Python program joins the room with the purpleUMe Python SDK, turns each utterance into text, hands it to an agent that can call your tools, and speaks the answer back sentence by sentence while posting captions and its state as room messages. When somebody talks over it, it stops and listens.",
     "build": [
-      "A Python worker that joins a named room as the participant agent and subscribes to the microphone tracks of the people in it.",
-      "Speech-to-text on the incoming audio, cut into turns when a speaker pauses, with the speaker's identity kept beside each line.",
-      "A LangChain agent with tools from your own backend, such as looking up an order or a calendar slot, plus short conversation memory per room.",
-      "Text-to-speech of the agent's reply, published as the agent's audio track so everyone in the room hears it.",
-      "Captions of both sides sent with send_transcript, and an agent state message (listening, thinking, speaking) the page shows beside the agent's tile.",
-      "A web page where people join with a normal token and see the agent as one more participant."
+      "A Python participant called agent that subscribes to the microphone of everyone in the room and publishes its own voice.",
+      "Utterances cut by loudness from each microphone and sent to an OpenAI-style speech-to-text API, so every line keeps its speaker.",
+      "A LangChain agent made with create_agent and ChatOpenAI, with two tools (look up an order, opening hours) over made-up data and the last messages of the conversation.",
+      "Speech of the answer from an OpenAI-style text-to-speech API, one sentence at a time, so the first sentence plays while the next one is made.",
+      "Captions of both sides sent with send_transcript, and the agent's state (listening, thinking, speaking) sent with send_agent_state.",
+      "Typed questions from the app on the topic agent.ask, and a small HTTP API for your server to send the agent into a room and take it out."
     ],
     "flow": [
-      { "from": "Browser", "to": "purpleUMe", "label": "publishes the speaker's microphone" },
-      { "from": "purpleUMe", "to": "Python agent (purpleume[rtc])", "label": "audio track to the agent" },
-      { "from": "Python agent (purpleume[rtc])", "to": "Your tools API", "label": "LangChain tool calls" },
-      { "from": "Python agent (purpleume[rtc])", "to": "purpleUMe", "label": "spoken reply and captions" },
+      { "from": "Browser", "to": "purpleUMe", "label": "the speaker's microphone and typed questions" },
+      { "from": "purpleUMe", "to": "Python agent (purpleume[rtc])", "label": "each speaker's audio track and typed questions" },
+      { "from": "Python agent (purpleume[rtc])", "to": "LLM API", "label": "speech to text, LangChain tool calls, text to speech" },
+      { "from": "Python agent (purpleume[rtc])", "to": "purpleUMe", "label": "spoken answer, captions and agent state" },
       { "from": "purpleUMe", "to": "Browser", "label": "agent audio and transcript messages" }
     ],
     "apis": [
-      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "The worker joins the room as a participant with purpleume[rtc], subscribes to audio and publishes its own voice." },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Post each finished line of speech, from people and from the agent, as captions the page can render." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token with the message grant and a fixed identity, and the visitors' tokens from your web server." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Let the page send a typed question or a stop request to the agent on its own topic." },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Start an agent worker for a room when the first person arrives instead of keeping one running per room." }
+      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "The agent joins the room with purpleume[rtc], subscribes to audio and publishes an AudioSource as its voice." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send each line, from people and from the agent, as a caption; the agent's answer grows sentence by sentence and ends final." },
+      { "name": "send_agent_state", "doc": "/docs/messages/", "use": "Tell the page whether the agent is listening, thinking or speaking." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Let the page send a typed question to the agent on the topic agent.ask." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token on your server with a fixed identity, the microphone source and the message grant." }
     ],
     "steps": [
-      "Install purpleume[rtc] and LangChain in one Python environment, and keep the API key secret in an environment variable the worker reads at start.",
-      "Write the join code: mint a token for identity agent with the message grant, join the room, and subscribe to each microphone track as it is published.",
-      "Feed the audio into the speech-to-text engine you choose, and cut a turn when a speaker has been silent for a short time.",
-      "Build the LangChain agent with a small set of tools that call your backend, and keep a per-room message history so follow-up questions work.",
-      "Turn the agent's reply into speech and publish it as the agent's audio track; send the reply text with send_transcript at the same time.",
-      "Send agent state messages and handle interruptions: when a person starts speaking while the agent talks, stop the playback and listen again.",
-      "Start the worker from a room.started webhook or a queue, and let it leave when participantLeft shows the last person has gone."
+      "Install purpleume[rtc], LangChain and langchain-openai in one Python environment, and keep the API key secret in an environment variable the server reads at start.",
+      "Mint a token for the identity agent with publish limited to the microphone, subscribe and message, join with subscribe set to audio, and publish an AudioSource for the agent's voice.",
+      "Read each microphone track as 24 kHz PCM, cut an utterance when the speaker has been quiet for a moment, and send it to the speech-to-text API.",
+      "Build the LangChain agent with a small set of tools that call your backend, and keep the last messages of the conversation so follow-up questions work.",
+      "Split the answer into sentences, turn each into speech and push it into the AudioSource; send the caption as it grows and the state as it changes.",
+      "When somebody starts to speak while the agent answers, cancel the answer and clear the sound not yet played.",
+      "Let your server send the agent into a room and take it out, and let the agent leave by itself when it has been alone for a while."
     ],
     "notes": [
-      "The agent runs as its own process, not inside your web server, because it has to hold a live media connection for the whole call. Run one worker per room, or a pool that takes rooms from a queue, and size it by the speech and model calls it makes rather than by video traffic.",
-      "Tool calls can take seconds. Say something short while a tool runs, or send a thinking state message, so people know the agent heard them. Decide which tools may change data, and confirm those actions in speech before calling them."
+      "The agent holds a live media connection for the whole call, so it runs in its own process next to your web server. Size it by the speech and model calls it makes rather than by video traffic.",
+      "Tool calls can take seconds; the thinking state tells people the agent heard them. Decide which tools may change data, check who is asking inside those tools, and have the agent confirm by voice before it acts."
     ]
   },
   "ja": {
     "title": "LangChainのエージェントを音声の参加者としてルームに入れる方法",
     "description": "PythonのプログラムがpurpleUMeのルームに参加者として入り、聞いた内容をLangChainのエージェントに渡して、声と字幕で答えます。",
     "keywords": ["LangChain 音声エージェント", "LangChain WebRTC", "Python AI 音声", "AIエージェント ビデオ通話", "LangChain 字幕"],
-    "lede": "ビデオのルームで人が話し、参加者の1人がLangChainのエージェントになっています。PythonのプログラムがpurpleUMeのPython SDKでルームに入り、聞こえた声を文字にしてエージェントに渡します。エージェントは自社のツールを呼びながら答えを作り、その答えを声で返し、同時に字幕をルームのメッセージで流します。",
+    "lede": "ビデオのルームで人が話し、参加者の1人がLangChainのエージェントになっています。PythonのプログラムがpurpleUMeのPython SDKでルームに入り、発言を1つずつ文字にしてエージェントに渡します。エージェントは自社のツールを呼びながら答えを作り、その答えを1文ずつ声で返し、字幕と自分の状態をルームのメッセージで流します。人が話し始めると、話すのを止めて聞く側に戻ります。",
     "build": [
-      "決まったルームにagentという参加者として入り、ルームにいる人のマイクのトラックを受信（subscribe）するPythonのワーカー。",
-      "受け取った音声の文字起こし。話す人が黙ったところで区切り、誰の発言かを各行に残します。",
-      "注文の確認や予定の空き状況など、自社のバックエンドを呼ぶツールを持つLangChainのエージェント。ルームごとに直近の会話も覚えます。",
-      "エージェントの返事を音声合成し、エージェントの音声トラックとして送信（publish）します。ルームの全員に聞こえます。",
-      "人とエージェント両方の発言をsend_transcriptで字幕として送り、聞いている・考えている・話しているという状態もメッセージで伝えます。",
-      "人は普通の接続トークンでWebのページから入り、エージェントは参加者の1人として表示されます。"
+      "ルームにいる全員のマイクを受信（subscribe）し、自分の声を送信（publish）するagentという名前のPythonの参加者。",
+      "マイクごとに音の大きさで発言を区切り、OpenAI互換の文字起こしのAPIに送ります。どの行にも話者が付きます。",
+      "create_agentとChatOpenAIで作るLangChainのエージェント。架空のデータを引く2つのツール（注文の確認、営業時間）と、直近の会話を持ちます。",
+      "答えをOpenAI互換の音声合成のAPIで1文ずつ声にします。最初の文が流れている間に次の文を作ります。",
+      "人とエージェント両方の発言をsend_transcriptで字幕として送り、聞いている・考えている・話しているという状態をsend_agent_stateで伝えます。",
+      "アプリからagent.askのトピックで送る文字での質問と、自分のサーバーからエージェントをルームに入れたり出したりする小さなHTTPのAPI。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "話す人のマイクを送信" },
-      { "from": "purpleUMe", "to": "Pythonのエージェント（purpleume[rtc]）", "label": "音声トラックをエージェントへ" },
-      { "from": "Pythonのエージェント（purpleume[rtc]）", "to": "自社のツールのAPI", "label": "LangChainのツール呼び出し" },
-      { "from": "Pythonのエージェント（purpleume[rtc]）", "to": "purpleUMe", "label": "声の返事と字幕" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "話す人のマイクと文字での質問" },
+      { "from": "purpleUMe", "to": "Pythonのエージェント（purpleume[rtc]）", "label": "話者ごとの音声トラックと文字での質問" },
+      { "from": "Pythonのエージェント（purpleume[rtc]）", "to": "LLMのAPI", "label": "文字起こし、LangChainのツール呼び出し、音声合成" },
+      { "from": "Pythonのエージェント（purpleume[rtc]）", "to": "purpleUMe", "label": "声の答え、字幕、エージェントの状態" },
       { "from": "purpleUMe", "to": "ブラウザー", "label": "エージェントの音声と文字起こしのメッセージ" }
     ],
     "apis": [
-      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "ワーカーがpurpleume[rtc]で参加者としてルームに入り、音声を受信し、自分の声を送信します。" },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "人とエージェントの発言を1行ずつ字幕として送り、ページに表示させます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エージェントには決まったidentityとmessageの権限（grant）付きのトークンを、訪問者にはWebのサーバーからトークンを作ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ページから文字での質問や「止めて」をエージェント専用のトピックで送ります。" },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "最初の人が来たときにそのルームのワーカーを起動し、ルームごとに常に動かしておかずに済ませます。" }
+      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "エージェントがpurpleume[rtc]でルームに入り、音声を受信し、AudioSourceを自分の声として送信します。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "人とエージェントの発言を1行ずつ字幕として送ります。エージェントの答えは1文ごとに伸び、最後にfinalになります。" },
+      { "name": "send_agent_state", "doc": "/docs/messages/", "use": "エージェントが聞いている・考えている・話しているのどれかをページに伝えます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ページから文字での質問をagent.askのトピックでエージェントに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エージェントのトークンを自分のサーバーで作ります。identityは固定、送信はマイクだけ、messageの権限（grant）付きです。" }
     ],
     "steps": [
-      "1つのPython環境にpurpleume[rtc]とLangChainを入れます。APIキーのシークレットは環境変数に置き、ワーカーが起動時に読みます。",
-      "参加の処理を書きます。identityをagentにしてmessageの権限付きのトークンを作り、ルームに入り、マイクのトラックが送信されるたびに受信します。",
-      "音声を選んだ文字起こしのエンジンに流し、話す人が少し黙ったところで1つの発言として区切ります。",
-      "バックエンドを呼ぶ少数のツールでLangChainのエージェントを組み、ルームごとに会話の履歴を持たせて続けての質問に答えられるようにします。",
-      "返事を音声合成してエージェントの音声トラックで送信し、同じ文章をsend_transcriptで字幕として送ります。",
-      "状態のメッセージを送り、割り込みにも対応します。エージェントが話している途中で人が話し始めたら、再生を止めて聞く側に戻ります。",
-      "ワーカーはroom.startedのWebhookやキューから起動し、participantLeftで最後の人がいなくなったら退出させます。"
+      "1つのPython環境にpurpleume[rtc]とLangChainとlangchain-openaiを入れます。APIキーのシークレットは環境変数に置き、サーバーが起動時に読みます。",
+      "identityをagentにし、送信はマイクだけ・受信・messageの権限付きのトークンを作ります。subscribeをaudioにしてルームに入り、エージェントの声のAudioSourceを送信します。",
+      "マイクのトラックを24 kHzのPCMで読み、話す人が少し黙ったところで1つの発言として区切り、文字起こしのAPIに送ります。",
+      "バックエンドを呼ぶ少数のツールでLangChainのエージェントを組み、直近の会話を持たせて続けての質問に答えられるようにします。",
+      "答えを文に分け、1文ずつ声にしてAudioSourceに入れます。字幕は文が増えるたびに送り、状態は変わるたびに送ります。",
+      "エージェントが答えている途中で人が話し始めたら、答えを取り消し、まだ流れていない音を捨てます。",
+      "自分のサーバーからエージェントをルームに入れたり出したりできるようにし、しばらく1人になったらエージェントが自分で退出するようにします。"
     ],
     "notes": [
-      "エージェントは通話の間ずっとメディアの接続を持ち続けるので、Webのサーバーの中ではなく別のプロセスで動かします。ルームごとに1つのワーカーを動かすか、キューからルームを取るワーカーの集まりにします。必要な台数は映像の量ではなく、文字起こしとモデルの呼び出しの量で見積もります。",
-      "ツールの呼び出しは数秒かかることがあります。その間は短く何か話すか、考えている状態のメッセージを送り、聞こえていることを伝えます。データを書き換えるツールはどれかを決め、そうしたツールは呼ぶ前に声で確認を取るようにします。"
+      "エージェントは通話の間ずっとメディアの接続を持ち続けるので、Webのサーバーとは別のプロセスで動かします。必要な台数は映像の量ではなく、文字起こしとモデルの呼び出しの量で見積もります。",
+      "ツールの呼び出しは数秒かかることがあります。考えている状態のメッセージで、聞こえていることを伝えます。データを書き換えるツールはどれかを決め、そうしたツールの中で誰が頼んでいるかを確かめ、実行の前に声で確認を取るようにします。"
     ]
   }
 }

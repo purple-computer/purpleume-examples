@@ -2,80 +2,78 @@
   "name": "highlights-from-recording",
   "en": {
     "title": "How to find highlights in recorded tracks and cut clips",
-    "description": "A Python participant records each track of a purpleUMe room to files, then finds the lively moments and cuts short clips with FFmpeg.",
-    "keywords": ["video highlights python", "auto clip video call", "record webrtc tracks python", "highlight detection ffmpeg", "stream clips ai"],
-    "lede": "After a live session or a long call, people want the two-minute moments, not the full hour. Your own Python program joins the room as a participant, writes each person's audio and video to files, and after the room ends a highlight job scores the timeline and cuts clips with FFmpeg.",
+    "description": "A Python participant records each speaker of a purpleUMe room to its own file, then an LLM picks the highlights from the transcript and the clips are cut.",
+    "keywords": ["audio highlights python", "auto clip video call", "record webrtc tracks python", "highlight detection llm", "podcast clips ai"],
+    "lede": "After a live session or a long call, people want the two-minute moments, not the full hour. Your own Python program joins the room as a participant and writes each person's microphone to a file on one shared timeline. When the session ends, the tracks are transcribed with times, a language model picks the lines worth sharing, and a clip is cut around each one from the mix of all speakers.",
     "build": [
-      "A recorder participant that joins with publish false, subscribes to every track and writes each one to its own file with timestamps.",
-      "A track index in your database: identity, kind, start and end time, file path, so tracks can be lined up later.",
-      "A highlight job that runs when the room finishes: loudness peaks, laughter or applause, speaker changes and a transcript with keywords.",
-      "Scoring that merges those signals into ranked moments with a start and end time.",
-      "FFmpeg cuts for each moment, with the active speaker's video and the mixed audio, saved to your storage.",
-      "A review page where the host keeps or drops clips before they are shared."
+      "A recorder participant that joins with publish false, subscribes to every microphone and writes each one to its own WAV file.",
+      "One timeline for all tracks: silence fills the time before a speaker's first word and while they are muted, so the same second lines up in every file.",
+      "Transcription of each track with segment times, in pieces that fit the upload size of the speech-to-text API, skipping quiet pieces.",
+      "A numbered transcript in the order things were said, from which an OpenAI-compatible chat model picks the highlights as JSON with a title and a reason.",
+      "Clips from a few seconds before to a few seconds after each picked line, mixed from all tracks, with a highlights.json that lists them.",
+      "The same pipeline for a recording you already have, and the list of clips sent to the people still in the room."
     ],
     "flow": [
-      { "from": "Browser", "to": "purpleUMe", "label": "publishes camera and microphone" },
-      { "from": "purpleUMe", "to": "Python recorder", "label": "every track to the recorder" },
-      { "from": "purpleUMe", "to": "Highlight job", "label": "room.finished webhook" },
-      { "from": "Python recorder", "to": "Highlight job", "label": "track files and index" }
+      { "from": "purpleUMe", "to": "Python recorder", "label": "each speaker's audio track" },
+      { "from": "Python recorder", "to": "LLM API", "label": "tracks to timed lines, numbered lines to picks" },
+      { "from": "Python recorder", "to": "Your storage", "label": "track files, transcript and clips" },
+      { "from": "Python recorder", "to": "purpleUMe", "label": "the list of clips as a REST message" }
     ],
     "apis": [
-      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "The recorder joins with purpleume[rtc], receives each audio and video track and writes it to disk." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the recorder a token with publish false and a fixed identity the page can hide from the tile grid." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Start the highlight job once the room is over, once per event id." },
-      { "name": "track.published", "doc": "/docs/webhooks/", "use": "Keep a server-side log of when each track appeared, to check the recorder did not miss any." },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Optionally show captions during the session from the same transcript the job uses later." }
+      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "The recorder joins with purpleume[rtc], receives each microphone track as 16 kHz PCM and writes it to disk." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the recorder a token with publish false, subscribe only and a fixed identity the page can hide from the tile grid." },
+      { "name": "rooms.send_message", "doc": "/docs/api/", "use": "After the recorder has left, send the clips' titles and times to whoever is still in the room on the highlights topic." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Show the list of clips in the call page when it arrives." }
     ],
     "steps": [
-      "Write the recorder in Python with purpleume[rtc]: join the room, subscribe to each track as it is published, and write it to a file named by room, identity and start time.",
-      "Store the track index in your database and close each file cleanly when a track is unpublished or the participant leaves.",
-      "Add a webhook endpoint that verifies the signature on the raw body and queues a highlight job on room.finished.",
-      "In the job, compute loudness over time for each audio file, transcribe the speech, and mark peaks, keyword hits and speaker turns.",
-      "Merge the marks into scored windows of 20 to 90 seconds, keep the top few, and decide whose video is shown in each one.",
-      "Cut each clip with FFmpeg, mixing the audio tracks and placing the chosen video, then upload the clips and list them on a review page."
+      "Write the recorder in Python with purpleume[rtc]: join with a token for the identity highlights, publish false, and start a task for each microphone track as it is subscribed.",
+      "Open one WAV file per identity and write each chunk where it belongs by the clock since the recorder joined, filling gaps with silence so all files share one timeline.",
+      "When the host stops it or the room empties, leave, close the files, and transcribe each one in pieces of about ten minutes with segment times, adding each piece's start to its segments.",
+      "Number the lines of all speakers in the order they were said and ask the chat model for the highlights as JSON: a line number, a short title and a reason; keep only numbers that exist.",
+      "For each pick, cut from a few seconds before to a few seconds after its line from the sum of all tracks, so questions and answers stay together, and save highlights.json with the times.",
+      "Send the list to the room with the REST API on its own topic, and let the host review the clips before they are shared."
     ],
     "notes": [
-      "purpleUMe does not record rooms for you; this sample's recorder is your own participant, so you choose the format, the storage and how long files are kept. Track files start at different times, so keep wall-clock start times in the index and line them up before mixing.",
-      "Tell participants the session is recorded, show the recorder in the room, and let the host review clips before anything is published. Audio peaks find shouting as well as applause, so a short human review step keeps odd clips out."
+      "purpleUMe does not record rooms for you; the recorder in this sample is your own participant, so you choose the format, the storage and how long files are kept. It records audio; for video clips, receive the video tracks as well and cut them on the same timeline with FFmpeg.",
+      "Tell participants the session is recorded, show the recorder in the room, and let the host review clips before anything is published. A model can take a moment out of context, so a short human review keeps odd clips out."
     ]
   },
   "ja": {
     "title": "録画したトラックから見どころを探してクリップを切り出す方法",
-    "description": "Pythonの参加者がpurpleUMeのルームのトラックをファイルに記録し、盛り上がった場面を探してFFmpegで短いクリップにします。",
-    "keywords": ["見どころ 自動 切り出し", "ビデオ通話 クリップ Python", "WebRTC 録画 Python", "ハイライト FFmpeg", "配信 切り抜き AI"],
-    "lede": "ライブのセッションや長い通話のあとで欲しいのは、1時間すべてではなく2分の見どころです。自社のPythonのプログラムが参加者としてルームに入り、1人ずつの音声と映像をファイルに書き出します。ルームが終わったら見どころを探す処理が時間の流れに点を付け、FFmpegでクリップを切り出します。",
+    "description": "Pythonの参加者がpurpleUMeのルームの話し手ごとの音声をファイルに記録し、LLMが文字起こしから見どころを選んでクリップにします。",
+    "keywords": ["見どころ 自動 切り出し", "ビデオ通話 クリップ Python", "WebRTC 録音 Python", "ハイライト LLM", "配信 切り抜き AI"],
+    "lede": "ライブのセッションや長い通話の後に人が見たいのは、1時間全部ではなく2分の場面です。自分のPythonのプログラムが参加者としてルームに入り、一人ひとりのマイクを共通の時間軸でファイルに書きます。セッションが終わると、トラックを時刻付きで文字にし、言語モデルが共有する価値のある行を選び、すべての話し手を混ぜた音から行ごとにクリップを切り出します。",
     "build": [
-      "publishをfalseにして入り、すべてのトラックを受信（subscribe）して、トラックごとに時刻付きのファイルへ書き出す録画係の参加者。",
-      "identity、種類、開始と終了の時刻、ファイルの場所を持つトラックの一覧。あとでトラック同士の時刻を合わせるのに使います。",
-      "ルームが終わったら動く見どころ探し。音量の山、笑いや拍手、話す人の交代、文字起こしの中のキーワードを見ます。",
-      "それらを合わせて、開始と終了の時刻付きの場面に順位を付ける採点。",
-      "場面ごとに、話している人の映像と全員の音声を合わせてFFmpegで切り出し、自社の保存先に置きます。",
-      "共有する前に、ホストがクリップを残すか捨てるかを選ぶ確認の画面。"
+      "publish falseで入り、すべてのマイクを受信（subscribe）して、それぞれを別のWAVファイルに書く記録役の参加者。",
+      "全トラック共通の時間軸。話し手の最初の発言の前やミュートの間は無音で埋めるので、同じ秒がどのファイルでもそろいます。",
+      "トラックごとのsegmentの時刻付きの文字起こし。文字起こしのAPIのアップロードの上限に収まる長さに分け、静かな部分は送りません。",
+      "話された順に番号を付けた文字起こし。OpenAI互換のチャットのモデルがそこから見どころを選び、題と理由付きのJSONで返します。",
+      "選ばれた行の数秒前から数秒後までを全トラックを混ぜて切り出したクリップと、それらを並べたhighlights.json。",
+      "手元にある録音にも同じ処理。まだルームにいる人にはクリップの一覧を送ります。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Pythonの録画係", "label": "すべてのトラックを録画係へ" },
-      { "from": "purpleUMe", "to": "見どころ探しの処理", "label": "room.finishedのWebhook" },
-      { "from": "Pythonの録画係", "to": "見どころ探しの処理", "label": "トラックのファイルと一覧" }
+      { "from": "purpleUMe", "to": "Pythonの記録役", "label": "話し手ごとの音声トラック" },
+      { "from": "Pythonの記録役", "to": "LLMのAPI", "label": "トラックを時刻付きの行に、番号付きの行を選択に" },
+      { "from": "Pythonの記録役", "to": "自分のストレージ", "label": "トラックのファイル、文字起こし、クリップ" },
+      { "from": "Pythonの記録役", "to": "purpleUMe", "label": "クリップの一覧をRESTのメッセージで" }
     ],
     "apis": [
-      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "録画係がpurpleume[rtc]で入り、音声と映像のトラックを1本ずつ受け取ってディスクに書きます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録画係にはpublishをfalseにし、ページがタイルから隠せる決まったidentityの接続トークンを渡します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わったら、イベントIDごとに1回だけ見どころ探しを始めます。" },
-      { "name": "track.published", "doc": "/docs/webhooks/", "use": "トラックが出た時刻をサーバー側でも記録し、録画係が取りこぼしていないか確かめます。" },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "必要なら、あとで使うのと同じ文字起こしをセッション中に字幕として出します。" }
+      { "name": "Join from the server (Python)", "doc": "/docs/join-from-server/", "use": "記録役がpurpleume[rtc]で入り、マイクのトラックを16kHzのPCMで受け取ってディスクに書きます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "記録役の接続トークンを、publish false、受信だけ、画面のタイルから隠せる決まったIDで作ります。" },
+      { "name": "rooms.send_message", "doc": "/docs/api/", "use": "記録役が出た後で、クリップの題と時刻をhighlightsのトピックでまだルームにいる人に送ります。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "届いたクリップの一覧を通話のページに出します。" }
     ],
     "steps": [
-      "purpleume[rtc]でPythonの録画係を書きます。ルームに入り、トラックが送信されるたびに受信し、ルーム・identity・開始時刻の名前でファイルに書きます。",
-      "トラックの一覧をデータベースに保存し、トラックが止まったときや参加者が出たときにファイルをきちんと閉じます。",
-      "生の本文で署名を確かめるWebhookの受け口を作り、room.finishedで見どころ探しをキューに入れます。",
-      "見どころ探しでは、音声ファイルごとに時間ごとの音量を出し、話を文字に起こし、音量の山・キーワード・話す人の交代に印を付けます。",
-      "印をまとめて20〜90秒の区間に点を付け、上位のいくつかを残し、それぞれで誰の映像を見せるかを決めます。",
-      "FFmpegで音声を混ぜて選んだ映像を置き、クリップを切り出してアップロードし、確認の画面に並べます。"
+      "Pythonとpurpleume[rtc]で記録役を書きます。highlightsというIDでpublish falseの接続トークンを使って入り、マイクのトラックを受信するたびにタスクを起こします。",
+      "IDごとにWAVファイルを1つ開き、記録役が入ってからの時計で各チャンクを正しい位置に書きます。空いた時間は無音で埋め、全ファイルが1つの時間軸を共有するようにします。",
+      "主催者が止めるかルームが空になったら退出してファイルを閉じ、それぞれを約10分ずつsegmentの時刻付きで文字にし、各部分の開始時刻を足します。",
+      "全話し手の行を話された順に番号付けし、チャットのモデルに行番号、短い題、理由のJSONで見どころを尋ねます。実在する番号だけを残します。",
+      "選ばれた行ごとに、その数秒前から数秒後までを全トラックの和から切り出します。質問と答えが一緒に残ります。時刻はhighlights.jsonに保存します。",
+      "RESTのAPIで専用のトピックにより一覧をルームへ送り、共有する前に主催者がクリップを確かめられるようにします。"
     ],
     "notes": [
-      "purpleUMeはルームを録画しません。この例の録画係は自社の参加者なので、形式・保存先・保存期間を自分で決められます。トラックのファイルは始まる時刻がばらばらなので、一覧に実際の開始時刻を残し、混ぜる前にそろえます。",
-      "録画していることは参加者に伝え、ルームの中に録画係がいることを見せ、公開前にホストがクリップを確かめられるようにします。音量の山は拍手だけでなく大声も拾うので、人が短く確認する段を入れると、おかしなクリップが出ていきません。"
+      "purpleUMeはルームを録画しません。このサンプルの記録役は自分の参加者なので、形式、保存先、ファイルを残す期間を自分で決められます。記録するのは音声です。映像のクリップには映像のトラックも受け取り、同じ時間軸でFFmpegで切り出します。",
+      "セッションを録音していることを参加者に伝え、記録役をルームに見えるようにし、公開する前に主催者がクリップを確かめられるようにします。モデルは場面を文脈から切り離して選ぶことがあるので、人による短い確認で妙なクリップを外せます。"
     ]
   }
 }

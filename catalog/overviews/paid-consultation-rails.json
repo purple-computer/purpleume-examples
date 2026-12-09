@@ -2,86 +2,166 @@
   "name": "paid-consultation-rails",
   "en": {
     "title": "How to build a paid video consultation app with Ruby on Rails",
-    "description": "Paid one-to-one video consultations in Rails: stripe-ruby for Checkout, Solid Queue for reminders, and purpleUMe tokens from POST /v1/tokens.",
-    "keywords": ["rails video consultation", "ruby on rails stripe booking", "rails paid video call", "rails online consultation app"],
-    "lede": "Clients find an advisor, choose a time, pay through Stripe Checkout, and meet on video at the booked time. The Rails app keeps the advisors, slots and bookings; because there is no Ruby server SDK, it requests each participant's purpleUMe token from POST /v1/tokens when the session page opens, and the page joins with the Web SDK.",
+    "description": "Paid one-to-one video consultations in Rails: stripe-ruby Checkout, a webhook verified on raw_post, and purpleUMe tokens signed in Ruby for the slot.",
+    "keywords": [
+      "rails video consultation",
+      "ruby on rails stripe booking",
+      "rails paid video call",
+      "rails online consultation app",
+      "stripe checkout webhook rails"
+    ],
+    "lede": "A consultant publishes time slots; a client books one, pays through Stripe Checkout, and the two meet on video from five minutes before the start until the end. The Rails app keeps slots and bookings in Rails.cache, marks a booking paid only from a verified Stripe webhook, and signs each Ed25519 token in Ruby because there is no Ruby SDK. A thread of the web server closes the rooms of ended consultations through the REST API, and the ERB pages load the Web SDK through importmap.",
     "build": [
-      "Advisor and Slot models, with slots generated from weekly hours by a recurring job, and a Booking that belongs to a slot and a client.",
-      "A bookings controller that locks the slot row, creates a Stripe Checkout session with stripe-ruby, and redirects to it.",
-      "A Stripe webhook that confirms the booking and schedules reminder mails with Action Mailer and deliver_later.",
-      "A session page that renders only for the booking's client and advisor near the start time, with a Stimulus controller running the call.",
-      "A note topic for sending links during the call, and a timer showing the paid time left.",
-      "Advisor payouts and refund decisions based on join and leave times from purpleUMe webhooks."
+      "A passcode sign-in for the consultant (a cookie signed with the passcode) and slots of 15 to 120 minutes with a price, which cannot overlap.",
+      "A booking action that holds the slot under a lock shared through Redis and creates a Stripe Checkout Session with stripe-ruby, the booking id in its metadata and an idempotency key.",
+      "A Stripe webhook that verifies the signature on request.raw_post, marks the booking paid only for checkout.session.completed with payment_status paid, frees the slot on checkout.session.expired, and applies each event once.",
+      "A token action that answers only for a paid booking, from five minutes before the start, with the room and identity chosen by the server and a ttl that never passes the end of the slot.",
+      "A booking page for both sides with a countdown, the call with camera and microphone, and notices for reconnecting and for video hidden by moderation.",
+      "A RoomCloser run every 30 seconds in the web server, and as a rake task, that closes ended rooms with DELETE /v1/rooms/{room}."
     ],
     "flow": [
-      { "from": "Browser", "to": "Rails app", "label": "book a slot, redirect to Stripe Checkout" },
-      { "from": "Browser", "to": "Rails app", "label": "open the session page at the booked time" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for the booking's room" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect with that token" },
-      { "from": "purpleUMe", "to": "Rails app", "label": "participant.joined, participant.left" }
+      {
+        "from": "Browser",
+        "to": "Rails app",
+        "label": "book a slot, then pay on Stripe Checkout"
+      },
+      {
+        "from": "Stripe",
+        "to": "Rails app",
+        "label": "checkout.session.completed, signed"
+      },
+      {
+        "from": "Browser",
+        "to": "Rails app",
+        "label": "POST /api/bookings/:id/token in the time window"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect with that token"
+      },
+      {
+        "from": "Rails app",
+        "to": "purpleUMe",
+        "label": "DELETE /v1/rooms/{room} at the end"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request a token for the booking's room from Rails with the API key as Bearer, setting the identity and a ttl that ends with the slot." },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "Follow this if you prefer to sign the JWT locally in Ruby instead of calling the endpoint." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller, with getToken posting to a Rails action that requests a fresh token." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send links and notes during the session on a notes topic." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Record join and leave times for payouts and refunds, verified on request.raw_post." },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the room from a job that runs at the end of the slot." }
+      {
+        "name": "Connection token (Ed25519 JWT)",
+        "doc": "/docs/concepts/",
+        "use": "Signed in BookingToken with Purpleume::Token.mint: the booking's room, the identity consultant or client, camera and microphone grants, moderation on, and a ttl that ends with the slot."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the booking page with getToken set to the token route, so a reconnect is checked against the time window again."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Turned on in each token; the page says when a video was hidden by moderation or while moderation is paused."
+      },
+      {
+        "name": "DELETE /v1/rooms/{room}",
+        "doc": "/docs/api/",
+        "use": "Close the room of each consultation that has ended, which disconnects whoever is still in it; not_found counts as closed."
+      }
     ],
     "steps": [
-      "Add stripe-ruby, keep the purpleUMe API key secret and Stripe keys in Rails credentials, and write a PurpleumeClient service with Net::HTTP for tokens and room closing.",
-      "Generate the models; use with_lock on the slot when booking so two clients cannot pay for it, then create the Checkout session with the booking id in metadata.",
-      "Add the Stripe webhook action: skip forgery protection, verify the signature against request.raw_post, mark the booking paid, and enqueue reminder mails.",
-      "Add the session controller: authorize the user against the booking, check the time window, and render the page with a data attribute for the token route.",
-      "Write the Stimulus controller: request the token, connect, publish camera and microphone, attach the advisor's or client's tracks, and disconnect on disconnect().",
-      "Add the purpleUMe webhook action that verifies the signature, ignores repeated event ids, and stores times; schedule a job with set(wait_until:) that closes the room at the slot's end.",
-      "Deploy with Kamal, run Solid Queue or Sidekiq for jobs, and register both webhook URLs."
+      "Add stripe-ruby and keep the purpleUMe API key secret, the Stripe keys and the consultant's passcode in the server's environment.",
+      "Port the token signing into lib/purpleume/token.rb and check it against the SDKs' test vectors.",
+      "Write the booking store on Rails.cache with a lock taken by write(unless_exist: true), which is SET NX on Redis.",
+      "Add the booking action: hold the slot, create the Checkout Session with the booking id in metadata, and free the slot again if Stripe fails.",
+      "Add the Stripe webhook controller on ActionController::API and verify with Stripe::Webhook.construct_event on request.raw_post.",
+      "Add the token action with the time window, the booking page with the call, and the room closer thread in an initializer.",
+      "Deploy the Puma image on Render with Redis or on Railway, and register the Stripe webhook endpoint."
     ],
     "notes": [
-      "Without a Ruby SDK the token is one authenticated HTTP call; keep it in one service object so tests can stub it, and never send the API key to the browser. Signing locally is also possible if you would rather not depend on a network call when the page loads.",
-      "Row locks and the unique booking per slot keep double bookings out, but Checkout can still expire unpaid: release held slots with a job after Checkout's expiry so they return to the calendar."
+      "The page Stripe sends the client back to only shows the status: anyone could open that address, so only the signed webhook makes a booking paid.",
+      "The Checkout Session expires after 30 minutes and the hold lasts a minute longer, so two people never pay for the same slot. The browser never sends a room or an identity; the server derives both from the booking and the cookie."
     ]
   },
   "ja": {
     "title": "Ruby on Railsで有料ビデオ相談のアプリを作る方法",
-    "description": "Railsで有料の1対1ビデオ相談を作ります。Checkoutはstripe-ruby、リマインドはSolid Queue、purpleUMeのトークンはPOST /v1/tokensから取ります。",
-    "keywords": ["Rails ビデオ相談", "Ruby on Rails Stripe 予約", "Rails 有料 ビデオ通話", "オンライン相談 Rails"],
-    "lede": "相談者はアドバイザーを探して時間を選び、Stripe Checkoutで支払い、予約の時間にビデオで会います。アドバイザー、枠、予約はRailsのアプリが持ちます。RubyのサーバーSDKは無いので、セッションのページを開いたときにPOST /v1/tokensで参加者ごとのpurpleUMeの接続トークンを求め、ページはWeb SDKで入ります。",
+    "description": "Railsで有料の1対1ビデオ相談を作ります。支払いはstripe-rubyのCheckoutとraw_postで確かめるWebhook、purpleUMeのトークンは枠に合わせてRubyで署名します。",
+    "keywords": [
+      "Rails ビデオ相談",
+      "Ruby on Rails Stripe 予約",
+      "Rails 有料 ビデオ通話",
+      "オンライン相談 Rails",
+      "Stripe Checkout Webhook Rails"
+    ],
+    "lede": "相談員が時間の枠を公開し、相談者は枠を予約してStripe Checkoutで支払い、開始の5分前から終わりまでビデオで会います。枠と予約はRailsのアプリがRails.cacheに持ち、予約を支払い済みにするのは署名を確かめたStripeのWebhookだけです。RubyのSDKは無いので、Ed25519の接続トークンはRubyで署名します。終わった相談のルームはWebサーバーのスレッドがREST APIで閉じ、ERBのページはimportmapでWeb SDKを読み込みます。",
     "build": [
-      "AdvisorとSlotのモデル。枠は毎週の受付時間から定期のジョブで作り、Bookingは枠と相談者に属します。",
-      "枠の行をロックし、stripe-rubyでStripe Checkoutのセッションを作ってリダイレクトする予約のコントローラー。",
-      "予約を確定させ、Action Mailerのdeliver_laterでリマインドのメールを予定するStripeのWebhook。",
-      "開始時刻の近くに、予約の相談者とアドバイザーにだけ表示するセッションのページ。通話はStimulusのコントローラーが動かします。",
-      "通話中にリンクを渡すnotesのトピックと、支払った残り時間を出すタイマー。",
-      "purpleUMeのWebhookの入退室の時刻にもとづく、アドバイザーへの支払いと返金の判断。"
+      "相談員のパスコードでのサインイン（パスコードで署名したCookie）と、15〜120分で料金付きの、重ならない枠。",
+      "Redisで共有するロックの下で枠を押さえ、stripe-rubyでStripe Checkoutのセッションを作る予約のアクション。metadataに予約のID、冪等キーも付けます。",
+      "request.raw_postで署名を確かめるStripeのWebhook。payment_statusがpaidのcheckout.session.completedだけで支払い済みにし、checkout.session.expiredで枠を戻し、同じイベントは1回だけ反映します。",
+      "支払い済みの予約に、開始の5分前からだけ答えるトークンのアクション。ルームとidentityはサーバーが決め、期限は枠の終わりを越えません。",
+      "両方の側の予約ページ。カウントダウン、カメラとマイクの通話、再接続中とモデレーションで隠された映像のお知らせを出します。",
+      "Webサーバーの中で30秒ごとに、またrakeのタスクとしても動き、終わったルームをDELETE /v1/rooms/{room}で閉じるRoomCloser。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Railsのアプリ", "label": "枠を予約しStripe Checkoutへ" },
-      { "from": "ブラウザー", "to": "Railsのアプリ", "label": "予約の時間にセッションのページを開く" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "予約のルームのPOST /v1/tokens" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "そのトークンでRoom.connect" },
-      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "participant.joined、participant.left" }
+      {
+        "from": "ブラウザー",
+        "to": "Railsのアプリ",
+        "label": "枠を予約し、Stripe Checkoutで支払う"
+      },
+      {
+        "from": "Stripe",
+        "to": "Railsのアプリ",
+        "label": "署名付きのcheckout.session.completed"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "Railsのアプリ",
+        "label": "時間の範囲内にPOST /api/bookings/:id/token"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "そのトークンでRoom.connect"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "purpleUMe",
+        "label": "終わりにDELETE /v1/rooms/{room}"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにしてRailsから予約のルームのトークンを求めます。identityと、枠の終わりまでの期限を指定します。" },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "エンドポイントを呼ぶ代わりにRubyでJWTを手元で署名したいときは、ここの手順に沿います。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーから入ります。getTokenは新しいトークンを求めるRailsのアクションにPOSTします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "セッション中にnotesのトピックでリンクやメモを送ります。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "支払いと返金のために入退室の時刻を記録します。署名はrequest.raw_postで確かめます。" },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "枠の終わりに動くジョブからルームを閉じます。" }
+      {
+        "name": "Connection token (Ed25519 JWT)",
+        "doc": "/docs/concepts/",
+        "use": "BookingTokenでPurpleume::Token.mintを使って署名します。予約のルーム、identityはconsultantかclient、カメラとマイクの権限、モデレーションをオンにし、期限は枠の終わりまでです。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "予約ページから入ります。getTokenにトークンのルートを渡すので、再接続のときも時間の範囲をもう一度確かめます。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "どのトークンでもオンにします。モデレーションで映像が隠されたとき、またモデレーションが止まっている間は、ページがそう伝えます。"
+      },
+      {
+        "name": "DELETE /v1/rooms/{room}",
+        "doc": "/docs/api/",
+        "use": "終わった相談のルームを閉じ、残っている人を切断します。not_foundは閉じたものとして扱います。"
+      }
     ],
     "steps": [
-      "stripe-rubyを入れ、purpleUMeのAPIキーのシークレットとStripeのキーはRailsのcredentialsに置き、トークンとルームを閉じる処理を持つPurpleumeClientをNet::HTTPで書きます。",
-      "モデルを作ります。予約のときは枠にwith_lockをかけて2人が支払えないようにし、metadataに予約のIDを入れてCheckoutのセッションを作ります。",
-      "StripeのWebhookのアクションを足します。CSRFの確認を外し、request.raw_postで署名を確かめ、予約を支払い済みにして、リマインドのメールをキューに入れます。",
-      "セッションのコントローラーを足します。ユーザーが予約の当事者か、時間の範囲内かを確かめ、トークンのルートをdata属性に入れてページを描きます。",
-      "Stimulusのコントローラーを書きます。トークンを求めて接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎ、disconnect()で切断します。",
-      "purpleUMeのWebhookのアクションを足し、署名を確かめ、同じイベントIDは捨てて時刻を保存します。set(wait_until:)で枠の終わりにルームを閉じるジョブを予定します。",
-      "Kamalで公開し、ジョブはSolid QueueかSidekiqで動かし、2つのWebhookのURLを登録します。"
+      "stripe-rubyを入れ、purpleUMeのAPIキーのシークレット、Stripeのキー、相談員のパスコードはサーバーの環境変数に置きます。",
+      "トークンの署名をlib/purpleume/token.rbに移し、SDKのテストベクターと突き合わせます。",
+      "Rails.cacheの上に予約の置き場を書きます。ロックはwrite(unless_exist: true)で取り、RedisではSET NXになります。",
+      "予約のアクションを足します。枠を押さえ、metadataに予約のIDを入れてCheckoutのセッションを作り、Stripeが失敗したら枠を戻します。",
+      "StripeのWebhookのコントローラーをActionController::APIで作り、request.raw_postに対してStripe::Webhook.construct_eventで確かめます。",
+      "時間の範囲を確かめるトークンのアクション、通話のある予約ページ、ルームを閉じるスレッドのinitializerを足します。",
+      "PumaのイメージをRedis付きのRenderかRailwayで公開し、StripeのWebhookのエンドポイントを登録します。"
     ],
     "notes": [
-      "RubyのSDKが無くても、トークンは認証付きのHTTPの呼び出し1回で取れます。テストで差し替えられるようサービスのオブジェクト1つにまとめ、APIキーはブラウザーに送りません。ページを開くときにネットワークの呼び出しを挟みたくなければ、手元での署名もできます。",
-      "行のロックと枠ごとに1件の予約で二重予約は防げますが、Checkoutは支払われないまま期限切れになることがあります。Checkoutの期限の後に押さえた枠を戻すジョブを動かし、予定表に戻します。"
+      "Stripeが相談者を戻す先のページは状態を見せるだけです。そのアドレスは誰でも開けるので、予約を支払い済みにするのは署名付きのWebhookだけにします。",
+      "Checkoutのセッションは30分で切れ、枠はその1分後まで押さえるので、同じ枠に2人が支払うことはありません。ブラウザーはルームもidentityも送りません。どちらもサーバーが予約とCookieから決めます。"
     ]
   }
 }

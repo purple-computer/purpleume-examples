@@ -2,86 +2,90 @@
   "name": "live-commerce-sveltekit",
   "en": {
     "title": "How to build a live shopping app with SvelteKit",
-    "description": "A SvelteKit live shopping app: form actions feature products, the server pushes cards as room messages, viewers buy through your checkout during the show.",
+    "description": "A SvelteKit live shopping show: a form action signs in the host or a viewer, the server pushes product cards as room messages, viewers comment and buy.",
     "keywords": ["live shopping sveltekit", "svelte live commerce", "sveltekit live stream", "shoppable live video svelte", "sveltekit form actions webrtc"],
-    "lede": "A shop runs a live show: the presenter talks through products on camera, and viewers see each item appear with its price and a Buy button while it is being shown. SvelteKit load functions and form actions do the server work, the browser joins with the Web SDK, and purpleUMe delivers the presenter's stream and the product messages to everyone watching.",
+    "lede": "A shop runs a live show: the host talks through products on camera, presses Show now, and every viewer sees that product's card with its price and the stock left over the video. Viewers comment, the host pins a comment, and Buy opens a checkout sheet while the stream keeps playing. A SvelteKit form action and +server.ts endpoints do the server work, Svelte 5 runes hold the show in the browser, and purpleUMe carries the host's stream and every message.",
     "build": [
-      "A presenter page whose product list is a set of forms; submitting Feature runs a form action on the server, so it works with or without JavaScript enhancement.",
-      "A show page whose load function returns the show, the product currently featured and a viewer token in one round trip.",
-      "Product cards sent by the server to the room on a product topic, animated in with Svelte transitions when the message arrives.",
-      "A Buy button that posts to a checkout action holding the product and the show id, then hands off to your payment provider.",
-      "A countdown and stock count on the card, updated by further product messages when the presenter changes the offer.",
-      "A replay of the last featured items in a strip under the video, built from the messages received during the show."
+      "One join form posted to a SvelteKit form action: with the host passcode you open the studio, without it you watch. The role and the name go into a signed, HttpOnly cookie.",
+      "A studio with today's products, each with a Show now button that asks the server to put that product on screen.",
+      "A product card over the video, built on the server from the catalog and the stock and sent to the whole room on the product topic.",
+      "Comments from viewers as room messages, and a Pin button for the host whose pin viewers accept only from the host's identity.",
+      "A Buy button that opens a checkout sheet over the playing video; Place order takes one item from the stock under a lock and sends the new count to everyone.",
+      "A late viewer reads the card on screen from the server, and a Play sound button appears when the browser blocks autoplay."
     ],
     "flow": [
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "load(): show, current product, token" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect and subscribe to the presenter" },
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "presenter submits ?/feature" },
-      { "from": "SvelteKit server", "to": "purpleUMe", "label": "sendMessage on the product topic" },
-      { "from": "purpleUMe", "to": "Browser (Svelte page)", "label": "message: show the card" }
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "join form action, then POST /api/token" },
+      { "from": "SvelteKit server", "to": "Browser (Svelte page)", "label": "cookie with the role, token for the show room" },
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect; the host publishes camera and microphone" },
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "host: POST /api/show with the product id" },
+      { "from": "SvelteKit server", "to": "purpleUMe", "label": "rooms.sendMessage on the product topic" },
+      { "from": "purpleUMe", "to": "Browser (Svelte page)", "label": "host video, product card, comments, pin" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The page's load function mints the token: publishing for the presenter, publish: false for viewers, each for this show's room." },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "The feature form action sends the product, price, stock and end time to the room after saving them." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "The show page keeps the featured product in a $state rune and replaces it on each product message." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect in an $effect on the client with getToken pointing at a +server.ts route for reconnects." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Attach the presenter's video and audio to the player element when they arrive." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to unmute button when the browser refuses to start the presenter's audio without a click." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The token endpoint reads the role from the cookie: camera and microphone for the host, publish: false with the message grant for viewers." },
+      { "name": "rooms.sendMessage (server)", "doc": "/docs/messages/", "use": "Show now and Buy send the card, made on the server from the catalog and the stock, to everyone on the product topic." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Viewers send comments and the host sends the pin; a send refused with not_connected right after joining is tried once more." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "The page accepts a product card only without from, which marks a message from your server, and a pin only from the host's identity." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect in onMount with getToken pointing at the token endpoint, so a reconnect gets a fresh token from the same cookie." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The host's camera goes out in several layers, so a viewer on a phone receives a smaller one without code in the page." }
     ],
     "steps": [
-      "Create the SvelteKit project with adapter-node, install the two purpleUMe packages, and read the API key secret from $env/dynamic/private.",
-      "In src/routes/show/[id]/+page.server.ts, load the show and its current product from your database and mint a token for the visitor.",
-      "Add the presenter's actions in src/routes/studio/[id]/+page.server.ts: feature, update stock, and end; each checks the session in locals set by hooks.server.ts.",
-      "In the feature action, save the product as current and call sendMessage with the product topic; return the new state so the presenter's page updates through use:enhance.",
-      "Build the show page with Svelte 5 runes: connect in $effect, attach tracks on trackSubscribed, and handle playbackBlocked with a visible unmute button.",
-      "Write the checkout action that creates an order tagged with the show and redirects to your payment provider.",
-      "Deploy the Node build behind your proxy or on a host such as Render, and keep the database and secrets in environment variables."
+      "Create the SvelteKit project with adapter-node and adapter-vercel, install @purpleume/rtc and @purpleume/server, and declare the API key secret and the host passcode as private variables in src/env.ts.",
+      "Write the default form action in src/routes/+page.server.ts: check the passcode with a limit on wrong tries per address, and set a signed cookie with the name and the role.",
+      "Add src/routes/api/token/+server.ts, which mints a token for the show room from the cookie, never from the request body.",
+      "Add the show endpoint: GET returns the card on screen, POST lets only the host set the product and sends the card with rooms.sendMessage on the product topic.",
+      "Add the buy endpoint: accept only the product on screen, take one item under a short lock in the store, and send the updated card.",
+      "Build a LiveShow class with runes: keep the Room in a plain field, count room events in a $state number, and derive the host's video, the card and the comment box from it.",
+      "Render the studio and the watch page, attach the host's tracks with an attachment, and start the call in onMount so it never runs during server rendering.",
+      "Deploy with Upstash Redis on Vercel, or the Docker image on Render, where one instance may keep the stock in memory."
     ],
     "notes": [
-      "Browsers often refuse to play sound until the viewer has clicked something, and a live show usually starts with sound. Plan for the playbackBlocked event from the start rather than assuming autoplay works; a muted start with a clear unmute button is the usual answer.",
-      "Load functions run on the server for the first visit and in the browser for later navigation, so do not mint tokens in a universal +page.ts; keep minting in +page.server.ts or a +server.ts route, where the secret is available. The current product in the load data also covers viewers who join after a card was sent."
+      "SvelteKit renders the page on the server first, so the browser SDK belongs in onMount and the Room must stay out of $state: a proxy around the SDK's objects breaks track.attach. Holding a $derived value of the track in the attachment keeps the video element from being detached on every room event.",
+      "Messages from your server arrive without from, which is what lets the page trust the product card; anything a viewer sends carries their identity. Every viewer is a participant, so the room size of the plan (Free 10, Pro 25, Business 100) caps the audience of one show."
     ]
   },
   "ja": {
     "title": "SvelteKitでライブコマースアプリを作る方法",
-    "description": "SvelteKitでライブコマースを作ります。フォームアクションで商品を紹介し、サーバーがカードをルームのメッセージで送り、視聴者は配信中に自社の決済で購入します。",
+    "description": "SvelteKitでライブコマースを作ります。フォームアクションで配信者と視聴者を分け、サーバーが商品カードをルームのメッセージで送り、視聴者はコメントと購入ができます。",
     "keywords": ["ライブコマース SvelteKit", "Svelte ライブショッピング", "SvelteKit ライブ配信", "ライブ販売 作り方", "SvelteKit フォームアクション"],
-    "lede": "お店がライブ番組を開き、紹介役がカメラの前で商品を説明すると、視聴者の画面にはその商品が価格と購入ボタン付きで表示されます。サーバー側の処理はSvelteKitのload関数とフォームアクションが受け持ち、ブラウザーはWeb SDKでルームに入ります。紹介役の映像と商品のメッセージは、purpleUMeが視聴者全員に届けます。",
+    "lede": "お店がライブ番組を開き、配信者がカメラの前で商品を説明して「Show now」を押すと、視聴者全員の映像の上にその商品のカードが価格と残りの在庫付きで出ます。視聴者はコメントし、配信者はコメントをピン留めし、購入ボタンを押すと映像を流したまま購入の画面が開きます。サーバー側の処理はSvelteKitのフォームアクションと+server.tsのエンドポイント、ブラウザー側の状態はSvelte 5のルーンが受け持ち、配信者の映像とメッセージはpurpleUMeが届けます。",
     "build": [
-      "紹介役の画面。商品一覧はフォームの集まりで、Featureの送信でサーバーのフォームアクションが動きます。JavaScriptの拡張がなくても動きます。",
-      "番組ページ。load関数が番組、紹介中の商品、視聴者のトークンを1回の往復で返します。",
-      "サーバーがproductのトピックでルームに送る商品カード。メッセージが届いたらSvelteのトランジションで表示します。",
-      "購入ボタン。商品と番組IDを持ってcheckoutのアクションに送り、決済サービスに引き継ぎます。",
-      "カードの残り時間と在庫数。紹介役が条件を変えると、次の商品メッセージで更新します。",
-      "映像の下に並ぶ、直前に紹介した商品の一覧。番組中に受け取ったメッセージから作ります。"
+      "フォームアクションに送る入室フォーム。配信者の合言葉があればスタジオに、なければ視聴の画面に入ります。役割と名前は署名付きのHttpOnlyのCookieに入れます。",
+      "今日の商品を並べたスタジオ。商品ごとの「Show now」で、その商品を画面に出すようサーバーに頼みます。",
+      "映像の上の商品カード。サーバーがカタログと在庫から作り、productのトピックでルーム全員に送ります。",
+      "ルームのメッセージで送る視聴者のコメントと、配信者のピン留め。ピンは配信者のidentityから届いたものだけを表示します。",
+      "購入ボタン。再生中の映像の上に購入の画面を開き、注文で在庫を1つロックの下で減らし、新しい数を全員に送ります。",
+      "途中から入った視聴者は画面に出ている商品をサーバーから読み、ブラウザーが自動再生を止めたときは音を出すボタンを出します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitサーバー", "label": "load()：番組・今の商品・トークン" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connectして紹介役を受信" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitサーバー", "label": "紹介役が ?/feature を送信" },
-      { "from": "SvelteKitサーバー", "to": "purpleUMe", "label": "productトピックでsendMessage" },
-      { "from": "purpleUMe", "to": "ブラウザー（Svelteのページ）", "label": "message：カードを表示" }
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitサーバー", "label": "入室のフォームアクション、続けてPOST /api/token" },
+      { "from": "SvelteKitサーバー", "to": "ブラウザー（Svelteのページ）", "label": "役割入りのCookie、番組のルームの接続トークン" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connect、配信者はカメラとマイクを送信" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitサーバー", "label": "配信者：商品IDでPOST /api/show" },
+      { "from": "SvelteKitサーバー", "to": "purpleUMe", "label": "productのトピックでrooms.sendMessage" },
+      { "from": "purpleUMe", "to": "ブラウザー（Svelteのページ）", "label": "配信者の映像、商品カード、コメント、ピン" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ページのload関数でトークンを作ります。紹介役は送信でき、視聴者はpublish: falseで、どちらもこの番組のルームだけです。" },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "featureのフォームアクションが、保存した商品・価格・在庫・終了時刻をルームに送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "番組ページは紹介中の商品を$stateのルーンに持ち、productのメッセージごとに差し替えます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントの$effectで接続します。getTokenは再接続用の+server.tsのルートを呼びます。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "紹介役の映像と音声が届いたら、プレーヤーの要素につなぎます。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "クリックなしでは音声を再生できないとブラウザーが断ったときに、タップで音を出すボタンを出します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンのエンドポイントがCookieから役割を読み、配信者にはカメラとマイク、視聴者にはpublish: falseとmessageの権限（grant）を付けます。" },
+      { "name": "rooms.sendMessage (server)", "doc": "/docs/messages/", "use": "Show nowと購入のたびに、サーバーがカタログと在庫から作ったカードをproductのトピックで全員に送ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者はコメントを、配信者はピンを送ります。入室直後にnot_connectedで断られた送信は、少し待ってもう一度送ります。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "商品カードはfromのないもの、つまり自社のサーバーから届いたものだけを、ピンは配信者のidentityから届いたものだけを受け付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountで接続し、getTokenにトークンのエンドポイントを渡すので、再接続でも同じCookieから新しいトークンを受け取れます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "配信者のカメラを複数の層で送るので、スマートフォンの視聴者にはページ側の処理なしで小さい層が届きます。" }
     ],
     "steps": [
-      "adapter-nodeでSvelteKitのプロジェクトを作り、purpleUMeのパッケージを2つ入れ、APIキーのシークレットは$env/dynamic/privateから読みます。",
-      "src/routes/show/[id]/+page.server.tsで、番組と紹介中の商品をデータベースから読み、訪問者のトークンを作ります。",
-      "src/routes/studio/[id]/+page.server.tsに紹介役のアクションを足します。feature、在庫の更新、終了の3つで、どれもhooks.server.tsがlocalsに入れたセッションを確かめます。",
-      "featureのアクションでは、商品を紹介中として保存し、productのトピックでsendMessageを呼びます。新しい状態を返せば、use:enhanceで紹介役の画面も更新されます。",
-      "番組ページをSvelte 5のルーンで作ります。$effectで接続し、trackSubscribedでトラックをつなぎ、playbackBlockedでは見える位置に音を出すボタンを出します。",
-      "番組の印を付けた注文を作り、決済サービスへリダイレクトするcheckoutのアクションを書きます。",
-      "Node向けのビルドをプロキシの後ろかRenderなどで公開し、データベースとシークレットは環境変数に置きます。"
+      "adapter-nodeとadapter-vercelでSvelteKitのプロジェクトを作り、@purpleume/rtcと@purpleume/serverを入れて、APIキーのシークレットと配信者の合言葉をsrc/env.tsで非公開の変数として宣言します。",
+      "src/routes/+page.server.tsにdefaultのフォームアクションを書きます。合言葉を確かめ、間違いの回数はアドレスごとに制限し、名前と役割を署名付きのCookieに入れます。",
+      "src/routes/api/token/+server.tsを足します。番組のルームのトークンを、リクエストの本文ではなくCookieから作ります。",
+      "商品のエンドポイントを足します。GETは今のカードを返し、POSTは配信者だけが商品を変えられて、カードをrooms.sendMessageでproductのトピックに送ります。",
+      "購入のエンドポイントを足します。画面に出ている商品だけを受け付け、ストアの短いロックの下で在庫を1つ減らし、新しいカードを送ります。",
+      "ルーンでLiveShowのクラスを作ります。Roomは普通のフィールドに置き、ルームのイベントを$stateの数で数え、配信者の映像・カード・コメント欄をそこから導きます。",
+      "スタジオと視聴の画面を描き、配信者のトラックはアタッチメントでつなぎ、接続はonMountで始めてサーバーでの描画中には動かないようにします。",
+      "VercelではUpstash Redisと一緒に、RenderではDockerのイメージで公開します。インスタンスが1つなら在庫はメモリーに置けます。"
     ],
     "notes": [
-      "ブラウザーは、視聴者が何かをクリックするまで音を出さないことがよくあります。ライブ番組はたいてい音付きで始まるので、自動再生を前提にせず、最初からplaybackBlockedのイベントに備えます。ミュートで始めて分かりやすい音声オンのボタンを置くのが普通の対処です。",
-      "load関数は最初の訪問ではサーバーで、その後の画面遷移ではブラウザーで動くので、共通の+page.tsでトークンを作ってはいけません。シークレットが使える+page.server.tsか+server.tsのルートで作ります。loadのデータに今の商品を含めておけば、カードが送られた後に来た視聴者にも表示できます。"
+      "SvelteKitはページをまずサーバーで描くので、ブラウザーのSDKはonMountで使い、Roomは$stateに入れません。SDKのオブジェクトをProxyで包むとtrack.attachがうまく動きません。アタッチメントにはトラックの$derivedを渡すと、ルームのイベントのたびにvideo要素をつなぎ直さずに済みます。",
+      "自社のサーバーから送ったメッセージにはfromが付かないので、ページは商品カードを信用できます。視聴者が送るものには必ずその人のidentityが付きます。視聴者も参加者に数えるので、1つの番組の視聴者数はプランのルームの人数（Freeは10人、Proは25人、Businessは100人）までです。"
     ]
   }
 }

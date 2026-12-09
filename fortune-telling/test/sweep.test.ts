@@ -76,11 +76,27 @@ test('ended by a button: the room is closed and the minutes until then are charg
   assert.deepEqual(settled, [{ id: READING_ID, amount: 750 }]);
 });
 
+test('ended before any webhook arrived: the late events are still charged', async () => {
+  const store = await authorized();
+  const { deps, settled } = stubs();
+  await endReading(store, deps, (await store.reading(READING_ID))!, 'ended_by_client', T0 + 245_000);
+  // No participant event yet: not settled at 0.
+  assert.deepEqual(await sweep(store, deps, T0 + 246_000), []);
+  assert.deepEqual(settled, []);
+  // The events arrive within the minute: 245 s together -> 5 minutes.
+  await both(store, 0, 245);
+  assert.deepEqual(await sweep(store, deps, T0 + 250_000), [`${READING_ID}:charged:5`]);
+  assert.deepEqual(settled, [{ id: READING_ID, amount: 750 }]);
+});
+
 test('cancelled before anyone joined: the hold is released', async () => {
   const store = await authorized();
   const { deps, settled } = stubs();
   await endReading(store, deps, (await store.reading(READING_ID))!, 'ended_by_client', T0 + 60_000);
-  assert.deepEqual(await sweep(store, deps, T0 + 60_000), [`${READING_ID}:released:0`]);
+  // No webhook has arrived: the server waits a minute for late events first.
+  assert.deepEqual(await sweep(store, deps, T0 + 60_000), []);
+  assert.deepEqual(settled, []);
+  assert.deepEqual(await sweep(store, deps, T0 + 120_000), [`${READING_ID}:released:0`]);
   assert.deepEqual(settled, [{ id: READING_ID, amount: 0 }]);
   assert.equal((await store.reading(READING_ID))!.status, 'released');
 });

@@ -1,0 +1,8 @@
+{
+  "name": "fortune-telling-django",
+  "file": "readings/views.py",
+  "lang": "python",
+  "start": 184,
+  "end": 209,
+  "code": "@require_POST\n@api\ndef reading_token(request, reading_id):\n    \"\"\"POST /api/readings/<id>/token/: a token for the reading's room.\n\n    Only the client and the reader of an open reading get one. The room name\n    comes from the Reading row and the identity from the signed-in user, so\n    the browser chooses neither. The SDK posts here again (getToken) when it\n    reconnects; once the reading has ended, it gets no new token.\n    \"\"\"\n    if slow := limited(request, \"token\", 30, 60):\n        return slow\n    reading, role = my_reading(request, reading_id)\n    if reading.ended_at is not None:\n        return JsonResponse({\"error\": \"the reading has ended\"}, status=409)\n    return JsonResponse({\"token\": mint(reading.room, request.user), \"role\": role})\n\n\n@require_POST\n@api\ndef end_reading(request, reading_id):\n    \"\"\"Either side ends the reading. The room is closed, then the minutes are charged.\"\"\"\n    reading, role = my_reading(request, reading_id)\n    service.end(reading, Reading.End.BY_CLIENT if role == \"client\" else Reading.End.BY_READER)\n    service.check(reading)\n    return HttpResponse(status=204)\n"
+}

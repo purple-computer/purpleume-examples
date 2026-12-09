@@ -4,82 +4,80 @@
     "title": "How to build a sales call coach that whispers hints by message",
     "description": "A Python participant listens to a sales video call and sends private hints only to the salesperson as purpleUMe messages addressed to them.",
     "keywords": ["ai sales coach live call", "real-time sales call hints", "sales copilot video call python", "private messages webrtc room"],
-    "lede": "A salesperson and a prospect meet in a video call. A Python participant transcribes both, watches for moments that matter (a price question, a competitor's name, a long monologue) and sends a short hint that appears only on the salesperson's screen. The prospect's app never receives the hints, because each message is addressed to one identity.",
+    "lede": "A salesperson starts a video call and sends an invite link to a customer. A Python participant joins the same room, transcribes both microphones, and after each thing the customer says asks a model whether one short hint would help: a question to ask, how to answer an objection, or the next step. The hint and the running transcript appear only on the salesperson's screen, because each message is addressed to the salesperson's identity.",
     "build": [
-      "A call page for the prospect and a call page with a hint panel for the salesperson, joining the same room.",
-      "A Python coach participant that joins without publishing and transcribes the salesperson and the prospect on separate tracks.",
-      "Rules for fixed triggers (competitor names, pricing words, a question left unanswered) and a language model for hints that need context.",
-      "Hints sent with the `to` option set to the salesperson's identity only, on a `coach` topic.",
-      "Talk-time ratio and the longest monologue, sent to the salesperson every minute.",
-      "A post-call recap with the hints shown, which ones were dismissed, and the transcript, saved with the deal in your CRM."
+      "A call page where the salesperson starts a call with a passcode and gets an invite link, and the customer joins from that link without a passcode.",
+      "A server that picks a room for each call, starts one coach there, and keeps the invite code in the part of the link after `#`, which the browser does not send to any server.",
+      "A Python coach that joins without publishing, reads each microphone as PCM, cuts it into utterances by loudness and transcribes them with the speaker's identity.",
+      "A model request after each customer utterance with the last lines of the call, asking for a short hint as JSON or no hint at all.",
+      "Hints on a `coach.hint` topic and the transcript lines, both sent with `to` set to the salesperson's identity, and a retry when the first send meets a message connection that is still opening.",
+      "A hint panel on the salesperson's page that trusts only messages from the coach's identity."
     ],
     "flow": [
-      { "from": "Salesperson app", "to": "purpleUMe", "label": "joins the call" },
-      { "from": "purpleUMe", "to": "Python coach", "label": "both sides' audio" },
-      { "from": "Python coach", "to": "purpleUMe", "label": "hint addressed to the salesperson" },
-      { "from": "purpleUMe", "to": "Salesperson app", "label": "message event on the coach topic" },
-      { "from": "Salesperson app", "to": "purpleUMe", "label": "dismiss or used, sent back to the coach" }
+      { "from": "Salesperson app", "to": "Your Python server", "label": "passcode; gets a token and an invite link for the customer, a coach starts" },
+      { "from": "purpleUMe", "to": "Your Python server", "label": "the salesperson's and the customer's microphones reach the coach" },
+      { "from": "Your Python server", "to": "Model server", "label": "transcription, then a hint request" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "hint and transcript addressed to the salesperson" },
+      { "from": "purpleUMe", "to": "Salesperson app", "label": "message events from the coach; the customer's app gets none" }
     ],
     "apis": [
-      { "name": "message with to", "doc": "/docs/messages/", "use": "Address every hint to the salesperson's identity so the prospect's app does not receive it." },
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the coach with publish off and receive the two audio tracks separately." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the prospect a token without the message grant, and the salesperson and coach tokens with it." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from each page; the salesperson's page also listens for message events on the coach topic." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Write the recap and attach it to the deal when the call ends." }
+      { "name": "Room.send_message with to", "doc": "/docs/messages/", "use": "Address every hint to the salesperson's identity so the customer's app does not receive it." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send each line of the call, with the speaker's identity, to the salesperson only." },
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the coach with publish off and read each microphone track separately." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the salesperson and the customer camera and microphone without the message grant, and the coach the message grant without publish, all at the same maximum resolution." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from each page; the salesperson's page also opens messages and shows the coach's hints." }
     ],
     "steps": [
-      "Give each meeting its own room name in your scheduling flow, and mint separate tokens: the prospect gets no message grant, the salesperson and the coach do.",
-      "Start the coach when the salesperson joins; it subscribes to both microphone tracks and transcribes each with the speaker's identity.",
-      "Write fixed triggers first: a competitor list, pricing and contract words, and a question from the prospect with no answer within a few turns.",
-      "Add a language model step that reads the last minute of transcript and proposes at most one short hint, with a minimum gap between hints so the panel stays quiet.",
-      "Send each hint on the `coach` topic with `to` set to the salesperson's identity; on the salesperson's page, show it in the panel and let them mark it used or dismissed, sent back to the coach the same way.",
-      "Every minute, send the talk-time ratio and the longest monologue to the salesperson.",
-      "On `room.finished`, save the transcript, the hints and their outcome with the deal."
+      "Give each call its own room name and a random invite code, and start the coach when the call is created.",
+      "Mint the tokens: camera and microphone for the two people without the message grant, subscribe and the message grant for the coach without publish, and the same maximum resolution for all three.",
+      "In the coach, subscribe to the microphones, cut each into utterances by loudness and transcribe them, keeping who said what.",
+      "After each customer utterance, send the last lines of the call to the model with instructions that ask for one short hint as JSON or none, one request at a time.",
+      "Send each hint on the `coach.hint` topic and each transcript line with `to` set to the salesperson's identity; try the first send again if it fails with `not_connected`.",
+      "On the salesperson's page, show hints and transcript only when they come from the coach's identity."
     ],
     "notes": [
-      "Address every hint to one identity, and keep the prospect's token without the message grant so their app does not send on these topics either. Hints must never be read aloud or shown on a shared screen; put the panel outside anything the salesperson might share.",
-      "Prospects should know the call is transcribed. Many teams say it in the invitation and again at the start of the call; the coach also appears in the participant list, so give it a plain name."
+      "With `to`, purpleUMe delivers a message only to the identities listed, so the customer's app never receives the hints even when it opens messages. Neither person gets the message grant, so every message on the salesperson's page comes from the coach. Keep the hint panel outside anything the salesperson might share on screen.",
+      "Customers should know the call is transcribed and analysed; the coach also appears in the participant list as `Coach`. The model sees only the transcript, so put your products, prices and the answers you allow into its instructions."
     ]
   },
   "ja": {
     "title": "メッセージでこっそりヒントを出す営業通話コーチの作り方",
     "description": "Pythonの参加者が営業のビデオ通話を聞き、営業担当にだけ届くpurpleUMeのメッセージでヒントを送ります。",
     "keywords": ["営業 通話 AIコーチ", "商談 リアルタイム ヒント", "セールス コパイロット", "営業 ビデオ通話 文字起こし"],
-    "lede": "営業担当と見込み客がビデオ通話で話します。Pythonの参加者が両方を文字起こしし、大事な場面（価格の質問、競合の名前、長すぎる一方的な説明）を見つけたら、営業担当の画面にだけ短いヒントを出します。メッセージは1人のidentity宛てに送るので、見込み客のアプリには届きません。",
+    "lede": "営業担当がビデオ通話を始め、招待リンクをお客様に送ります。Pythonの参加者が同じルームに入って両方のマイクを文字起こしし、お客様が話すたびに、短いヒントが役に立つかをモデルにたずねます。ヒントは、たずねるとよい質問、反論への答え方、次に提案すること、のどれかです。メッセージは営業担当のidentity宛てに送るので、ヒントと文字起こしは営業担当の画面にだけ出ます。",
     "build": [
-      "見込み客用の通話画面と、ヒントのパネルが付いた営業担当用の通話画面。どちらも同じルームに入ります。",
-      "送信（publish）せずに入り、営業担当と見込み客を別々のトラックで文字起こしするPythonのコーチ役。",
-      "決まった合図（競合の名前、価格の言葉、答えていない質問）の規則と、文脈が要るヒントのための言語モデル。",
-      "`coach`トピックで、`to`に営業担当のidentityだけを入れて送るヒント。",
-      "1分ごとに営業担当へ送る、話している時間の比率と一番長い一人語り。",
-      "通話後のまとめ。出したヒント、閉じられたヒント、文字起こしをCRMの商談に保存します。"
+      "営業担当が合言葉で通話を始めて招待リンクを受け取り、お客様はそのリンクから合言葉なしで入る通話のページ。",
+      "通話ごとにルームを決めてコーチ役を1つ起動するサーバー。招待コードはリンクの`#`の後ろに置くので、ブラウザーはどのサーバーにも送りません。",
+      "送信（publish）せずに入り、マイクごとにPCMで読み、音の大きさで発話に区切って、話者のidentity付きで文字起こしするPythonのコーチ役。",
+      "お客様が話すたびに、通話の直近の行を付けてモデルにたずね、短いヒントをJSONで、または「ヒントなし」を返してもらう処理。",
+      "`coach.hint`トピックのヒントと文字起こしの行を、どちらも`to`に営業担当のidentityを入れて送る処理。メッセージの接続がまだ開いていないときの最初の送信はやり直します。",
+      "コーチ役のidentityから届いたメッセージだけを信じる、営業担当のページのヒントのパネル。"
     ],
     "flow": [
-      { "from": "営業担当のアプリ", "to": "purpleUMe", "label": "通話に入る" },
-      { "from": "purpleUMe", "to": "Pythonのコーチ役", "label": "両側の音声" },
-      { "from": "Pythonのコーチ役", "to": "purpleUMe", "label": "営業担当宛てのヒント" },
-      { "from": "purpleUMe", "to": "営業担当のアプリ", "label": "coachトピックのmessageイベント" },
-      { "from": "営業担当のアプリ", "to": "purpleUMe", "label": "使った・閉じたをコーチ役に返す" }
+      { "from": "営業担当のアプリ", "to": "自分のPythonサーバー", "label": "合言葉を送り、トークンとお客様への招待リンクを受け取る。コーチ役が起動" },
+      { "from": "purpleUMe", "to": "自分のPythonサーバー", "label": "営業担当とお客様のマイクがコーチ役に届く" },
+      { "from": "自分のPythonサーバー", "to": "モデルのサーバー", "label": "文字起こし、続いてヒントの依頼" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "営業担当宛てのヒントと文字起こし" },
+      { "from": "purpleUMe", "to": "営業担当のアプリ", "label": "コーチ役からのmessageイベント。お客様のアプリには届かない" }
     ],
     "apis": [
-      { "name": "message with to", "doc": "/docs/messages/", "use": "ヒントはすべて営業担当のidentity宛てにし、見込み客のアプリには届かないようにします。" },
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "送信なしのコーチ役として入り、2本の音声トラックを別々に受信（subscribe）します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "見込み客にはmessageの権限（grant）のない接続トークンを、営業担当とコーチ役には権限付きのトークンを渡します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "それぞれのページから入ります。営業担当のページはcoachトピックのmessageイベントも受けます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "通話が終わったらまとめを書いて商談に付けます。" }
+      { "name": "Room.send_message with to", "doc": "/docs/messages/", "use": "ヒントはすべて営業担当のidentity宛てにし、お客様のアプリには届かないようにします。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "通話の各行を、話者のidentity付きで営業担当にだけ送ります。" },
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "送信なしのコーチ役として入り、マイクのトラックを1本ずつ読みます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "営業担当とお客様にはmessageの権限（grant）なしでカメラとマイクを、コーチ役には送信なしでmessageの権限を渡します。最大解像度は3人とも同じにします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "それぞれのページから入ります。営業担当のページはメッセージも開き、コーチ役のヒントを表示します。" }
     ],
     "steps": [
-      "日程調整の流れの中で商談ごとにルーム名を決め、トークンを分けて作ります。見込み客にはmessageの権限を付けず、営業担当とコーチ役には付けます。",
-      "営業担当が入ったらコーチ役を起動します。両方のマイクのトラックを受信し、それぞれ話者のidentity付きで文字起こしします。",
-      "まず決まった合図を書きます。競合の一覧、価格や契約の言葉、見込み客の質問に数回のやり取りの間答えていない状態です。",
-      "直近1分の文字起こしを読み、短いヒントを多くても1つ出す言語モデルの処理を足します。ヒントの間隔に下限を設け、パネルが騒がしくならないようにします。",
-      "ヒントは`coach`トピックで`to`に営業担当のidentityを入れて送ります。営業担当のページではパネルに出し、「使った」「閉じた」を同じやり方でコーチ役に返します。",
-      "1分ごとに、話している時間の比率と一番長い一人語りを営業担当に送ります。",
-      "`room.finished`で、文字起こし、ヒント、その結果を商談と一緒に保存します。"
+      "通話ごとにルーム名とランダムな招待コードを決め、通話を作ったときにコーチ役を起動します。",
+      "トークンを作ります。2人にはmessageの権限なしでカメラとマイクを、コーチ役には送信なしで受信（subscribe）とmessageの権限を付け、最大解像度は3人とも同じにします。",
+      "コーチ役ではマイクを受信し、音の大きさで発話に区切って文字起こしし、誰が何を言ったかを残します。",
+      "お客様が話すたびに、通話の直近の行をモデルに送り、短いヒントを1つJSONで、またはなしで返すよう指示します。依頼は一度に1つだけにします。",
+      "ヒントは`coach.hint`トピックで、文字起こしの行も、`to`に営業担当のidentityを入れて送ります。最初の送信が`not_connected`で失敗したらやり直します。",
+      "営業担当のページでは、コーチ役のidentityから届いたヒントと文字起こしだけを表示します。"
     ],
     "notes": [
-      "ヒントは必ず1人のidentity宛てにし、見込み客のトークンにはmessageの権限を付けません。見込み客のアプリはこれらのトピックで送ることもできなくなります。ヒントを読み上げたり共有画面に映したりしないよう、パネルは営業担当が画面共有しそうな範囲の外に置きます。",
-      "見込み客には通話を文字起こしすることを伝えます。招待の段階と通話の冒頭の両方で伝えるチームが多いです。コーチ役は参加者の一覧にも出るので、分かりやすい名前を付けます。"
+      "`to`を付けると、purpleUMeは並べたidentityにだけメッセージを届けます。お客様のアプリがメッセージを開いていても、ヒントは届きません。2人ともmessageの権限を持たないので、営業担当のページのメッセージはすべてコーチ役からのものです。ヒントのパネルは、営業担当が画面共有しそうな範囲の外に置きます。",
+      "お客様には、通話を文字起こしして分析することを伝えます。コーチ役は参加者の一覧にも`Coach`として出ます。モデルが見るのは文字起こしだけなので、自社の製品、価格、答えてよい内容をモデルへの指示に入れます。"
     ]
   }
 }

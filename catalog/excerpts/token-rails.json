@@ -1,0 +1,8 @@
+{
+  "name": "token-rails",
+  "file": "app/services/connection_token.rb",
+  "lang": "ruby",
+  "start": 9,
+  "end": 32,
+  "code": "# Seconds a token can be used to join. People already in the call stay\n# connected after that; the page's getToken asks again when it reconnects.\nTTL = 600\n\n# What each role may do. Written out in full: anything left out of grants\n# is allowed. The page has no chat, so nobody gets the message grant.\nGRANTS = {\n  \"host\" => { publish: true, subscribe: true, sources: %w[camera microphone screen], message: false },\n  \"viewer\" => { publish: false, subscribe: true, sources: [], message: false }\n}.freeze\n\ndef self.issue(user:, room:)\n  config = Rails.configuration.x.purpleume\n  # The identity, the name and the grants come from the session, never from the request.\n  args = { room:, identity: user.id, name: user.name, ttl: TTL, grants: GRANTS.fetch(user.role) }\n\n  if config.token_mode == \"api\"\n    # One HTTP call: purpleUMe signs the token and checks the account and the region.\n    PurpleumeApi.new(config.api_secret, transport: config.api_transport).create_token(**args)\n  else\n    # No network: an Ed25519 signature with a key derived from the secret.\n    PurpleumeToken.mint_token(config.api_secret, **args)\n  end\nend\n"
+}

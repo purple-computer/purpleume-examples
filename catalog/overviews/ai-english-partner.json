@@ -2,86 +2,182 @@
   "name": "ai-english-partner",
   "en": {
     "title": "How to build an AI English conversation partner with Python",
-    "description": "A speaking-practice app where learners talk with an AI partner in a purpleUMe room: a Python participant listens, replies by voice and sends corrections.",
-    "keywords": ["ai english conversation partner", "english speaking practice app", "ai language tutor voice", "python voice agent webrtc", "speaking practice webrtc"],
-    "lede": "A learner opens a lesson, picks a topic and a level, and talks out loud with an AI partner that answers by voice and keeps the conversation going. The learner's browser joins a purpleUMe room; a Python program joins the same room as a second participant, hears the learner's microphone, and speaks its replies back while sending short corrections as messages.",
+    "description": "A Python participant joins a purpleUMe room as an English partner: it asks a question, replies at the learner's level and shows a tip about each mistake.",
+    "keywords": [
+      "ai english conversation partner",
+      "english speaking practice app",
+      "python voice tutor",
+      "language learning voice ai"
+    ],
+    "lede": "A learner picks a level and a topic and starts talking. A Python program in the same room opens with a question, listens, replies in English at the learner's level and keeps the conversation going. When the learner made a mistake, a short tip appears on the page without interrupting the talk. purpleUMe carries the voices and the tips; any OpenAI-compatible server provides the model and the speech.",
     "build": [
-      "A lesson picker: topic (travel, job interview, small talk) and level, stored with the session so the AI partner knows how to speak.",
-      "A voice call with one learner and one AI partner; the learner's microphone is the only track the agent listens to.",
-      "Spoken replies that match the level: short sentences and slower speech for beginners, idioms and follow-up questions for advanced learners.",
-      "A correction panel beside the call: after each turn the agent sends the learner's sentence and a corrected version as a message on a feedback topic.",
-      "Live captions of both sides, so the learner can read what was said when they missed a word.",
-      "A lesson summary at the end: new words, repeated mistakes and a suggestion for the next lesson, saved by your server."
+      "A practice page with a level (beginner, intermediate, advanced) and a topic, the conversation as captions, and a column of tips.",
+      "A Python server that checks the passcode, the level and the topic against its own lists, picks a room and starts one partner per session.",
+      "A Python participant that joins with `purpleume[rtc]`, speaks the topic's opening question when the learner's microphone arrives, and listens.",
+      "One model request per turn that returns a reply and a tip as JSON; the reply is spoken, the tip is only shown.",
+      "Speech at the level's speed: slower and with simpler words for beginners, faster for advanced learners.",
+      "Tips sent with `send_message` to the learner only, and captions of both sides with `send_transcript`."
     ],
     "flow": [
-      { "from": "Learner's browser", "to": "Your lesson server", "label": "start a lesson: topic and level" },
-      { "from": "Your lesson server", "to": "Python tutor agent", "label": "room name, agent token, lesson settings" },
-      { "from": "Learner's browser", "to": "purpleUMe", "label": "joins and publishes the microphone" },
-      { "from": "Python tutor agent", "to": "purpleUMe", "label": "spoken replies, transcripts, feedback messages" },
-      { "from": "purpleUMe", "to": "Learner's browser", "label": "agent audio and message events" }
+      {
+        "from": "Browser",
+        "to": "Your Python server",
+        "label": "passcode, level and topic"
+      },
+      {
+        "from": "Your Python server",
+        "to": "Python partner",
+        "label": "starts a partner for the new room"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "joins and publishes the microphone"
+      },
+      {
+        "from": "Python partner",
+        "to": "purpleUMe",
+        "label": "hears the learner, publishes the reply"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "partner audio, captions and tips"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token for the learner (microphone only, message grant) and one for the agent, both for the lesson's room." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Join the lesson room from Python, receive the learner's audio and publish the tutor's voice as an audio track." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send captions for both the learner's speech and the tutor's replies." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send a correction per turn on a feedback topic, and receive the learner's 'repeat that' or 'slower please' buttons on a control topic." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the lesson page, publish only the microphone and play the tutor's audio track." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Notice that the learner left so the server stops the agent and writes the lesson summary." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the learner's token (microphone, no messages) and the partner's (microphone and messages) for an audio-only room."
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Joins from Python with `subscribe=\"audio\"` and `messages=True`; the learner's microphone arrives as `TrackSubscribed`."
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Plays the opening question and each reply; `clear()` stops the partner when the learner talks over it."
+      },
+      {
+        "name": "Room.send_message",
+        "doc": "/docs/messages/",
+        "use": "Sends `{\"said\", \"tip\"}` on the topic `coach.tip` with `to` set to the learner's identity."
+      },
+      {
+        "name": "send_transcript / send_agent_state",
+        "doc": "/docs/join-from-server/",
+        "use": "Show the conversation and whether the partner is listening, thinking or speaking."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Joins from the browser with `getToken` and `messages: true`, plays the partner, and shows tips only from the partner's identity."
+      }
     ],
     "steps": [
-      "Write the tutor prompt first: the learner's level, the topic, how long replies may be, and the rule that corrections go to the feedback panel and are not spoken in the middle of the conversation.",
-      "Add a lesson endpoint on your server that creates a room name, mints the learner's token with only the microphone source, mints the agent's token, and hands the room and the lesson settings to a worker process.",
-      "Write the Python agent with purpleume[rtc]: join the room, subscribe to the learner's microphone, and feed the audio to a speech-to-text service of your choice.",
-      "When a learner's turn ends, send the text to the language model with the lesson prompt, turn the reply into speech with a text-to-speech service, and publish it on the agent's audio track.",
-      "In the same turn, ask the model for a corrected version of the learner's sentence and send it on the feedback topic; send captions with send_transcript.",
-      "Build the lesson page: connect with the Web SDK, attach the agent's audio, show captions and the correction panel from message events, and add buttons that send control messages.",
-      "When participant.left arrives for the learner, stop the agent, ask the model for a summary from the saved turns, and store it with the learner's history."
+      "Decide the levels and topics, and write one opening question per topic and one style sentence per level for the instructions.",
+      "On the server, check the passcode and accept only levels and topics from your lists; pick the room and the learner's identity there.",
+      "Write the partner: connect with a token for the identity `partner`, publish an `AudioSource`, and speak the opening question when the learner's microphone arrives.",
+      "Transcribe each utterance with the language set to English, and send the conversation with the level's instructions to `/chat/completions`, asking for a reply and a tip in JSON.",
+      "Read the answer defensively: plain text is still spoken, and a tip is sent only to the learner on its own topic.",
+      "Speak the reply sentence by sentence with the level's `speed`, and stop when the learner starts talking again."
     ],
     "notes": [
-      "The value of this app lies in the tutor's behaviour, not the call. Keep turns short so learners speak more than the AI does, and wait for a clear pause before answering: learners pause in the middle of sentences while they look for a word, so a voice activity threshold tuned for native speakers cuts them off.",
-      "purpleUMe carries the audio and the messages; speech recognition, the language model and the synthesized voice are services you choose and pay for separately. Pick a speech-to-text model that handles accented English, and store transcripts only with the learner's consent."
+      "A speech-to-text model can write what the learner meant rather than what they said, so small grammar slips may never reach the model, and pronunciation is not judged at all. Try the speech model you deploy with your learners' voices.",
+      "Only the reply goes back into the conversation history; the tips stay on the page. Store them per learner on your server if you want to show progress across sessions."
     ]
   },
   "ja": {
     "title": "PythonでAI英会話パートナーを作る方法",
-    "description": "学習者がAIと声で英会話を練習するアプリです。Pythonの参加者がルームで話を聞き、声で答え、言い直しをメッセージで送ります。",
-    "keywords": ["AI英会話 作り方", "英会話 練習アプリ 音声", "AI 英語 スピーキング", "Python 音声エージェント", "WebRTC 英会話"],
-    "lede": "学習者はレッスンを開いてテーマとレベルを選び、AIのパートナーと声に出して会話します。AIは声で答え、会話を続けます。学習者のブラウザーはpurpleUMeのルームに入り、Pythonのプログラムがもう1人の参加者として同じルームに入ります。学習者のマイクを聞いて声で返し、短い言い直しをメッセージで送ります。",
+    "description": "PythonのプログラムがpurpleUMeのルームに英会話の相手として入り、質問し、学習者のレベルに合わせて答え、間違いへのヒントを画面に出します。",
+    "keywords": [
+      "AI英会話 アプリ",
+      "英会話練習 音声AI",
+      "Python 英会話パートナー",
+      "スピーキング練習 AI"
+    ],
+    "lede": "学習者はレベルと話題を選んで話し始めます。同じルームにいるPythonのプログラムが最初の質問をし、話を聞き、学習者のレベルに合わせた英語で答えて会話を続けます。間違いがあれば短いヒントが画面に出て、会話は止まりません。声とヒントはpurpleUMeが運び、言語モデルと音声認識・音声合成はOpenAI互換のサーバーが受け持ちます。",
     "build": [
-      "レッスンの選択画面。テーマ（旅行、面接、雑談）とレベルを選び、セッションに保存してAIの話し方に反映します。",
-      "学習者1人とAIパートナー1人の音声通話。エージェントが聞くのは学習者のマイクだけです。",
-      "レベルに合わせた返事。初級は短い文とゆっくりした声、上級は慣用句や掘り下げる質問を使います。",
-      "通話の横の添削パネル。1ターンごとに、学習者の文と直した文をfeedbackのトピックのメッセージで送ります。",
-      "両方の発言のライブ字幕。聞き取れなかった単語を文字で確かめられます。",
-      "終わりにレッスンのまとめ。新しい単語、繰り返した間違い、次のレッスンの提案をサーバーが保存します。"
+      "レベル（初級・中級・上級）と話題を選ぶ練習ページ。会話は字幕で、ヒントは横の欄に並びます。",
+      "合言葉とレベル・話題を自分の一覧と照らして確かめ、ルームを決めて、練習ごとにパートナーを1つ起動するPythonのサーバー。",
+      "`purpleume[rtc]`でルームに入り、学習者のマイクが届いたら話題の最初の質問を話し、聞き取りを始めるPythonの参加者。",
+      "1回の発言につき1回のモデルへの要求で、返事とヒントをJSONで受け取ります。返事は声に、ヒントは画面だけに出します。",
+      "レベルに合わせた話す速さ。初級はゆっくり易しい言葉で、上級は速めに話します。",
+      "ヒントは`send_message`で学習者だけに送り、両側の発言は`send_transcript`で字幕にします。"
     ],
     "flow": [
-      { "from": "学習者のブラウザー", "to": "レッスンのサーバー", "label": "レッスン開始（テーマとレベル）" },
-      { "from": "レッスンのサーバー", "to": "Pythonの講師エージェント", "label": "ルーム名、エージェントのトークン、レッスンの設定" },
-      { "from": "学習者のブラウザー", "to": "purpleUMe", "label": "ルームに入りマイクを送信" },
-      { "from": "Pythonの講師エージェント", "to": "purpleUMe", "label": "声の返事、字幕、添削のメッセージ" },
-      { "from": "purpleUMe", "to": "学習者のブラウザー", "label": "エージェントの音声とmessageイベント" }
+      {
+        "from": "ブラウザー",
+        "to": "Pythonのサーバー",
+        "label": "合言葉、レベル、話題"
+      },
+      {
+        "from": "Pythonのサーバー",
+        "to": "Pythonのパートナー",
+        "label": "新しいルームでパートナーを起動"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "ルームに入りマイクを送信"
+      },
+      {
+        "from": "Pythonのパートナー",
+        "to": "purpleUMe",
+        "label": "学習者の声を聞き、返事を送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "パートナーの声、字幕、ヒント"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "学習者用（マイクだけ、messageの権限付き）とエージェント用に、レッスンのルームの接続トークンを1つずつ作ります。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Pythonからレッスンのルームに入り、学習者の音声を受け取り、講師の声を音声トラックとして送信します。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "学習者の発話と講師の返事の両方を字幕として送ります。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "feedbackのトピックで添削を送り、controlのトピックで学習者の「もう一度」「ゆっくり」ボタンを受け取ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "レッスンのページから入り、マイクだけを送信して講師の音声トラックを再生します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "学習者の退出を知り、サーバーがエージェントを止めてまとめを書きます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "学習者用（マイク、メッセージなし）とパートナー用（マイクとメッセージ）の接続トークンに、音声だけのルームとして署名します。"
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Pythonから`subscribe=\"audio\"`と`messages=True`で入り、学習者のマイクを`TrackSubscribed`で受け取ります。"
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "最初の質問と返事を流します。学習者が話し始めたら`clear()`で止めます。"
+      },
+      {
+        "name": "Room.send_message",
+        "doc": "/docs/messages/",
+        "use": "`coach.tip`のトピックで`{\"said\", \"tip\"}`を、`to`に学習者のidentityを入れて送ります。"
+      },
+      {
+        "name": "send_transcript / send_agent_state",
+        "doc": "/docs/join-from-server/",
+        "use": "会話の字幕と、パートナーが聞いている・考えている・話しているかを出します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーから`getToken`と`messages: true`で入り、パートナーの声を再生し、パートナーのidentityから来たヒントだけを出します。"
+      }
     ],
     "steps": [
-      "最初に講師のプロンプトを書きます。学習者のレベル、テーマ、返事の長さ、そして添削は会話の途中で口にせずパネルに送るという決まりです。",
-      "サーバーにレッスンのエンドポイントを作ります。ルーム名を決め、マイクだけの送信（publish）を許す学習者のトークンとエージェントのトークンを作り、ルームとレッスンの設定をワーカーに渡します。",
-      "purpleume[rtc]でPythonのエージェントを書きます。ルームに入り、学習者のマイクを受信（subscribe）し、選んだ音声認識サービスに音声を流します。",
-      "学習者のターンが終わったら、文字をレッスンのプロンプトと一緒に言語モデルに送り、返事を音声合成で声にしてエージェントの音声トラックで送ります。",
-      "同じターンで、学習者の文を直したものをモデルに作らせてfeedbackのトピックに送り、字幕はsend_transcriptで送ります。",
-      "レッスンのページを作ります。Web SDKで接続し、エージェントの音声をつなぎ、messageイベントから字幕と添削パネルを表示し、controlのメッセージを送るボタンを付けます。",
-      "学習者のparticipant.leftが届いたらエージェントを止め、保存したターンからモデルにまとめを書かせて学習履歴に保存します。"
+      "レベルと話題を決め、話題ごとの最初の質問と、レベルごとの指示文を1文ずつ用意します。",
+      "サーバーで合言葉を確かめ、レベルと話題は自分の一覧にあるものだけを受け付けます。ルーム名と学習者のidentityもサーバーで決めます。",
+      "パートナーを書きます。identityを`partner`にしたトークンで接続し、`AudioSource`を送信し、学習者のマイクが届いたら最初の質問を話します。",
+      "発話ごとに言語を英語に指定して音声認識し、レベルの指示と会話を`/chat/completions`に送り、返事とヒントをJSONで求めます。",
+      "答えは慎重に読みます。ただの文章でも声にはし、ヒントがあれば専用のトピックで学習者だけに送ります。",
+      "返事をレベルの`speed`で1文ずつ話し、学習者が話し始めたら止めます。"
     ],
     "notes": [
-      "このアプリの価値は通話そのものより講師のふるまいにあります。AIより学習者が多く話すように返事を短くし、はっきりした間を待ってから答えます。学習者は単語を探して文の途中で止まるので、ネイティブ向けの無音判定のしきい値では話の途中で割り込んでしまいます。",
-      "purpleUMeが運ぶのは音声とメッセージです。音声認識、言語モデル、合成音声は自分で選んで別に契約するサービスです。なまりのある英語に強い音声認識を選び、文字起こしは学習者の同意を得たうえで保存してください。"
+      "音声認識は、言った通りではなく言いたかったことを書くことがあります。そのため小さな文法の誤りはモデルに届かないことがあり、発音も評価しません。本番で使う音声認識を、学習者の声で試してください。",
+      "会話の履歴に戻すのは返事だけで、ヒントは画面に残します。上達を見せたいときは、ヒントを学習者ごとにサーバーへ保存してください。"
     ]
   }
 }

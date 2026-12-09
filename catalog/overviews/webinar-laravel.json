@@ -2,82 +2,82 @@
   "name": "webinar-laravel",
   "en": {
     "title": "How to build a webinar app with Laravel",
-    "description": "A Laravel webinar: registration with signed join URLs, gates for presenters and moderators, PHP SDK tokens, Q&A pushed through the REST messages API.",
-    "keywords": ["webinar app laravel", "laravel live event video", "php webinar platform", "laravel q&a webinar", "laravel webrtc"],
-    "lede": "Laravel runs everything around the live session: registration, emailed signed join links, roles, the question database and the attendance report. The PHP SDK mints a token per role, the Blade event page joins purpleUMe with the Web SDK, and approved questions are pushed into the room by Laravel through the REST messages endpoint.",
+    "description": "A Laravel webinar: presenters and attendees by cookie, tokens by role from the PHP SDK, and Q&A where approved questions go out through the REST messages API.",
+    "keywords": ["webinar app laravel", "laravel live webinar q&a", "php webinar video streaming", "laravel webrtc presenters attendees"],
+    "lede": "A few presenters share cameras and slides while the audience watches, listens and asks questions. Laravel decides who presents, mints each token by role with the purpleUMe PHP SDK, keeps the stage and the votes in the cache, and sends approved questions into the room from the server, so attendees cannot fake them.",
     "build": [
-      "A registration form validated by a Form Request, followed by a queued Mailable with a signed join URL.",
-      "Gates that decide whether a user is a presenter or moderator for an event; everyone else joins as an attendee.",
-      "A Blade event page whose layout follows the role, with screen share for presenters.",
-      "Questions posted to a Laravel endpoint and stored in a questions table, listed live on the moderator's page.",
-      "An Approve action that marks the question approved and pushes it into the room for everyone.",
-      "An attendance report with join and leave times per registrant and a CSV export."
+      "A join form for attendees that sets an HttpOnly cookie, and a presenters' sign-in with a passcode and a signed cookie.",
+      "A token route that reads the role from the cookie: presenters publish camera, microphone and screen, attendees only watch and may send messages.",
+      "A question box that sends each question to the presenters only, and a presenters' queue with Approve and Dismiss.",
+      "An approve route that saves the question under a cache lock and sends it to everyone on the stage topic through the REST API.",
+      "Upvotes counted once per identity, with the new count sent on the votes topic and the stage readable by pages that join late.",
+      "An optional attendance page fed by the participant.joined and participant.left webhooks."
     ],
     "flow": [
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "signed join URL: role and token" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "present or watch the event" },
-      { "from": "Laravel app", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages: approved question" },
+      { "from": "Attendee browser", "to": "purpleUMe", "label": "question to the presenters only" },
+      { "from": "Presenter browser", "to": "Laravel app", "label": "POST /api/stage (Approve)" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "rooms->sendMessage on the stage topic" },
+      { "from": "purpleUMe", "to": "Attendee browser", "label": "stage message without from" },
       { "from": "purpleUMe", "to": "Laravel app", "label": "participant.joined and participant.left" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the event token with the PHP SDK, with publish only when the presenter gate passes." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Push the approved question from Laravel's Http client into the event room on a stage topic." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Show the approved question on every attendee's page when the stage message arrives." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the presenter's slides window from the Blade page's script." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Write attendance rows for the report, after verifying the signature and skipping duplicate event ids." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Called with the PHP SDK for the webinar room: presenters with the camera, microphone and screen sources, attendees with publish false, both with the message grant." },
+      { "name": "Rooms send message", "doc": "/docs/api/", "use": "Called with $client->rooms->sendMessage to put an approved question on stage and to send new vote counts; these arrive without from." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Sends an attendee's question with to set to the presenters' identities, so other attendees never see it unapproved." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Shares the presenter's slides from a tab or window." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Together with participant.left, verified on the raw body and applied once per event id, for the attendance report." }
     ],
     "steps": [
-      "Install the PHP SDK with Composer and @purpleume/rtc with npm; add the API key secret and webhook secret to .env and config/services.php.",
-      "Create Event, Registration, Question and Attendance models; write a RegisterRequest and a controller that stores the registration and queues a JoinLinkMail with URL::temporarySignedRoute.",
-      "Define Gate::define('present') and Gate::define('moderate') for an event, and in EventController@join (behind the signed middleware) pick the role and mint the token.",
-      "Write resources/js/event.js: connect, publish camera, microphone and screen for presenters, attach tracks for others, and render stage messages.",
-      "Add QuestionController@store for attendees and QuestionController@approve for moderators; approve sends the question with the Http facade to POST /v1/rooms/{room}/messages.",
-      "Add a webhook route excluded from CSRF, verify the raw body from $request->getContent(), and dispatch a job that writes attendance rows.",
-      "Run a queue worker for mail and webhook jobs, deploy with your usual Laravel setup, and test the signed links from a real inbox."
+      "Install the purpleUMe PHP server SDK with Composer, put the API key secret in .env, and read it through config/services.php.",
+      "Write the attendee join route (JSON only) and the presenters' sign-in, and a middleware that finds the person from their cookie.",
+      "Mint the token by role in one route, and build the page with Vite and @purpleume/rtc, joining with messages: true and getToken.",
+      "Send questions with to set to the presenters, and accept stage and votes messages only when they have no from.",
+      "Keep the stage and the voters in Laravel's cache with Redis under Cache::lock, and send each change to the room with the REST client.",
+      "Add the webhook route, verify it on $request->getContent(), and deploy the container with Redis and HTTPS."
     ],
     "notes": [
-      "Keeping questions in Laravel instead of sending them peer to peer gives the moderator a database they can search, sort and export afterwards. The cost is a request per question, which is small next to the video; the room only carries what the moderator has approved.",
-      "Signed URLs stop people from guessing join links, and the token's grants stop an attendee from publishing even with a copied link. Audience size is bounded by your plan's room size, so close registration at that number."
+      "A message sent through the REST API arrives without from, and a page cannot send one without it. That is what lets the page tell an approved question from an attendee pretending to approve one.",
+      "Every attendee is a participant and counts toward the room size of the plan. Pick the plan for the audience you expect; the next person is refused with limit_exceeded."
     ]
   },
   "ja": {
     "title": "Laravelでウェビナーのアプリを作る方法",
-    "description": "Laravelで、署名付きの参加URLでの登録、登壇者と司会のGate、PHP SDKのトークン、RESTのメッセージAPIで流すQ&Aを作ります。",
-    "keywords": ["ウェビナー Laravel", "Laravel ライブ配信", "PHP ウェビナー 作り方", "Laravel Q&A"],
-    "lede": "ライブの時間の周りはすべてLaravelが受け持ちます。登録、署名付きの参加リンクのメール、役割、質問のデータベース、出席の報告です。PHP SDKが役割ごとにトークンを作り、Bladeのイベントの画面がWeb SDKでpurpleUMeに入ります。承認した質問は、LaravelがRESTのメッセージのエンドポイントを通してルームに流します。",
+    "description": "Laravelのウェビナーです。登壇者と参加者はクッキーで見分け、PHP SDKで役割ごとのトークンを作り、承認した質問はRESTのメッセージAPIで送ります。",
+    "keywords": ["ウェビナー アプリ Laravel", "Laravel ウェビナー Q&A", "PHP ウェビナー 配信", "Laravel WebRTC 登壇者 参加者"],
+    "lede": "数人の登壇者がカメラとスライドを見せ、参加者は見て聞いて質問します。誰が登壇者かはLaravelが決め、役割ごとの接続トークンをpurpleUMeのPHP SDKで作り、壇上の質問と投票はキャッシュに持ち、承認した質問はサーバーからルームに送ります。参加者がこれを偽ることはできません。",
     "build": [
-      "Form Requestで検証する登録のフォームと、署名付きの参加URLを載せてキューで送るMailable。",
-      "その人がイベントの登壇者か司会かを決めるGate。それ以外の人は視聴者として入ります。",
-      "役割に合わせて画面を変えるBladeのイベントの画面。登壇者には画面共有があります。",
-      "Laravelのエンドポイントに送られ、questionsの表に保存されて、司会の画面に次々と並ぶ質問。",
-      "質問を承認済みにし、ルームの全員に流すApproveの処理。",
-      "登録者ごとの入った時刻と抜けた時刻を並べ、CSVで書き出せる出席の報告。"
+      "HttpOnlyのクッキーを渡す参加者の参加フォームと、パスコードと署名付きクッキーによる登壇者のサインイン。",
+      "役割をクッキーから読むトークンのルート。登壇者はカメラ、マイク、画面を送り、参加者は見るだけでメッセージは送れます。",
+      "質問を登壇者だけに送る質問欄と、承認と却下のボタンがある登壇者用の質問の列。",
+      "質問をキャッシュのロックの下で保存し、REST APIでstageのトピックに乗せて全員に送る承認のルート。",
+      "1人1回だけ数える投票。新しい数はvotesのトピックで送り、後から入ったページは壇上の質問を読み直せます。",
+      "participant.joinedとparticipant.leftのWebhookで作る出席のページ（任意）。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeの画面）", "to": "Laravelアプリ", "label": "署名付きの参加URL：役割とトークン" },
-      { "from": "ブラウザー（Bladeの画面）", "to": "purpleUMe", "label": "イベントで登壇、または視聴" },
-      { "from": "Laravelアプリ", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages：承認した質問" },
-      { "from": "purpleUMe", "to": "Laravelアプリ", "label": "participant.joined と participant.left" }
+      { "from": "参加者のブラウザー", "to": "purpleUMe", "label": "登壇者だけに送る質問" },
+      { "from": "登壇者のブラウザー", "to": "Laravelのアプリ", "label": "POST /api/stage（承認）" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "stageのトピックでrooms->sendMessage" },
+      { "from": "purpleUMe", "to": "参加者のブラウザー", "label": "fromのないstageのメッセージ" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "participant.joinedとparticipant.left" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKでイベントのトークンを作ります。publishは登壇者のGateを通ったときだけ付けます。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "承認した質問を、LaravelのHttpクライアントからイベントのルームへstageのトピックで流します。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "stageのメッセージが届いたら、承認された質問を視聴者全員の画面に出します。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Bladeの画面のスクリプトから、登壇者のスライドのウィンドウを共有します。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "署名を確かめて重複したイベントIDを飛ばしたあと、報告用に出席の行を書きます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKでウェビナーのルームのトークンを作ります。登壇者はカメラ、マイク、画面のsources、参加者はpublishをfalseにし、どちらにもmessageの権限を付けます。" },
+      { "name": "Rooms send message", "doc": "/docs/api/", "use": "$client->rooms->sendMessageで、承認した質問を壇上に出し、新しい投票の数を送ります。これらはfromなしで届きます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "参加者の質問を、toに登壇者のidentityを入れて送ります。他の参加者には承認前の質問は見えません。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "登壇者がタブかウインドウからスライドを見せます。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "participant.leftと合わせ、生のボディで署名を確かめ、イベントのidごとに1回だけ反映して出席の記録にします。" }
     ],
     "steps": [
-      "ComposerでPHP SDKを、npmで@purpleume/rtcを入れます。APIキーとWebhookのシークレットは.envとconfig/services.phpに加えます。",
-      "Event、Registration、Question、Attendanceのモデルを作ります。RegisterRequestと、登録を保存してURL::temporarySignedRouteの入ったJoinLinkMailをキューに入れるコントローラーを書きます。",
-      "イベントについてGate::define('present')とGate::define('moderate')を定義し、signedミドルウェアの後ろにあるEventController@joinで役割を決めてトークンを作ります。",
-      "resources/js/event.jsを書きます。接続し、登壇者はカメラ、マイク、画面を送信（publish）し、それ以外の人はトラックをつなぎ、stageのメッセージを表示します。",
-      "視聴者用のQuestionController@storeと司会用のQuestionController@approveを作ります。approveはHttpファサードで質問をPOST /v1/rooms/{room}/messagesに送ります。",
-      "CSRFから外したWebhookのルートを足し、$request->getContent()の生の本文で署名を確かめて、出席の行を書くジョブを送ります。",
-      "メールとWebhookのジョブのためにキューのワーカーを動かし、いつものLaravelの構成でデプロイして、署名付きのリンクを実際の受信箱から試します。"
+      "ComposerでpurpleUMeのPHPのサーバーSDKを入れ、APIキーのシークレットは.envに置いてconfig/services.php経由で読みます。",
+      "参加者の参加ルート（JSONのみ）と登壇者のサインインを書き、クッキーから人を見つけるミドルウェアを用意します。",
+      "役割ごとのトークンを1つのルートで作り、ページはViteと@purpleume/rtcで作って、messages: trueとgetTokenを付けて入ります。",
+      "質問はtoに登壇者を入れて送り、stageとvotesのメッセージはfromがないときだけ受け付けます。",
+      "壇上の質問と投票した人は、Redisを裏に置いたLaravelのキャッシュにCache::lockの下で持ち、変わるたびにRESTのクライアントでルームに送ります。",
+      "Webhookのルートを足して$request->getContent()で確かめ、RedisとHTTPSと一緒にコンテナを公開します。"
     ],
     "notes": [
-      "質問を参加者同士で直接送らずLaravelに置くと、司会はあとから検索、並べ替え、書き出しのできるデータベースを手にします。代わりに質問1件ごとにリクエストが1回かかりますが、映像に比べれば小さな量です。ルームに流れるのは司会が承認したものだけです。",
-      "署名付きURLなら参加リンクを推測されず、リンクを写されてもトークンの権限があるので視聴者は送信できません。聴衆の人数はプランのルームの大きさで決まるので、その人数で登録を締め切ります。"
+      "REST APIで送ったメッセージはfromなしで届き、ページからはfromなしでは送れません。だからページは、承認された質問と、承認を装う参加者のメッセージを見分けられます。",
+      "参加者も1人の参加者としてプランのルームの人数に数えます。見込む人数に合うプランを選んでください。上限を超えた人はlimit_exceededで断られます。"
     ]
   }
 }

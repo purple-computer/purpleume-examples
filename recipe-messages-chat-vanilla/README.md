@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 5. **When the chat connection drops.** Messages use a connection of their own next to the call. `messagesState` goes to `connecting` when it drops; the page adds "Chat reconnecting. Lines sent meanwhile are not delivered." and "Chat connected." when it is back.
 6. **Who is in the room.** The **Send to** menu is filled from `room.remoteParticipants` and kept up to date with `participantJoined` and `participantLeft`, which also add "joined" and "left" notices.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

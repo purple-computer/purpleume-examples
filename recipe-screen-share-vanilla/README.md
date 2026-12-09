@@ -49,7 +49,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 4. **Viewers.** `trackSubscribed` branches on `track.source`: `screen` goes to the stage with "*name* is presenting", cameras go to tiles. `trackUnsubscribed` for the screen empties the stage and the CSS class `presenting` comes off, so the grid returns.
 5. **Reconnecting keeps the role.** The function returns a "seat": the identity, the role and an HMAC of both with the room. The SDK's `getToken` sends it back on reconnect and gets a token with the same sources; an attendee who edits `attendee` into `presenter` in the seat gets 400.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

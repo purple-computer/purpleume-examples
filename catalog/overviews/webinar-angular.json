@@ -2,82 +2,86 @@
   "name": "webinar-angular",
   "en": {
     "title": "How to build a webinar app with Angular",
-    "description": "An Angular webinar client with typed reactive forms, role routes for presenter, moderator and attendee, a signal-based Q&A queue and a Node token API.",
-    "keywords": ["webinar app angular", "angular live event video", "angular q&a moderator", "angular webrtc webinar", "angular screen share slides"],
-    "lede": "An Angular single-page app serves three audiences from one build: presenters on stage, a moderator running Q&A, and attendees watching. Routes and guards split the roles in the interface, a Node API mints a token whose grants enforce them, and purpleUMe carries the stage tracks and the questions as room messages.",
+    "description": "An Angular webinar client with a typed reactive join form, lazy presenter and attendee routes behind role guards, a signal-based Q&A queue and Node server functions.",
+    "keywords": ["webinar app angular", "angular live event video", "angular webinar q&a", "angular webrtc webinar", "angular screen share slides"],
+    "lede": "An Angular single-page app serves two audiences from one build: presenters on stage, who also approve questions, and attendees watching. Route guards pick the screen, a server function mints a token whose grants enforce the roles, and purpleUMe carries the stage tracks and the questions as room messages.",
     "build": [
-      "A registration form built with typed reactive forms and validators, posting to the Node API.",
-      "Three lazy-loaded routes (stage, moderate, watch), each behind a guard that reads the role from the API.",
-      "A stage view with camera, microphone, a screen share button for slides and a list of approved questions to answer.",
-      "A moderation view with incoming questions in a virtual-scroll list, Approve, Dismiss and Mark answered.",
-      "A watch view with the stage video, the current approved question and a question box.",
-      "A post-event report page listing who attended and for how long."
+      "A join form built with a typed FormGroup and validators, where the presenter passcode makes a presenter and no passcode an attendee.",
+      "Three lazy-loaded routes (stage, watch, report), each behind a CanMatchFn that reads the role from the server.",
+      "A stage page with camera, microphone, a Share slides button and a queue of incoming questions to approve or dismiss.",
+      "A watch page with the presenters' video, the slides, the approved questions with upvotes and a question box.",
+      "Approved questions and vote counts kept on the server and broadcast to the room, so a late joiner sees them too.",
+      "A report page listing who attended and for how long, from participant webhooks."
     ],
     "flow": [
-      { "from": "Angular app", "to": "Node API", "label": "register; fetch role and token" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "stage publishes, audience subscribes" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "questions, approvals, answered" },
-      { "from": "purpleUMe", "to": "Node API", "label": "participant.joined and participant.left" }
+      { "from": "Angular app", "to": "Server functions", "label": "join, role, token, approve, vote" },
+      { "from": "Angular app", "to": "purpleUMe", "label": "presenters publish, audience subscribes" },
+      { "from": "Angular app", "to": "purpleUMe", "label": "questions to the presenters only" },
+      { "from": "Server functions", "to": "purpleUMe", "label": "approved questions and vote counts to everyone" },
+      { "from": "purpleUMe", "to": "Server functions", "label": "participant.joined and participant.left" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in the Node API with publish only for presenters and the message grant for everyone." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect inside an EventRoomService shared by the three role routes." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens from the session cookie with publish only for presenters and the message grant for everyone." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect inside an EventRoomService provided by the stage and watch pages, with messages turned on." },
       { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Let presenters share the window that shows their slides." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send attendee questions with to set to the moderator, and broadcast approvals and answered marks to everyone." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record attendance in the Node API for the report page." }
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send attendee questions with to set to the presenters' identities." },
+      { "name": "rooms.sendMessage", "doc": "/docs/messages/", "use": "Broadcast approved questions and vote counts from the server, which pages accept only without a from." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record attendance from webhooks verified on the raw body, for the report page." }
     ],
     "steps": [
-      "Generate a standalone Angular app with the router and install @purpleume/rtc; next to it, build a Node API with @purpleume/server for registration, roles, tokens and webhooks.",
-      "Build the registration page with a typed FormGroup, show server validation errors from the API, and send a join link by email from the API.",
-      "Define the stage, moderate and watch routes with loadComponent, and protect each with a CanMatchFn that asks the API for the visitor's role.",
-      "Write EventRoomService that connects once per event, exposes remote tracks and questions as signals, and is provided in the event's parent route.",
-      "In the moderation view, show questions with CdkVirtualScrollViewport; Approve sends a broadcast message and updates a signal that the stage and watch views read.",
-      "Handle trackSubscribed in the stage and watch views to attach video, and playbackBlocked to show a button that starts audio after a click.",
-      "Build the app for production, host the static files behind your CDN, and run the Node API with the API key secret and webhook secret as environment variables."
+      "Generate a standalone Angular app with the router and HttpClient and install @purpleume/rtc; next to it, write server functions with @purpleume/server for joining, the session, tokens, the stage, votes and webhooks.",
+      "Build the join page with a typed FormGroup, set a signed HttpOnly session cookie in the join function, and show the server's error message under the form.",
+      "Define the stage, watch and report routes with loadComponent, and protect each with a CanMatchFn that asks the server for the visitor's role.",
+      "Write EventRoomService that connects once per page, exposes the presenters, the slides and the questions as signals, and is provided by the stage and watch components.",
+      "Send questions with to set to the presenters; Approve posts to the server, which keeps the question and sends it to the room on the stage topic.",
+      "Count one upvote per identity on the server and broadcast the count; read the stage on joining so late arrivals see earlier questions.",
+      "Deploy with the Vercel button and an Upstash store, or on Render with the Dockerfile, with the API key secret, the presenter passcode and the webhook secret as environment variables."
     ],
     "notes": [
-      "Guards decide which screen a person sees; grants decide what they can do. An attendee who reaches the stage route by editing the URL still holds a token with publish: false, so the API's token route is the real authority and the guards are convenience.",
-      "A busy session can produce hundreds of questions. Virtual scrolling keeps the moderator's list fast, and sending questions only to the moderator keeps attendees' pages free of unreviewed text, which is your filter because purpleUMe does not moderate chat."
+      "Guards decide which screen a person sees; grants decide what they can do. An attendee who reaches the stage route by editing the URL still holds a token with publish: false, and the server refuses their approvals, so the server functions are the authority and the guards are convenience.",
+      "Sending questions only to the presenters keeps attendees' pages free of unreviewed text, which is your filter because purpleUMe does not moderate chat. Approved questions come from the server without a from, so an attendee cannot fake one by sending the same topic."
     ]
   },
   "ja": {
     "title": "Angularでウェビナーのアプリを作る方法",
-    "description": "Angularのクライアントで、型付きのリアクティブフォーム、登壇者・司会・視聴者のルート、シグナルで持つQ&Aの列、NodeのトークンAPIを作ります。",
-    "keywords": ["ウェビナー Angular", "Angular ライブ配信", "Angular Q&A 司会", "Angular 画面共有"],
-    "lede": "1つのビルドのAngularのシングルページアプリで、3種類の人に対応します。登壇する人、Q&Aを回す司会、見る人です。画面の上ではルートとガードが役割を分け、実際の制限はNodeのAPIが作るトークンの権限が担います。登壇のトラックと質問はpurpleUMeがルームのメッセージとして運びます。",
+    "description": "Angularのウェビナーのクライアントです。型付きのリアクティブフォームの参加画面、役割のガードで守る登壇者と視聴者の遅延読み込みルート、シグナルで持つQ&Aの列、Nodeのサーバー関数を作ります。",
+    "keywords": ["ウェビナー Angular", "Angular ライブ配信", "Angular ウェビナー Q&A", "Angular 画面共有"],
+    "lede": "1つのビルドのAngularのシングルページアプリで、2種類の人に対応します。登壇して質問の承認もする人と、見る人です。画面はルートのガードが選び、実際の制限はサーバー関数が作るトークンの権限が担います。登壇のトラックと質問はpurpleUMeがルームのメッセージとして運びます。",
     "build": [
-      "型付きのリアクティブフォームとバリデーターで作り、NodeのAPIへ送る登録のフォーム。",
-      "遅延読み込みする3つのルート（stage、moderate、watch）。それぞれAPIから役割を読むガードの後ろに置きます。",
-      "カメラ、マイク、スライド用の画面共有のボタン、答える質問の一覧がある登壇の画面。",
-      "届いた質問を仮想スクロールの一覧に出し、承認、取り下げ、回答済みを付ける司会の画面。",
-      "登壇の映像、いま承認されている質問、質問欄がある視聴の画面。",
-      "誰がどれだけの時間出席したかを並べる、イベント後の報告のページ。"
+      "型付きのFormGroupとバリデーターで作る参加のフォーム。登壇者のパスコードを入れると登壇者、入れなければ視聴者になります。",
+      "遅延読み込みする3つのルート（stage、watch、report）。それぞれサーバーから役割を読むCanMatchFnの後ろに置きます。",
+      "カメラ、マイク、スライドを映すボタン、届いた質問を承認または取り下げる列がある登壇の画面。",
+      "登壇者の映像、スライド、承認された質問と賛成の数、質問欄がある視聴の画面。",
+      "承認された質問と賛成の数はサーバーに保存してルームの全員に送るので、後から来た人にも見えます。",
+      "参加者のWebhookから、誰がどれだけの時間出席したかを並べる報告のページ。"
     ],
     "flow": [
-      { "from": "Angularアプリ", "to": "NodeのAPI", "label": "登録、役割とトークンの取得" },
-      { "from": "Angularアプリ", "to": "purpleUMe", "label": "登壇は送信、聴衆は受信" },
-      { "from": "Angularアプリ", "to": "purpleUMe", "label": "質問、承認、回答済み" },
-      { "from": "purpleUMe", "to": "NodeのAPI", "label": "participant.joined と participant.left" }
+      { "from": "Angularアプリ", "to": "サーバー関数", "label": "参加、役割、トークン、承認、賛成" },
+      { "from": "Angularアプリ", "to": "purpleUMe", "label": "登壇者は送信、聴衆は受信" },
+      { "from": "Angularアプリ", "to": "purpleUMe", "label": "質問は登壇者にだけ" },
+      { "from": "サーバー関数", "to": "purpleUMe", "label": "承認された質問と賛成の数を全員へ" },
+      { "from": "purpleUMe", "to": "サーバー関数", "label": "participant.joined と participant.left" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "NodeのAPIでトークンを作ります。publishは登壇者だけ、messageの権限（grant）は全員に付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "3つの役割のルートで共有するEventRoomServiceの中で接続します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "セッションのクッキーからトークンを作ります。publishは登壇者だけ、messageの権限（grant）は全員に付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "登壇と視聴の画面が提供するEventRoomServiceの中で、メッセージを有効にして接続します。" },
       { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "登壇者がスライドを映しているウィンドウを共有します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者の質問はtoに司会を指定して送り、承認と回答済みの印は全員に送ります。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "報告のページのために、NodeのAPIで出席を記録します。" }
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者の質問を、toに登壇者のidentityを指定して送ります。" },
+      { "name": "rooms.sendMessage", "doc": "/docs/messages/", "use": "承認された質問と賛成の数をサーバーから全員に送ります。画面はfromの無いものだけを受け付けます。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "生の本文で検証したWebhookから出席を記録し、報告のページに出します。" }
     ],
     "steps": [
-      "ルーター付きのスタンドアロンのAngularアプリを作って@purpleume/rtcを入れ、その横に登録、役割、トークン、Webhookを受け持つ@purpleume/serverのNodeのAPIを作ります。",
-      "登録の画面は型付きのFormGroupで作り、APIが返す検証エラーを表示し、参加リンクはAPIからメールで送ります。",
-      "stage、moderate、watchのルートをloadComponentで定義し、それぞれをAPIに役割を問い合わせるCanMatchFnで守ります。",
-      "イベントごとに1回だけ接続し、相手のトラックと質問をシグナルで出すEventRoomServiceを書き、イベントの親ルートで提供します。",
-      "司会の画面ではCdkVirtualScrollViewportで質問を出します。Approveは全員宛てのメッセージを送り、登壇と視聴の画面が読むシグナルを更新します。",
-      "登壇と視聴の画面ではtrackSubscribedで映像をつなぎ、playbackBlockedではクリックで音を出すボタンを表示します。",
-      "本番用にビルドして静的ファイルをCDNの後ろに置き、NodeのAPIはAPIキーとWebhookのシークレットを環境変数にして動かします。"
+      "ルーターとHttpClient付きのスタンドアロンのAngularアプリを作って@purpleume/rtcを入れ、その横に参加、セッション、トークン、登壇の質問、賛成、Webhookを受け持つ@purpleume/serverのサーバー関数を書きます。",
+      "参加の画面は型付きのFormGroupで作り、参加の関数で署名付きのHttpOnlyのセッションクッキーを設定し、サーバーが返すエラーをフォームの下に出します。",
+      "stage、watch、reportのルートをloadComponentで定義し、それぞれをサーバーに役割を問い合わせるCanMatchFnで守ります。",
+      "画面ごとに1回だけ接続し、登壇者、スライド、質問をシグナルで出すEventRoomServiceを書き、登壇と視聴のコンポーネントで提供します。",
+      "質問はtoに登壇者を指定して送ります。承認はサーバーに送り、サーバーが質問を保存してstageのトピックでルームに送ります。",
+      "賛成はidentityごとに1回だけサーバーで数えて全員に送ります。参加したときに登壇の質問を読むので、後から来た人にも前の質問が見えます。",
+      "VercelのボタンとUpstashのストア、またはDockerfileでRenderにデプロイし、APIキーのシークレット、登壇者のパスコード、Webhookのシークレットを環境変数にします。"
     ],
     "notes": [
-      "ガードはどの画面を見せるかを決め、権限は何ができるかを決めます。URLを書き換えて登壇のルートに来た視聴者も、持っているのはpublish: falseのトークンです。本当の決定権はAPIのトークンのルートにあり、ガードは使いやすさのためのものです。",
-      "盛り上がった回では質問が数百件になることもあります。仮想スクロールなら司会の一覧が重くならず、質問を司会にだけ送れば視聴者の画面に確認前の文章が出ません。purpleUMeはチャットをモデレーションしないので、ここがアプリのフィルターになります。"
+      "ガードはどの画面を見せるかを決め、権限は何ができるかを決めます。URLを書き換えて登壇のルートに来た視聴者も、持っているのはpublish: falseのトークンで、承認もサーバーが断ります。本当の決定権はサーバー関数にあり、ガードは使いやすさのためのものです。",
+      "質問を登壇者にだけ送れば、視聴者の画面に確認前の文章が出ません。purpleUMeはチャットをモデレーションしないので、ここがアプリのフィルターになります。承認された質問はfromの無いサーバーからのメッセージなので、視聴者が同じトピックで送っても偽物は載りません。"
     ]
   }
 }

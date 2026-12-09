@@ -1,0 +1,8 @@
+{
+  "name": "captions-faster-whisper",
+  "file": "captioner.py",
+  "lang": "python",
+  "start": 90,
+  "end": 120,
+  "code": "async def caption(self, track: rtc.RemoteAudioTrack) -> None:\n    \"\"\"Reads the track until it ends; finals are transcribed in order.\"\"\"\n    stream = track.stream(RATE)  # 16 kHz mono PCM, what Whisper takes\n    finals = asyncio.create_task(self._final_lines())\n    silence = bytes(int(RATE * CHUNK) * 2)\n    try:\n        while True:\n            try:\n                pcm = (await asyncio.wait_for(anext(stream), 0.1)).data\n            except asyncio.TimeoutError:\n                if not self.phrases.talking:\n                    continue\n                pcm = silence * 5  # nothing arrives from somebody who muted mid-phrase\n            except StopAsyncIteration:\n                return\n            heard = self.phrases.feed(pcm)\n            if heard is None:\n                continue\n            kind, sound = heard\n            if kind == \"partial\":\n                # Skipped while the model is busy: the final line catches up.\n                if not self.whisper.busy and (self._partial is None or self._partial.done()):\n                    self._partial = asyncio.create_task(self._line(self.segment(), sound, False))\n            else:\n                if sound:\n                    self._finals.put_nowait((self.segment(), sound))\n                self._count += 1  # the next phrase gets a new segment\n    finally:\n        stream.close()\n        self._finals.put_nowait(None)\n        await finals\n"
+}
