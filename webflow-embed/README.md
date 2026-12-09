@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 Deploy the token host first, then paste this snippet. Replace `YOUR-TOKEN-HOST` with its address (for example `webflow-embed.vercel.app`) and `lobby` with the room name (3 to 40 lowercase letters, digits or dashes):
 
 ```html
-<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+<link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js" integrity="sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8">
 <div data-purpleume-room="lobby"></div>
 <script type="module" src="https://YOUR-TOKEN-HOST/embed.js"></script>
 ```
@@ -76,7 +76,7 @@ If the builder or your plan strips scripts from embeds, embed the page of the to
 ## How it works
 
 1. **One script tag.** `embed.js` is an ES module served from the token host with `Access-Control-Allow-Origin: *`, which a module loaded from another origin needs. It finds every element with `data-purpleume-room`, attaches a shadow root, and draws the form and the grid inside it, so the site's CSS and the widget's CSS do not mix. A `MutationObserver` also catches embeds that the builder inserts after the page has loaded.
-2. **The SDK from a CDN.** `embed.js` imports `@purpleume/rtc` from `https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js`. The snippet's `modulepreload` link carries the SHA-384 hash of that file: the browser fetches it once, checks the hash, and refuses to run anything else.
+2. **The SDK from a CDN.** `embed.js` imports `@purpleume/rtc` from `https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js`. The snippet's `modulepreload` link carries the SHA-384 hash of that file: the browser fetches it once, checks the hash, and refuses to run anything else.
 3. **CORS.** The page posts JSON to `/api/token` on another origin, so the browser sends a preflight `OPTIONS` first. The function answers it with CORS headers only for the origins in `ALLOWED_ORIGINS` (and the token host's own origin, for `room.html`), and refuses the `POST` from any other origin with 403.
 4. **The access rule.** The function compares the passcode with `ROOM_PASSCODE` in constant time, checks the room and the name, and counts requests per IP address (10 a minute). Then it makes a new identity (`guest-<uuid>`) and signs a token for that room that allows the camera and the microphone and nothing else. The token is signed locally with the API key secret.
 5. **The call.** `Room.connect(token, { getToken })` joins the room; the room starts when the first visitor joins and ends when the last one leaves. The script publishes the camera and the microphone, and every `trackSubscribed` adds a video to that person's tile. `participantLeft` removes the tile.

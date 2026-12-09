@@ -2,82 +2,84 @@
   "name": "rest-ruby",
   "en": {
     "title": "How to manage purpleUMe rooms and participants from Ruby (Sinatra)",
-    "description": "A Sinatra host console for live workshops: mint tokens with POST /v1/tokens, list participants, mute or remove people and close the room, all over the REST API.",
-    "keywords": ["purpleume ruby", "sinatra video api", "ruby rest api webrtc", "faraday rest client video rooms", "ruby mint jwt token"],
-    "lede": "A workshop host runs a session for thirty attendees and needs a side panel to keep order: who is here, who is unmuted, and a way to remove someone who should not be there. There is no Ruby server SDK, so this Sinatra sample talks to purpleUMe over HTTP with Faraday: POST /v1/tokens for attendee and host tokens, and the rooms and participants endpoints for the panel.",
+    "description": "A Sinatra operator console over the REST API with Net::HTTP: list rooms and participants, mute, remove or ban, close a room, mint tokens and read recent events.",
+    "keywords": ["purpleume ruby", "sinatra video api", "ruby rest api webrtc", "net http rest client video rooms", "ruby moderation console"],
+    "lede": "An operator who keeps order in live calls needs a side panel: which rooms are open, who is in them, whose microphone is on, and a way to remove someone who should not be there. There is no Ruby server SDK, so this Sinatra sample talks to purpleUMe over HTTP with Net::HTTP: the rooms and participants endpoints for the panel, POST /v1/tokens to look into a room, and GET /v1/events for what happened in the last hour.",
     "build": [
-      "A registration check: only people on the workshop's attendee list get a token, and attendees get the microphone and camera while the host also gets screen share.",
-      "A host panel listing participants with their tracks and whether each microphone is muted.",
-      "Per-person buttons to mute the microphone track, remove, or remove with ban.",
-      "A Mute everyone action that loops over the attendee list and mutes each microphone track, leaving the host's alone.",
-      "An End workshop button that closes the room at the end and sends everyone to a feedback page."
+      "A small REST client class with one method per endpoint, the API key as Bearer token, short timeouts, the lists' nextCursor followed to the end, and the API's error code kept on the exception.",
+      "An operator page listing the open rooms, and for one room its participants with their tracks and whether each microphone is muted.",
+      "Per-person buttons to mute or unmute the microphone, remove, or remove with ban, and a button to close the room for everyone.",
+      "An announcement form that sends a message to everyone in the room, and a form that mints a watch-only token with POST /v1/tokens.",
+      "A table of the newest events of the last hour from GET /v1/events: joins, departures with their reason, and tracks.",
+      "A command-line script with the same calls, for cron jobs such as closing rooms after hours."
     ],
     "flow": [
-      { "from": "Attendee browser", "to": "Sinatra app", "label": "GET /token for the workshop" },
-      { "from": "Sinatra app", "to": "purpleUMe REST API", "label": "POST /v1/tokens with room, identity, grants" },
-      { "from": "Host panel", "to": "Sinatra app", "label": "POST /mute-all" },
-      { "from": "Sinatra app", "to": "purpleUMe REST API", "label": "list participants, mute each microphone track" }
+      { "from": "Operator page", "to": "Sinatra app", "label": "GET /api/rooms/:room with the passcode" },
+      { "from": "Sinatra app", "to": "purpleUMe REST API", "label": "GET room and participants, every page" },
+      { "from": "Operator page", "to": "Sinatra app", "label": "DELETE participant ?ban=true" },
+      { "from": "Sinatra app", "to": "purpleUMe REST API", "label": "remove with ban, then GET /v1/events" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint tokens from Ruby with the API key as Bearer, since there is no Ruby SDK." },
-      { "name": "Participants: list", "doc": "/docs/api/", "use": "Fill the host panel with who is in the workshop and which tracks they publish." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Mute one attendee's microphone, or every attendee's in a loop." },
-      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "Take an uninvited person out and keep them from coming back." },
-      { "name": "Rooms: close", "doc": "/docs/api/", "use": "End the workshop for everyone at the scheduled time." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "In the attendee's page, show that the host muted them and offer to unmute." }
+      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "Show the open rooms and end one for everyone at once." },
+      { "name": "Participants: list", "doc": "/docs/api/", "use": "Fill the panel with who is in the room and which tracks they publish." },
+      { "name": "Mute a track", "doc": "/docs/api/", "use": "Mute one person's microphone until the room closes, or lift that mute." },
+      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "Take an uninvited person out and keep them from coming back with the token they hold." },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint a watch-only token from Ruby so an operator can look into a room." },
+      { "name": "GET /v1/events", "doc": "/docs/webhooks/", "use": "Read who joined and who left, and why, without running a webhook receiver." }
     ],
     "steps": [
-      "Create a Sinatra app with faraday and a JSON middleware; build one Faraday connection with the API base URL, the Bearer API key from ENV and a request timeout.",
-      "Write get '/token': look up the signed-in user on the attendee list and call POST /v1/tokens with the room, the identity and grants; sources are camera and microphone for attendees and also screen for the host.",
-      "Return the token as JSON to the attendee page, which joins with Room.connect and passes a getToken function that calls /token again for reconnects.",
-      "Write the host panel route that lists participants and renders them in an ERB template, refreshed with a small fetch loop.",
-      "Add post routes for mute, remove, ban, mute-all and end; check that the current user is the host before each one.",
-      "Handle error responses by reading the error code from the JSON body, so a participant who already left is shown as gone instead of raising.",
-      "Run with Puma behind a reverse proxy with HTTPS, and keep the API key in the process environment."
+      "Create a Sinatra app with puma in the Gemfile, and read the API key secret and an operator passcode from ENV in config.ru.",
+      "Write the client with Net::HTTP: build each request with the Bearer header and a JSON body, check room names and identities before sending, and raise an error that carries the status and the code from the error body.",
+      "Add a before filter on /api/* that compares the passcode from the Authorization header in constant time and locks an address out for a minute after ten wrong tries.",
+      "Write one route per action; each calls the client once and writes an audit line, and an error handler passes not_found and rate_limited on with the API's status.",
+      "Mint tokens through POST /v1/tokens with publish false and empty sources unless the operator ticks the box, and return the token with its expiry.",
+      "Read GET /v1/events with since set an hour back, follow the pages, and show the newest fifty first.",
+      "Write the page with plain fetch calls that keep the passcode in sessionStorage, and run the app under Puma behind HTTPS."
     ],
     "notes": [
-      "Calling POST /v1/tokens costs one request per join. If that matters, sign the JWT locally with Ed25519 as the concepts page describes; Ruby's OpenSSL bindings or the ed25519 gem can do it. Start with the endpoint, which has fewer ways to get wrong.",
-      "Mute everyone mutes tracks that exist at that moment; someone who joins later or turns the microphone back on is not affected. Decide whether attendees may unmute themselves, and if not, mint their tokens without the microphone source for listen-only parts."
+      "A server mute holds for that identity and source until the room closes, even if the person publishes again or rejoins, and only the server can lift it. Remove without ban lets the person join again at once with a token they still hold; with ban they stay out until their current tokens expire, and after that your token endpoint decides.",
+      "Net::HTTP keeps the sample free of gems beyond Sinatra and Puma. If your app already uses Faraday or HTTP.rb, the client class maps one to one: the same paths, the same Bearer header, the same error envelope."
     ]
   },
   "ja": {
     "title": "Ruby（Sinatra）でpurpleUMeのルームと参加者を管理する方法",
-    "description": "ライブのワークショップの主催者画面をSinatraで作ります。POST /v1/tokensでトークンを作り、REST APIで参加者を一覧し、ミュート・退出・終了を行います。",
-    "keywords": ["purpleUMe Ruby", "Sinatra ビデオ API", "Ruby REST API WebRTC", "Faraday ビデオルーム"],
-    "lede": "30人のワークショップを進める主催者には、場を整えるための横の画面が要ります。誰がいて、誰のマイクが入っていて、いるべきでない人をどう外すか、です。RubyのサーバーSDKは無いので、このSinatraのサンプルはFaradayを使ってHTTPでpurpleUMeと話します。参加者と主催者のトークンはPOST /v1/tokensで作り、画面にはルームと参加者のエンドポイントを使います。",
+    "description": "Net::HTTPでREST APIを呼ぶSinatraの運営画面です。ルームと参加者の一覧、ミュート・退出・ban、ルームの終了、トークンの発行、最近のイベントの表示を行います。",
+    "keywords": ["purpleUMe Ruby", "Sinatra ビデオ API", "Ruby REST API WebRTC", "Net::HTTP ビデオルーム", "Ruby モデレーション 管理画面"],
+    "lede": "ライブの通話で場を整える運営者には、横の画面が要ります。どのルームが開いていて、誰がいて、誰のマイクが入っていて、いるべきでない人をどう外すか、です。RubyのサーバーSDKは無いので、このSinatraのサンプルはNet::HTTPを使ってHTTPでpurpleUMeと話します。画面にはルームと参加者のエンドポイントを使い、ルームをのぞくトークンはPOST /v1/tokensで作り、直近1時間の出来事はGET /v1/eventsで読みます。",
     "build": [
-      "申込みの確認。ワークショップの参加者名簿にある人だけがトークンを受け取ります。参加者はマイクとカメラ、主催者はそれに加えて画面共有も使えます。",
-      "参加者とトラック、それぞれのマイクがミュートかどうかを並べる主催者の画面。",
-      "1人ずつのボタン。マイクのトラックのミュート、退出、ban付きの退出です。",
-      "全員ミュート。参加者の一覧を順にたどり、主催者以外のマイクのトラックをミュートします。",
-      "最後にルームを閉じ、全員を感想のページへ送るワークショップの終了ボタン。"
+      "エンドポイントごとに1つのメソッドを持つ小さなRESTのクライアント。APIキーをBearerにし、タイムアウトは短くし、一覧のnextCursorを最後までたどり、APIのエラーコードを例外に持たせます。",
+      "開いているルームを並べ、1つのルームについては参加者とトラック、それぞれのマイクがミュートかどうかを出す運営者の画面。",
+      "1人ずつのボタン。マイクのミュートと解除、退出、ban付きの退出です。ルームを全員分終わらせるボタンもあります。",
+      "ルームの全員にメッセージを送るお知らせの欄と、POST /v1/tokensで見るだけのトークンを作る欄。",
+      "GET /v1/eventsから読んだ直近1時間の新しいイベントの表。入室、理由付きの退出、トラックです。",
+      "同じ呼び出しをするコマンドラインのスクリプト。営業時間のあとにルームを閉じるcronのジョブなどに使います。"
     ],
     "flow": [
-      { "from": "参加者のブラウザー", "to": "Sinatraのアプリ", "label": "ワークショップのGET /token" },
-      { "from": "Sinatraのアプリ", "to": "purpleUMeのREST API", "label": "ルーム・ID・権限を付けてPOST /v1/tokens" },
-      { "from": "主催者の画面", "to": "Sinatraのアプリ", "label": "POST /mute-all" },
-      { "from": "Sinatraのアプリ", "to": "purpleUMeのREST API", "label": "参加者を一覧し、マイクを1つずつミュート" }
+      { "from": "運営者の画面", "to": "Sinatraのアプリ", "label": "合言葉付きで GET /api/rooms/:room" },
+      { "from": "Sinatraのアプリ", "to": "purpleUMeのREST API", "label": "ルームと参加者をすべてのページで取得" },
+      { "from": "運営者の画面", "to": "Sinatraのアプリ", "label": "参加者をDELETE ?ban=true" },
+      { "from": "Sinatraのアプリ", "to": "purpleUMeのREST API", "label": "banで退出させ、GET /v1/events" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "RubyのSDKは無いので、APIキーをBearerにしてRubyからトークンを作ります。" },
-      { "name": "Participants: list", "doc": "/docs/api/", "use": "ワークショップに誰がいて、どのトラックを送っているかを主催者の画面に出します。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "1人のマイクを、あるいはループで参加者全員のマイクをミュートします。" },
-      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "招いていない人を外し、戻れないようにします。" },
-      { "name": "Rooms: close", "doc": "/docs/api/", "use": "予定の時刻に全員分のワークショップを終わらせます。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "参加者のページで、主催者にミュートされたことを表示し、解除を促します。" }
+      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "開いているルームを並べ、1つを全員分まとめて終わらせます。" },
+      { "name": "Participants: list", "doc": "/docs/api/", "use": "ルームに誰がいて、どのトラックを送っているかを画面に出します。" },
+      { "name": "Mute a track", "doc": "/docs/api/", "use": "1人のマイクをルームが閉じるまでミュートし、またはそのミュートを解きます。" },
+      { "name": "Participants: remove with ban", "doc": "/docs/api/", "use": "招いていない人を外し、手元のトークンで戻ってこられないようにします。" },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "運営者がルームをのぞけるよう、Rubyから見るだけのトークンを作ります。" },
+      { "name": "GET /v1/events", "doc": "/docs/webhooks/", "use": "Webhookの受け手を動かさずに、誰が入り、誰がなぜ出たかを読みます。" }
     ],
     "steps": [
-      "faradayとJSONのミドルウェアでSinatraのアプリを作ります。APIのURL、ENVから読んだBearerのAPIキー、タイムアウトを設定したFaradayの接続を1つだけ作ります。",
-      "get '/token'を書きます。ログイン中の人を参加者名簿で確かめ、ルーム・ID・権限（grant）を付けてPOST /v1/tokensを呼びます。sourcesは参加者ならcameraとmicrophone、主催者はscreenも加えます。",
-      "トークンをJSONで参加者のページに返します。ページはRoom.connectで入り、再接続のときにもう一度/tokenを呼ぶgetTokenの関数を渡します。",
-      "参加者を一覧してERBのテンプレートで表示する主催者の画面のルートを書き、小さなfetchのループで更新します。",
-      "ミュート・退出・ban・全員ミュート・終了のpostのルートを足し、どれも先に今の利用者が主催者かどうかを確かめます。",
-      "エラーの応答はJSONの本文からエラーコードを読みます。すでに退出した人は、例外にせず、いなくなったと表示します。",
-      "HTTPSのリバースプロキシの後ろでPumaを動かし、APIキーはプロセスの環境変数に置きます。"
+      "Gemfileにpumaを入れたSinatraのアプリを作り、APIキーのシークレットと運営者の合言葉はconfig.ruでENVから読みます。",
+      "Net::HTTPでクライアントを書きます。要求ごとにBearerのヘッダーとJSONの本文を付け、送る前にルーム名とidentityを確かめ、エラーの本文からステータスとコードを持つ例外を上げます。",
+      "/api/*にbeforeフィルターを付け、Authorizationヘッダーの合言葉を一定時間で比べます。10回間違えたアドレスは1分止めます。",
+      "操作ごとに1つのルートを書きます。どれもクライアントを1回呼んで監査の行を書き、エラーハンドラーがnot_foundやrate_limitedをAPIのステータスのまま返します。",
+      "トークンはPOST /v1/tokensで作ります。運営者が欄に印を付けない限りpublishはfalse、sourcesは空にし、トークンと有効期限を返します。",
+      "sinceを1時間前にしてGET /v1/eventsを読み、ページをたどり、新しいものから50件を出します。",
+      "合言葉をsessionStorageに置く素のfetchで画面を書き、HTTPSの後ろでPumaを動かします。"
     ],
     "notes": [
-      "POST /v1/tokensでは入室のたびに1回の要求がかかります。それが気になるなら、コンセプトのページのとおりにEd25519でJWTを手元で署名します。RubyのOpenSSLやed25519のgemで作れます。間違えられる箇所が少ないので、まずはエンドポイントから始めます。",
-      "全員ミュートは、その時点にあるトラックをミュートするだけです。後から入った人や、自分でマイクを入れ直した人には効きません。参加者が自分でミュートを解除してよいかを決め、聞くだけの時間帯ならmicrophoneを含めないトークンを作ります。"
+      "サーバーからのミュートは、本人が送り直しても入り直しても、ルームが閉じるまでそのidentityとsourceに効き続け、解けるのはサーバーだけです。banを付けない退出では、手元のトークンですぐに戻れます。banを付けると今のトークンが切れるまで戻れず、そのあとはトークンを出す側の判断になります。",
+      "Net::HTTPを使えば、SinatraとPuma以外のgemは要りません。アプリがすでにFaradayやHTTP.rbを使っているなら、クライアントのクラスはそのまま置き換えられます。パスもBearerのヘッダーもエラーの形も同じです。"
     ]
   }
 }

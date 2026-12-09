@@ -2,86 +2,82 @@
   "name": "paid-consultation-express",
   "en": {
     "title": "How to build a paid video consultation app with Express",
-    "description": "An Express API for paid video consultations: Stripe Checkout, a booking-bound purpleUMe token, server messages for time warnings, and room closing.",
+    "description": "One Express server for paid video consultations: slots, Stripe Checkout, a webhook that confirms payment, a booking-bound purpleUMe token and room closing.",
     "keywords": ["express video consultation", "node stripe checkout booking", "express paid video call", "node js consultation app"],
-    "lede": "An Express API sits behind whatever frontend you already have and runs the money and the access: it sells consultation slots through Stripe Checkout, keeps the bookings, and gives each side a purpleUMe token that works only for the booked room and time. The call page uses the Web SDK; the server warns both sides before time runs out and closes the room at the end.",
+    "lede": "An Express server sells consultation slots through Stripe Checkout, keeps the bookings and gives each side a purpleUMe token that works only for the booked room and time. The pages are plain HTML and module scripts served by the same process; because the server runs all the time, a timer closes each room when its slot ends.",
     "build": [
-      "REST endpoints for listing slots, creating a booking and starting Checkout, returning JSON to any frontend.",
-      "A Stripe webhook endpoint that confirms the booking and assigns a room name.",
-      "A token endpoint that checks the caller's session or JWT against the booking and the time window.",
-      "A call page that joins the room, shows the other person and a timer, and reconnects with a fresh token after a network drop.",
-      "Time warnings sent from the server with sendMessage five and one minute before the end, then the room closed through the REST API.",
-      "Join and leave times from purpleUMe webhooks saved for refunds and the expert's payout."
+      "A consultant page behind a passcode cookie for publishing slots of 15 to 120 minutes with a price, and a client page listing the free ones.",
+      "A booking route that holds the slot, creates a Checkout Session with the booking id in its metadata, and sends the client to Stripe.",
+      "A Stripe webhook route with its own raw body parser: the only code that marks a booking paid, once per event id.",
+      "A token route that mints only for a paid booking, from five minutes before the start, with a ttl that never passes the end of the slot.",
+      "A booking page for both sides with a countdown, the call, and a reconnecting state.",
+      "A timer in the server process that closes the rooms of consultations that have ended."
     ],
     "flow": [
-      { "from": "Browser", "to": "Express API", "label": "POST /bookings, redirect to Stripe Checkout" },
-      { "from": "Browser", "to": "Express API", "label": "POST /bookings/:id/token" },
+      { "from": "Browser", "to": "Express server", "label": "POST /api/bookings, then Stripe Checkout" },
+      { "from": "Browser", "to": "Express server", "label": "POST /api/bookings/:id/token" },
       { "from": "Browser", "to": "purpleUMe", "label": "Room.connect for the booking's room" },
-      { "from": "Express API", "to": "purpleUMe", "label": "sendMessage time warning, close the room" },
-      { "from": "purpleUMe", "to": "Express API", "label": "participant.joined and participant.left" }
+      { "from": "Express server", "to": "purpleUMe", "label": "close the room when the slot ends" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the route handler with @purpleume/server, identity from your auth, ttl ending at the slot's end." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call page and pass getToken so a reconnect posts to the token endpoint again." },
-      { "name": "sendMessage", "doc": "/docs/messages/", "use": "Send time-left warnings from the server on a system topic, so neither browser has to keep the clock." },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the booking's room when the paid time is over." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Record join and leave times; parse with express.raw for the signature check." },
-      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "Show a reconnecting message to both sides during a drop so nobody leaves a paid session early." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint in the token route with @purpleume/server: the booking's room, the identity consultant or client, a ttl ending no later than the slot, and moderation on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the booking page and pass getToken, so a reconnect posts to the token route and passes the same checks." },
+      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "Show Reconnecting during a drop so neither side leaves a paid session early." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Disconnect whoever is still in the room once the paid time is over." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Turn moderation on in both tokens, and tell the page when a video was hidden or when moderation is paused." }
     ],
     "steps": [
-      "npm install express, stripe and @purpleume/server; load the Stripe and purpleUMe secrets from the environment, and pick an auth method (sessions or your existing JWT).",
-      "Write the bookings router: list slots, create a pending booking inside a database transaction, create the Checkout session with the booking id in metadata, and return its URL.",
-      "Mount the Stripe webhook on its own path with express.raw, verify the signature, and mark the booking paid.",
-      "Write the token route: authenticate, load the booking, check the caller and the time window, and mint the token.",
-      "Build the call page with @purpleume/rtc: connect, publish camera and microphone, attach the remote tracks, render system messages as banners, and show a reconnecting state.",
-      "Add a job runner (BullMQ or a simple database-backed scheduler) that sends the time warnings and closes the room at the end, and the purpleUMe webhook route for join and leave times.",
-      "Deploy on a VM or a platform such as Railway or Render, with the job runner as a separate process, and register both webhooks."
+      "npm install express, express-rate-limit, stripe, @purpleume/server and @purpleume/rtc, and read the purpleUMe and Stripe secrets and the consultant passcode from the environment.",
+      "Write the slot and booking module: no overlapping slots, a hold that outlasts the 30-minute Checkout Session, and the token's time window as a pure function you can test.",
+      "Write the booking route: hold the slot for a cookie-identified client, create the Checkout Session with an idempotency key, and release the hold if Stripe fails.",
+      "Mount the Stripe webhook with express.raw before express.json, verify it with Stripe.webhooks.constructEvent, apply checkout.session.completed and expired, and skip repeated event ids.",
+      "Write the token route: load the booking for the caller's role, apply the time window, and mint with the booking's room and a role identity.",
+      "Build the booking page: poll the status, count down with the server's clock, connect, publish camera and microphone, attach the other side, and leave at the end.",
+      "Add the timer that closes ended rooms, build the Dockerfile with /healthz, deploy one instance on Render or Railway, and register the Stripe webhook."
     ],
     "notes": [
-      "Keep Express middleware order in mind: both webhooks need the raw body, so mount them before any global express.json, or give each its own parser. A single misplaced line makes every signature check fail.",
-      "Scheduling with setTimeout inside the web process loses jobs on each deploy; put time warnings and room closing in a queue that survives restarts. Node has no server-side participant, so features that need to hear the call, such as notes, belong in a Go or Python program."
+      "Middleware order is the usual trap in Express: the Stripe signature covers the raw bytes, so the webhook route needs its own express.raw parser registered before the global express.json. If express.json runs first, every signature check fails.",
+      "The timer and the bookings live in the web process, which suits one instance. With several instances or deploys during a session, keep bookings in a database and run room closing in one worker. Node has no server-side participant, so anything that must hear the call, such as notes, belongs in a Go or Python program."
     ]
   },
   "ja": {
-    "title": "Expressで有料ビデオ相談のアプリを作る方法",
-    "description": "ExpressのAPIで有料ビデオ相談を作ります。Stripe Checkout、予約に結び付いたpurpleUMeのトークン、サーバーからの時間の予告、ルームを閉じる処理です。",
-    "keywords": ["Express ビデオ相談", "Node.js Stripe 予約", "Express 有料 ビデオ通話", "Node 相談アプリ"],
-    "lede": "ExpressのAPIは既存のどんなフロントエンドの後ろにも置け、お金と入室を受け持ちます。相談の枠をStripe Checkoutで売り、予約を持ち、予約したルームと時間でしか使えないpurpleUMeの接続トークンを双方に渡します。通話のページはWeb SDKを使い、サーバーは時間切れの前に双方へ予告し、終わったらルームを閉じます。",
+    "title": "Expressで有料のビデオ相談のアプリを作る方法",
+    "description": "1台のExpressのサーバーで有料のビデオ相談を作ります。予約枠、Stripe Checkout、支払いを確かめるWebhook、予約に結び付いたトークン、ルームを閉じる処理です。",
+    "keywords": ["Express ビデオ相談", "Node.js Stripe 予約", "Express 有料 ビデオ通話", "Node.js オンライン相談"],
+    "lede": "ExpressのサーバーがStripe Checkoutで相談の枠を売り、予約を持ち、予約したルームと時間にだけ使える接続トークンを両者に渡します。ページはただのHTMLとモジュールのスクリプトで、同じプロセスが配ります。サーバーは常に動いているので、枠が終わったルームはタイマーが閉じます。",
     "build": [
-      "枠の一覧、予約の作成、Checkoutの開始のRESTのエンドポイント。どのフロントエンドにもJSONで返します。",
-      "予約を確定させてルーム名を割り当てるStripeのWebhookのエンドポイント。",
-      "呼んだ人のセッションかJWTを予約と時間の範囲に照らすトークンのエンドポイント。",
-      "ルームに入り、相手とタイマーを表示し、回線が切れたら新しいトークンで再接続する通話のページ。",
-      "終わりの5分前と1分前にサーバーからsendMessageで送る予告と、その後REST APIで閉じるルーム。",
-      "返金と専門家への支払いのために保存する、purpleUMeのWebhookの入退室の時刻。"
+      "合言葉のCookieで入る相談員のページ。15〜120分の枠を料金付きで公開します。お客様のページには空いている枠が並びます。",
+      "枠を押さえ、予約のIDをメタデータに入れたCheckout Sessionを作り、お客様をStripeへ送る予約のルート。",
+      "専用の生のボディーのパーサーを付けたStripeのWebhookのルート。予約を支払い済みにするのはここだけで、イベントIDごとに1回です。",
+      "支払い済みの予約にだけ、開始の5分前から、枠の終わりを越えない期限でトークンを作るルート。",
+      "両者が使う予約のページ。残り時間、通話、再接続中の表示があります。",
+      "サーバーのプロセスの中で、終わった相談のルームを閉じるタイマー。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "ExpressのAPI", "label": "POST /bookings、Stripe Checkoutへ" },
-      { "from": "ブラウザー", "to": "ExpressのAPI", "label": "POST /bookings/:id/token" },
+      { "from": "ブラウザー", "to": "Expressのサーバー", "label": "POST /api/bookingsのあとStripe Checkout" },
+      { "from": "ブラウザー", "to": "Expressのサーバー", "label": "POST /api/bookings/:id/token" },
       { "from": "ブラウザー", "to": "purpleUMe", "label": "予約のルームにRoom.connect" },
-      { "from": "ExpressのAPI", "to": "purpleUMe", "label": "sendMessageで時間の予告、ルームを閉じる" },
-      { "from": "purpleUMe", "to": "ExpressのAPI", "label": "participant.joinedとparticipant.left" }
+      { "from": "Expressのサーバー", "to": "purpleUMe", "label": "枠の終わりにルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルートのハンドラーで@purpleume/serverを使ってトークンを作ります。identityは自社の認証から、期限は枠の終わりです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話のページから入ります。getTokenを渡し、再接続のときにトークンのエンドポイントへもう一度POSTします。" },
-      { "name": "sendMessage", "doc": "/docs/messages/", "use": "systemのトピックで残り時間の予告をサーバーから送ります。どちらのブラウザーも時計を持つ必要がありません。" },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "支払った時間が終わったら予約のルームを閉じます。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "入退室の時刻を記録します。署名の確認のためにexpress.rawで読みます。" },
-      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "回線が切れている間は双方に再接続中と表示し、有料の相談から早く出てしまわないようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンのルートで@purpleume/serverを使って作ります。予約のルーム、consultantかclientの識別子、枠の終わりを越えない期限、モデレーションを付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "予約のページから入ります。getTokenを渡すので、再接続のときもトークンのルートで同じ確認を通ります。" },
+      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "切れている間は「再接続中」と出し、有料の相談をどちらかが途中で抜けないようにします。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "支払った時間が終わったら、まだルームにいる人を切ります。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "両方のトークンでモデレーションを有効にし、映像が隠されたときや一時停止中にページで知らせます。" }
     ],
     "steps": [
-      "express、stripe、@purpleume/serverをnpmで入れ、StripeとpurpleUMeのシークレットを環境変数から読みます。認証の方式（セッションか既存のJWT）を決めます。",
-      "予約のルーターを書きます。枠を一覧にし、データベースのトランザクションの中で仮の予約を作り、metadataに予約のIDを入れたCheckoutのセッションを作って、そのURLを返します。",
-      "StripeのWebhookはexpress.rawを付けた専用のパスに置き、署名を確かめて予約を支払い済みにします。",
-      "トークンのルートを書きます。認証し、予約を読み、呼んだ人と時間の範囲を確かめ、トークンを作ります。",
-      "@purpleume/rtcで通話のページを作ります。接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎ、systemのメッセージを帯で出し、再接続中の状態も表示します。",
-      "時間の予告とルームを閉じる処理を動かすジョブの仕組み（BullMQかデータベースを使う簡単なスケジューラー）と、入退室の時刻を受けるpurpleUMeのWebhookのルートを足します。",
-      "VMかRailway、Renderなどで公開し、ジョブの仕組みは別のプロセスで動かし、2つのWebhookを登録します。"
+      "express、express-rate-limit、stripe、@purpleume/server、@purpleume/rtcをnpmで入れ、purpleUMeとStripeのシークレットと相談員の合言葉を環境変数から読みます。",
+      "枠と予約のモジュールを書きます。重なる枠は断り、押さえは30分のCheckout Sessionより長く続け、トークンを出せる時間は試験できる純粋な関数にします。",
+      "予約のルートを書きます。Cookieで見分けたお客様のために枠を押さえ、冪等キー付きでCheckout Sessionを作り、Stripeで失敗したら押さえを外します。",
+      "StripeのWebhookはexpress.jsonより前にexpress.rawで付け、Stripe.webhooks.constructEventで確かめ、checkout.session.completedとexpiredを反映し、繰り返されたイベントIDは飛ばします。",
+      "トークンのルートを書きます。呼び出した人の役割で予約を読み、時間の条件を当て、予約のルームと役割の識別子で作ります。",
+      "予約のページを作ります。状態を定期的に聞き、サーバーの時計で残り時間を数え、接続してカメラとマイクを送信（publish）し、相手を表示し、終わったら抜けます。",
+      "終わったルームを閉じるタイマーを足し、/healthz付きのDockerfileを書き、RenderかRailwayに1台で載せ、StripeのWebhookを登録します。"
     ],
     "notes": [
-      "Expressのミドルウェアの順番に気を付けます。2つのWebhookはどちらも生の本文が要るので、全体のexpress.jsonより前に置くか、それぞれ専用のパーサーを付けます。1行の置き場所を誤るだけで、署名の確認がすべて失敗します。",
-      "WebのプロセスのsetTimeoutで予定すると、デプロイのたびにジョブが消えます。時間の予告とルームを閉じる処理は再起動を越えて残るキューに置きます。Nodeにはサーバー側の参加者が無いので、メモのように通話を聞く機能はGoかPythonのプログラムで作ります。"
+      "Expressでよくつまずくのはミドルウェアの順番です。Stripeの署名は生のバイト列に掛かっているので、Webhookのルートには全体のexpress.jsonより前に専用のexpress.rawを付けます。express.jsonが先に動くと、署名の確認がすべて失敗します。",
+      "タイマーと予約はWebのプロセスの中にあり、1台向けです。複数台にしたり、相談の最中に配備したりするなら、予約はデータベースに置き、ルームを閉じる処理は1つのワーカーで動かしてください。Nodeにはサーバー側の参加者が無いので、メモのように通話を聞く機能はGoかPythonのプログラムに置きます。"
     ]
   }
 }

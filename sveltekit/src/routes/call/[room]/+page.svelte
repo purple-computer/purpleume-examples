@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
 
-  import { track } from '#lib/attach.ts';
   import { Call } from '#lib/call.svelte.ts';
+  import Tile from '#lib/Tile.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
@@ -48,13 +48,6 @@
 
 <div class="grid">
   {#each call?.tiles ?? [] as tile (tile.identity)}
-    <div class="tile" class:muted={tile.micMuted} data-identity={tile.identity}>
-      <video {@attach track(tile.camera)}></video>
-      {#if !tile.isLocal}
-        <audio {@attach track(tile.microphone)} hidden></audio>
-      {/if}
-      <span class="name">{tile.name}</span>
-      <span class="quality" title="Connection quality">{tile.quality}</span>
-    </div>
+    <Tile {tile} />
   {/each}
 </div>

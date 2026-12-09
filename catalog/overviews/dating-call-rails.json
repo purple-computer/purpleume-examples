@@ -2,84 +2,88 @@
   "name": "dating-call-rails",
   "en": {
     "title": "How to add video calls to a Ruby on Rails dating app",
-    "description": "Video calls between matches on a Rails dating app with purpleUMe: tokens from POST /v1/tokens, ringing over Action Cable, a Stimulus call controller and reports.",
-    "keywords": ["rails video call", "ruby on rails dating app video chat", "action cable incoming call", "stimulus webrtc", "rails purpleume token"],
-    "lede": "Matched members can start a video call from a conversation and talk in the browser. Rails rings the other member over Action Cable, gets a connection token from the purpleUMe REST API with the API key (from Ruby this is a plain HTTP call), and a Stimulus controller joins the room with the Web SDK.",
+    "description": "One-to-one video calls between matches in a Rails app: ringing, tokens signed locally with OpenSSL, moderated video, and Report with a ban through the REST API.",
+    "keywords": ["rails video call", "ruby on rails dating app video chat", "rails importmap webrtc", "ruby ed25519 jwt token", "rails webhook raw_post signature"],
+    "lede": "Matched members call each other from their list of matches and talk in the browser. Rails keeps each call in its cache, rings the other member, and signs a purpleUMe connection token only for the two people of an answered call. With no Ruby SDK, the token is signed locally with Ruby's openssl and the removals are plain HTTP calls to the REST API.",
     "build": [
-      "A Call button in the conversation view, guarded by a before_action that checks the match and any blocks.",
-      "An incoming call banner pushed over Action Cable to every tab the other member has open, with Accept and Decline.",
-      "A call view with the remote video, a self view and controls, driven by a Stimulus controller.",
-      "One room per Call record, with tokens issued only to its caller and callee.",
-      "Report, which ends the call, removes the other member with ban and creates a report record for review.",
-      "Moderation of both cameras, and a webhook endpoint that stores flags against the sender's account."
+      "A phone page in ERB with the member's matches, an incoming-call screen with Accept and Decline, and the call with a self view, Mute, Camera off, Hang up and Report.",
+      "Calls in Rails.cache, in memory on one process or on Redis with REDIS_URL, changed under one lock so that two members calling each other at once get one call.",
+      "Missed and lost calls worked out whenever a call is read: 30 seconds of ringing, or 20 seconds without a poll from one side.",
+      "A token endpoint that mints a ten-minute token with moderation on, only for the caller and the callee, only once the call is answered.",
+      "Report, which blocks the two from calling each other and removes the other member with a ban.",
+      "An optional webhook endpoint that checks the signature on request.raw_post and ends the call when moderation flags a video."
     ],
     "flow": [
-      { "from": "Browser (Rails view)", "to": "Rails app", "label": "POST /calls" },
-      { "from": "Rails app", "to": "Browser (Rails view)", "label": "Action Cable: incoming call" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens on accept" },
-      { "from": "Browser (Rails view)", "to": "purpleUMe", "label": "Room.connect from the Stimulus controller" },
+      { "from": "Browser (Rails view)", "to": "Rails app", "label": "POST /api/call, then polls GET /api/call" },
+      { "from": "Rails app", "to": "Browser (Rails view)", "label": "token for the answered call" },
+      { "from": "Browser (Rails view)", "to": "purpleUMe", "label": "Room.connect with getToken" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "Report: remove the participant with ban" },
       { "from": "purpleUMe", "to": "Rails app", "label": "moderation.flagged webhook" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint the connection token from Rails with the API key as Bearer, for the call's room and one member." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller's connect, and disconnect in its disconnect callback." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported member from the room and keep them out." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Store flags against the sender, verifying the signature on request.raw_post first." },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "Understand the grants and ttl the token carries, or sign the JWT locally instead of calling the API." }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Derive the Ed25519 seed from the pum_sk_ secret with two HMACs and sign the JWT with OpenSSL, checked against the SDK test vectors." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page's script, loaded through the import map, with getToken posting to the token route again on reconnect." },
+      { "name": "Remove a participant with ban", "doc": "/docs/api/", "use": "DELETE the reported member from the call's room with ban=true so their token cannot bring them back." },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "End the call for both when moderation flags one of the videos." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body, skip repeated event ids, and end the call." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Turn moderation on in each token, and show a notice while the account's moderation is paused." }
     ],
     "steps": [
-      "Store the API key secret in Rails credentials and write a small PurpleumeClient class (Net::HTTP or Faraday) that calls POST /v1/tokens and the participants endpoints with the key as Bearer.",
-      "Generate a Call model (caller, callee, room name, status) and a CallsController whose before_action checks the match and blocks before create.",
-      "Add a CallsChannel for each member; create broadcasts the incoming call to the callee, and accept, decline and timeout broadcast the outcome to the caller.",
-      "In accept, ask PurpleumeClient for a token for the call's room and render the call view with the token in a data attribute.",
-      "Pin @purpleume/rtc with importmap (or bundle it with jsbundling) and write a call Stimulus controller that connects in connect(), attaches remote video, and disconnects in disconnect().",
-      "Add a WebhooksController that skips forgery protection, verifies the signature on request.raw_post, ignores repeated event ids and enqueues an Active Job.",
-      "Add a ReportsController that removes the other member with ban through PurpleumeClient, records the block and ends the call."
+      "Create the app with rails new and no Active Record, pin the browser SDK in config/importmap.rb, and read the API key secret from the environment.",
+      "Copy the token signer from the token-without-sdk example into lib, and run its tests against the SDK test vectors until every token matches byte for byte.",
+      "Write the Call class and a CallStore that keeps calls in Rails.cache and changes them only while holding a lock written with unless_exist, so Redis turns it into SET NX.",
+      "Add CallsController for start, poll, accept and end, behind a concern that finds the signed-in member, with Rails 8 rate_limit per member.",
+      "Add the token route: look up the call, refuse anyone but its two members and any call that is not active, and mint a ten-minute token with the grants written out and moderation on.",
+      "Write the phone script: poll once a second, send the CSRF token from csrf_meta_tags in a header, join with Room.connect when the call becomes active, and leave when the server says it ended.",
+      "Add ReportsController, which blocks the pair and calls DELETE on the participant with ban=true through Net::HTTP, and the webhook controller, which skips forgery protection and verifies request.raw_post before parsing it.",
+      "Deploy the Dockerfile with Puma to Render or Railway with Redis next to it, and set TRUST_PROXY behind their HTTPS proxy."
     ],
     "notes": [
-      "In Rails, the server side is two HTTP calls you own: token minting and participant removal. Cache nothing about tokens; mint a fresh one on every accept and from the getToken route the Stimulus controller calls when the SDK reconnects.",
-      "Turbo navigation can swap the page without a full reload, which is exactly when a Stimulus controller's disconnect runs; leaving the room there keeps a call from staying open in the background. Moderation is for video only and does not estimate age, so profile checks and the review of reports are your app's."
+      "Polling keeps the sample to plain controllers. In an app that already runs Action Cable, broadcast the call's state on a per-member stream instead, and keep CallStore as the only place that changes a call; the token route stays the same.",
+      "Rails.cache is per process with the memory store. As soon as Puma runs more than one worker or the app runs on more than one instance, set REDIS_URL, or the lock, the calls and the rate limits will differ between processes. Moderation checks video only and does not estimate age, so profile checks and the review of reports remain the app's work."
     ]
   },
   "ja": {
     "title": "Ruby on Railsのマッチングアプリにビデオ通話を付ける方法",
-    "description": "RailsのマッチングアプリにpurpleUMeでビデオ通話を付けます。トークンはPOST /v1/tokens、呼び出しはAction Cable、通話はStimulusのコントローラーで扱います。",
-    "keywords": ["Rails ビデオ通話", "Ruby on Rails マッチングアプリ", "Action Cable 着信", "Stimulus WebRTC"],
-    "lede": "マッチした会員はやり取りの画面からビデオ通話を始め、ブラウザーで話せます。RailsはAction Cableで相手を呼び出し、接続トークンはAPIキーでpurpleUMeのREST APIからもらいます（Rubyからは普通のHTTPの呼び出しです）。ルームにはStimulusのコントローラーがWeb SDKで入ります。",
+    "description": "Railsのアプリで、マッチした人どうしの1対1のビデオ通話を作ります。呼び出し、OpenSSLで手元で署名する接続トークン、映像のモデレーション、REST APIでのban付きの通報まで扱います。",
+    "keywords": ["Rails ビデオ通話", "Ruby on Rails マッチングアプリ", "Rails importmap WebRTC", "Ruby Ed25519 JWT", "Rails Webhook raw_post 署名"],
+    "lede": "マッチした会員は、マッチの一覧から相手を呼び出し、ブラウザーで話せます。Railsは通話をキャッシュに持って相手を呼び出し、応答した通話の2人にだけpurpleUMeの接続トークンを署名して渡します。RubyのSDKはないので、トークンはRubyのopensslで手元で署名し、参加者を外すのはREST APIへの普通のHTTPの呼び出しです。",
     "build": [
-      "やり取りの画面の通話ボタン。before_actionでマッチとブロックを確かめます。",
-      "Action Cableで相手が開いているすべてのタブに出す着信のバナー。応答と拒否があります。",
-      "相手の映像、自分の映像、操作ボタンのある通話の画面。Stimulusのコントローラーが動かします。",
-      "Callのレコードごとに1つのルーム。トークンはかける側と受ける側にだけ出します。",
-      "通報。通話を終え、相手をban付きで外し、確認用の通報のレコードを作ります。",
-      "両方のカメラにモデレーションをかけ、検知を送った人のアカウントに残すWebhookのエンドポイント。"
+      "ERBの電話の画面。マッチの一覧、応答と拒否のある着信の画面、自分の映像・ミュート・カメラのオフ・切る・通報のある通話の画面があります。",
+      "Rails.cacheに置く通話。1つのプロセスならメモリー、REDIS_URLがあればRedisに置き、1つのロックの下で変えるので、2人が同時にかけ合っても通話は1つになります。",
+      "不在着信と切れた通話は、通話を読むたびに判断します。30秒鳴り続けたか、片方から20秒問い合わせがないかで決まります。",
+      "トークンのエンドポイント。応答済みの通話の、かけた人と受けた人にだけ、モデレーション付きで10分間有効なトークンを出します。",
+      "通報。2人が互いにかけられないようにし、相手をban付きでルームから外します。",
+      "任意のWebhookのエンドポイント。request.raw_postで署名を確かめ、モデレーションが映像を検知したら通話を終えます。"
     ],
     "flow": [
-      { "from": "ブラウザー（Railsのビュー）", "to": "Railsのアプリ", "label": "POST /calls" },
-      { "from": "Railsのアプリ", "to": "ブラウザー（Railsのビュー）", "label": "Action Cableで着信" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "応答したらPOST /v1/tokens" },
-      { "from": "ブラウザー（Railsのビュー）", "to": "purpleUMe", "label": "StimulusのコントローラーからRoom.connect" },
+      { "from": "ブラウザー（Railsのビュー）", "to": "Railsのアプリ", "label": "POST /api/callのあと、GET /api/callで問い合わせ" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（Railsのビュー）", "label": "応答した通話のトークン" },
+      { "from": "ブラウザー（Railsのビュー）", "to": "purpleUMe", "label": "getToken付きでRoom.connect" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "通報で参加者をban付きで外す" },
       { "from": "purpleUMe", "to": "Railsのアプリ", "label": "moderation.flaggedのWebhook" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにしてRailsから呼び、通話のルームと会員1人分の接続トークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーのconnectで入り、disconnectで切断します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された会員をルームから外し、戻れないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "先にrequest.raw_postで署名を確かめてから、送った人に検知を記録します。" },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "トークンに入る権限と期限を理解します。APIを呼ぶ代わりに、JWTを手元で署名することもできます。" }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "pum_sk_のシークレットから2回のHMACでEd25519の種を導き、OpenSSLでJWTに署名します。SDKのテストベクターで確かめます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "import mapで読み込んだ画面のスクリプトから入ります。再接続ではgetTokenがもう一度トークンのルートにPOSTします。" },
+      { "name": "Remove a participant with ban", "doc": "/docs/api/", "use": "通報された会員を、ban=trueを付けたDELETEで通話のルームから外し、手元のトークンで戻れないようにします。" },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "モデレーションがどちらかの映像を検知したら、2人とも通話を終えます。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめ、同じイベントIDは飛ばし、通話を終えます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "トークンごとにモデレーションをオンにし、アカウントのモデレーションが止まっている間はお知らせを出します。" }
     ],
     "steps": [
-      "APIキーのシークレットはRailsのcredentialsに置き、POST /v1/tokensと参加者のエンドポイントをキーをBearerにして呼ぶ小さなPurpleumeClientクラスを書きます（Net::HTTPかFaraday）。",
-      "Callモデル（かける側、受ける側、ルーム名、状態）とCallsControllerを作ります。before_actionで、作成の前にマッチとブロックを確かめます。",
-      "会員ごとのCallsChannelを足します。createで受ける側に着信を流し、応答・拒否・時間切れの結果はかける側に流します。",
-      "acceptではPurpleumeClientに通話のルームのトークンを頼み、それをdata属性に入れて通話のビューを描きます。",
-      "@purpleume/rtcはimportmapでpinするか、jsbundlingでまとめます。callのStimulusのコントローラーを書き、connect()で接続して相手の映像をつなぎ、disconnect()で切断します。",
-      "WebhooksControllerを足します。偽造防止のチェックを外し、request.raw_postで署名を確かめ、同じイベントIDは無視し、Active Jobに積みます。",
-      "ReportsControllerを足します。PurpleumeClientで相手をban付きで外し、ブロックを記録して、通話を終えます。"
+      "Active Recordなしでrails newを実行し、config/importmap.rbにブラウザーのSDKをpinし、APIキーのシークレットは環境変数から読みます。",
+      "token-without-sdkのサンプルからトークンの署名のコードをlibに写し、SDKのテストベクターとすべてのトークンが1バイトまで同じになるまでテストを回します。",
+      "Callのクラスと、通話をRails.cacheに持つCallStoreを書きます。通話を変えるのは、unless_exist付きで書いたロックを持っている間だけにします。RedisではこれがSET NXになります。",
+      "呼び出し・問い合わせ・応答・終了のCallsControllerを足します。ログイン中の会員を探すconcernを前に置き、Rails 8のrate_limitで会員ごとに回数を絞ります。",
+      "トークンのルートを足します。通話を探し、その2人以外と、通話中でない通話には出さず、権限（grant）を書き出してモデレーションをオンにした10分のトークンを作ります。",
+      "電話のスクリプトを書きます。1秒ごとに問い合わせ、csrf_meta_tagsのCSRFトークンをヘッダーで送り、通話が始まったらRoom.connectで入り、サーバーが終わったと言ったら出ます。",
+      "ReportsControllerを足します。2人をブロックし、Net::HTTPで参加者にban=true付きのDELETEを送ります。Webhookのコントローラーは偽造防止のチェックを外し、JSONを読む前にrequest.raw_postで署名を確かめます。",
+      "DockerfileとPumaでRenderかRailwayに出し、Redisを横に置きます。HTTPSを終端するプロキシの後ろではTRUST_PROXYを設定します。"
     ],
     "notes": [
-      "Railsでは、サーバー側はトークンの発行と参加者の退出という2つのHTTPの呼び出しを自分で持ちます。トークンは何も保存しておかず、応答のたびと、SDKが再接続するときにStimulusのコントローラーが呼ぶgetTokenのルートで、そのつど新しく作ります。",
-      "Turboの画面移動ではページ全体を読み直さずに入れ替わり、そのときにStimulusのコントローラーのdisconnectが動きます。そこでルームを出れば、通話が裏で開いたままになりません。モデレーションは映像だけが対象で年齢は推定しないので、プロフィールの確認と通報の審査はアプリが受け持ちます。"
+      "問い合わせの方式にしたので、サンプルは普通のコントローラーだけで済みます。すでにAction Cableを使っているアプリなら、会員ごとのストリームに通話の状態を流し、通話を変える場所はCallStoreだけに保ちます。トークンのルートはそのままです。",
+      "メモリーのストアのRails.cacheはプロセスごとです。Pumaのワーカーを2つ以上にしたり、2台以上で動かしたりするなら、すぐにREDIS_URLを設定します。設定しないと、ロック・通話・回数の制限がプロセスごとにばらばらになります。モデレーションは映像だけが対象で年齢は推定しないので、プロフィールの確認と通報の審査はアプリが受け持ちます。"
     ]
   }
 }

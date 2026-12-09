@@ -2,82 +2,82 @@
   "name": "tutoring-whiteboard-nuxt",
   "en": {
     "title": "How to build an online tutoring app with a shared whiteboard in Nuxt",
-    "description": "A Nuxt tutoring app: video for tutor and student, a canvas whiteboard synced with room messages, a Pinia board store and Nitro routes that save strokes.",
+    "description": "A Nuxt tutoring app: Nitro routes sign lesson links and tokens, a composable holds the room and the board in refs, and strokes travel as room messages.",
     "keywords": ["online tutoring app nuxt", "nuxt whiteboard video", "vue tutoring video call", "nuxt webrtc whiteboard", "collaborative whiteboard nuxt"],
-    "lede": "A tutor and a student open the booked lesson, see each other, and draw on one whiteboard. Nuxt server routes check the booking, mint the token and store finished strokes; in the browser the Web SDK carries video and sends each stroke as a room message that the other side draws at once.",
+    "lede": "The tutor opens a lesson and sends the student a link; both see the two cameras next to a whiteboard. Two Nitro server routes check the tutor's passcode and sign the lesson links and tokens. In the browser a useLesson composable wraps the Web SDK, refs hold the board, and every finished stroke goes to the other side as a purpleUMe room message. A newcomer, or a student who reloads, gets the board so far from the other side.",
     "build": [
-      "A lesson page at pages/lesson/[id].vue with two video tiles and a canvas board filling the rest of the screen.",
-      "Pen, highlighter, eraser and a colour picker; a stroke is sent when the pointer lifts.",
-      "The tutor's live pointer, shown as a dot on the student's board.",
-      "Board pages with previous and next, synchronised as messages too.",
-      "Autosave of strokes to the server every few seconds and on leaving the page.",
-      "A late join or reload that loads saved strokes first, then follows new messages."
+      "A start page where the tutor types a passcode and gets a signed tutor link and student link for a new lesson room from POST /api/lesson.",
+      "A /lesson page rendered in the browser only (ssr: false in routeRules), behind a route middleware that checks the lesson link in the URL hash; the server checks its signature and expiry when it mints the token.",
+      "A useLesson composable that owns the connection, the participants, the board and the other side's pointer as refs, with the SDK's Room in a shallowRef, and leaves in onBeforeUnmount.",
+      "A board component with pen, highlighter, eraser, five colours, pages, a live pointer and Download PNG, redrawn by a watcher on the board ref.",
+      "A catch-up: a newcomer, or a student who reloads, asks for the board and the other side answers with every stroke and the current page.",
+      "A read-only board while the connection is being restored, so no stroke is drawn that the other side would miss."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "GET token and saved strokes for the lesson" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "sendMessage: stroke, pointer, page" },
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST strokes to save the board" }
+      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "passcode, lesson links, token for a link" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "stroke, page and pointer messages" },
+      { "from": "purpleUMe", "to": "Browser (Nuxt page)", "label": "the other side's strokes and catch-up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in server/api/lesson/[id]/token.get.ts after checking that the caller is the tutor or student of that lesson." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a composable that runs only on the client, with getToken calling the same Nitro route." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send strokes on a board topic and the pointer on a pointer topic; draw incoming message events on the canvas." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Show that the other side has left and trigger a final save of the board." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Keep the video smaller on weak connections so board messages are not starved." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the lesson token in server/api/token.post.ts for the room and role of a signed link, with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect inside the useLesson composable with messages turned on and a getToken that asks the same route again with the seat on reconnect." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Publish finished strokes and page turns on a board topic, the catch-up to the newcomer only, and throttled pointer positions on a pointer topic." },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "Ask for the board so far each time messages open, after joining and after a reconnect." },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Make the board read-only while the room is reconnecting." }
     ],
     "steps": [
-      "Create a Nuxt 3 app, add @purpleume/rtc and @purpleume/server, and put the API key secret in runtimeConfig (not runtimeConfig.public) so it is read only by Nitro.",
-      "Write server/api/lesson/[id]/token.get.ts: read the session, check the booking, and return a token for the lesson's room with the message grant.",
-      "Add a useLessonRoom composable that connects inside onMounted, exposes participants and tracks as refs, and disconnects in onBeforeUnmount; wrap the video tiles in ClientOnly.",
-      "Keep the board in a Pinia store: a map of stroke id to points and colour, the current page, and a list of strokes not yet saved.",
-      "Draw with pointer events on a canvas component; on pointerup, add the stroke to the store and send it on the board topic; throttle the pointer topic to a few updates per second.",
-      "Write server/api/lesson/[id]/strokes.post.ts and strokes.get.ts that save and return strokes with Nitro's useStorage or your database, ignoring stroke ids already stored.",
-      "Deploy with a Nitro preset for your host and set the API key secret as a NUXT_-prefixed environment variable on the server."
+      "Create a Nuxt 4 app, install @purpleume/rtc and @purpleume/server, and put the API key secret and the tutor passcode in the private runtimeConfig, never under public.",
+      "Sign lesson links in server/api/lesson.post.ts (room, role, expiry, HMAC) and put them in the URL hash; mark /lesson with ssr: false and add a route middleware that sends a missing or malformed link back to the start page.",
+      "Write server/api/token.post.ts: check the signed link and mint a token for its room with an identity that starts with the role, plus a seat that brings the same identity back on reconnect.",
+      "Write useLesson: fetch the token with $fetch, connect with messages on, expose participants, tracks and the board as refs, and call it from a .client component so the SDK never loads during server rendering.",
+      "Model the board as plain data with a reduce function: strokes with ids, so a stroke that arrives twice changes nothing, plus clears and page turns.",
+      "Collect a stroke in a plain array until pointerup and send it whole, cut and packed under the 4,096-byte limit; on messagesState open, send a hello, answer it to that identity 80 ms apart, and retry a first send refused as not_connected.",
+      "Deploy to Vercel, where Nuxt builds the pages and routes as functions, or build the Node.js server into a container for Render."
     ],
     "notes": [
-      "Nuxt renders on the server first, but the Web SDK, the canvas and the camera only exist in the browser. Keep everything that touches them inside onMounted or ClientOnly, and let the server side of the page fetch only the lesson details.",
-      "Room messages reach only the people in the room at that moment, so the saved strokes are the board's memory. Stroke ids make a resend after reconnection harmless: the store and the server both ignore an id they already have."
+      "Nuxt renders on the server first, but the Web SDK, the canvas and the camera only exist in the browser. The lesson page is rendered in the browser only and the room lives in a .client component, while the start page still renders on the server.",
+      "The board lives in the two browsers and is passed on by the catch-up. The route middleware only improves the experience: it runs in the browser, so the token route checks the signed link again, and keeping the board after both leave means posting the strokes to a server route and storing them."
     ]
   },
   "ja": {
     "title": "Nuxtでホワイトボード付きのオンライン家庭教師アプリを作る方法",
-    "description": "Nuxtで、先生と生徒の映像、ルームのメッセージで同期するキャンバスのホワイトボード、Piniaの板の状態、線を保存するNitroのルートを作ります。",
+    "description": "Nuxtの家庭教師アプリで、授業リンクとトークンに署名するNitroのルート、ルームと板をrefで持つコンポーザブル、メッセージで送る線を作ります。",
     "keywords": ["オンライン家庭教師 Nuxt", "Nuxt ホワイトボード ビデオ通話", "Vue オンライン授業", "Nuxt WebRTC"],
-    "lede": "先生と生徒が予約した授業を開き、顔を見ながら1枚のホワイトボードに書き込みます。予約の確認、トークンの発行、書き終わった線の保存はNuxtのサーバーのルートが受け持ちます。ブラウザーではWeb SDKが映像を運び、線を1本ずつルームのメッセージで送って、相手の画面にすぐ描きます。",
+    "lede": "先生が授業を開いて生徒にリンクを送ると、2人のカメラとホワイトボードが並んだ画面になります。先生の合言葉の確認と、授業リンク・トークンの署名は2つのNitroのサーバールートが受け持ちます。ブラウザーではuseLessonというコンポーザブルがWeb SDKを包み、板はrefで持ち、書き終わった線は1本ずつpurpleUMeのルームのメッセージで相手へ送ります。後から入った人や読み込み直した生徒は、それまでの板を相手から受け取ります。",
     "build": [
-      "pages/lesson/[id].vueの授業の画面。2つの映像と、残りを埋めるキャンバスのホワイトボードがあります。",
-      "ペン、蛍光ペン、消しゴム、色の選択。指やペンを離したときに線を送ります。",
-      "生徒の板に点で出す、先生のポインター。",
-      "前後に移れる板のページ。ページの切り替えもメッセージで合わせます。",
-      "数秒ごとと画面を離れるときに、線をサーバーへ自動で保存する仕組み。",
-      "途中から入った人や再読み込みした人は、保存済みの線を先に読み込み、その後の新しいメッセージに追いつきます。"
+      "先生が合言葉を入れると、POST /api/lessonから新しい授業のルームの先生用リンクと生徒用リンクを署名付きで受け取る最初のページ。",
+      "ブラウザーだけで描画する（routeRulesでssr: false）/lessonのページ。URLのハッシュにある授業リンクをルートミドルウェアで確かめます。署名と期限は、トークンを作るときにサーバーが確かめます。",
+      "接続、参加者、板、相手のポインターをrefで持つuseLessonのコンポーザブル。SDKのRoomはshallowRefに入れ、onBeforeUnmountで退出します。",
+      "ペン、蛍光ペン、消しゴム、5色、ページ、ポインター、PNGの保存を備え、板のrefを見張るwatcherで描き直す板のコンポーネント。",
+      "後から入った人や読み込み直した生徒が板を求めると、相手がすべての線と今のページを返す取り戻しの仕組み。",
+      "接続を戻している間は板を読み取り専用にして、相手に届かない線を描かせない作り。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバーのルート", "label": "授業のトークンと保存済みの線を取得" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "sendMessage：線、ポインター、ページ" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバーのルート", "label": "線をPOSTして板を保存" }
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "合言葉、授業リンク、リンクに対するトークン" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "線、ページ、ポインターのメッセージ" },
+      { "from": "purpleUMe", "to": "ブラウザー（Nuxtのページ）", "label": "相手の線と取り戻し" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/lesson/[id]/token.get.tsで、呼び出した人がその授業の先生か生徒かを確かめてからトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントでだけ動くコンポーザブルから参加します。getTokenは同じNitroのルートを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "線はboardのトピック、ポインターはpointerのトピックで送り、届いたmessageイベントをキャンバスに描きます。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "相手が抜けたことを表示し、最後の板の保存を走らせます。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "回線が弱い側では映像を小さくして、板のメッセージが詰まらないようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/token.post.tsで、署名付きリンクのルームと役割に対して、messageの権限付きの授業のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "useLessonのコンポーザブルの中でメッセージを有効にして接続し、再接続のときはgetTokenが席（seat）を付けて同じルートにもう一度求めます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "書き終わった線とページの切り替えをboardのトピックで、取り戻しは新しく来た人だけに、間引いたポインターの位置はpointerのトピックで送ります。" },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "参加した後と再接続の後、メッセージが開くたびにそれまでの板を求めます。" },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "ルームが再接続している間、板を読み取り専用にします。" }
     ],
     "steps": [
-      "Nuxt 3のアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはruntimeConfig（publicではない側）に置いてNitroだけが読むようにします。",
-      "server/api/lesson/[id]/token.get.tsを書きます。セッションを読んで予約を確かめ、授業のルームのトークンをmessageの権限（grant）付きで返します。",
-      "useLessonRoomというコンポーザブルを作り、onMountedの中で接続して参加者とトラックをrefで出し、onBeforeUnmountで切断します。映像のタイルはClientOnlyで包みます。",
-      "板の状態はPiniaのストアに置きます。線のIDから点の列と色への対応、今のページ、まだ保存していない線の一覧です。",
-      "キャンバスのコンポーネントでポインターのイベントから線を描き、pointerupで線をストアに入れてboardのトピックで送ります。pointerのトピックは1秒に数回までに間引きます。",
-      "server/api/lesson/[id]/strokes.post.tsとstrokes.get.tsを書き、NitroのuseStorageかデータベースで線を保存して返します。すでにある線のIDは無視します。",
-      "公開先に合ったNitroのプリセットでデプロイし、APIキーのシークレットはNUXT_で始まる環境変数としてサーバーに設定します。"
+      "Nuxt 4のアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットと先生の合言葉は非公開のruntimeConfigに置きます。publicの側には置きません。",
+      "server/api/lesson.post.tsで授業リンク（ルーム、役割、期限、HMAC）に署名してURLのハッシュに入れます。/lessonにはssr: falseを付け、リンクが無いか形が違うときは最初のページへ戻すルートミドルウェアを足します。",
+      "server/api/token.post.tsを書きます。署名付きリンクを確かめ、役割で始まるidentityでそのルームのトークンを作り、再接続のときに同じidentityへ戻すための席（seat）も返します。",
+      "useLessonを書きます。$fetchでトークンを受け取り、メッセージを有効にして接続し、参加者、トラック、板をrefで出します。呼び出すのは.clientのコンポーネントだけにして、サーバーでの描画中にSDKを読み込まないようにします。",
+      "板はreduce関数で扱う普通のデータにします。線にはIDを付けるので、同じ線が2回届いても何も変わりません。消去とページの切り替えも同じ形です。",
+      "pointerupまで線を普通の配列に集め、4,096バイトの上限の下に切って詰めてからまとめて送ります。messagesStateがopenになったらhelloを送り、先にいる人がそのidentityだけに80ミリ秒ずつ空けて板を返します。最初の送信がnot_connectedで断られたら送り直します。",
+      "Vercelではページとルートが関数としてビルドされます。RenderにはNode.jsのサーバーをコンテナーにして置きます。"
     ],
     "notes": [
-      "Nuxtはまずサーバーで描画しますが、Web SDK、キャンバス、カメラはブラウザーにしかありません。それらに触れる処理はすべてonMountedかClientOnlyの中に置き、ページのサーバー側では授業の情報だけを取ります。",
-      "ルームのメッセージが届くのはその時点でルームにいる人だけなので、板の記憶は保存した線です。線にIDがあれば、再接続のあとに送り直しても困りません。ストアもサーバーも、すでに持っているIDは無視します。"
+      "Nuxtはまずサーバーで描画しますが、Web SDK、キャンバス、カメラはブラウザーにしかありません。授業のページはブラウザーだけで描画し、ルームは.clientのコンポーネントの中に置きます。最初のページはこれまでどおりサーバーで描画します。",
+      "板は2人のブラウザーの中にあり、取り戻しの仕組みで受け渡されます。ルートミドルウェアは体験をよくするためのもので、ブラウザーで動く以上すり抜けられるので、トークンのルートでも署名付きリンクを確かめ直します。2人とも退出した後も板を残すには、線をサーバーのルートへ送って保存します。"
     ]
   }
 }

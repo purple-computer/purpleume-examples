@@ -13,7 +13,7 @@
       "A BackgroundService that closes every interview room whose slot ended more than ten minutes ago."
     ],
     "flow": [
-      { "from": "Candidate browser", "to": "ASP.NET Core API", "label": "GET /interviews/{id}/token" },
+      { "from": "Candidate browser", "to": "ASP.NET Core API", "label": "POST /interviews/{id}/token with the link" },
       { "from": "ASP.NET Core API", "to": "purpleUMe REST API", "label": "POST /v1/tokens (typed HttpClient)" },
       { "from": "ASP.NET Core API", "to": "Candidate browser", "label": "token for the interview room" },
       { "from": "ASP.NET Core API", "to": "purpleUMe REST API", "label": "BackgroundService: close ended rooms" }
@@ -26,13 +26,13 @@
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The interview page joins with the token and a getToken callback that calls the API again." }
     ],
     "steps": [
-      "Create a minimal API project and bind a PurpleumeOptions class (base URL, API key) from configuration; use user secrets locally and environment variables in production.",
-      "Register a typed client with builder.Services.AddHttpClient<PurpleumeClient>, setting the base address, the Bearer Authorization header and a timeout; add a retry policy only for idempotent calls such as listing.",
+      "Create a minimal API project and read the API key secret and the recruiter passcode from configuration into a PurpleumeOptions object; use environment variables or user secrets, never appsettings.json.",
+      "Register a typed client with builder.Services.AddHttpClient<PurpleumeClient>, setting the base address, the Bearer Authorization header and a timeout once.",
       "Write PurpleumeClient methods that send JSON with System.Text.Json and turn error responses into a PurpleumeApiException carrying the error code.",
-      "Map GET /interviews/{id}/token: load the interview, check the signed-in user's role in it, check the time window, and return a token for room interview-{id} with that role's grants.",
-      "Map POST /interviews/{id}/remove/{identity}, restricted by an authorization policy to the lead interviewer.",
+      "Map POST /interviews/{id}/token: check the HMAC-signed link and its role, check the time window, and return a token for room interview-{id} with that role's grants and a seat that brings the same identity back on reconnect.",
+      "Map the lead interviewer's routes, list and remove, which accept only the lead's link; remove calls DELETE with ban set to true.",
       "Add a BackgroundService with a PeriodicTimer that queries ended interviews and closes their rooms, treating an already-closed room as success.",
-      "Host on Kestrel behind your reverse proxy or in a container, and serve the interview page from wwwroot with @purpleume/rtc in its bundle."
+      "Host on Kestrel in a container, and serve the interview page from wwwroot with @purpleume/rtc from a CDN pinned to one version with an integrity hash."
     ],
     "notes": [
       "The typed HttpClient comes from IHttpClientFactory, which reuses connections; do not create a new HttpClient per request. Keep the API key out of appsettings.json in the repository.",
@@ -52,7 +52,7 @@
       "枠の終了から10分を過ぎた面接のルームをすべて閉じるBackgroundService。"
     ],
     "flow": [
-      { "from": "候補者のブラウザー", "to": "ASP.NET CoreのAPI", "label": "GET /interviews/{id}/token" },
+      { "from": "候補者のブラウザー", "to": "ASP.NET CoreのAPI", "label": "リンクを付けて POST /interviews/{id}/token" },
       { "from": "ASP.NET CoreのAPI", "to": "purpleUMeのREST API", "label": "POST /v1/tokens（型付きHttpClient）" },
       { "from": "ASP.NET CoreのAPI", "to": "候補者のブラウザー", "label": "面接のルームの接続トークン" },
       { "from": "ASP.NET CoreのAPI", "to": "purpleUMeのREST API", "label": "BackgroundService：終わったルームを閉じる" }
@@ -65,13 +65,13 @@
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "面接のページがトークンで入ります。getTokenのコールバックで、再接続のときにAPIをもう一度呼びます。" }
     ],
     "steps": [
-      "Minimal APIのプロジェクトを作り、設定からPurpleumeOptions（URLとAPIキー）を読み込みます。手元ではユーザーシークレット、本番では環境変数を使います。",
-      "builder.Services.AddHttpClient<PurpleumeClient>で型付きのクライアントを登録し、ベースアドレス、BearerのAuthorizationヘッダー、タイムアウトを設定します。再試行は一覧のような何度呼んでも同じ結果になる呼び出しにだけ付けます。",
+      "Minimal APIのプロジェクトを作り、設定からAPIキーのシークレットと採用担当の合言葉をPurpleumeOptionsに読み込みます。環境変数かユーザーシークレットを使い、appsettings.jsonには書きません。",
+      "builder.Services.AddHttpClient<PurpleumeClient>で型付きのクライアントを登録し、ベースアドレス、BearerのAuthorizationヘッダー、タイムアウトを一度だけ設定します。",
       "PurpleumeClientのメソッドはSystem.Text.JsonでJSONを送り、エラーの応答はエラーコード付きのPurpleumeApiExceptionにします。",
-      "GET /interviews/{id}/tokenを作ります。面接を読み、ログイン中の人の役割と時間帯を確かめ、interview-{id}のルームに入れる、その役割の権限のトークンを返します。",
-      "POST /interviews/{id}/remove/{identity}を作り、認可のポリシーで主担当の面接官だけに絞ります。",
+      "POST /interviews/{id}/tokenを作ります。HMACで署名したリンクと役割、時間帯を確かめ、interview-{id}のルームに入れる、その役割の権限のトークンと、再接続のときに同じidentityで戻るための席（seat）を返します。",
+      "主担当の面接官のための一覧と退出のルートを作り、主担当のリンクだけを受け付けます。退出はbanをtrueにしてDELETEを呼びます。",
       "PeriodicTimerを使うBackgroundServiceを足し、終わった面接を探してルームを閉じます。すでに閉じているルームは成功として扱います。",
-      "Kestrelをリバースプロキシの後ろかコンテナーで動かし、面接のページは@purpleume/rtcを含むバンドルにしてwwwrootから配ります。"
+      "Kestrelをコンテナーで動かし、面接のページはwwwrootから配ります。@purpleume/rtcは版を固定し、integrityのハッシュを付けてCDNから読み込みます。"
     ],
     "notes": [
       "型付きHttpClientはIHttpClientFactoryから作られ、接続を使い回します。リクエストのたびに新しいHttpClientを作らないでください。APIキーはリポジトリのappsettings.jsonには書きません。",

@@ -3,88 +3,194 @@
   "en": {
     "title": "How to build an online clinic visit app with Next.js",
     "description": "Run scheduled video visits with Next.js and purpleUMe: patients wait in a lobby the app controls, and a token is minted only when the clinician admits them.",
-    "keywords": ["telehealth video app nextjs", "online clinic video call", "doctor patient video call webrtc", "nextjs waiting room video"],
+    "keywords": [
+      "telehealth video app nextjs",
+      "online clinic video call",
+      "doctor patient video call webrtc",
+      "nextjs waiting room video"
+    ],
     "lede": "A patient opens the link from their appointment, checks camera and microphone, and waits until the clinician lets them in. The waiting room is your own Next.js state: no connection token exists for the patient until the clinician presses Admit, so nobody can enter the visit early. purpleUMe carries the audio and video once both are in the room.",
     "build": [
-      "An appointment page that the patient opens from a link; it tests the camera, microphone and network before they are put in the queue.",
-      "A lobby list on the clinician's screen showing who is waiting for which appointment, refreshed by polling a route handler.",
-      "An Admit button that mints the patient's token for that visit's room and hands it to the waiting browser.",
-      "A two-person visit room with camera, microphone and a short chat for spelling out names of medicines or links to follow-up forms.",
-      "An End visit action that closes the room through the REST API so neither side can stay connected afterwards.",
-      "A record of when each visit started and finished, kept from room.started and room.finished webhooks."
+      "A patient page opened from the visit link; it previews the camera and measures the round trip to purpleUMe before the patient checks in.",
+      "A clinic list that shows who is waiting for which visit and for how long, refreshed by polling a Route Handler every three seconds.",
+      "An Admit button that moves the visit to admitted; only from then on does the patient's token route answer with a token.",
+      "A two-person visit with camera, microphone and a short chat for spelling out names of medicines or links to follow-up forms.",
+      "An End visit button that closes the room through the REST API, so neither side can stay connected afterwards.",
+      "An optional record of when each visit's room started and finished, kept from room.started and room.finished webhooks."
     ],
     "flow": [
-      { "from": "Patient browser", "to": "Next.js app", "label": "check in for the appointment" },
-      { "from": "Clinician browser", "to": "Next.js app", "label": "Admit the waiting patient" },
-      { "from": "Next.js app", "to": "Patient browser", "label": "token for the visit room" },
-      { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
-      { "from": "Clinician browser", "to": "purpleUMe", "label": "Room.connect with the clinician token" },
-      { "from": "Next.js app", "to": "purpleUMe", "label": "close the room at End visit" }
+      {
+        "from": "Patient browser",
+        "to": "Next.js app",
+        "label": "check in, poll the visit status"
+      },
+      {
+        "from": "Clinician browser",
+        "to": "Next.js app",
+        "label": "Admit the waiting patient"
+      },
+      {
+        "from": "Next.js app",
+        "to": "Patient browser",
+        "label": "token for the visit room, only once admitted"
+      },
+      {
+        "from": "Patient browser",
+        "to": "purpleUMe",
+        "label": "join with camera and microphone"
+      },
+      {
+        "from": "Clinician browser",
+        "to": "purpleUMe",
+        "label": "join with the clinician token"
+      },
+      {
+        "from": "Next.js app",
+        "to": "purpleUMe",
+        "label": "close the room at End visit"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the clinician's token when they open the visit and the patient's token only at the moment of admission, both limited to the visit's room." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the visit room from each browser, with getToken pointing at a route that refuses patients who were not admitted." },
-      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "Measure the connection on the check-in page so a patient on a weak network knows before the visit starts." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send short text during the visit on a chat topic, such as a medicine name the patient needs to write down." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the visit for everyone from the server when the clinician presses End visit." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Store visit start and end times against the appointment record." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the patient's token only for an admitted visit, with the identity from a signed cookie, the camera, microphone and message grants, and a ten-minute ttl."
+      },
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "Join the visit room from each browser with getToken pointed at a route that refuses patients who were not admitted, also on every reconnect."
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "Measure the round trip on the check-in page, with listRegions, so a patient on a weak network knows before the visit starts."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "Send short text during the visit on a chat topic, retrying the first send while the message channel is still opening."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "End the visit for both sides from the server when the clinician presses End visit."
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Note when the visit's room started and finished, as purpleUMe saw it."
+      }
     ],
     "steps": [
-      "Create a Next.js app with the App Router, install @purpleume/rtc for client components and @purpleume/server for route handlers, and keep the API key secret in a server-only environment variable.",
-      "Model appointments in your database with a status field (scheduled, waiting, admitted, finished) and a room name created per appointment.",
-      "Build the check-in page as a client component: open the camera preview, run measureRtt, then post to a route handler that marks the appointment as waiting.",
-      "Build the clinician lobby: a route handler lists waiting appointments for the signed-in clinician, and the Admit action flips the status to admitted and mints the patient token.",
-      "Let the patient page poll its appointment status; when it becomes admitted, fetch the token and call Room.connect, publishing camera and microphone.",
-      "Add the End visit server action that closes the room through the REST API and marks the appointment finished.",
-      "Add a webhook route handler that reads the raw body, verifies the signature, ignores repeated event ids, and writes room.started and room.finished times to the appointment.",
-      "Deploy to Vercel or your own Node server and register the webhook URL in the dashboard."
+      "Create a Next.js app with the App Router, install @purpleume/react for the Client Components and @purpleume/server for the Route Handlers, and keep the API key secret in a server-only environment variable.",
+      "Keep visits in your store with a status (open, waiting, admitted, ended) and a room name per visit; on Vercel use Upstash Redis, since every request may run in a new instance.",
+      "Build the patient page as a Client Component: preview the camera, run listRegions and measureRtt, then post the name to a check-in route that keeps the patient's identity in a signed cookie and marks the visit waiting.",
+      "Build the clinic page: a Route Handler lists the visits for the signed-in clinician, and the Admit route flips a waiting visit to admitted.",
+      "Let the patient page poll the visit status with a time limit; when it becomes admitted, mount RoomProvider whose getToken calls the token route, and publish the camera and microphone.",
+      "Add the End visit route: mark the visit ended first, then close the room through the REST API and treat not_found as already closed.",
+      "Optionally add a webhook Route Handler that reads the raw body, verifies the signature, skips repeated event ids, and writes room.started and room.finished times to the visit.",
+      "Deploy to Vercel with an Upstash database, or to Render, and register the webhook URL in the dashboard if you use it."
     ],
     "notes": [
-      "The lobby is a database status, not a room. Keeping the patient outside purpleUMe until admission means the token route is the single gate: it checks the signed-in user, the appointment and the admitted status before minting, and a reconnect through getToken passes the same check again.",
+      "The waiting room is a status in your store, not a room. Keeping the patient outside purpleUMe until admission means the token route is the single gate: it checks the signed cookie, the visit and the admitted status before minting, and a reconnect through getToken passes the same check again. The patient's page stops polling after an hour and asks whether to keep waiting.",
       "Visits are usually two people, so the Free room size covers them; add an interpreter or family member as a third participant with their own token if needed. Regulatory and record-keeping questions for clinical use are the builder's responsibility and are outside this guide."
     ]
   },
   "ja": {
     "title": "Next.jsでオンライン診療の通話アプリを作る方法",
     "description": "Next.jsとpurpleUMeで予約制のビデオ診療を作ります。患者はアプリ側の待合室で待ち、医師が入室を許可したときに初めて接続トークンを発行します。",
-    "keywords": ["オンライン診療 ビデオ通話 作り方", "Next.js 待合室 ビデオ", "遠隔診療 WebRTC", "医師 患者 ビデオ通話"],
+    "keywords": [
+      "オンライン診療 ビデオ通話 作り方",
+      "Next.js 待合室 ビデオ",
+      "遠隔診療 WebRTC",
+      "医師 患者 ビデオ通話"
+    ],
     "lede": "患者は予約のリンクを開き、カメラとマイクを確かめてから、医師に呼ばれるまで待ちます。待合室はNext.jsのアプリが持つ状態で、医師が「入室」を押すまで患者用の接続トークンは存在しません。そのため早く入ってしまうことはありません。2人がルームに入ってからの音声と映像はpurpleUMeが運びます。",
     "build": [
-      "患者が予約リンクから開く受付ページ。待合に入る前にカメラ・マイク・回線を確かめます。",
-      "医師の画面の待合一覧。どの予約の誰が待っているかを、ルートハンドラーへのポーリングで更新します。",
-      "入室ボタン。押すとその診察のルームに入れる患者のトークンを作り、待っているブラウザーに渡します。",
+      "診察のリンクから開く患者のページ。受付の前にカメラのプレビューを出し、purpleUMeまでの往復時間を測ります。",
+      "医師の画面の待合一覧。どの診察で誰がどのくらい待っているかを、3秒ごとのRoute Handlerへのポーリングで更新します。",
+      "入室ボタン。押すと診察が入室済みになり、そこから初めて患者のトークンのルートがトークンを返します。",
       "2人用の診察ルーム。カメラとマイクに加え、薬の名前や問診票の案内を文字で伝える短いチャットを付けます。",
-      "診察終了の操作。REST APIでルームを閉じ、どちらも接続したまま残らないようにします。",
-      "room.startedとroom.finishedのWebhookから、診察の開始と終了の時刻を記録します。"
+      "診察終了のボタン。REST APIでルームを閉じ、どちらも接続したまま残らないようにします。",
+      "room.startedとroom.finishedのWebhookから、診察のルームが始まった時刻と終わった時刻を記録します（任意）。"
     ],
     "flow": [
-      { "from": "患者のブラウザー", "to": "Next.jsのアプリ", "label": "予約の受付をする" },
-      { "from": "医師のブラウザー", "to": "Next.jsのアプリ", "label": "待っている患者を入室させる" },
-      { "from": "Next.jsのアプリ", "to": "患者のブラウザー", "label": "診察ルームの接続トークン" },
-      { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "医師のブラウザー", "to": "purpleUMe", "label": "医師のトークンでRoom.connect" },
-      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+      {
+        "from": "患者のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "受付をして、診察の状態をポーリング"
+      },
+      {
+        "from": "医師のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "待っている患者を入室させる"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "患者のブラウザー",
+        "label": "入室後にだけ診察ルームの接続トークン"
+      },
+      {
+        "from": "患者のブラウザー",
+        "to": "purpleUMe",
+        "label": "カメラとマイクで参加"
+      },
+      {
+        "from": "医師のブラウザー",
+        "to": "purpleUMe",
+        "label": "医師のトークンで参加"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "purpleUMe",
+        "label": "診察終了でルームを閉じる"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "医師のトークンは診察を開いたときに、患者のトークンは入室を許可した瞬間に作ります。どちらもその診察のルームに限ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "それぞれのブラウザーから診察ルームに入ります。getTokenの取得先は、入室を許可されていない患者を断るルートにします。" },
-      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "受付ページで回線を測り、弱い回線の患者が診察の前に気づけるようにします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中にchatのトピックで短い文字を送ります。患者が書き留める薬の名前などに使います。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "医師が診察終了を押したら、サーバーからルームを閉じて全員を退出させます。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "診察の開始と終了の時刻を予約のレコードに保存します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "入室済みの診察に対してだけ患者のトークンを作ります。identityは署名付きのCookieから取り、カメラ・マイク・メッセージの権限（grant）と10分のttlを付けます。"
+      },
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "それぞれのブラウザーから診察ルームに入ります。getTokenの取得先は入室を許可されていない患者を断るルートで、再接続のたびにも同じ確認を通ります。"
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "受付ページでlistRegionsと一緒に往復時間を測り、弱い回線の患者が診察の前に気づけるようにします。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "診察中にchatのトピックで短い文字を送ります。メッセージの通り道がまだ開いていない最初の送信は送り直します。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "医師が診察終了を押したら、サーバーからルームを閉じて2人とも退出させます。"
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "purpleUMeから見た診察のルームの開始と終了の時刻を記録します。"
+      }
     ],
     "steps": [
-      "App RouterでNext.jsのアプリを作り、クライアントコンポーネント用に@purpleume/rtc、ルートハンドラー用に@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数に置きます。",
-      "予約をデータベースに持ち、状態（予約済み・待合中・入室済み・終了）と、予約ごとに決めたルーム名を保存します。",
-      "受付ページをクライアントコンポーネントで作ります。カメラのプレビューを開いてmeasureRttで回線を測り、ルートハンドラーに送って予約を待合中にします。",
-      "医師の待合一覧を作ります。ルートハンドラーがログイン中の医師の待合中の予約を返し、入室の操作で状態を入室済みにして患者のトークンを作ります。",
-      "患者のページは予約の状態をポーリングし、入室済みになったらトークンを受け取ってRoom.connectし、カメラとマイクを送信（publish）します。",
-      "診察終了のサーバーアクションを足します。REST APIでルームを閉じ、予約を終了にします。",
-      "Webhook用のルートハンドラーを足します。生の本文で署名を確かめ、同じイベントIDは無視し、room.startedとroom.finishedの時刻を予約に書きます。",
-      "VercelかNodeのサーバーに公開し、ダッシュボードでWebhookの宛先を登録します。"
+      "App RouterでNext.jsのアプリを作り、クライアントコンポーネント用に@purpleume/react、Route Handler用に@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数に置きます。",
+      "診察を状態（open・waiting・admitted・ended）と診察ごとのルーム名とともに保存します。Vercelではリクエストごとに別のインスタンスで動くことがあるので、Upstash Redisを使います。",
+      "患者のページをクライアントコンポーネントで作ります。カメラのプレビューを出し、listRegionsとmeasureRttで回線を測り、名前を受付のルートに送ります。ルートは患者のidentityを署名付きのCookieに入れ、診察を待合中にします。",
+      "医師の画面を作ります。Route Handlerがログイン中の医師に診察の一覧を返し、入室のルートが待合中の診察を入室済みにします。",
+      "患者のページは時間の上限付きで診察の状態をポーリングし、入室済みになったら、getTokenがトークンのルートを呼ぶRoomProviderを置き、カメラとマイクを送信（publish）します。",
+      "診察終了のルートを足します。先に診察を終了にしてから、REST APIでルームを閉じます。not_foundはすでに閉じていたものとして扱います。",
+      "必要ならWebhook用のRoute Handlerを足します。生の本文で署名を確かめ、同じイベントIDは飛ばし、room.startedとroom.finishedの時刻を診察に書きます。",
+      "Upstashのデータベースと一緒にVercelへ、またはRenderに公開し、Webhookを使うならダッシュボードで宛先を登録します。"
     ],
     "notes": [
-      "待合室はルームではなく、データベースの状態です。入室を許可するまで患者をpurpleUMeの外に置くので、関所はトークンのルート1つだけになります。ルートはログイン中の利用者、予約、入室済みの状態を確かめてから発行し、getTokenによる再接続も同じ確認を通ります。",
+      "待合室はルームではなく、保存した状態です。入室を許可するまで患者をpurpleUMeの外に置くので、関所はトークンのルート1つだけになります。ルートは署名付きのCookie、診察、入室済みの状態を確かめてから発行し、getTokenによる再接続も同じ確認を通ります。患者のページは1時間待つとポーリングを止め、待ち続けるかを尋ねます。",
       "診察はたいてい2人なので、Freeのルームの人数で足ります。通訳や家族を加えるときは、その人にも専用のトークンを作って3人目の参加者にします。診療で使うときの法令や記録の扱いは作る側が判断することで、このページでは扱いません。"
     ]
   }

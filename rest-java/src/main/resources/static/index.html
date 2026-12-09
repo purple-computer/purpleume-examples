@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support desk video calls (Spring Boot)</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    h2 { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e4e2f1; color: #1d1b2e; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    table { border-collapse: collapse; } td { padding: .25rem .5rem; border-bottom: 1px solid #ddd; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Support desk video calls</h1>
+
+  <section id="customer" hidden>
+    <p>Your support agent is waiting for you in a video call.</p>
+    <button id="customer-join">Join the call</button>
+  </section>
+
+  <section id="staff">
+    <h2>Agent</h2>
+    <form id="agent-form">
+      <label>Agent passcode <input id="agent-passcode" type="password" required autocomplete="current-password"></label>
+      <label>Your name <input id="agent-name" required maxlength="40"></label>
+      <label>Subject <input id="subject" maxlength="80" value="Cannot change my settings"></label>
+      <button>Open a ticket and start video</button>
+    </form>
+    <p id="ticket-info" hidden>Ticket <b id="ticket-id"></b>. Send this link to the customer: <a id="customer-link" target="_blank"></a>
+      <button type="button" id="resolve" class="secondary">Resolve the ticket</button>
+      <button type="button" id="share" class="secondary">Share screen</button></p>
+
+    <h2>Supervisor</h2>
+    <form id="supervisor-form">
+      <label>Supervisor passcode <input id="supervisor-passcode" type="password" required autocomplete="current-password"></label>
+      <label>Ticket <input id="supervisor-ticket" required></label>
+      <button>Who is in the call</button>
+    </form>
+    <table><tbody id="people"></tbody></table>
+  </section>
+
+  <p id="status" role="status"></p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    async function post(path, body) {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 204) return {};
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+      return data;
+    }
+
+    function tile(identity, label) {
+      let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tile';
+        el.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        el.append(name);
+        $('grid').append(el);
+      }
+      return el;
+    }
+
+    // Joins with a first token; getToken asks the same endpoint again when the SDK reconnects.
+    async function join(first, getToken) {
+      room = await Room.connect(first.token, { getToken: async () => (await getToken()).token });
+      window.room = room; // for the browser console
+      room.on('trackSubscribed', ({ participant, track }) => {
+        const el = track.attach();
+        if (track.kind === 'video') tile(`${participant.identity}:${track.source}`, `${participant.name ?? participant.identity}${track.source === 'screen' ? ' (screen)' : ''}`).prepend(el);
+        else { el.hidden = true; $('grid').append(el); }
+      });
+      room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.closest('.tile')?.remove() ?? el.remove()));
+      room.on('disconnected', ({ reason }) => {
+        $('grid').replaceChildren();
+        show(reason === 'room_closed' ? 'The call has ended.' : reason === 'kicked' ? 'You were removed from the call.' : `Left the call: ${reason}`);
+      });
+      const cam = await room.localParticipant.publishCamera();
+      tile(`${room.localParticipant.identity}:camera`, 'you').prepend(cam.track.attach());
+      await room.localParticipant.publishMicrophone();
+    }
+
+    const describe = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+
+    // The customer: the link carries the ticket and its key after #, which the browser sends to no server.
+    const key = new URLSearchParams(location.hash.slice(1)).get('c');
+    if (key) {
+      $('staff').hidden = true;
+      $('customer').hidden = false;
+      const ticket = key.split('.')[0];
+      const ask = () => post(`/api/tickets/${encodeURIComponent(ticket)}/customer-token`, { key });
+      $('customer-join').onclick = async () => {
+        try {
+          show('Connecting...');
+          await join(await ask(), ask);
+          $('customer').hidden = true;
+          // After a removal or a lost connection, the button is back (the server decides whether it works).
+          room.on('disconnected', () => { $('customer').hidden = false; });
+          show('In the call with your agent.');
+        } catch (err) {
+          show(describe(err));
+        }
+      };
+    }
+
+    let ticketId;
+    $('agent-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const passcode = $('agent-passcode').value;
+      try {
+        const t = await post('/api/tickets', { passcode, subject: $('subject').value, agentName: $('agent-name').value });
+        ticketId = t.id;
+        const start = () => post(`/api/tickets/${t.id}/video`, { passcode });
+        const first = await start();
+        $('ticket-id').textContent = t.id;
+        $('supervisor-ticket').value = t.id;
+        const link = new URL(first.customerPath, location.href).href;
+        $('customer-link').href = link;
+        $('customer-link').textContent = link;
+        $('ticket-info').hidden = false;
+        show('Connecting...');
+        await join(first, start);
+        show(`In the call of ticket ${t.id}. Waiting for the customer.`);
+      } catch (err) {
+        show(describe(err));
+      }
+    };
+    $('share').onclick = async () => {
+      // Only the agent's token has "screen" in its sources.
+      try { await room?.localParticipant.publishScreen(); } catch (err) { show(describe(err)); }
+    };
+    $('resolve').onclick = async () => {
+      try {
+        await post(`/api/tickets/${ticketId}/resolve`, { passcode: $('agent-passcode').value });
+        $('ticket-info').hidden = true;
+      } catch (err) {
+        show(describe(err));
+      }
+    };
+
+    async function listPeople() {
+      const passcode = $('supervisor-passcode').value;
+      const ticket = $('supervisor-ticket').value.trim();
+      const people = await post(`/api/tickets/${encodeURIComponent(ticket)}/participants`, { passcode });
+      $('people').replaceChildren(...people.map((p) => {
+        const tr = document.createElement('tr');
+        const who = document.createElement('td');
+        who.textContent = `${p.name ?? ''} (${p.identity}), ${p.tracks.length} tracks`;
+        tr.append(who);
+        for (const ban of [false, true]) {
+          const td = document.createElement('td');
+          const b = document.createElement('button');
+          b.className = 'secondary';
+          b.textContent = ban ? 'Remove and ban' : 'Remove';
+          b.dataset.identity = p.identity;
+          b.dataset.ban = ban;
+          b.onclick = async () => {
+            try {
+              await post(`/api/tickets/${encodeURIComponent(ticket)}/participants/${encodeURIComponent(p.identity)}/remove`, { passcode, ban });
+              await listPeople();
+            } catch (err) { show(describe(err)); }
+          };
+          td.append(b);
+          tr.append(td);
+        }
+        return tr;
+      }));
+      if (!people.length) show('Nobody is in this call.');
+    }
+    $('supervisor-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await listPeople(); } catch (err) { show(describe(err)); }
+    };
+  </script>
+</body>
+</html>

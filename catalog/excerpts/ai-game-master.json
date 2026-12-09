@@ -1,0 +1,8 @@
+{
+  "name": "ai-game-master",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 206,
+  "end": 232,
+  "code": "async def _narrate(self, turns: List[str]) -> None:\n    await self._state(\"thinking\")\n    # The model may call roll_dice; game.py rolls and _show_roll tells the table.\n    story = await self.game.narrate(turns, on_roll=self._show_roll)\n    if story:\n        await self._say(story)\n\nasync def _show_roll(self, roll: Roll) -> None:\n    log.info(\"roll for %s (%s): d%d %s\", roll.player, roll.reason, roll.sides, roll.rolls)\n    await self._send(self.room.send_message(json.dumps(roll.message()), topic=\"game.roll\"))\n\nasync def _say(self, text: str) -> None:\n    \"\"\"Speaks sentence by sentence; the captions grow with the sound.\"\"\"\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        for sentence in sentences(text):\n            pcm = await self.speech.speak(sentence, RATE)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        if spoken:\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=True)\n"
+}

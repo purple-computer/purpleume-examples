@@ -1,0 +1,8 @@
+{
+  "name": "classroom-camera",
+  "file": "camera.mjs",
+  "lang": "javascript",
+  "start": 38,
+  "end": 68,
+  "code": "/** Asks the class server for the camera's token. CAMERA_KEY proves this is the classroom PC. */\nexport async function fetchCameraToken(serverUrl, cameraKey, fetchImpl = fetch) {\n  const res = await fetchImpl(new URL('/api/camera-token', serverUrl), {\n    method: 'POST',\n    headers: { authorization: `Bearer ${cameraKey}` },\n  });\n  if (!res.ok) throw new Error(`camera token: HTTP ${res.status} ${await res.text()}`);\n  return res.json(); // { token, whipUrl }: the token is the stream key\n}\n\n/**\n * FFmpeg's arguments: the classroom devices in, WHIP out. The encoder\n * settings are the ones the WHIP docs ask for: H.264 baseline without\n * B-frames, a keyframe every 2 s, constant bitrate within a 720p room's limit,\n * Opus at 48 kHz, and RTP payloads of at most 1200 bytes.\n */\nexport function ffmpegArgs({ capture, video, audio, token, whipUrl }) {\n  return [\n    '-hide_banner', '-nostdin', '-loglevel', 'warning',\n    ...captureArgs({ capture, video, audio }),\n    ...mapArgs(capture),\n    '-vf', \"scale=-2:'min(720,ih)',fps=30,format=yuv420p\",\n    '-c:v', 'libx264', '-profile:v', 'baseline', '-preset', 'veryfast', '-tune', 'zerolatency',\n    '-bf', '0', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',\n    '-b:v', '1500k', '-maxrate', '1500k', '-bufsize', '1500k',\n    '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '64k',\n    // A larger UDP send buffer: with the default, a keyframe can fill it and\n    // FFmpeg stops with \"UDP send blocked\" a few seconds after connecting.\n    '-f', 'whip', '-pkt_size', '1200', '-ts_buffer_size', '1048576', '-authorization', token, whipUrl,\n  ];\n}\n"
+}

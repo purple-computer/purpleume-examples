@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 5. **Shortcuts.** M and V toggle the microphone and the camera, except while the focus is in a text field or a modifier key is held. While you are muted, holding the space bar unmutes until you let go; leaving the window mutes again, because the key-up would never arrive.
 6. **The token.** On **Join**, the page posts the room and the name to `/api/token`. The function makes a new identity (`guest-<uuid>`) and signs a token for the room `mute-<room>` that allows the camera and the microphone and nothing else. A "seat" (the identity with an HMAC) lets the SDK get a new token for the same identity when it reconnects.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

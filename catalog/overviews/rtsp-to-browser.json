@@ -2,82 +2,78 @@
   "name": "rtsp-to-browser",
   "en": {
     "title": "How to show an RTSP IP camera in the browser with FFmpeg and WHIP",
-    "description": "Pull an IP camera's RTSP stream with FFmpeg, re-encode it to H.264 Constrained Baseline, send it into a purpleUMe room over WHIP and watch it in a browser.",
+    "description": "Pull an IP camera's RTSP stream with FFmpeg, encode it again as H.264 Constrained Baseline, send it into a purpleUMe room over WHIP and watch it in a browser.",
     "keywords": ["rtsp to webrtc", "ip camera in browser", "ffmpeg rtsp whip", "rtsp to browser low latency", "security camera webrtc"],
-    "lede": "Browsers cannot play RTSP, and most IP cameras speak nothing else. FFmpeg sits next to the camera, reads its RTSP stream, re-encodes it to H.264 Constrained Baseline and publishes it into a purpleUMe room with its WHIP muxer. A web page with the Web SDK then shows the camera like any other participant.",
+    "lede": "Browsers cannot play RTSP, and most IP cameras speak nothing else. A small Node.js gateway on the cameras' network runs one FFmpeg per camera, which reads the RTSP stream over TCP, encodes it again as H.264 Constrained Baseline, and publishes it into the site's purpleUMe room with its WHIP muxer. A web page with the Web SDK shows every camera of the site in a tile, live or offline. The cameras' addresses and passwords never leave the gateway.",
     "build": [
-      "One FFmpeg process per camera on a small always-on machine on the camera's network.",
-      "Each camera published as its own participant, with an identity such as cam-front-door.",
-      "A browser page listing the cameras of a site and showing each one in a tile.",
-      "Viewer tokens that can only subscribe, minted by your server after the viewer signs in.",
-      "A supervisor that restarts FFmpeg when the camera reboots or the network drops, and fetches a fresh token each time.",
-      "A status column on the page driven by participantJoined and participantLeft, so an offline camera is visible at a glance."
+      "A gateway that runs one FFmpeg per camera next to the cameras and needs outgoing connections only.",
+      "Each camera published as its own participant, with an identity such as cam-front-door and a token that may publish the camera source only.",
+      "A site server that mints the cameras' tokens behind a gateway key, and viewer tokens that can only receive behind a passcode.",
+      "A supervisor that starts FFmpeg again with a fresh token when the camera reboots or the network drops, waiting longer each time up to a minute.",
+      "A viewer page with a tile per camera of the site, marked live when its track arrives and offline when its participant leaves."
     ],
     "flow": [
-      { "from": "FFmpeg (camera gateway)", "to": "Your server", "label": "ask for a publish token" },
-      { "from": "FFmpeg (camera gateway)", "to": "purpleUMe", "label": "WHIP: H.264 video" },
-      { "from": "Browser viewer", "to": "Your server", "label": "sign in, get a subscribe-only token" },
-      { "from": "Browser viewer", "to": "purpleUMe", "label": "Room.connect, subscribe to cameras" }
+      { "from": "Camera gateway", "to": "Your server", "label": "gateway key and camera id: a camera token" },
+      { "from": "Camera gateway", "to": "purpleUMe", "label": "FFmpeg WHIP: H.264 Constrained Baseline" },
+      { "from": "Browser viewer", "to": "Your server", "label": "passcode: a receive-only token" },
+      { "from": "Browser viewer", "to": "purpleUMe", "label": "Room.connect, a tile per camera" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the re-encoded camera stream into the site's room from FFmpeg's whip muxer." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per camera with the camera source only, and viewer tokens with publish: false." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the site's room from the viewer page and attach each camera's track to a video element." },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Mark a camera online or offline in the page as its FFmpeg process connects or drops." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Understand which layer a viewer on a slow link receives; FFmpeg sends a single layer, so pick a bitrate that phones can take." }
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish each camera into the site's room from FFmpeg's whip muxer with the camera's token." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per camera that may publish the camera source only, and viewer tokens that may only receive, with the grants written out." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the site's room from the viewer page, with getToken for reconnects, and put each camera's track in its tile." },
+      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "Mark a camera live or offline in the page as its FFmpeg connects or drops." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The viewer page picks up a camera that comes back by itself; the gateway starts FFmpeg again with a new token." }
     ],
     "steps": [
-      "Find the camera's RTSP path and confirm it plays with ffplay over TCP; note its codec, resolution and whether it has audio.",
-      "Write a server route that, given a camera id and a device secret, mints a token for the site's room with identity cam-<id>, publish allowed for the camera source, and subscribe off.",
-      "Run FFmpeg with RTSP over TCP as input, re-encode video with libx264 using the baseline profile, zerolatency tuning and a keyframe every one or two seconds, and drop audio or encode it to Opus.",
-      "Point FFmpeg 8's whip output at the WHIP endpoint with the camera token, as the WHIP docs show, and check in the dashboard that the participant appears.",
-      "Wrap the command in a systemd service or a small script that fetches a new token and restarts FFmpeg whenever it exits.",
-      "Build the viewer page with @purpleume/rtc: mint a subscribe-only token after sign-in, connect, and render a tile per camera participant.",
-      "Add the online and offline status from participant events, and a fullscreen view that attaches a single camera."
+      "Find the camera's RTSP address and confirm it plays with ffplay over TCP.",
+      "Add a server route that checks the gateway key and the camera id, and mints a 12-hour token for the site's room with identity cam-<id>, the camera source only, and nothing to receive.",
+      "Run FFmpeg with RTSP over TCP as input, scale to at most 720p at 15 frames a second, and encode with libx264 in the baseline profile without B-frames and a keyframe every second.",
+      "Point FFmpeg 8.1's whip output at the WHIP endpoint with the camera token, with a larger send buffer, and drop the camera's sound.",
+      "Wrap it in a supervisor that asks for a new token and starts FFmpeg again whenever it exits, and keeps the camera's password out of the log.",
+      "Build the viewer page with @purpleume/rtc: get a receive-only token with the passcode, connect, and draw a tile per camera of the site."
     ],
     "notes": [
-      "Most cameras send H.264 High profile with B-frames, which WebRTC viewers cannot take, so re-encoding is required, not optional. One 1080p re-encode takes a noticeable share of a small CPU; a gateway running many cameras is often sized by encoding, not bandwidth. Lowering the camera's own output to 720p before FFmpeg reads it saves work at both ends.",
-      "Keep RTSP credentials and the device secret on the gateway, never in the viewer page. Cameras in a room count as participants toward the room size of your plan, so split a large site into several rooms, for example one per building."
+      "Most cameras send H.264 High profile with B-frames, or H.265, which WHIP does not take, so encoding again is part of the path. One 720p encode takes about half a core of a small machine; a gateway with many cameras is sized by encoding, and a hardware encoder helps.",
+      "A camera is a participant for as long as its gateway runs, also when nobody watches, and each camera and viewer counts toward the room size of your plan. Split a large site into several rooms, or start a camera's FFmpeg only while somebody watches."
     ]
   },
   "ja": {
-    "title": "FFmpegとWHIPでRTSPのIPカメラをブラウザーに映す方法",
-    "description": "IPカメラのRTSPをFFmpegで受けてH.264 Constrained Baselineに変換し、WHIPでpurpleUMeのルームに送ってブラウザーで見ます。",
+    "title": "RTSPのIPカメラをFFmpegとWHIPでブラウザーに映す方法",
+    "description": "IPカメラのRTSPをFFmpegで読み、H.264 Constrained Baselineにエンコードし直してWHIPでpurpleUMeのルームに送り、ブラウザーで見ます。",
     "keywords": ["RTSP WebRTC 変換", "IPカメラ ブラウザー 表示", "FFmpeg RTSP WHIP", "防犯カメラ WebRTC"],
-    "lede": "ブラウザーはRTSPを再生できず、多くのIPカメラはRTSPしか話せません。カメラのそばに置いたFFmpegがRTSPを読み、H.264 Constrained Baselineに変換して、WHIPのマルチプレクサでpurpleUMeのルームに送ります。あとはWeb SDKを使ったページで、カメラをほかの参加者と同じように表示できます。",
+    "lede": "ブラウザーはRTSPを再生できず、多くのIPカメラはRTSPしか話しません。カメラと同じネットワークに置いた小さなNode.jsのゲートウェイがカメラごとにFFmpegを動かし、FFmpegはRTSPをTCPで読んでH.264 Constrained Baselineにエンコードし直し、WHIPのマルチプレクサーで拠点のpurpleUMeのルームに送ります。Web SDKのページは拠点のカメラをタイルで並べ、映っているかオフラインかを出します。カメラのアドレスとパスワードはゲートウェイから外に出ません。",
     "build": [
-      "カメラと同じネットワークにある常時稼働の小さなマシンで、カメラ1台につき1つのFFmpegを動かします。",
-      "カメラはcam-front-doorのようなidentityを持つ、それぞれ独立した参加者として送られます。",
-      "拠点のカメラを一覧し、1台ずつタイルで表示するブラウザーのページ。",
-      "見る人がログインしたあとにサーバーが作る、受信（subscribe）だけのトークン。",
-      "カメラの再起動やネットワークの切断でFFmpegが止まったら、新しいトークンを取って再起動する監視の仕組み。",
-      "participantJoinedとparticipantLeftで動く状態の表示。止まっているカメラがひと目でわかります。"
+      "カメラのそばでカメラごとにFFmpegを動かすゲートウェイ。外向きの接続だけで動きます。",
+      "カメラごとの参加者。identityはcam-front-doorのようにし、トークンはカメラの映像だけを送れます。",
+      "ゲートウェイの鍵を確かめてカメラのトークンを作り、パスコードを確かめて受信だけの視聴者のトークンを作るサーバー。",
+      "カメラの再起動やネットワークの切断でFFmpegが終わったら、新しいトークンで起動し直す見張り役。失敗が続くと間隔を延ばし、最長1分にします。",
+      "拠点のカメラごとにタイルを出す視聴ページ。トラックが届いたら映像あり、参加者が抜けたらオフラインにします。"
     ],
     "flow": [
-      { "from": "FFmpeg（カメラのゲートウェイ）", "to": "自分のサーバー", "label": "送信用トークンを求める" },
-      { "from": "FFmpeg（カメラのゲートウェイ）", "to": "purpleUMe", "label": "WHIPでH.264の映像" },
-      { "from": "ブラウザー（見る人）", "to": "自分のサーバー", "label": "ログインして受信専用トークン" },
-      { "from": "ブラウザー（見る人）", "to": "purpleUMe", "label": "Room.connectしてカメラを受信" }
+      { "from": "カメラのゲートウェイ", "to": "自社のサーバー", "label": "ゲートウェイの鍵とカメラID：カメラのトークン" },
+      { "from": "カメラのゲートウェイ", "to": "purpleUMe", "label": "FFmpegのWHIP：H.264 Constrained Baseline" },
+      { "from": "ブラウザーの視聴者", "to": "自社のサーバー", "label": "パスコード：受信だけのトークン" },
+      { "from": "ブラウザーの視聴者", "to": "purpleUMe", "label": "Room.connect、カメラごとのタイル" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpegのwhipマルチプレクサから、変換したカメラの映像を拠点のルームに送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "カメラごとにcameraのソースだけを送れるトークンを、見る人にはpublish: falseのトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "見る人のページから拠点のルームに入り、カメラのトラックをvideo要素につなぎます。" },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "FFmpegがつながったり切れたりしたら、ページ上のカメラを稼働中・停止中にします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "回線の遅い視聴者がどの層を受け取るかを理解します。FFmpegは1層だけを送るので、スマートフォンでも受けられるビットレートにします。" }
+      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "カメラのトークンを使い、FFmpegのwhipのマルチプレクサーで各カメラを拠点のルームに送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "カメラの映像だけを送れるカメラごとのトークンと、受信だけの視聴者のトークンを、権限を書き出して作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴ページから再接続用のgetToken付きで拠点のルームに入り、各カメラのトラックをタイルに出します。" },
+      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "FFmpegがつながったり切れたりするのに合わせ、ページのカメラを映像ありかオフラインにします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "戻ってきたカメラは視聴ページが自動で拾い、ゲートウェイは新しいトークンでFFmpegを起動し直します。" }
     ],
     "steps": [
-      "カメラのRTSPのパスを調べ、TCPでffplayから再生できることを確かめます。コーデック、解像度、音声の有無を控えます。",
-      "サーバーのルートを書きます。カメラIDと端末のシークレットを受け取り、拠点のルームにidentityがcam-<id>で、cameraのソースだけ送信（publish）でき、受信はしないトークンを作ります。",
-      "FFmpegの入力をTCPのRTSPにし、映像をlibx264のbaselineプロファイル、zerolatency、1〜2秒ごとのキーフレームで変換します。音声は捨てるかOpusにします。",
-      "FFmpeg 8のwhip出力をカメラのトークン付きでWHIPのエンドポイントに向け（WHIPのドキュメントの手順どおり）、ダッシュボードに参加者が出ることを確かめます。",
-      "コマンドをsystemdのサービスか小さなスクリプトで包み、FFmpegが終了するたびに新しいトークンを取って起動し直します。",
-      "@purpleume/rtcで見る人のページを作ります。ログイン後に受信専用のトークンを作って接続し、カメラの参加者ごとにタイルを出します。",
-      "参加者のイベントで稼働・停止の表示を付け、1台だけを大きく映す全画面表示も足します。"
+      "カメラのRTSPのアドレスを調べ、ffplayでTCPで再生できることを確かめます。",
+      "ゲートウェイの鍵とカメラIDを確かめるサーバーのルートを足し、identityがcam-<id>、カメラの映像だけ、受信なしの12時間のトークンを拠点のルームに作ります。",
+      "FFmpegはRTSPをTCPで読み、720p以下・毎秒15フレームに縮め、libx264のbaselineプロファイル、Bフレームなし、1秒ごとのキーフレームでエンコードします。",
+      "FFmpeg 8.1のwhipの出力をカメラのトークン付きでWHIPのエンドポイントに向け、送信バッファーを大きくし、カメラの音は落とします。",
+      "FFmpegが終わるたびに新しいトークンを求めて起動し直す見張り役で包み、カメラのパスワードはログに出しません。",
+      "@purpleume/rtcで視聴ページを作ります。パスコードで受信だけのトークンを受け取って接続し、拠点のカメラごとにタイルを描きます。"
     ],
     "notes": [
-      "多くのカメラはBフレーム入りのH.264 Highプロファイルで送ってくるので、WebRTCの視聴者は受けられません。変換は必須です。1080pの変換1本でも小さなCPUにはそれなりの負荷になり、多くのカメラを扱うゲートウェイの大きさは帯域より変換で決まります。FFmpegが読む前にカメラ自体の出力を720pに下げると、両側の負担が減ります。",
-      "RTSPの認証情報と端末のシークレットはゲートウェイに置き、見る人のページには入れません。ルームのカメラはプランのルームの人数に数えられるので、大きな拠点は建物ごとなど、いくつかのルームに分けます。"
+      "多くのカメラはBフレーム付きのH.264 Highプロファイルか、WHIPでは受け付けないH.265を送るので、エンコードし直しは経路の一部です。720pのエンコード1本で小さなマシンのコアの半分ほどを使います。カメラの多いゲートウェイはエンコードで大きさを決め、ハードウェアのエンコーダーが役立ちます。",
+      "カメラはゲートウェイが動いている間ずっと参加者で、誰も見ていなくても同じです。カメラも視聴者もプランのルームの人数に数えます。大きな拠点はいくつかのルームに分けるか、誰かが見ている間だけカメラのFFmpegを動かします。"
     ]
   }
 }

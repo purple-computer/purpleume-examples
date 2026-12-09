@@ -2,86 +2,186 @@
   "name": "online-class-nuxt",
   "en": {
     "title": "How to build an online class app with Nuxt",
-    "description": "An online classroom in Nuxt: the teacher shares camera and screen, students join with a class code, raise hands and speak when allowed, with chat in a Pinia store.",
-    "keywords": ["nuxt online class", "vue virtual classroom", "nuxt screen share", "nuxt webrtc class", "online teaching app vue"],
+    "description": "An online classroom in Nuxt: the teacher shares camera and screen, students join with a class code, raise hands and speak when allowed, with a text chat.",
+    "keywords": [
+      "nuxt online class",
+      "vue virtual classroom",
+      "nuxt screen share",
+      "nuxt webrtc class",
+      "online teaching app vue"
+    ],
     "lede": "A teacher starts a class, reads out a short code, and students join from their browsers to watch the teacher's camera and shared screen. Students raise a hand to ask something; the teacher lets one speak, and that student's camera and microphone come on for the class. Nuxt pages and Nitro server routes run the class, and purpleUMe carries the media and the chat.",
     "build": [
-      "A start page where the teacher signs in and gets a class code, and a join page at /join where students type the code and their name.",
-      "A class page at /class/[code] whose layout changes by role: the teacher sees the student list, students see the screen share large with the teacher's camera beside it.",
-      "Screen share from the teacher's browser as a second video track next to the camera.",
+      "A start page with two forms: students type the class code and their name, the teacher types a passcode that stands in for your sign-in and gets a class code.",
+      "A class page at /class that reads the session with useFetch and shows the teacher's or the student's view; both are .client components, so the SDK loads only in the browser.",
+      "Screen share from the teacher's browser as a second video track next to the camera; students see it large with the teacher's camera beside it.",
       "Raise hand as a message to the teacher only, and Allow to speak handled by a server route that tells the student to rejoin with a speaking token.",
       "Stop speaking that mutes the student's tracks at once through the REST API, then moves them back to a listening token.",
-      "Class chat on a chat topic, kept in a Pinia store so it survives switching between the screen and gallery views."
+      "A class chat on a chat topic, and End class, which closes the room for everyone."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/join with code and name" },
-      { "from": "Nitro server routes", "to": "Browser (Nuxt page)", "label": "listening token for the class room" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect; teacher publishes camera and screen" },
-      { "from": "Nitro server routes", "to": "purpleUMe", "label": "allow: message speak, to the student" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "student rejoins and publishes" }
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Nitro server routes",
+        "label": "POST /api/join with code and name"
+      },
+      {
+        "from": "Nitro server routes",
+        "to": "Browser (Nuxt page)",
+        "label": "listening token for the class room"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "Room.connect; teacher publishes camera and screen"
+      },
+      {
+        "from": "Nitro server routes",
+        "to": "purpleUMe",
+        "label": "allow: message speak, to the student"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "student rejoins and publishes"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Teacher tokens allow camera, microphone and screen; listening tokens for students have publish: false and the message grant for chat and hands." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "The teacher shares slides or an editor as a second video track; stopping from the browser's own bar unpublishes it." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Students send hands to the teacher's identity, and everyone sends chat lines on the chat topic." },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "The allow and stop routes tell one student to rejoin; the page trusts only messages without a sender." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stop speaking mutes the student's camera and microphone for the room at once, whatever their page does next." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End class removes the class from storage first, then closes the room so everyone is disconnected." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Teacher tokens allow camera, microphone and screen; listening tokens for students have publish: false and the message grant for chat and hands."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "The teacher shares slides or an editor as a second video track; stopping from the browser's own bar unpublishes it."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Students send hands to the teacher's identity, and everyone sends chat lines on the chat topic."
+      },
+      {
+        "name": "sendMessage (server)",
+        "doc": "/docs/messages/",
+        "use": "The allow and stop routes tell one student to rejoin; the page trusts only messages without a sender."
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "Stop speaking mutes the student's camera and microphone for the room at once, whatever their page does next."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "End class removes the class from storage first, then closes the room so everyone is disconnected."
+      }
     ],
     "steps": [
-      "Create the Nuxt app with Pinia, add the purpleUMe packages, and keep the API key secret in private runtimeConfig.",
-      "Write server/api/teacher.post.ts to check the teacher's sign-in and create a class code and a room name nobody types, saved with useStorage.",
-      "Write server/api/join.post.ts and server/api/token.get.ts: look up the class by code, give the student a random identity in a cookie, and mint a listening or speaking token from the stored decision.",
-      "Write a useClassroom composable that connects, publishes for the teacher (camera, microphone, screen), attaches tracks and pushes chat and hands into Pinia.",
-      "Write the allow and stop routes: record the decision, call the REST API (mute the tracks when stopping), and send the student a speak message.",
-      "On the student's side, react to the speak message by disconnecting and connecting with a new token from /api/token, publishing only if the new token allows it.",
-      "Add End class, then deploy with a Nitro preset and a Redis driver for useStorage."
+      "Create the Nuxt app, add the purpleUMe packages and @upstash/redis, and keep the API key secret and the teacher's passcode in private runtimeConfig.",
+      "Write server/api/teacher.post.ts: check the passcode, make a class code and a room name nobody types, and keep them in a store (memory on one server, Upstash Redis on Vercel) behind a random session cookie.",
+      "Write server/api/join.post.ts and server/api/token.post.ts: look up the class by code, give the student a random identity, and mint a listening or speaking token from the stored decision.",
+      "Write the teacher's component: connect with messages on, publish camera, microphone and screen, list the students with their raised hands, and keep the Room in a shallowRef with a version counter.",
+      "Write server/api/speak.post.ts: record the decision, mute or unmute the student's tracks with the REST API, and send that student a speak message.",
+      "In the student's component, react to a speak message without a sender by disconnecting and connecting with a new token from /api/token, publishing only if the new token allows it.",
+      "Add End class, which forgets the class before closing the room, then deploy to Vercel with Upstash Redis or to Render with the Dockerfile."
     ],
     "notes": [
       "A token's grants cannot change while the student is connected, so letting someone speak is a short rejoin; the other students see the new tiles appear a moment later. A mute set from the server can only be lifted from the server, so a student cannot turn their microphone back on after Stop speaking.",
-      "Use simulcast-friendly layouts: show the screen share large and the student tiles small, so the SDK subscribes to the lower layers for small tiles. Screen share audio is not sent, so a teacher playing a video should share it with the sound coming through their microphone or not at all."
+      "Show the screen share large and the student tiles small, so the SDK subscribes to the lower simulcast layers for small tiles. Messages sent right after the messages channel opens can answer not_connected, so the pages try the first send again for a few seconds."
     ]
   },
   "ja": {
     "title": "Nuxtでオンライン授業アプリを作る方法",
-    "description": "Nuxtでオンライン授業を作ります。先生はカメラと画面を共有し、生徒はクラスコードで入り、手を挙げて許可されたら話します。チャットはPiniaのストアで持ちます。",
-    "keywords": ["オンライン授業 Nuxt", "Vue オンライン教室", "Nuxt 画面共有", "Nuxt WebRTC 授業", "オンライン授業 作り方"],
+    "description": "Nuxtでオンライン授業を作ります。先生はカメラと画面を共有し、生徒はクラスコードで入り、手を挙げて許可されたら話します。テキストのチャットも付きます。",
+    "keywords": [
+      "オンライン授業 Nuxt",
+      "Vue オンライン教室",
+      "Nuxt 画面共有",
+      "Nuxt WebRTC 授業",
+      "オンライン授業 作り方"
+    ],
     "lede": "先生が授業を始めて短いコードを伝えると、生徒はブラウザーから入り、先生のカメラと共有画面を見ます。質問したい生徒は手を挙げ、先生が1人に話す許可を出すと、その生徒のカメラとマイクがクラスに流れます。授業の進行はNuxtのページとNitroのサーバールートが受け持ち、映像・音声とチャットはpurpleUMeが運びます。",
     "build": [
-      "先生がログインしてクラスコードを受け取る最初のページと、生徒がコードと名前を入れる/joinのページ。",
-      "/class/[code]の授業ページ。役割で配置が変わり、先生には生徒の一覧が、生徒には大きな共有画面と横に先生のカメラが出ます。",
-      "先生のブラウザーからの画面共有。カメラの隣に2本目の映像のトラックとして出します。",
+      "2つのフォームがある最初のページ。生徒はクラスコードと名前を入れ、先生はログインの代わりの合言葉を入れてクラスコードを受け取ります。",
+      "/classの授業ページ。useFetchでセッションを読み、先生か生徒の画面を出します。どちらも.clientのコンポーネントなので、SDKはブラウザーでだけ読み込まれます。",
+      "先生のブラウザーからの画面共有。カメラの隣に2本目の映像のトラックとして出し、生徒には大きな共有画面と横に先生のカメラが出ます。",
       "挙手は先生にだけ送るメッセージで、Allow to speakはサーバールートが受け、生徒に話せるトークンで入り直すよう伝えます。",
       "Stop speakingはREST APIで生徒のトラックをすぐにミュートし、そのあと聞くだけのトークンに戻します。",
-      "chatのトピックで送るクラスのチャット。Piniaのストアに置くので、画面共有と一覧の表示を切り替えても消えません。"
+      "chatのトピックで送るクラスのチャットと、全員のルームを閉じるEnd class。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "コードと名前で POST /api/join" },
-      { "from": "Nitroのサーバールート", "to": "ブラウザー（Nuxtのページ）", "label": "授業のルームの聞くだけのトークン" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect。先生はカメラと画面を送信" },
-      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "許可：生徒宛てに speak のメッセージ" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "生徒が入り直して送信" }
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "Nitroのサーバールート",
+        "label": "コードと名前で POST /api/join"
+      },
+      {
+        "from": "Nitroのサーバールート",
+        "to": "ブラウザー（Nuxtのページ）",
+        "label": "授業のルームの聞くだけのトークン"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect。先生はカメラと画面を送信"
+      },
+      {
+        "from": "Nitroのサーバールート",
+        "to": "purpleUMe",
+        "label": "許可：生徒宛てに speak のメッセージ"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "生徒が入り直して送信"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "先生のトークンはカメラ・マイク・画面を許し、生徒の聞くだけのトークンはpublish: falseで、チャットと挙手のためにmessageの権限を付けます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生がスライドやエディターを2本目の映像のトラックとして共有します。ブラウザーの共有バーで止めると送信も止まります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "生徒は先生のidentityに挙手を送り、全員がchatのトピックでチャットを送ります。" },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "allowとstopのルートが1人の生徒に入り直すよう伝えます。ページは送り主のないメッセージだけを信用します。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stop speakingで生徒のカメラとマイクをルーム全体ですぐにミュートします。生徒のページが次に何をしても変わりません。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End classはまず保存先から授業を消し、それからルームを閉じて全員を切断します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "先生のトークンはカメラ・マイク・画面を許し、生徒の聞くだけのトークンはpublish: falseで、チャットと挙手のためにmessageの権限を付けます。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "先生がスライドやエディターを2本目の映像のトラックとして共有します。ブラウザーの共有バーで止めると送信も止まります。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "生徒は先生のidentityに挙手を送り、全員がchatのトピックでチャットを送ります。"
+      },
+      {
+        "name": "sendMessage (server)",
+        "doc": "/docs/messages/",
+        "use": "allowとstopのルートが1人の生徒に入り直すよう伝えます。ページは送り主のないメッセージだけを信用します。"
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "Stop speakingで生徒のカメラとマイクをルーム全体ですぐにミュートします。生徒のページが次に何をしても変わりません。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "End classはまず保存先から授業を消し、それからルームを閉じて全員を切断します。"
+      }
     ],
     "steps": [
-      "PiniaありでNuxtのアプリを作ってpurpleUMeのパッケージを入れ、APIキーのシークレットは非公開のruntimeConfigに置きます。",
-      "server/api/teacher.post.tsを書き、先生のログインを確かめ、クラスコードと誰も入力しないルーム名を作ってuseStorageに保存します。",
-      "server/api/join.post.tsとserver/api/token.get.tsを書きます。コードで授業を引き、生徒にはクッキーでランダムなidentityを渡し、保存した決定に従って聞くだけか話せるトークンを作ります。",
-      "useClassroomのコンポーザブルを書きます。接続し、先生ならカメラ・マイク・画面を送信（publish）し、トラックをつなぎ、チャットと挙手をPiniaに入れます。",
-      "allowとstopのルートを書きます。決定を記録してREST APIを呼び（止めるときはトラックをミュート）、生徒にspeakのメッセージを送ります。",
-      "生徒の側ではspeakのメッセージを受けたら切断し、/api/tokenの新しいトークンで接続します。送信するのは新しいトークンが許すときだけです。",
-      "End classを足し、Nitroのプリセットで、useStorageにはRedisのドライバーを使って公開します。"
+      "Nuxtのアプリを作ってpurpleUMeのパッケージと@upstash/redisを入れ、APIキーのシークレットと先生の合言葉は非公開のruntimeConfigに置きます。",
+      "server/api/teacher.post.tsを書きます。合言葉を確かめ、クラスコードと誰も入力しないルーム名を作り、ランダムなセッションのクッキーの裏でストア（サーバー1台ならメモリ、VercelならUpstash Redis）に保存します。",
+      "server/api/join.post.tsとserver/api/token.post.tsを書きます。コードで授業を引き、生徒にランダムなidentityを渡し、保存した決定に従って聞くだけか話せるトークンを作ります。",
+      "先生のコンポーネントを書きます。メッセージを有効にして接続し、カメラ・マイク・画面を送信（publish）し、生徒と挙手の一覧を出し、RoomはshallowRefとversionのカウンターで持ちます。",
+      "server/api/speak.post.tsを書きます。決定を記録し、REST APIで生徒のトラックをミュートまたは解除し、その生徒にspeakのメッセージを送ります。",
+      "生徒のコンポーネントでは、送り主のないspeakのメッセージを受けたら切断し、/api/tokenの新しいトークンで接続します。送信するのは新しいトークンが許すときだけです。",
+      "授業を先に消してからルームを閉じるEnd classを足し、VercelにUpstash Redisと、またはRenderにDockerfileで公開します。"
     ],
     "notes": [
       "トークンの権限（grant）は生徒の接続中は変えられないので、話す許可は短い入り直しになります。ほかの生徒には少し遅れて新しいタイルが出ます。サーバーで設定したミュートはサーバーでしか外せないので、Stop speakingの後に生徒が自分でマイクを入れ直すことはできません。",
-      "サイマルキャストに向いた配置にします。共有画面を大きく、生徒のタイルを小さく出せば、小さいタイルには低い層が受信（subscribe）されます。画面共有の音声は送られないので、動画を流すときは音をマイクから拾うか、流さないかを先生が選びます。"
+      "共有画面を大きく、生徒のタイルを小さく出せば、小さいタイルにはサイマルキャストの低い層が受信（subscribe）されます。メッセージのチャネルが開いた直後の送信はnot_connectedになることがあるので、ページは最初の送信を数秒の間送り直します。"
     ]
   }
 }

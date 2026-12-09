@@ -1,0 +1,8 @@
+{
+  "name": "token-cloudflare-workers",
+  "file": "src/token.ts",
+  "lang": "typescript",
+  "start": 146,
+  "end": 177,
+  "code": "/** Signs the token here: a few milliseconds of CPU, no subrequest. */\nexport async function mintLocally(secret: string, o: MintOptions, now = Date.now()): Promise<string> {\n  checkOptions(o);\n  const iat = Math.floor(now / 1000);\n  return signClaims(secret, {\n    sub: o.identity,\n    jti: b64url(crypto.getRandomValues(new Uint8Array(16))),\n    iat,\n    nbf: iat,\n    exp: iat + o.ttl,\n    room: o.room,\n    region: 'global', // purpleUMe places the room\n    name: o.name,\n    grants: o.grants,\n    maxResolution: o.maxResolution,\n  });\n}\n\n/** Asks purpleUMe for the token: one subrequest, no crypto here. */\nexport async function mintWithRest(secret: string, o: MintOptions): Promise<string> {\n  checkOptions(o);\n  const res = await fetch(`${API_BASE}/v1/tokens`, {\n    method: 'POST',\n    headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },\n    body: JSON.stringify({ room: o.room, identity: o.identity, ttl: o.ttl, name: o.name, grants: o.grants, maxResolution: o.maxResolution }),\n  });\n  const body = (await res.json().catch(() => ({}))) as { token?: string; error?: { code?: string } };\n  if (res.status !== 201 || typeof body.token !== 'string') {\n    throw new RestError(res.status, body.error?.code ?? 'unknown');\n  }\n  return body.token;\n}\n"
+}

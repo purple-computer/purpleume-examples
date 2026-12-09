@@ -2,84 +2,86 @@
   "name": "dating-call-laravel",
   "en": {
     "title": "How to add video calls to a Laravel dating site",
-    "description": "Browser video calls between matches on a Laravel dating site with purpleUMe: PHP SDK tokens, ringing over Reverb broadcasting, policies, reports and moderation.",
-    "keywords": ["laravel video call", "laravel dating site video chat", "php webrtc video call", "laravel reverb incoming call", "laravel purpleume"],
-    "lede": "Members who matched can call each other from the conversation page and talk on video in the browser. Laravel handles who may call whom with a policy, rings the other member over a broadcast event, and mints the connection token with the purpleUMe PHP server SDK; the page joins the room with the Web SDK.",
+    "description": "One-to-one video calls between matches on a Laravel dating site: ringing, Accept and Decline, PHP SDK tokens, Report with ban and moderation.",
+    "keywords": ["laravel video call", "laravel dating site video chat", "php webrtc video call", "laravel incoming call screen", "laravel purpleume"],
+    "lede": "Members who matched can call each other from the site and talk on video in the browser. Laravel decides who may call whom, keeps each call's state in its Redis cache and mints the connection token with the purpleUMe PHP server SDK once the call is answered; the Blade page joins the room with the Web SDK, and purpleUMe moderates both cameras.",
     "build": [
-      "A Call button on the conversation page, authorized by a CallPolicy that allows only mutual matches who have not blocked each other.",
-      "Ringing in any open tab of the other member, pushed over a private broadcast channel, with Accept and Decline in a modal.",
-      "A call page with the remote video, a self view, mute, camera off and hang up, plus a timer.",
-      "A per-call room name stored on a Call model, with tokens minted only for its two members.",
-      "Report from the call, which removes the other member with ban, blocks the pair and opens a case for your moderators.",
-      "Moderation of both cameras, with a queued job that handles moderation.flagged webhooks."
+      "A Video call button next to each match, and a CallController that lets a member call only the people they matched with.",
+      "Ringing on the other member's page, with Accept and Decline, Cancel for the caller, and missed calls after 30 seconds.",
+      "A call screen with the remote video, a self view, Mute, Camera off and Hang up, drawn by a Vite-bundled script on @purpleume/rtc.",
+      "A new room name for every call, stored with the call, and tokens minted only for its two members after it was answered.",
+      "Report from the call, which removes the other member with ban, blocks the pair from calling each other and ends the call.",
+      "A webhook controller that ends the call when moderation flags a video, handling each event id once."
     ],
     "flow": [
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /calls: start a call" },
-      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "CallRinging broadcast to the callee" },
-      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "accept: token from the PHP SDK" },
-      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Laravel app", "label": "moderation.flagged and participant.left webhooks" }
+      { "from": "Browser (Blade page)", "to": "Laravel app", "label": "POST /api/call, then GET /api/call every second" },
+      { "from": "Laravel app", "to": "Browser (Blade page)", "label": "ringing, then a token once answered" },
+      { "from": "Browser (Blade page)", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "purpleUMe", "to": "Laravel app", "label": "moderation.flagged webhook" },
+      { "from": "Laravel app", "to": "purpleUMe", "label": "participants remove with ban, close the room" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the accept controller with the PHP server SDK, for the call's room and one member." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call page's script, with getToken calling a Laravel route for a fresh token." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "End the call for a reported member and keep them out of the room." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive moderation.flagged and participant.left on a route outside CSRF protection, verify the raw body and dispatch a job." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Choose blur for the viewer or disconnect for the sender per category." }
+      { "name": "AccessToken::mint", "doc": "/docs/server-sdks/", "use": "Signs a ten-minute token for the call's room and the member's id, with camera and microphone only and moderation on, after the call was answered." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins from the page script, with getToken calling POST /api/token again when the SDK reconnects." },
+      { "name": "participants->remove with ban", "doc": "/docs/api/", "use": "Ends the call for a reported or flagged member and keeps them out of that room." },
+      { "name": "rooms->close", "doc": "/docs/api/", "use": "Closes the call's room after flagged video, so the call ends for both." },
+      { "name": "Webhook::verify", "doc": "/docs/webhooks/", "use": "Checks moderation.flagged deliveries against $request->getContent(), on a route under routes/api.php without CSRF." },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "Tells the page that a video was hidden, or that moderation is paused for the account." }
     ],
     "steps": [
-      "Install the purpleUMe PHP SDK with Composer, put the API key secret in .env and read it through config/services.php.",
-      "Create a Call model and migration (caller, callee, room name, status, timestamps) and a CallPolicy that checks the two members matched and neither blocked the other.",
-      "Set up broadcasting with Laravel Reverb and Echo; CallController@store authorizes with the policy, creates the call and broadcasts CallRinging on the callee's private channel.",
-      "CallController@accept marks the call active and returns a token minted with the PHP SDK; decline and timeout broadcast CallEnded to the caller.",
-      "Build the call page in Blade with a small Vite-bundled script that imports @purpleume/rtc, connects with the token and attaches the remote video; leaving the page disconnects.",
-      "Add a webhook route in routes/web.php excluded from CSRF verification; read the raw body with $request->getContent(), verify the signature, then dispatch a queued job keyed on the event id.",
-      "Add ReportController, which removes the other member with ban through the REST API, records the block and notifies your moderators."
+      "Create a Laravel app, require purpleume/purpleume and predis, set CACHE_STORE=redis, and read the API key secret from .env in config/services.php.",
+      "Write a Calls service that starts, answers and ends calls inside Cache::lock()->block(), stores each call with a new room name, and ends calls that rang for 30 seconds or whose page stopped asking.",
+      "Add CallController with show, store, accept and end actions in routes/api.php behind your auth middleware, and RateLimiter::for limits per member and per IP address.",
+      "Add a token endpoint that mints with the PHP SDK only when the member is one of the two in the call and the call is active.",
+      "Write the Blade view and resources/js/app.js: poll GET /api/call, show the incoming or outgoing screen, then connect, publish camera and microphone, and attach the other member's tracks.",
+      "Add ReportController, which blocks the pair, removes the other member with ban and ends the call, and a webhook controller that removes and closes on moderation.flagged.",
+      "Build one container with FrankenPHP and deploy it to Render with a Key Value instance or to Railway with its Redis, checking GET /healthz."
     ],
     "notes": [
-      "Laravel already gives a dating site the parts the call needs: authentication, policies for who may call, broadcasting for ringing and queues for webhook work. purpleUMe only takes over once both members are on the call page, so an unanswered call never creates a room session.",
-      "Webhooks are retried, so the job must be idempotent: store processed event ids in a unique column and skip repeats. Moderation looks at video only and does not estimate age; profile verification and report review stay in your app."
+      "The calls live in Laravel's cache with one lock around every change, so two members calling each other at the same moment get one call. Asking once a second also tells the server who is still on the page; a site that already runs Laravel Reverb can broadcast the call's state instead, and keep the Calls service as the only place where it changes.",
+      "purpleUMe only comes in once a call is answered, so ringing and missed calls use no room minutes. Moderation looks at video only and does not estimate age; profile checks and report review stay in your app."
     ]
   },
   "ja": {
     "title": "Laravelのマッチングサイトにビデオ通話を付ける方法",
-    "description": "LaravelのマッチングサイトにpurpleUMeでブラウザーのビデオ通話を付けます。PHPのSDKでトークン、Reverbで呼び出し、ポリシー、通報、モデレーションまで。",
-    "keywords": ["Laravel ビデオ通話", "マッチングサイト ビデオ通話 PHP", "Laravel Reverb 着信", "PHP WebRTC"],
-    "lede": "マッチした会員同士は、やり取りのページから相手に発信し、ブラウザーでビデオ通話ができます。誰が誰にかけられるかはLaravelのポリシーで決め、呼び出しはブロードキャストのイベントで相手に届け、接続トークンはpurpleUMeのPHPのサーバーSDKで作ります。ページはWeb SDKでルームに入ります。",
+    "description": "Laravelのマッチングサイトで、マッチした会員同士の1対1のビデオ通話を作ります。呼び出し、応答と拒否、PHPのSDKのトークン、ban付きの通報、モデレーションまで。",
+    "keywords": ["Laravel ビデオ通話", "マッチングサイト ビデオ通話 PHP", "Laravel 着信画面", "PHP WebRTC"],
+    "lede": "マッチした会員同士は、サイトから相手に発信し、ブラウザーでビデオ通話ができます。誰が誰にかけられるかはLaravelが決め、通話の状態はRedisのキャッシュに置き、相手が応答したらpurpleUMeのPHPのサーバーSDKで接続トークンを作ります。BladeのページはWeb SDKでルームに入り、両方のカメラにはpurpleUMeのモデレーションがかかります。",
     "build": [
-      "やり取りのページの通話ボタン。CallPolicyが、お互いにマッチし、どちらもブロックしていない会員だけを通します。",
-      "相手が開いているどのタブにも届く呼び出し。プライベートなブロードキャストのチャンネルで送り、応答と拒否のモーダルを出します。",
-      "通話のページ。相手の映像、自分の映像、ミュート、カメラのオフ、終了、それに通話時間。",
-      "Callモデルに保存する通話ごとのルーム名。トークンはその2人の分しか作りません。",
-      "通話からの通報。相手をban付きで外し、2人の間をブロックし、モデレーターの対応案件を作ります。",
-      "両方のカメラにモデレーションをかけ、moderation.flaggedのWebhookはキューのジョブで処理します。"
+      "マッチした相手ごとの通話ボタン。CallControllerは、マッチした相手にしかかけさせません。",
+      "相手のページで鳴る呼び出し。応答と拒否、かける側の取り消し、30秒で不在着信になる処理。",
+      "通話の画面。相手の映像、自分の映像、ミュート、カメラのオフ、終了。Viteでまとめた@purpleume/rtcのスクリプトで描きます。",
+      "通話ごとに新しいルーム名を作って通話と一緒に保存し、トークンは応答の後に、その2人の分しか作りません。",
+      "通話からの通報。相手をban付きで外し、2人の間の発信を止め、通話を終わらせます。",
+      "モデレーションが映像を検出したら通話を終わらせるWebhookのコントローラー。同じイベントIDは1回だけ処理します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "POST /callsで発信" },
-      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "受ける側へCallRingingをブロードキャスト" },
-      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "応答し、PHPのSDKでトークン" },
-      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "moderation.flaggedとparticipant.leftのWebhook" }
+      { "from": "ブラウザー（Bladeのページ）", "to": "Laravelのアプリ", "label": "POST /api/callで発信、GET /api/callを毎秒" },
+      { "from": "Laravelのアプリ", "to": "ブラウザー（Bladeのページ）", "label": "呼び出し中、応答の後はトークン" },
+      { "from": "ブラウザー（Bladeのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "purpleUMe", "to": "Laravelのアプリ", "label": "moderation.flaggedのWebhook" },
+      { "from": "Laravelのアプリ", "to": "purpleUMe", "label": "ban付きで退出させ、ルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "応答のコントローラーでPHPのサーバーSDKを使い、通話のルームと会員1人分のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話のページのスクリプトから入ります。getTokenはLaravelのルートを呼んで新しいトークンを取ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された会員の通話を終わらせ、ルームに戻れないようにします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "CSRFの保護から外したルートでmoderation.flaggedとparticipant.leftを受け、生の本文で確かめてからジョブに回します。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "カテゴリーごとに、見る側でぼかすか、送った人を切断するかを選びます。" }
+      { "name": "AccessToken::mint", "doc": "/docs/server-sdks/", "use": "応答が済んだ通話のルームと会員のIDで、10分のトークンを作ります。権限（grant）はカメラとマイクだけで、モデレーションを有効にします。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページのスクリプトから入ります。SDKが再接続するときは、getTokenがPOST /api/tokenをもう一度呼びます。" },
+      { "name": "participants->remove with ban", "doc": "/docs/api/", "use": "通報された会員や検出された会員の通話を終わらせ、そのルームに戻れないようにします。" },
+      { "name": "rooms->close", "doc": "/docs/api/", "use": "映像が検出されたあと、通話のルームを閉じて2人とも通話を終えます。" },
+      { "name": "Webhook::verify", "doc": "/docs/webhooks/", "use": "CSRFの確認がないroutes/api.phpのルートで、moderation.flaggedの配信を$request->getContent()の生の本文で確かめます。" },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "映像が隠されたことや、アカウントのモデレーションが止まっていることをページに知らせます。" }
     ],
     "steps": [
-      "ComposerでpurpleUMeのPHP SDKを入れます。APIキーのシークレットは.envに置き、config/services.php経由で読みます。",
-      "Callモデルとマイグレーション（かける側、受ける側、ルーム名、状態、時刻）を作り、2人がマッチしていてどちらもブロックしていないことを確かめるCallPolicyを書きます。",
-      "Laravel ReverbとEchoでブロードキャストを用意します。CallController@storeはポリシーで認可し、通話を作り、受ける側のプライベートなチャンネルにCallRingingを流します。",
-      "CallController@acceptは通話を通話中にし、PHPのSDKで作ったトークンを返します。拒否と時間切れでは、かける側にCallEndedを流します。",
-      "通話のページはBladeで作り、Viteでまとめた小さなスクリプトで@purpleume/rtcを読み込みます。トークンで接続し、相手の映像をつなぎ、ページを離れたら切断します。",
-      "routes/web.phpにCSRFの確認から外したWebhookのルートを足します。$request->getContent()で生の本文を読んで署名を確かめ、イベントIDをキーにしたキューのジョブを投げます。",
-      "ReportControllerを足します。REST APIで相手をban付きで外し、ブロックを記録し、モデレーターに知らせます。"
+      "Laravelのアプリを作り、purpleume/purpleumeとpredisを入れ、CACHE_STORE=redisにします。APIキーのシークレットは.envに置き、config/services.php経由で読みます。",
+      "Callsサービスを書きます。発信、応答、終了をCache::lock()->block()の中で行い、通話ごとに新しいルーム名で保存し、30秒鳴った通話や、ページが問い合わせをやめた通話を終わらせます。",
+      "show、store、accept、endのアクションを持つCallControllerを、認証のミドルウェアの後ろでroutes/api.phpに並べ、RateLimiter::forで会員ごととIPアドレスごとの上限を付けます。",
+      "トークンのエンドポイントを足します。会員が通話の2人のどちらかで、通話中のときだけ、PHPのSDKでトークンを作ります。",
+      "Bladeのビューとresources/js/app.jsを書きます。GET /api/callを問い合わせて着信や発信の画面を出し、応答したら接続し、カメラとマイクを送信（publish）し、相手のトラックを受信（subscribe）してつなぎます。",
+      "ReportControllerを足し、2人の間の発信を止め、相手をban付きで外し、通話を終わらせます。Webhookのコントローラーはmoderation.flaggedで退出とルームの終了を行います。",
+      "FrankenPHPで1つのコンテナーにまとめ、RenderならKey Valueと一緒に、RailwayならそのRedisと一緒にデプロイし、GET /healthzで確かめます。"
     ],
     "notes": [
-      "通話に要る部品の多くは、Laravelが最初から持っています。認証、誰がかけられるかのポリシー、呼び出しのためのブロードキャスト、Webhookの処理のためのキューです。purpleUMeの出番は2人が通話のページに来てからなので、出なかった通話でルームのセッションが生まれることはありません。",
-      "Webhookは再送されるので、ジョブは何度来ても同じ結果になるように書きます。処理したイベントIDを一意の列に保存し、重複は飛ばします。モデレーションは映像だけを見て、年齢は推定しません。プロフィールの確認と通報の審査はアプリ側に残ります。"
+      "通話はLaravelのキャッシュに置き、変更のたびに1つのロックを取ります。2人が同時にかけ合っても通話は1本になります。毎秒の問い合わせは、誰がまだページにいるかをサーバーに伝える役目も持ちます。Laravel Reverbをすでに使っているサイトなら、通話の状態をブロードキャストで届け、状態を変える場所はCallsサービスだけにしておきます。",
+      "purpleUMeの出番は応答の後なので、呼び出しや不在着信ではルームの利用時間が生まれません。モデレーションは映像だけを見て、年齢は推定しません。プロフィールの確認と通報の審査はアプリ側に残ります。"
     ]
   }
 }

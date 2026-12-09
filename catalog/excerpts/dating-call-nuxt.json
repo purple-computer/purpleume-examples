@@ -1,0 +1,8 @@
+{
+  "name": "dating-call-nuxt",
+  "file": "app/components/VideoCall.vue",
+  "lang": "vue",
+  "start": 68,
+  "end": 104,
+  "code": "async function join(): Promise<void> {\n  let r: Room;\n  try {\n    r = await Room.connect(await props.getToken(), { getToken: props.getToken });\n  } catch (err) {\n    return end({ kind: 'failed', message: describe(err) });\n  }\n  // Unmounted while joining: leave at once.\n  if (unmounted) return void r.disconnect();\n  room.value = markRaw(r);\n  for (const event of REFRESH_ON) r.on(event, refresh);\n\n  r.on('participantLeft', ({ reason }) => {\n    // replaced: the same person joined again from another device.\n    // reconnect: they lost the connection for a moment and may come back.\n    if (reason === 'replaced' || reason === 'reconnect') return;\n    end(reason === 'kicked' || reason === 'banned' || reason === 'moderation' ? { kind: 'peer_removed' } : { kind: 'peer_left' });\n  });\n  r.on('disconnected', ({ reason, error }) => {\n    refresh();\n    if (reason === 'client_initiated') return;\n    // The room was closed because your purpleUMe account reached its\n    // spending limit (describe() words it).\n    if (spendingLimit(error)) return end({ kind: 'failed', message: describe(error) });\n    // kicked: the server removed us (a report, or moderation).\n    end(reason === 'kicked' ? { kind: 'removed' } : { kind: 'failed', message: error ? describe(error) : reason });\n  });\n\n  // Camera and microphone once joined. A refusal is shown on the screen.\n  try {\n    await r.localParticipant.publishCamera();\n    await r.localParticipant.publishMicrophone();\n  } catch (err) {\n    deviceError.value = describe(err);\n  }\n  refresh();\n}\n"
+}

@@ -51,7 +51,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 5. **Paused.** When a viewer's connection cannot carry a video at all, the server pauses it and keeps the subscription: `trackPaused` and `trackResumed` fire and `publication.paused` is true. The tile turns grey and dims instead of showing a frozen frame.
 6. **The panel.** Every two seconds, `room.getStats()` gives the total bitrate up and down and the round trip, next to the layers you send.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

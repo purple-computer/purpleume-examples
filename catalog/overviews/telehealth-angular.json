@@ -2,86 +2,174 @@
   "name": "telehealth-angular",
   "en": {
     "title": "How to build a telehealth video visit app with Angular",
-    "description": "Video visits with a waiting room in Angular: route guards per role, a CallService with signals around the Web SDK, and a backend that mints tokens on admission.",
-    "keywords": ["telehealth app angular", "angular video consultation", "angular telemedicine webrtc", "angular waiting room video call"],
-    "lede": "An Angular single-page app with two sides: patients check their devices and wait for their visit, clinicians see who is waiting and admit them into a two-person video call. Angular handles routing, roles and the call screen; a separate backend you own keeps appointments and mints the purpleUMe token only for an admitted patient.",
+    "description": "Video visits with a waiting room in Angular: a route guard for clinicians, a CallService with signals around the Web SDK, and a token minted only on admission.",
+    "keywords": [
+      "telehealth app angular",
+      "angular video consultation",
+      "angular telemedicine webrtc",
+      "angular waiting room video call"
+    ],
+    "lede": "An Angular single-page app with two sides: patients open a visit link, check their camera and connection, and wait; clinicians see who is waiting and for how long, admit them into a two-person video call, and end the visit. Small functions next to the app keep the visits and mint the purpleUMe token for a patient only after the clinician has pressed Admit.",
     "build": [
-      "Lazy-loaded routes for /visit/:id (patient) and /clinic (clinician), each protected by a functional guard that checks the signed-in role.",
-      "A pre-visit check component that previews the camera, plays a test sound and measures the round trip to the region.",
-      "A waiting screen that polls the backend with an RxJS timer until the appointment is admitted.",
-      "A clinician lobby component with the waiting list, wait times, Admit and End visit.",
-      "A visit component with both videos, mute, camera off, a chat panel and a connection indicator.",
-      "End of visit handled on the backend by closing the room, with times kept from webhooks."
+      "Lazily loaded routes for /visit/:id (patient), /clinic and /clinic/visit/:id (clinician), the clinic ones behind a functional CanActivateFn guard that asks the server about the clinician's cookie.",
+      "A pre-visit check that previews the camera and shows the round trip to purpleUMe measured with listRegions and measureRtt.",
+      "A waiting screen that asks the server for the visit's status every three seconds with an RxJS timer until the patient is admitted.",
+      "A clinic page with the visits, each patient's name and wait time, and New visit, Admit, Join and End visit.",
+      "A visit view with both videos, Mute, Camera off, Leave, connection quality dots and a reconnecting banner.",
+      "End visit on the server: the visit is marked ended, no token is minted after it, and the room is closed through the REST API."
     ],
     "flow": [
-      { "from": "Patient browser (Angular)", "to": "Your backend API", "label": "poll visit status with HttpClient" },
-      { "from": "Clinician browser (Angular)", "to": "Your backend API", "label": "Admit" },
-      { "from": "Your backend API", "to": "Patient browser (Angular)", "label": "token for the visit room" },
-      { "from": "Patient browser (Angular)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "Your backend API", "to": "purpleUMe", "label": "close the room on End visit" }
+      {
+        "from": "Patient (Angular)",
+        "to": "Visit functions",
+        "label": "check in, then poll the visit status"
+      },
+      {
+        "from": "Clinician (Angular)",
+        "to": "Visit functions",
+        "label": "Admit"
+      },
+      {
+        "from": "Visit functions",
+        "to": "Patient (Angular)",
+        "label": "token, only after Admit"
+      },
+      {
+        "from": "Patient (Angular)",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "Visit functions",
+        "to": "purpleUMe",
+        "label": "End visit: close the room"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted by the backend (Node, Python, Go or PHP) after it checks the user, the appointment and the admitted status." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Called by an injectable CallService, with getToken calling the backend through HttpClient." },
-      { "name": "listRegions and measureRtt", "doc": "/docs/web-sdk/", "use": "Measure the patient's connection in the pre-visit check." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Set the remote track on a signal that the visit component attaches to its video element." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Closed by the backend when the clinician ends the visit." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Received by the backend to store actual visit times." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "The patient's token function mints a token only when the cookie's patient owns the visit and its status is admitted."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "CallService connects with the token and a getToken that calls the same function through HttpClient when the SDK reconnects."
+      },
+      {
+        "name": "listRegions and measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "The pre-visit check measures the patient's round trip before they wait."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "End visit closes the room, which disconnects both people with the reason room_closed."
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "The patient's page tells room_closed (the clinician ended the visit) apart from leaving."
+      }
     ],
     "steps": [
-      "Build or reuse a backend with endpoints for status, admit, token, end and webhooks; keep the API key secret only there.",
-      "Create the Angular app, add @purpleume/rtc, and set up routes with canActivate guards for the patient and clinician roles and an HttpClient interceptor that adds the session.",
-      "Write CallService as an injectable that owns the Room, exposes signals for phase, participants and chat, and forwards SDK events into them.",
-      "Write the pre-visit check and waiting components; the waiting one uses timer and switchMap to poll status and stops with takeUntilDestroyed.",
-      "Write the visit component: ask CallService to connect, attach tracks in an effect when the remote track signal changes, and disconnect through DestroyRef.",
-      "Write the clinic component with the waiting list, Admit and End visit calling the backend.",
-      "Build with ng build, serve the static files from your host, and point the backend's webhook URL in the dashboard."
+      "Write the server functions: a clinician sign-in with a signed cookie, visit links made of a random part and a MAC, a check-in that gives the patient a server-made identity in a cookie, and status, admit, end and token functions.",
+      "Keep visits in a store: memory on one server, Upstash Redis on Vercel, with check-in and admit as Lua scripts so two patients cannot own one visit.",
+      "In the patient's token function, refuse until the status is admitted, then mint a token for the visit's room with only the camera and microphone.",
+      "Create the Angular app, add @purpleume/rtc, and set up lazily loaded routes with a CanActivateFn on the clinic routes.",
+      "Write CallService as an injectable provided by each visit view: it owns the Room, exposes tiles and the connection state as signals, and leaves the room through DestroyRef.",
+      "Write the patient component: the pre-visit check, the waiting room with timer, switchMap and takeWhile, then the call.",
+      "Write the clinic component that polls the visits and calls Admit and End visit, and the clinician's visit view."
     ],
     "notes": [
-      "Angular keeps the SDK out of components by putting it in one service: components read signals and call methods, the service is the only code that knows about Room. Run periodic getStats polling outside the Angular zone (NgZone.runOutsideAngular) if you add it, so it does not trigger change detection every second.",
-      "Because Angular is client-only here, every rule of the waiting room lives in the backend's token endpoint. Route guards decide what a screen shows, not who may join; a patient who edits the URL still gets no token until the clinician has admitted them."
+      "Every rule of the waiting room lives in the token function. The route guard decides what a screen shows, not who may join; a patient who edits the page or calls the function early gets a 403, and after End visit a 410.",
+      "Polling every three seconds keeps the example small. With many patients waiting at once, Server-Sent Events from your backend spare those requests. If you need the real start and end times of each visit, add the room.started and room.finished webhooks; this sample only records the admit and end times it sets itself."
     ]
   },
   "ja": {
     "title": "Angularでオンライン診療のビデオ通話を作る方法",
-    "description": "Angularで待合室付きのビデオ診療を作ります。役割ごとのルートガード、Web SDKを包むsignalsのCallService、入室許可でトークンを出すサーバーを使います。",
-    "keywords": ["オンライン診療 Angular", "Angular ビデオ通話", "Angular オンライン診療 WebRTC", "Angular 待合室"],
-    "lede": "Angularのシングルページアプリに2つの側があります。患者は機器を確かめて診察を待ち、医師は待っている人を見て2人のビデオ通話に入室させます。ルーティング、役割、通話の画面はAngularが受け持ち、予約の管理と、入室を許された患者だけへのpurpleUMeの接続トークンの発行は、別に置く自分のサーバーが受け持ちます。",
+    "description": "Angularで待合室付きのビデオ診療を作ります。医師のルートガード、Web SDKを包むsignalsのCallService、入室許可の後だけ出すトークンを使います。",
+    "keywords": [
+      "オンライン診療 Angular",
+      "Angular ビデオ通話",
+      "Angular オンライン診療 WebRTC",
+      "Angular 待合室"
+    ],
+    "lede": "Angularのシングルページアプリに2つの側があります。患者は診察のリンクを開き、カメラと回線を確かめて待ちます。医師は待っている人と待ち時間を見て、2人のビデオ通話に入室させ、診察を終えます。アプリの横の小さな関数が診察の状態を持ち、医師が入室を許可した後にだけ、患者にpurpleUMeの接続トークンを発行します。",
     "build": [
-      "遅延読み込みの/visit/:id（患者）と/clinic（医師）のルート。どちらもログインの役割を確かめる関数型のガードで守ります。",
-      "診察前の確認のコンポーネント。カメラのプレビュー、試しの音、リージョンまでの往復時間の計測をします。",
-      "待機の画面。入室が許されるまでRxJSのtimerでサーバーに問い合わせます。",
-      "医師の待合のコンポーネント。待っている人、待ち時間、入室許可、診察終了があります。",
-      "診察のコンポーネント。2人の映像、ミュート、カメラのオフ、チャットの欄、接続の状態の表示があります。",
-      "診察の終了はサーバーがルームを閉じて行い、時刻はWebhookから残します。"
+      "遅延読み込みの/visit/:id（患者）、/clinicと/clinic/visit/:id（医師）のルート。医師の側は、医師のCookieをサーバーに確かめる関数型のCanActivateFnで守ります。",
+      "診察前の確認。カメラのプレビューと、listRegionsとmeasureRttで測ったpurpleUMeまでの往復時間を表示します。",
+      "待機の画面。入室が許されるまで、RxJSのtimerで3秒ごとに診察の状態をサーバーに問い合わせます。",
+      "医師の画面。診察の一覧、患者の名前と待ち時間、新しい診察、入室許可、参加、診察終了のボタンがあります。",
+      "診察の画面。2人の映像、ミュート、カメラのオフ、退出、接続品質の表示、再接続中の表示があります。",
+      "診察の終了はサーバーで行います。状態を終了にして以後のトークンを止め、REST APIでルームを閉じます。"
     ],
     "flow": [
-      { "from": "患者のブラウザー（Angular）", "to": "自分のサーバーのAPI", "label": "HttpClientで診察の状態を問い合わせ" },
-      { "from": "医師のブラウザー（Angular）", "to": "自分のサーバーのAPI", "label": "入室を許可" },
-      { "from": "自分のサーバーのAPI", "to": "患者のブラウザー（Angular）", "label": "診察のルームのトークン" },
-      { "from": "患者のブラウザー（Angular）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "自分のサーバーのAPI", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+      {
+        "from": "患者（Angular）",
+        "to": "診察の関数",
+        "label": "受付し、診察の状態を問い合わせ"
+      },
+      {
+        "from": "医師（Angular）",
+        "to": "診察の関数",
+        "label": "入室を許可"
+      },
+      {
+        "from": "診察の関数",
+        "to": "患者（Angular）",
+        "label": "入室許可の後だけトークン"
+      },
+      {
+        "from": "患者（Angular）",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      },
+      {
+        "from": "診察の関数",
+        "to": "purpleUMe",
+        "label": "診察終了でルームを閉じる"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバー（Node、Python、Go、PHP）が、利用者、予約、入室許可の状態を確かめてから作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "注入できるCallServiceから呼びます。getTokenはHttpClientでサーバーを呼びます。" },
-      { "name": "listRegions and measureRtt", "doc": "/docs/web-sdk/", "use": "診察前の確認で患者の回線を測ります。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "受信（subscribe）したトラックをsignalに入れ、診察のコンポーネントがvideo要素につなぎます。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "医師が診察を終えたときにサーバーが閉じます。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "サーバーが受け、実際の診察の時刻を保存します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "患者のトークンの関数が、Cookieの患者がその診察の持ち主で、状態が入室許可済みのときだけ作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "CallServiceがトークンで接続し、再接続のときはgetTokenが同じ関数をHttpClientで呼びます。"
+      },
+      {
+        "name": "listRegions and measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "診察前の確認で、待つ前に患者の往復時間を測ります。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "診察終了でルームを閉じ、2人をroom_closedの理由で切断します。"
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "患者の画面が、医師による終了（room_closed）と自分の退出を見分けます。"
+      }
     ],
     "steps": [
-      "状態、入室許可、トークン、終了、Webhookのエンドポイントを持つサーバーを作るか、あるものを使います。APIキーのシークレットはそこだけに置きます。",
-      "Angularのアプリを作って@purpleume/rtcを入れ、患者と医師の役割のcanActivateのガード付きのルートと、セッションを付けるHttpClientのインターセプターを用意します。",
-      "CallServiceを注入できるサービスとして書きます。Roomを持ち、段階、参加者、チャットをsignalsで出し、SDKのイベントをそこへ流します。",
-      "診察前の確認と待機のコンポーネントを書きます。待機はtimerとswitchMapで状態を問い合わせ、takeUntilDestroyedで止めます。",
-      "診察のコンポーネントを書きます。CallServiceに接続を頼み、相手のトラックのsignalが変わったらeffectでvideo要素につなぎ、DestroyRefで切断します。",
-      "待っている人の一覧、入室許可、診察終了でサーバーを呼ぶclinicのコンポーネントを書きます。",
-      "ng buildでビルドして静的ファイルを置き場所から配り、ダッシュボードにサーバーのWebhookのURLを登録します。"
+      "サーバーの関数を書きます。署名したCookieを返す医師のログイン、ランダムな部分とMACでできた診察のリンク、サーバーが作った識別子をCookieで患者に渡す受付、状態、入室許可、終了、トークンの各関数です。",
+      "診察をストアに置きます。1台のサーバーならメモリー、VercelならUpstash Redisで、受付と入室許可はLuaのスクリプトにして、2人の患者が1つの診察を取り合わないようにします。",
+      "患者のトークンの関数では、状態が入室許可済みになるまで断り、その後にカメラとマイクだけの権限（grant）で診察のルームのトークンを作ります。",
+      "Angularのアプリを作って@purpleume/rtcを入れ、遅延読み込みのルートと、医師のルートのCanActivateFnを用意します。",
+      "CallServiceを診察の画面ごとに提供する注入できるサービスとして書きます。Roomを持ち、タイルと接続の状態をsignalsで出し、DestroyRefでルームから退出します。",
+      "患者のコンポーネントを書きます。診察前の確認、timerとswitchMapとtakeWhileによる待機、そして通話です。",
+      "診察の一覧を問い合わせて入室許可と診察終了を呼ぶ医師のコンポーネントと、医師の診察の画面を書きます。"
     ],
     "notes": [
-      "AngularではSDKを1つのサービスに入れて、コンポーネントから離しておきます。コンポーネントはsignalsを読んでメソッドを呼ぶだけで、Roomを知っているのはサービスだけです。getStatsを定期的に読むなら、毎秒の変更検知が走らないようにAngularのゾーンの外（NgZone.runOutsideAngular）で動かします。",
-      "ここではAngularはブラウザーだけで動くので、待合室の決まりはすべてサーバーのトークンのエンドポイントにあります。ルートガードが決めるのは画面に何を出すかで、誰が入れるかではありません。URLを書き換えた患者でも、医師が入室を許すまではトークンを受け取れません。"
+      "待合室の決まりはすべてトークンの関数にあります。ルートガードが決めるのは画面に何を出すかで、誰が入れるかではありません。画面を書き換えたり早く関数を呼んだりした患者には403、診察終了の後は410を返します。",
+      "3秒ごとの問い合わせで例を小さく保っています。待つ患者が多いときは、バックエンドからのServer-Sent Eventsにすると問い合わせを減らせます。診察の実際の開始と終了の時刻が要るなら、room.startedとroom.finishedのWebhookを加えます。このサンプルが残すのは、自分で付ける入室許可と終了の時刻だけです。"
     ]
   }
 }

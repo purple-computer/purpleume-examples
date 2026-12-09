@@ -1,0 +1,8 @@
+{
+  "name": "captions-deepgram",
+  "file": "captioner.py",
+  "lang": "python",
+  "start": 82,
+  "end": 117,
+  "code": "async def caption(self, track: rtc.RemoteAudioTrack) -> None:\n    \"\"\"Streams the track to Deepgram until it ends, and captions the results.\"\"\"\n    live = await self.open_live(self.config)\n    results = asyncio.create_task(self._lines(live))\n    stream = track.stream(RATE)  # 16 kHz mono PCM, as declared in the URL\n    batch, last_sent = bytearray(), time.monotonic()\n    try:\n        while not results.done():\n            try:\n                batch += (await asyncio.wait_for(anext(stream), WAIT)).data\n            except asyncio.TimeoutError:  # muted: nothing arrives\n                if time.monotonic() - last_sent >= KEEP_ALIVE:\n                    await live.keep_alive()\n                    last_sent = time.monotonic()\n                continue\n            except StopAsyncIteration:\n                break\n            if len(batch) >= SEND_EVERY * RATE * 2:\n                await live.send_audio(bytes(batch))\n                batch.clear()\n                last_sent = time.monotonic()\n    finally:\n        stream.close()\n        await live.finish()  # Deepgram sends what it still has, then closes\n        try:\n            await asyncio.wait_for(results, 5)\n        except asyncio.TimeoutError:\n            await live.close()\n\nasync def _lines(self, live: Live) -> None:\n    async for text, final in live.results():\n        if text:\n            segment = \"%s-%d\" % (self.identity, self._count)\n            await self.send(segment, text[:MAX_LINE], final, self.identity, self.config.language)\n        if final:\n            self._count += 1  # the next stretch of speech gets a new segment\n"
+}

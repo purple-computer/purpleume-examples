@@ -2,86 +2,82 @@
   "name": "live-stage-rails",
   "en": {
     "title": "How to build a live stream with guests on stage using Ruby on Rails",
-    "description": "A Rails live stream with audience guests: Action Cable carries raised hands, tokens come from POST /v1/tokens, and a Stimulus controller swaps viewer and stage.",
-    "keywords": ["rails live stream", "ruby live broadcast guests", "action cable raise hand", "rails webrtc stage", "rails hotwire video"],
-    "lede": "The host of a Rails community site goes live, and members in the audience can raise a hand to be brought on camera. Rails pushes raised hands to the host over Action Cable and tells the chosen member to come up the same way; tokens come from the purpleUMe REST API, since there is no Ruby server SDK, and a Stimulus controller handles the switch from watching to being on stage.",
+    "description": "A Rails live stream with audience guests: view-only and stage tokens signed in Ruby, raised hands in Rails.cache, send back with a ban, and OBS over WHIP.",
+    "keywords": ["rails live stream", "ruby live broadcast guests", "rails raise hand video", "rails webrtc stage", "rails obs whip"],
+    "lede": "A host goes live from the browser or from OBS, and viewers watch from a Rails page. A viewer raises a hand, the host brings them on stage where everyone sees their camera, and sends them back afterwards. Rails keeps hands and the stage in Rails.cache under one lock, signs every token in Ruby because there is no Ruby SDK, and calls the REST API to remove a guest; the ERB pages load the Web SDK through importmap.",
     "build": [
-      "A StageChannel in Action Cable, streamed per show, that delivers raised hands to the host and stage decisions to the member concerned.",
-      "A host page with a Turbo Stream list of hands that updates as members raise or lower them, no polling needed.",
-      "A watch page with a Stimulus live controller that connects with a view-only token and swaps to a stage token when told.",
-      "Send back from the host page, which removes the guest's stage identity with ban through the REST API and broadcasts the change.",
-      "A webhook controller that clears hands when participant.left arrives for a member who closed the page.",
-      "An OBS panel for the host with the WHIP address and a long-lived token."
+      "A watch page where a viewer types a name and joins with a view-only token whose grants allow no source at all.",
+      "A host page behind a passcode and a cookie signed with a key derived from the API key secret, with Go live with camera and the list of raised hands.",
+      "Raised hands posted to Rails and polled every two seconds, so a hand disappears when its page closes, and a stage of at most three guests.",
+      "Bring on stage, after which the viewer's page rejoins with a new identity for that turn and a token that publishes camera and microphone with moderation on.",
+      "Send back and Leave the stage, which remove the stage identity with a ban so that an old stage token cannot put the guest back.",
+      "Broadcast from OBS: a four-hour publish-only token for the identity studio and the WHIP address to paste into OBS."
     ],
     "flow": [
-      { "from": "Browser (Hotwire page)", "to": "Rails app", "label": "Action Cable: raise hand" },
-      { "from": "Rails app", "to": "Browser (Hotwire page)", "label": "Action Cable: you are on stage" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for the stage identity" },
-      { "from": "Browser (Hotwire page)", "to": "purpleUMe", "label": "rejoin and publish camera" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "send back: remove with ban" }
+      { "from": "Browser (ERB page)", "to": "Rails app", "label": "join, raise hand, poll /api/me" },
+      { "from": "Rails app", "to": "Browser (ERB page)", "label": "view-only or stage token signed in Ruby" },
+      { "from": "Browser (ERB page)", "to": "purpleUMe", "label": "Room.connect, watch or publish on stage" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "DELETE the stage identity with ban=true" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "A Rails service object requests view-only and stage tokens with the API key as Bearer; or sign the Ed25519 JWT locally per the concepts page." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The Stimulus controller connects in connect() and disconnects in disconnect(), so Turbo navigation cleans up the call." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take a guest off stage and keep their stage identity out of the room." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Remove a departed member's hand from the list and broadcast the update to the host." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "The host can broadcast from OBS with a token for the studio identity." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects on its own and calls getToken, which asks the Rails token route for a token matching the member's current role." }
+      { "name": "Connection token (Ed25519 JWT)", "doc": "/docs/concepts/", "use": "Stage#viewer_token signs a token with publish false for the audience, or with camera, microphone and moderation for a guest's stage identity." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The watch and host scripts join with getToken pointing at the token route, and rejoin when the viewer moves between audience and stage." },
+      { "name": "Remove a participant with ban", "doc": "/docs/api/", "use": "Send back calls DELETE /v1/rooms/{room}/participants/{identity}?ban=true from Net::HTTP on the guest's stage identity." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "The host can publish from OBS with a token for the identity studio as the bearer token." },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "The tiles show when moderation blurs or hides the host's or a guest's video, and when moderation is paused." }
     ],
     "steps": [
-      "Add Show and Hand models, keep the API key secret in Rails credentials, and install @purpleume/rtc through importmap or jsbundling.",
-      "Write a PurpleumeClient service that calls POST /v1/tokens and the participants endpoints with Faraday, and a TokensController that picks view-only or stage grants from the member's Hand.",
-      "Create StageChannel: members stream from the show, the host streams the hand list, and actions raise and lower hands.",
-      "Write the live_controller.js Stimulus controller: connect, attach tracks, and on a stage message from Action Cable disconnect and connect again with a stage token.",
-      "Add the host's Bring and Send back buttons as button_to forms with Turbo; their controller actions update the Hand, call the REST API and broadcast with Turbo Streams.",
-      "Add the WebhooksController, skip forgery protection, verify the signature on request.raw_post, and handle participant.left.",
-      "Deploy with Kamal or another host that supports WebSockets, and configure Action Cable with Redis or Solid Cable so every web process sees the same channel."
+      "Create a Rails app without Active Record, with propshaft, importmap-rails, puma and redis, and set the Redis cache store when REDIS_URL is present.",
+      "Write lib/purpleume/token.rb to sign Ed25519 tokens from the API key secret, test it against the SDKs' token vectors, and add a Net::HTTP call that removes a participant with ban.",
+      "Write StageStore in app/models: viewers with a name and a state, raised hands that time out, a stage of three, each change made under a Rails.cache lock.",
+      "Write the ViewerIdentity concern with an HMAC identity from a random cookie, and HostSession with a signed SameSite=Strict cookie for the passcode sign-in.",
+      "Add ViewersController and HostController under ActionController::API with rate_limit per viewer, per IP address and for the host.",
+      "Pin watch, host, stage-view and @purpleume/rtc in config/importmap.rb, and give each ERB view its own entry point for javascript_importmap_tags.",
+      "Build the Docker image with Puma and deploy it to Render with a Key Value instance or to Railway with its Redis; check GET /healthz and try OBS over WHIP."
     ],
     "notes": [
-      "Action Cable replaces both the polling and room messages here: hands and stage decisions travel on your own channel, which also lets you keep a record of each request. purpleUMe only needs to know who may publish, and that is in the token.",
-      "Turbo Drive keeps the page alive between visits, so a Stimulus controller's disconnect() must close the room or the old connection stays open while the member browses. Going on stage is a new connection with a new token every time, because grants are fixed for a connection."
+      "Grants are fixed for the connection a token opens, so moving a viewer to the stage is a state change in Rails.cache that the viewer's page picks up on its next poll and acts on by rejoining. A fresh identity for every turn on stage, plus the ban on send back, keeps a token from an earlier turn useless.",
+      "Every viewer is a participant, so room size and your spending limit decide how large the audience can be. Choose the moderation fail mode before you invite guests on stage, and add a moderation.flagged webhook if your service should send guests back by itself."
     ]
   },
   "ja": {
-    "title": "Ruby on Railsでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "Railsで視聴者をゲストに迎えるライブ配信を作ります。挙手はAction Cableで運び、トークンはPOST /v1/tokensで取り、Stimulusのコントローラーが視聴と舞台を切り替えます。",
-    "keywords": ["ライブ配信 Rails", "Ruby ライブ配信 ゲスト", "Action Cable 挙手", "Rails WebRTC 登壇", "Rails Hotwire ビデオ"],
-    "lede": "Railsのコミュニティのサイトで配信者がライブを始め、客席の会員は手を挙げてカメラの前に呼ばれるのを待てます。挙手はAction Cableで配信者に届き、選ばれた会員にも同じ経路で知らせます。RubyのサーバーSDKはないので、トークンはpurpleUMeのREST APIから取ります。視聴から舞台への切り替えはStimulusのコントローラーが受け持ちます。",
+    "title": "Ruby on Railsでゲストが登壇するライブ配信を作る方法",
+    "description": "Railsで視聴者が登壇できるライブ配信を作ります。見るだけと登壇のトークンをRubyで署名し、挙手はRails.cache、戻すときはban付き、OBSからのWHIPにも対応します。",
+    "keywords": ["Rails ライブ配信", "Ruby 配信 登壇", "Rails 挙手 ビデオ", "Rails OBS WHIP"],
+    "lede": "配信者はブラウザーかOBSから配信し、視聴者はRailsのページで見ます。視聴者が手を挙げると、配信者はその人をステージに上げて全員にカメラを見せ、終わったら客席に戻します。挙手とステージはRails.cacheに置いて1つのロックの中で変え、RubyのSDKは無いのですべての接続トークンをRubyで署名し、ゲストを外すときはREST APIを呼びます。ERBのページはimportmapでWeb SDKを読み込みます。",
     "build": [
-      "番組ごとに流すAction CableのStageChannel。配信者には挙手を、当の会員には舞台の決定を届けます。",
-      "配信者のページの挙手一覧。会員が手を挙げたり下ろしたりするとTurbo Streamで更新され、問い合わせは要りません。",
-      "Stimulusのliveコントローラーを持つ視聴ページ。視聴専用のトークンで接続し、知らせを受けたら舞台用のトークンに切り替えます。",
-      "配信者のページからのSend back。REST APIでゲストの舞台用identityをban付きで外し、変更を配信します。",
-      "ページを閉じた会員のparticipant.leftが届いたら挙手を消すWebhookのコントローラー。",
-      "配信者向けのOBSの欄。WHIPのアドレスと長めのトークンを出します。"
+      "視聴者が名前を入れて、どのソースも送信（publish）できない見るだけのトークンで参加する視聴のページ。",
+      "合言葉と、APIキーのシークレットから導いた鍵で署名したcookieで守る配信者のページ。カメラで配信を始めるボタンと挙手の一覧があります。",
+      "Railsに送って2秒ごとに確かめる挙手。ページを閉じると手は消えます。ステージは最大3人です。",
+      "ステージに上げると、視聴者のページはその回だけのidentityと、カメラとマイクを送信できモデレーションを有効にしたトークンで入り直します。",
+      "客席に戻すボタンと自分で降りるボタン。ステージのidentityをban付きで外すので、古いトークンでステージに戻ることはできません。",
+      "OBSからの配信。studioというidentityの送信だけの4時間のトークンと、OBSに貼るWHIPのアドレスを出します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Hotwireのページ）", "to": "Railsアプリ", "label": "Action Cable：手を挙げる" },
-      { "from": "Railsアプリ", "to": "ブラウザー（Hotwireのページ）", "label": "Action Cable：舞台へどうぞ" },
-      { "from": "Railsアプリ", "to": "purpleUMe", "label": "舞台用identityの POST /v1/tokens" },
-      { "from": "ブラウザー（Hotwireのページ）", "to": "purpleUMe", "label": "入り直してカメラを送信" },
-      { "from": "Railsアプリ", "to": "purpleUMe", "label": "戻す：ban付きで外す" }
+      { "from": "ブラウザー（ERBのページ）", "to": "Railsのアプリ", "label": "参加、挙手、/api/meを確かめる" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（ERBのページ）", "label": "Rubyで署名した見るだけか登壇のトークン" },
+      { "from": "ブラウザー（ERBのページ）", "to": "purpleUMe", "label": "Room.connect、視聴かステージで送信" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "ステージのidentityをban=trueでDELETE" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Railsのサービスオブジェクトが、APIキーをBearerにして視聴専用と舞台用のトークンをもらいます。conceptsのページに沿ってEd25519のJWTを手元で署名する方法もあります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーがconnect()で接続しdisconnect()で切断するので、Turboの画面遷移で通話が片付きます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストを舞台から下ろし、舞台用identityをルームに戻れないようにします。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "去った会員の挙手を一覧から消し、配信者に更新を流します。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者はstudioのidentityのトークンでOBSから配信できます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは自分で再接続してgetTokenを呼び、Railsのトークンのルートが会員の今の役割に合ったトークンを返します。" }
+      { "name": "Connection token (Ed25519 JWT)", "doc": "/docs/concepts/", "use": "Stage#viewer_tokenが、客席にはpublish: falseの、ゲストのステージのidentityにはカメラとマイクとモデレーション付きのトークンを署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴と配信者のスクリプトが、トークンのルートを呼ぶgetToken付きで参加し、客席とステージを移るときに入り直します。" },
+      { "name": "Remove a participant with ban", "doc": "/docs/api/", "use": "客席に戻すとき、Net::HTTPからゲストのステージのidentityにDELETE /v1/rooms/{room}/participants/{identity}?ban=trueを呼びます。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者はstudioのidentityのトークンをBearerトークンにして、OBSから送信できます。" },
+      { "name": "trackModerationStatus", "doc": "/docs/moderation/", "use": "配信者やゲストの映像がモデレーションでぼかされたり隠されたりしたときと、モデレーションが止まっているときにタイルに出します。" }
     ],
     "steps": [
-      "ShowとHandのモデルを足し、APIキーのシークレットはRailsのcredentialsに置き、importmapかjsbundlingで@purpleume/rtcを入れます。",
-      "FaradayでPOST /v1/tokensと参加者のエンドポイントを呼ぶPurpleumeClientのサービスと、会員のHandから視聴専用か舞台用の権限（grant）を選ぶTokensControllerを書きます。",
-      "StageChannelを作ります。会員は番組から流れを受け、配信者は挙手一覧を受け、アクションで手を挙げたり下ろしたりします。",
-      "Stimulusのlive_controller.jsを書きます。接続してトラックをつなぎ、Action Cableから舞台の知らせが来たら切断して舞台用のトークンで接続し直します。",
-      "配信者のBringとSend backのボタンをTurbo付きのbutton_toのフォームにし、コントローラーのアクションでHandを更新し、REST APIを呼び、Turbo Streamsで配信します。",
-      "WebhooksControllerを足し、偽造対策のチェックを外し、request.raw_postで署名を確かめてparticipant.leftを処理します。",
-      "KamalなどWebSocketが使える環境で公開し、Action CableにはRedisかSolid Cableを設定して、すべてのWebのプロセスが同じチャンネルを見られるようにします。"
+      "Active Recordなしで、propshaft、importmap-rails、puma、redisを入れたRailsのアプリを作り、REDIS_URLがあるときはRedisのキャッシュストアにします。",
+      "APIキーのシークレットからEd25519のトークンに署名するlib/purpleume/token.rbを書いてSDKのテストベクターで確かめ、参加者をban付きで外すNet::HTTPの呼び出しを足します。",
+      "app/modelsにStageStoreを書きます。名前と状態を持つ視聴者、時間で消える挙手、3人までのステージを、Rails.cacheのロックの中で変えます。",
+      "ランダムなcookieからHMACのidentityを作るViewerIdentityのconcernと、合言葉のサインインのためのSameSite=Strictの署名付きcookieを扱うHostSessionを書きます。",
+      "ActionController::APIの下にViewersControllerとHostControllerを置き、視聴者ごと、IPアドレスごと、配信者全体のrate_limitを付けます。",
+      "config/importmap.rbでwatch、host、stage-view、@purpleume/rtcを固定し、ERBのビューごとにjavascript_importmap_tagsの入口を決めます。",
+      "PumaでDockerのイメージを作り、RenderならKey Value、RailwayならRedisと組み合わせて公開し、GET /healthzとOBSからのWHIPを確かめます。"
     ],
     "notes": [
-      "ここではAction Cableが、問い合わせとルームのメッセージの両方の代わりになります。挙手と舞台の決定は自前のチャンネルを通るので、申し出ごとの記録も残せます。purpleUMeが知る必要があるのは誰が送信（publish）できるかだけで、それはトークンに入っています。",
-      "Turbo Driveでは画面遷移の間もページが生きているので、Stimulusのコントローラーのdisconnect()でルームを閉じないと、会員がサイトを見て回る間も古い接続が残ります。権限は接続ごとに決まるので、舞台に上がるたびに新しいトークンで新しく接続します。"
+      "権限（grant）はトークンが開いた接続の間は変わらないので、視聴者をステージに上げるのはRails.cacheの状態の変更です。視聴者のページは次の確かめでそれに気づき、入り直します。登壇のたびに新しいidentityを使い、戻すときにbanするので、前の回のトークンは使えません。",
+      "視聴者もそれぞれ参加者なので、客席の大きさはルームの人数の上限と使う金額の上限で決まります。ゲストを上げる前にモデレーションのfail modeを決め、ゲストを自動で戻したいならmoderation.flaggedのWebhookを足します。"
     ]
   }
 }

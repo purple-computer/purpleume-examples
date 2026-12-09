@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site inspection</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f4f3ef; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    h2 { font-size: 1rem; margin: 1.25rem 0 .5rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6b8; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #2f5d50; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #4d4a43; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; cursor: zoom-in; }
+    .tile.big { grid-column: 1 / -1; cursor: zoom-out; max-width: 1100px; }
+    .tile.offline::after { content: 'offline'; position: absolute; inset: 0; display: grid; place-items: center; color: #bbb; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    #log { list-style: none; padding: 0; margin: 0; font-size: .9rem; max-width: 700px; }
+    #log li { padding: .2rem 0; border-bottom: 1px solid #e2e0d8; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Site inspection</h1>
+
+  <form id="join-form">
+    <label>I am
+      <select id="role">
+        <option value="inspector">Inspector (talk)</option>
+        <option value="client">Client (watch)</option>
+        <option value="lead">Site lead (phone camera)</option>
+      </select>
+    </label>
+    <label>Name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <label>Passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Join the site</button>
+  </form>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <section id="inspector-tools" hidden>
+    <h2>Inspection log</h2>
+    <form id="note-form">
+      <label>Note <input id="note" maxlength="500" size="50"></label>
+      <button>Add</button>
+    </form>
+    <ul id="log"></ul>
+  </section>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const err2text = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+    let room;
+    let seat;
+    let logTimer;
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role: $('role').value, name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      seat = data.seat;
+      // A tile for every camera of the site, also those that are not sending yet.
+      for (const id of data.cameras) {
+        if (!document.querySelector(`[data-identity="${CSS.escape(id)}"]`)) tile(id, id.slice(4)).classList.add('offline');
+      }
+      return data.token;
+    }
+
+    // One tile per camera or person; a click enlarges it.
+    function tile(identity, label) {
+      let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tile';
+        el.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        el.append(name);
+        el.onclick = () => el.classList.toggle('big');
+        $('grid').append(el);
+      }
+      return el;
+    }
+
+    async function refreshLog() {
+      const res = await fetch('/api/log', { headers: { authorization: `Bearer ${$('passcode').value}` } });
+      if (!res.ok) return;
+      const { log } = await res.json();
+      $('log').replaceChildren(...log.slice().reverse().map((e) => {
+        const li = document.createElement('li');
+        const time = new Date(e.at).toLocaleTimeString();
+        li.textContent = e.kind === 'note' ? `${time} ${e.name}: ${e.text}` : `${time} ${e.name} ${e.kind}${e.reason ? ` (${e.reason})` : ''}`;
+        return li;
+      }));
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'audio') { el.hidden = true; document.body.append(el); return; }
+          const t = tile(participant.identity, participant.name ?? participant.identity);
+          t.classList.remove('offline');
+          t.prepend(el);
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          const t = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+          // A camera keeps its tile and shows "offline"; a person's tile goes.
+          if (participant.identity.startsWith('cam-')) t?.classList.add('offline');
+          else t?.remove();
+        });
+        room.on('playbackBlocked', () => show('Click anywhere to hear the site'));
+        document.addEventListener('click', () => room?.resumePlayback(), { once: true });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`On site ${room.name}`));
+        room.on('disconnected', ({ reason }) => {
+          clearInterval(logTimer);
+          $('grid').replaceChildren();
+          $('join').disabled = false;
+          show(`Left the site: ${reason}`);
+        });
+        const role = $('role').value;
+        if (role === 'lead') {
+          // The site lead's phone: the back camera and the microphone.
+          await room.localParticipant.publishCamera({ facingMode: 'environment' });
+          await room.localParticipant.publishMicrophone();
+        } else if (role === 'inspector') {
+          await room.localParticipant.publishMicrophone();
+          $('inspector-tools').hidden = false;
+          void refreshLog();
+          logTimer = setInterval(refreshLog, 10_000);
+        }
+        show(`On site ${room.name} as ${role}`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err2text(err));
+      }
+    };
+
+    $('note-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${$('passcode').value}` },
+        body: JSON.stringify({ text: $('note').value, name: $('name').value }),
+      });
+      if (res.ok) { $('note').value = ''; void refreshLog(); }
+      else show((await res.json().catch(() => ({}))).error ?? 'note not saved');
+    };
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

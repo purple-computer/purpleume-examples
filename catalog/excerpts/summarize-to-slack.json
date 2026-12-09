@@ -1,0 +1,8 @@
+{
+  "name": "summarize-to-slack",
+  "file": "notetaker.py",
+  "lang": "python",
+  "start": 276,
+  "end": 298,
+  "code": "async def finish(self) -> bool:\n    \"\"\"After the meeting: the summary of everything that was said goes to\n    Slack. Returns whether a message was posted.\"\"\"\n    if self._working:  # utterances still being transcribed\n        await asyncio.wait(list(self._working), timeout=60)\n    lines = sorted(self.lines, key=lambda line: line.at)\n    if not lines:\n        log.info(\"nothing was said in %s; no summary\", self.room_name)\n        return False\n    try:\n        summary = await self.services.summarize(lines)\n    except Exception as e:\n        log.error(\"no summary for %s: %s\", self.room_name, e)\n        summary = \"The summary could not be written (%s). The meeting had %d lines.\" % (type(e).__name__, len(lines))\n    people = list(dict.fromkeys(line.name for line in lines))\n    message = slack_message(self.room_name, self.started, dt.datetime.now(dt.timezone.utc), people, summary)\n    try:\n        await self.services.post_to_slack(message)\n    except Exception as e:\n        log.error(\"the summary of %s did not reach Slack: %s\", self.room_name, e)\n        return False\n    log.info(\"posted the summary of %s to Slack (%d lines)\", self.room_name, len(lines))\n    return True\n"
+}

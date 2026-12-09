@@ -2,82 +2,176 @@
   "name": "tutoring-whiteboard-django",
   "en": {
     "title": "How to build a tutoring app with a shared whiteboard in Django",
-    "description": "A Django tutoring app: login_required lesson views that mint tokens with the Python SDK, a template with a whiteboard over room messages, and a Stroke model.",
-    "keywords": ["tutoring app django", "django whiteboard video call", "django online lesson webrtc", "python tutoring platform video"],
-    "lede": "Students and tutors sign in to a Django site, open their lesson and share a whiteboard while they talk on camera. Django views check the lesson, mint the token with the purpleUMe Python SDK and store strokes in a model; the template's JavaScript draws and exchanges strokes as room messages.",
+    "description": "A one-to-one lesson with video and a shared whiteboard: Django sign-in for tutors, signed student links, Python SDK tokens and strokes sent as room messages.",
+    "keywords": [
+      "tutoring app django",
+      "django whiteboard video call",
+      "django online lesson webrtc",
+      "python tutoring platform video"
+    ],
+    "lede": "A tutor signs in to a Django site, opens a lesson and sends the student a link; the two talk on camera beside a whiteboard that both can draw on. Django views decide who gets a token and mint it with the purpleUMe Python SDK, and the page's JavaScript sends every finished stroke as a room message, so the board needs no realtime server of its own.",
     "build": [
-      "A Lesson model linking a tutor, a student, a scheduled time and a room name, and a Stroke model with a unique stroke id and JSON points.",
-      "A lesson view that renders the template with the token and the board's saved strokes embedded as JSON.",
-      "A whiteboard in the template's static JavaScript: tools, pages, a pointer, and strokes sent as messages.",
-      "A JSON endpoint that saves strokes with bulk_create and skips duplicates.",
-      "A finished lessons page where students reopen a past board read-only.",
-      "The Django admin configured to list lessons, their participants and stroke counts for support staff."
+      "A Lesson model with a generated room name, the tutor who opened it and an expiry three hours later, listed in the Django admin.",
+      "Tutors as Django users behind login_required; Open a lesson creates the Lesson and shows a student link signed with django.core.signing.",
+      "A token view that gives the tutor role only to the lesson's tutor and the student role only to a valid link for that room, with the identity kept in the session.",
+      "A whiteboard in static ES modules: pen, highlighter, eraser, five colours, pages, Clear page and Download PNG.",
+      "Strokes packed into messages under 4,096 bytes, checked on arrival and skipped by id, plus a catch-up that answers a newcomer's hello.",
+      "A live pointer limited to ten messages a second, and a board that turns read-only while the connection is restored."
     ],
     "flow": [
-      { "from": "Browser (Django template)", "to": "Django views", "label": "GET lesson: token and saved strokes" },
-      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, camera, microphone" },
-      { "from": "Browser (Django template)", "to": "purpleUMe", "label": "stroke and pointer messages" },
-      { "from": "Browser (Django template)", "to": "Django views", "label": "POST strokes to save" }
+      {
+        "from": "Browser",
+        "to": "Django",
+        "label": "POST the token view (session or signed link)"
+      },
+      {
+        "from": "Django",
+        "to": "Browser",
+        "label": "token for the lesson room and role"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect with messages, camera and microphone"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "strokes and pointer as room messages"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "the other side's strokes, hello and catch-up"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the lesson token in the lesson view with the Python SDK, for the tutor or student only." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect from the template's script with the embedded token, and set getToken to a small token view." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send strokes and pointer positions on separate topics between the two browsers." },
-      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "Show the tutor when the student arrives; the newcomer loads the saved board from the server before following new strokes." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive room.finished in a view that reads request.body for the signature check, and set the lesson's ended time." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a token in the Django view for the lesson room, with the role in metadata and the message grant."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the page with getToken and messages: true, so reconnects fetch a fresh token from the same session."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send strokes on the board topic, the catch-up to the newcomer with to, and the pointer on its own topic."
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "Receive the other side's strokes, page turns, clears, hello requests and pointer positions."
+      },
+      {
+        "name": "publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "Publish the camera and the microphone once the lesson is joined."
+      }
     ],
     "steps": [
-      "Install the purpleume Python package and Django; read the API key secret from the environment in settings.py and never pass it to templates.",
-      "Create the Lesson and Stroke models and migrate; a unique constraint on the stroke id makes saving idempotent.",
-      "Write the lesson view with login_required: fetch the lesson with get_object_or_404, return 403 if request.user is neither tutor nor student, mint the token and pass strokes through the json_script template filter.",
-      "Put the board code in a static JavaScript module bundled with @purpleume/rtc; connect with the token, draw with pointer events, and send each finished stroke.",
-      "Add a strokes view that accepts POSTed JSON with the CSRF token from the cookie, and saves with bulk_create(ignore_conflicts=True).",
-      "Add a webhook view marked csrf_exempt that verifies the signature on request.body, records the event id, and closes the lesson on room.finished.",
-      "Deploy with gunicorn behind your proxy, collect static files, and set the API key and webhook secrets in the service environment."
+      "Install Django and the purpleume package, read the API key secret from the environment in settings.py, and keep it out of templates and static files.",
+      "Create the Lesson model and migrate; register it in admin.py, and let tutors sign in with django.contrib.auth.",
+      "Write the Open a lesson view with login_required, and sign the student link with django.core.signing and a three-hour max_age.",
+      "Write the token view: require POST and the CSRF token, pick the role from request.user or the signed link, keep the identity in request.session, and mint with AccessToken.",
+      "Put the board logic in a static module (strokes with ids, splitStroke, pack, decode) and test it with node --test.",
+      "Write the page script: load @purpleume/rtc through an import map, connect with messages: true, draw with pointer events and send each finished stroke.",
+      "On messagesState open, send hello; answer a hello with the whole board using to, 80 ms apart, and retry the first send on not_connected.",
+      "Deploy with Gunicorn and WhiteNoise in the Dockerfile on Render or Railway, and set the API key secret and DJANGO_SECRET_KEY in the service."
     ],
     "notes": [
-      "Django's json_script filter is the clean way to hand the token and saved strokes to the page: it escapes the JSON safely and the script reads it with one getElementById. The secret stays in settings and only the short-lived token reaches the browser.",
-      "Messages reach only the people in the room right now, so a student who reloads gets the board from the Stroke table first. Keep the lesson's token ttl close to the lesson length so an old tab cannot rejoin the next day."
+      "The student has no account: the signed link proves the lesson, and the Django session remembers the identity, so a reconnect or a reload comes back as the same participant rather than a second one. Django's CSRF middleware stays on for the token view; the page sends the csrftoken cookie in the X-CSRFToken header.",
+      "The board lives in the two browsers. Messages reach only the people in the room, which is why a newcomer asks for the board when messages open. To let students review a board later, post the strokes to a Django view and store them before the lesson ends."
     ]
   },
   "ja": {
     "title": "Djangoでホワイトボード付きの家庭教師アプリを作る方法",
-    "description": "Djangoで、Python SDKでトークンを作るlogin_requiredの授業のビュー、ルームのメッセージで動くホワイトボードのテンプレート、Strokeのモデルを作ります。",
-    "keywords": ["家庭教師 アプリ Django", "Django ホワイトボード ビデオ通話", "Python オンライン授業", "Django WebRTC"],
-    "lede": "生徒と先生はDjangoのサイトにログインして授業を開き、カメラで話しながらホワイトボードを共有します。Djangoのビューが授業を確かめ、purpleUMeのPython SDKでトークンを作り、線をモデルに保存します。テンプレートのJavaScriptが線を描き、ルームのメッセージでやり取りします。",
+    "description": "Djangoで、映像とホワイトボードを共有する1対1の授業を作ります。講師はDjangoでサインインし、生徒は署名付きのリンクで入り、線はルームのメッセージで届けます。",
+    "keywords": [
+      "家庭教師 アプリ Django",
+      "Django ホワイトボード ビデオ通話",
+      "Python オンライン授業",
+      "Django WebRTC"
+    ],
+    "lede": "講師がDjangoのサイトにサインインして授業を開き、生徒にリンクを送ります。2人はカメラで話しながら、どちらも書き込めるホワイトボードを使います。どちらに接続トークンを出すかはDjangoのビューが決めてpurpleUMeのPythonのSDKで作り、ページのJavaScriptは書き終えた線を1本ずつルームのメッセージで送るので、ホワイトボードのためのリアルタイムのサーバーは要りません。",
     "build": [
-      "先生、生徒、予定の時刻、ルーム名を結ぶLessonのモデルと、一意の線のIDとJSONの点の列を持つStrokeのモデル。",
-      "トークンと保存済みの線をJSONとして埋め込み、テンプレートを描く授業のビュー。",
-      "テンプレートの静的なJavaScriptで作るホワイトボード。道具、ページ、ポインターがあり、線をメッセージで送ります。",
-      "bulk_createで線を保存し、重複は飛ばすJSONのエンドポイント。",
-      "生徒が過去の板を読み取り専用で開き直せる、終わった授業のページ。",
-      "サポートの担当者向けに、授業と参加者と線の数を一覧できるようにしたDjangoの管理画面。"
+      "ルーム名を生成し、開いた講師と3時間後の期限を持つLessonのモデル。Djangoの管理画面で一覧できます。",
+      "講師はDjangoのユーザーで、login_requiredで守ります。「Open a lesson」でLessonを作り、django.core.signingで署名した生徒用のリンクを出します。",
+      "講師の役割はその授業の講師にだけ、生徒の役割はそのルームの正しいリンクを持つ人にだけ出すトークンのビュー。identityはセッションに残します。",
+      "静的なESモジュールで作るホワイトボード。ペン、蛍光ペン、消しゴム、5色、ページ、ページの消去、PNGの保存があります。",
+      "4,096バイト未満に詰めて送り、届いたら中身を確かめてIDで重複を飛ばす線と、新しく入った人のhelloに答える追いつきの仕組み。",
+      "1秒に10回までに抑えたポインターと、接続を戻している間は読み取り専用になるホワイトボード。"
     ],
     "flow": [
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "授業を取得：トークンと保存済みの線" },
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク" },
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "線とポインターのメッセージ" },
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "線をPOSTして保存" }
+      {
+        "from": "ブラウザー",
+        "to": "Django",
+        "label": "トークンのビューにPOST（セッションか署名付きリンク）"
+      },
+      {
+        "from": "Django",
+        "to": "ブラウザー",
+        "label": "授業のルームと役割のトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "メッセージ付きでRoom.connect、カメラとマイク"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "線とポインターをルームのメッセージで"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "相手の線、hello、追いつきの返事"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "授業のビューでPython SDKを使い、先生か生徒にだけ授業のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "埋め込んだトークンでテンプレートのスクリプトから接続し、getTokenには小さなトークンのビューを指定します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "2つのブラウザーの間で、線とポインターの位置を別々のトピックで送ります。" },
-      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "生徒が来たことを先生に知らせます。入ってきた側は、保存済みの板をサーバーから読み込んでから新しい線を追います。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "署名の確認のためにrequest.bodyを読むビューでroom.finishedを受け、授業の終了時刻を入れます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Djangoのビューで授業のルームのトークンを作ります。役割はmetadataに入れ、messageの権限（grant）を付けます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ページからgetTokenとmessages: trueを付けて入ります。再接続のときは同じセッションから新しいトークンを取ります。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "boardのトピックで線を、toで新しく入った人に追いつきの分を、別のトピックでポインターを送ります。"
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "相手の線、ページの切り替え、消去、hello、ポインターの位置を受け取ります。"
+      },
+      {
+        "name": "publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "授業に入ったら、カメラとマイクを送信（publish）します。"
+      }
     ],
     "steps": [
-      "purpleumeのPythonパッケージとDjangoを入れます。APIキーのシークレットはsettings.pyで環境変数から読み、テンプレートには決して渡しません。",
-      "LessonとStrokeのモデルを作ってマイグレーションします。線のIDに一意制約を付けると、同じ線を何度保存しても1本になります。",
-      "login_requiredの授業のビューを書きます。get_object_or_404で授業を取り、request.userが先生でも生徒でもなければ403を返し、トークンを作って、線はjson_scriptのテンプレートフィルターで渡します。",
-      "板のコードは@purpleume/rtcと一緒にまとめた静的なJavaScriptのモジュールに置きます。トークンで接続し、ポインターのイベントで描き、書き終わった線を送ります。",
-      "CookieにあるCSRFトークンを付けてPOSTされたJSONを受ける線のビューを足し、bulk_create(ignore_conflicts=True)で保存します。",
-      "csrf_exemptを付けたWebhookのビューを足し、request.bodyで署名を確かめてイベントIDを記録し、room.finishedで授業を閉じます。",
-      "プロキシの後ろでgunicornを動かし、静的ファイルを集めて、APIキーとWebhookのシークレットをサービスの環境変数に設定します。"
+      "Djangoとpurpleumeのパッケージを入れ、settings.pyでAPIキーのsecretを環境変数から読みます。テンプレートや静的ファイルには渡しません。",
+      "Lessonのモデルを作ってマイグレートし、admin.pyに登録します。講師はdjango.contrib.authでサインインします。",
+      "login_requiredを付けた「Open a lesson」のビューを書き、生徒用のリンクをdjango.core.signingとmax_ageの3時間で署名します。",
+      "トークンのビューを書きます。POSTとCSRFトークンを求め、役割はrequest.userか署名付きリンクから決め、identityはrequest.sessionに残し、AccessTokenで作ります。",
+      "ホワイトボードの処理（IDの付いた線、splitStroke、pack、decode）を静的なモジュールにまとめ、node --testで確かめます。",
+      "ページのスクリプトを書きます。インポートマップで@purpleume/rtcを読み込み、messages: trueで接続し、ポインターイベントで描いて、書き終えた線を送ります。",
+      "messagesStateがopenになったらhelloを送ります。helloにはtoで盤面全体を80ミリ秒おきに返し、最初の送信がnot_connectedなら送り直します。",
+      "DockerfileでGunicornとWhiteNoiseを動かしてRenderかRailwayに置き、APIキーのsecretとDJANGO_SECRET_KEYをサービスに設定します。"
     ],
     "notes": [
-      "トークンと保存済みの線をページに渡すには、Djangoのjson_scriptフィルターが向いています。JSONを安全にエスケープし、スクリプトはgetElementByIdひとつで読めます。シークレットはsettingsに残り、ブラウザーに届くのは期限の短いトークンだけです。",
-      "メッセージが届くのは今ルームにいる人だけなので、再読み込みした生徒はまずStrokeの表から板を受け取ります。授業のトークンの期限は授業の長さに近くしておき、古いタブが翌日に入り直せないようにします。"
+      "生徒にはアカウントがありません。署名付きリンクが授業を証明し、Djangoのセッションがidentityを覚えているので、再接続や再読み込みのあとも別の参加者にならず、同じ人として戻ります。トークンのビューでもDjangoのCSRFミドルウェアは有効のままで、ページはcsrftokenのクッキーの値をX-CSRFTokenのヘッダーで送ります。",
+      "盤面は2人のブラウザーの中にあります。メッセージはその時ルームにいる人にだけ届くので、新しく入った人はメッセージが開いた時点で盤面を求めます。あとで生徒が盤面を見返せるようにするには、授業が終わる前に線をDjangoのビューへ送って保存します。"
     ]
   }
 }

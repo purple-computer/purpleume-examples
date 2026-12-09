@@ -1,0 +1,8 @@
+{
+  "name": "webhook-java",
+  "file": "src/main/java/com/example/webhooks/WebhookController.java",
+  "lang": "java",
+  "start": 35,
+  "end": 62,
+  "code": "@PostMapping(\"/webhooks/purpleume\")\npublic ResponseEntity<String> receive(\n    @RequestBody(required = false) byte[] body,\n    @RequestHeader(name = \"Purpleume-Signature\", required = false) String signature) {\n  var secret = props.webhookSecret();\n  if (secret == null || secret.isBlank()) {\n    log.error(\"Set PURPLEUME_WEBHOOK_SECRET to receive webhooks (see .env.example)\");\n    return ResponseEntity.status(500).build();\n  }\n  var raw = body == null ? new byte[0] : body;\n  // The signature covers these exact bytes: check it before any JSON parser.\n  var result = WebhookSignature.verify(raw, signature, secret.trim(), clock.instant());\n  if (result != WebhookSignature.Result.OK) {\n    log.warn(\"Rejected a delivery: {}\", result); // not the body: it is not trusted\n    return ResponseEntity.badRequest().build();\n  }\n  Event event;\n  try {\n    event = JSON.readValue(raw, Event.class);\n  } catch (JacksonException e) {\n    return ResponseEntity.badRequest().build();\n  }\n  // One transaction: the event id goes in once, with the work it causes. A\n  // repeat (a retry, a resend) is answered 200 so that the retries stop.\n  boolean first = events.accept(event);\n  log.info(\"{} {} {}\", first ? \"accepted\" : \"repeat\", event.id(), event.type());\n  return ResponseEntity.ok(first ? \"accepted\" : \"repeat\");\n}\n"
+}

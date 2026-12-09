@@ -1,0 +1,8 @@
+{
+  "name": "meeting-summary",
+  "file": "notetaker.py",
+  "lang": "python",
+  "start": 275,
+  "end": 298,
+  "code": "async def finish(self) -> Path:\n    \"\"\"Writes the transcript and the minutes; sends the minutes to whoever\n    is still in the room on the topic ``minutes``.\"\"\"\n    await asyncio.gather(*list(self.meeting.pending), return_exceptions=True)  # the last utterances\n    folder, transcript = self.meeting.folder, transcript_text(self.meeting.lines)\n    self.meeting.save(\"writing\")\n    (folder / \"transcript.txt\").write_text(transcript, encoding=\"utf-8\")\n    if not transcript:\n        self.meeting.save(\"empty\")\n        return folder\n    try:\n        minutes = await asyncio.wait_for(write_minutes(self.ai, transcript, self.config.prompt), 600)\n    except Exception as e:\n        self.meeting.save(\"failed\", error=str(e)[:300] or type(e).__name__)\n        raise\n    (folder / \"minutes.md\").write_text(minutes + \"\\n\", encoding=\"utf-8\")\n    self.meeting.save(\"done\")\n    if self.room.state == \"connected\" and self.room.participants:\n        body = {\"meeting\": folder.name, \"minutes\": \"\"}\n        body[\"minutes\"] = clip_utf8(minutes, MAX_MESSAGE - len(json.dumps(body, ensure_ascii=False).encode()))\n        payload = json.dumps(body, ensure_ascii=False)\n        await send_again(lambda: self.room.send_message(payload, topic=\"minutes\"), \"minutes\")\n    log.info(\"minutes of %s: %s\", self.meeting.room, folder / \"minutes.md\")\n    return folder\n"
+}

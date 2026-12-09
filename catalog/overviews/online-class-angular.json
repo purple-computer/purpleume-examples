@@ -2,86 +2,196 @@
   "name": "online-class-angular",
   "en": {
     "title": "How to build an online class app with Angular",
-    "description": "An Angular virtual classroom: a ClassroomService with signals, lazy-loaded teacher and student routes, screen share, hands and chat, with a separate token API.",
-    "keywords": ["angular online class", "angular virtual classroom", "angular screen share", "angular webrtc classroom", "angular e-learning video"],
-    "lede": "A school portal built in Angular adds live lessons: the teacher teaches with camera and screen share, students follow along, ask in chat, and raise a hand to speak. A ClassroomService turns room events into signals that standalone components render, and a small token API, in Node, Python, Go or PHP, mints the tokens with the grants each role needs.",
+    "description": "An Angular online class on purpleUMe: a ClassRoomService on signals, teacher and student views, screen share, raised hands, allow to speak, and chat.",
+    "keywords": [
+      "angular online class",
+      "angular virtual classroom",
+      "angular screen share",
+      "angular webrtc classroom",
+      "angular e-learning video"
+    ],
+    "lede": "A teacher starts a class from an Angular app and gives the students a short code; students watch the teacher's camera and shared screen, chat, and raise a hand to be let on camera. A ClassRoomService provided per view wraps the Web SDK and exposes the room as signals, and small functions deployed next to the app, on Vercel or in one Node process, decide who gets which token.",
     "build": [
-      "Lazy-loaded /teach and /learn routes, each guarded by a functional guard that asks the portal's API for the user's role in this class.",
-      "A ClassroomService that connects, publishes for the teacher, and exposes participants, the screen track, hands and chat as signals.",
-      "A teacher view with the class roster, a hands panel ordered by time, and Allow to speak and Stop buttons.",
-      "A student view with the screen share large, the teacher's camera small, the current speaker highlighted, and the chat box.",
-      "Speaking rights given by the token API: the student's page rejoins with a speaking token after the API sends it a speak message.",
-      "An HTTP interceptor that adds the portal's session to every call to the token API."
+      "One route whose HomeComponent asks the server who the visitor is, then shows the teacher's view, the student's view or the forms; a link with ?code= fills in the class code.",
+      "A ClassRoomService listed in each view's providers that connects, counts room events in a version signal, sends messages and leaves the room when the view is destroyed.",
+      "A teacher view with camera, microphone, Share screen, the list of students with raised hands, Allow to speak and Stop speaking, and End class.",
+      "A student view with the teacher's screen large and the camera beside it, a Raise hand button, and the students who were let on camera.",
+      "A chat box on a chat topic, with the first send tried again when the messages channel answers not_connected right after opening.",
+      "Server functions for the passcode, joining, tokens, speaking rights and the end of the class, with classes kept in memory or in Upstash Redis."
     ],
     "flow": [
-      { "from": "Angular app", "to": "Token API", "label": "HttpClient: token for this class" },
-      { "from": "Token API", "to": "Angular app", "label": "teacher or listening token" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "Room.connect; teacher publishes camera and screen" },
-      { "from": "Token API", "to": "purpleUMe", "label": "allow or stop: speak message, mute tracks" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "student rejoins with the new token" }
+      {
+        "from": "Angular app",
+        "to": "App functions",
+        "label": "HttpClient POST /api/token"
+      },
+      {
+        "from": "App functions",
+        "to": "Angular app",
+        "label": "teacher token or a watching token"
+      },
+      {
+        "from": "Angular app",
+        "to": "purpleUMe",
+        "label": "Room.connect; teacher publishes camera and screen"
+      },
+      {
+        "from": "App functions",
+        "to": "purpleUMe",
+        "label": "allow or stop: mute tracks, speak message"
+      },
+      {
+        "from": "Angular app",
+        "to": "purpleUMe",
+        "label": "student rejoins with the new token"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ClassroomService connects with the token and a getToken that calls the token API through HttpClient." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "The teacher's Share screen button publishes a screen track; the service sets a signal so the student view switches layout." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Hands go to the teacher's identity only; chat goes to the room on a chat topic." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The token API mints the teacher's token with camera, microphone and screen sources, and students' tokens without publish until allowed." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stop mutes the student's microphone and camera from the server immediately." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Show a muted-by-teacher state on the student's own controls, since only the server can lift that mute." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "The token function signs the teacher's token with camera, microphone and screen, and a student's token without publish until the teacher allows it, both with moderation on."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ClassRoomService connects with a token from HttpClient and passes the same call as getToken for reconnects."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "The teacher's Share screen button publishes a second video track, which the student view shows large."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Raised hands go to the teacher's identity only; chat lines go to everyone on a chat topic."
+      },
+      {
+        "name": "Send a message from the server",
+        "doc": "/docs/messages/",
+        "use": "The speak function tells one student's page to rejoin; the page trusts only messages without a sender for that topic."
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "Stop speaking mutes the student's camera and microphone from the server at once, a mute only the server can lift."
+      },
+      {
+        "name": "Close a room",
+        "doc": "/docs/api/",
+        "use": "End class forgets the class code first, then closes the room, which disconnects everyone."
+      }
     ],
     "steps": [
-      "Write the token API in the server language your portal already uses, with endpoints for a token, allow, stop and end class, and the API key secret in its environment.",
-      "In Angular, add @purpleume/rtc, an environment entry for the token API's address, and an interceptor that attaches the session.",
-      "Write ClassroomService with signals for participants, tracks, hands, chat and the connection state, and computed signals for the current speaker and the screen track.",
-      "Create the teacher and student standalone components under lazy routes, with a video component that attaches a track in an effect and detaches it on destroy.",
-      "Wire Allow to speak and Stop to the token API; in the student view, react to a speak message without a sender by disconnecting and connecting with a new token.",
-      "Use the OnPush change detection strategy everywhere; signals tell Angular which views to update.",
-      "Build with ng build, serve the static files from your portal or a CDN, and deploy the token API next to the portal's backend."
+      "Create an Angular app with standalone components, add @purpleume/rtc to the app and @purpleume/server to the server functions, and keep the API key secret in the server's environment only.",
+      "Write the functions in api/: start a class behind the teacher passcode, join with a code and a name behind an HTTP-only cookie, mint the token for the visitor's role, and answer who the visitor is after a reload.",
+      "Keep classes, sessions and who may speak in a small store: memory for one process, Upstash Redis on Vercel, where every request may run in a new instance.",
+      "Write ClassRoomService: connect with a token from HttpClient, count the room events that change the page in a signal, and send messages with a short retry on not_connected.",
+      "Build the teacher and student components with computed signals over the room, a tile component that attaches tracks through a directive, and a chat component.",
+      "Add the speak function: record the decision, mute or unmute through the REST API, and send the student a speak message; in the student view, rejoin when such a message arrives without a sender.",
+      "Run ng build, deploy to Vercel with the functions and Upstash, or build the Dockerfile for Render, which runs the same functions and the built app in one Node process."
     ],
     "notes": [
-      "A standalone Angular app runs entirely in the browser, so the token API is a separate service; keeping it in the portal's existing backend means it can reuse the portal's sign-in and class enrolment to decide who may join which class.",
-      "Students start without publish rights, and a token's grants are fixed for its connection, so being allowed to speak is a short rejoin. Screen share audio is not sent, and the teacher's tab or window choice in the browser's picker decides what students see."
+      "The Angular app runs in the browser only, so tokens come from functions next to it: on Vercel each file in api/ is a function, and on Render or your computer one small Node server imports the same files. The room object of the SDK changes in place, which is why the service keeps a change counter that computed signals read; templates then update from SDK callbacks without zone.js.",
+      "A token's grants are fixed for its connection, so being let on camera is a short rejoin with a new token. The server-side mute covers the gap: it takes effect at once and only the server can lift it. Screen share audio is not sent."
     ]
   },
   "ja": {
     "title": "Angularでオンライン授業アプリを作る方法",
-    "description": "Angularでオンライン教室を作ります。シグナルで状態を持つClassroomService、遅延読み込みの先生と生徒のルート、画面共有、挙手とチャット、別に置くトークンのAPIで作ります。",
-    "keywords": ["オンライン授業 Angular", "Angular オンライン教室", "Angular 画面共有", "Angular WebRTC 授業", "Angular eラーニング ビデオ"],
-    "lede": "Angularで作った学校のポータルにライブの授業を足します。先生はカメラと画面共有で教え、生徒はついていきながらチャットで質問し、話したいときは手を挙げます。ClassroomServiceがルームのイベントをシグナルに変えてスタンドアロンのコンポーネントが描き、Node・Python・Go・PHPのどれかで書いた小さなトークンのAPIが役割ごとに必要な権限でトークンを作ります。",
+    "description": "purpleUMeとAngularでオンライン授業を作ります。シグナルのClassRoomService、先生と生徒の画面、画面共有、挙手、話す許可、チャットを実装します。",
+    "keywords": [
+      "オンライン授業 Angular",
+      "Angular オンライン教室",
+      "Angular 画面共有",
+      "Angular WebRTC 授業",
+      "Angular eラーニング ビデオ"
+    ],
+    "lede": "先生がAngularのアプリから授業を始め、短いクラスコードを生徒に伝えます。生徒は先生のカメラと共有された画面を見ながらチャットし、手を挙げてカメラに映る許可をもらいます。画面ごとに用意するClassRoomServiceがWeb SDKを包んでルームをシグナルとして出し、アプリの隣に置く小さな関数（VercelでもNodeの1プロセスでも動きます）が、誰にどの接続トークンを出すかを決めます。",
     "build": [
-      "遅延読み込みの/teachと/learnのルート。それぞれ関数型のガードで、この授業でのユーザーの役割をポータルのAPIに確かめます。",
-      "ClassroomService。接続し、先生なら送信し、参加者・画面共有のトラック・挙手・チャットをシグナルで公開します。",
-      "先生の画面。名簿、時刻順の挙手の欄、Allow to speakとStopのボタンがあります。",
-      "生徒の画面。画面共有を大きく、先生のカメラを小さく出し、今話している人を強調し、チャットの入力欄を置きます。",
-      "話す権利はトークンのAPIが出します。APIがspeakのメッセージを送ると、生徒のページは話せるトークンで入り直します。",
-      "トークンのAPIへのすべての呼び出しにポータルのセッションを付けるHTTPインターセプター。"
+      "ルートは1つです。HomeComponentがサーバーに訪問者が誰かを尋ね、先生の画面・生徒の画面・入力フォームのどれかを出します。?code=付きのリンクはクラスコードを埋めます。",
+      "それぞれの画面のprovidersに置くClassRoomService。接続し、ルームのイベントをversionのシグナルで数え、メッセージを送り、画面が破棄されるとルームから出ます。",
+      "先生の画面。カメラ、マイク、Share screen、手を挙げた生徒の一覧、Allow to speakとStop speaking、End classがあります。",
+      "生徒の画面。先生の画面共有を大きく、カメラをその横に出し、Raise handのボタンと、カメラに映ることを許された生徒を並べます。",
+      "chatのトピックで送るチャット。開いた直後のメッセージの通路がnot_connectedを返したときは、最初の送信をやり直します。",
+      "合言葉、参加、トークン、話す権利、授業の終了を扱うサーバーの関数。授業の情報はメモリーかUpstash Redisに置きます。"
     ],
     "flow": [
-      { "from": "Angularアプリ", "to": "トークンのAPI", "label": "HttpClientでこの授業のトークン" },
-      { "from": "トークンのAPI", "to": "Angularアプリ", "label": "先生用か聞くだけのトークン" },
-      { "from": "Angularアプリ", "to": "purpleUMe", "label": "Room.connect。先生はカメラと画面を送信" },
-      { "from": "トークンのAPI", "to": "purpleUMe", "label": "許可か停止：speakのメッセージ、トラックのミュート" },
-      { "from": "Angularアプリ", "to": "purpleUMe", "label": "生徒が新しいトークンで入り直す" }
+      {
+        "from": "Angularアプリ",
+        "to": "アプリの関数",
+        "label": "HttpClientでPOST /api/token"
+      },
+      {
+        "from": "アプリの関数",
+        "to": "Angularアプリ",
+        "label": "先生のトークンか見るだけのトークン"
+      },
+      {
+        "from": "Angularアプリ",
+        "to": "purpleUMe",
+        "label": "Room.connect。先生はカメラと画面を送信"
+      },
+      {
+        "from": "アプリの関数",
+        "to": "purpleUMe",
+        "label": "許可か停止：トラックのミュートとspeakのメッセージ"
+      },
+      {
+        "from": "Angularアプリ",
+        "to": "purpleUMe",
+        "label": "生徒が新しいトークンで入り直す"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ClassroomServiceがトークンで接続します。getTokenはHttpClientでトークンのAPIを呼びます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生のShare screenボタンが画面のトラックを送信し、サービスがシグナルを更新して生徒の画面の配置が切り替わります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手は先生のidentityにだけ、チャットはchatのトピックでルームに送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンのAPIが、先生にはcamera・microphone・screenを送れるトークンを、生徒には許可されるまで送信できないトークンを作ります。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Stopで、生徒のマイクとカメラをサーバーからすぐにミュートします。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "生徒自身の操作欄に先生がミュートしたことを出します。このミュートを外せるのはサーバーだけです。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "トークンの関数が、先生にはcamera・microphone・screenを、生徒には先生が許すまで送信できないトークンを作ります。どちらもモデレーションを有効にします。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ClassRoomServiceがHttpClientで得たトークンで接続し、同じ呼び出しを再接続用のgetTokenに渡します。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "先生のShare screenボタンが2本目の映像のトラックを送信し、生徒の画面はそれを大きく出します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "挙手は先生のidentityだけに、チャットはchatのトピックで全員に送ります。"
+      },
+      {
+        "name": "Send a message from the server",
+        "doc": "/docs/messages/",
+        "use": "speakの関数が1人の生徒のページに入り直しを伝えます。ページはこのトピックでは送り主のないメッセージだけを信じます。"
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "Stop speakingで生徒のカメラとマイクをサーバーからすぐにミュートします。このミュートを外せるのはサーバーだけです。"
+      },
+      {
+        "name": "Close a room",
+        "doc": "/docs/api/",
+        "use": "End classは先にクラスコードを消し、次にルームを閉じて全員を切断します。"
+      }
     ],
     "steps": [
-      "ポータルがすでに使っているサーバーの言語でトークンのAPIを書きます。トークン、allow、stop、end classのエンドポイントを置き、APIキーのシークレットはその環境変数に入れます。",
-      "Angularに@purpleume/rtcを入れ、トークンのAPIのアドレスをenvironmentに書き、セッションを付けるインターセプターを足します。",
-      "ClassroomServiceを書きます。参加者・トラック・挙手・チャット・接続の状態をシグナルにし、今話している人と画面のトラックはcomputedのシグナルにします。",
-      "遅延読み込みのルートの下に先生と生徒のスタンドアロンのコンポーネントを作り、effectでトラックをつなぎ破棄のときに外すビデオのコンポーネントを用意します。",
-      "Allow to speakとStopをトークンのAPIにつなぎます。生徒の画面では、送り主のないspeakのメッセージが来たら切断し、新しいトークンで接続します。",
-      "変更検知はすべてOnPushにします。どの画面を更新するかはシグナルがAngularに伝えます。",
-      "ng buildでビルドして静的なファイルをポータルかCDNから配り、トークンのAPIはポータルのバックエンドの隣に置きます。"
+      "スタンドアロンのコンポーネントでAngularのアプリを作り、アプリには@purpleume/rtcを、サーバーの関数には@purpleume/serverを入れます。APIキーのシークレットはサーバーの環境変数だけに置きます。",
+      "api/に関数を書きます。先生の合言葉で授業を始める、コードと名前でHTTP-onlyのCookieの裏に参加する、訪問者の役割に合わせてトークンを作る、再読み込みの後に訪問者が誰かを答える、の4つです。",
+      "授業、セッション、話してよい生徒を小さなストアに置きます。1プロセスならメモリー、リクエストごとに別のインスタンスで動くことがあるVercelではUpstash Redisにします。",
+      "ClassRoomServiceを書きます。HttpClientで得たトークンで接続し、画面を変えるルームのイベントをシグナルで数え、not_connectedのときは少し待って送り直します。",
+      "ルームの上のcomputedのシグナルで先生と生徒のコンポーネントを作り、ディレクティブでトラックをつなぐタイルのコンポーネントとチャットのコンポーネントを用意します。",
+      "speakの関数を足します。決定を記録し、REST APIでミュートか解除をし、生徒にspeakのメッセージを送ります。生徒の画面は、送り主のないこのメッセージが届いたら入り直します。",
+      "ng buildでビルドし、関数とUpstashと一緒にVercelへ置くか、Dockerfileで同じ関数とビルドしたアプリを1つのNodeのプロセスで動かしてRenderへ置きます。"
     ],
     "notes": [
-      "スタンドアロンのAngularアプリはすべてブラウザーで動くので、トークンのAPIは別のサービスになります。ポータルの既存のバックエンドに置けば、ポータルのログインと履修の情報を使って、誰がどの授業に入れるかを決められます。",
-      "生徒は送信（publish）の権限（grant）なしで始まり、トークンの権限は接続の間は変わらないので、話す許可は短い入り直しになります。画面共有の音声は送られず、生徒に何が見えるかは先生がブラウザーの選択画面でタブとウィンドウのどちらを選ぶかで決まります。"
+      "Angularのアプリはブラウザーだけで動くので、トークンはアプリの隣の関数から出します。Vercelではapi/のファイルがそれぞれ関数になり、Renderや手元では小さなNodeのサーバーが同じファイルを読み込みます。SDKのルームのオブジェクトはその場で変わるので、サービスは変更の回数を数え、computedのシグナルがそれを読みます。これでzone.jsなしでもSDKのコールバックから画面が更新されます。",
+      "生徒は送信（publish）の権限（grant）なしで始まります。トークンの権限は接続の間は変わらないので、カメラに映る許可は新しいトークンでの短い入り直しになります。その間はサーバーからのミュートがすぐに効き、外せるのはサーバーだけです。画面共有の音声は送られません。"
     ]
   }
 }

@@ -4,80 +4,78 @@
     "title": "How to record room tracks to S3 or R2 with a Go participant",
     "description": "Record each track of a purpleUMe room with a Go program that joins as a participant, and upload the files to Amazon S3 or Cloudflare R2 when the room ends.",
     "keywords": ["webrtc recording s3", "record video call go", "record webrtc to r2", "per track recording", "video call recording upload s3"],
-    "lede": "purpleUMe does not record rooms for you, so the recording is a participant you run. A Go program built on the SDK's rtc package joins the room, writes every audio and video track it receives to its own file, and uploads the files to S3 or R2 with a manifest that says who each file belongs to and when it started.",
+    "lede": "purpleUMe does not record rooms for you, so the recording is a participant you run. This Go service, built on the SDK's rtc package, joins a room when your server asks, writes every audio and video track it receives to its own Matroska file, and once the room is empty uploads the files to S3 or R2 with a manifest that says whose each file is and when it starts.",
     "build": [
-      "A recorder service that joins a room when asked and subscribes to every track, publishing nothing.",
-      "One file per track, named by room, identity and track id, written to local disk while the room runs.",
-      "A manifest per room listing each file with its participant, kind, codec, first and last timestamps.",
-      "Multipart upload to an S3 bucket, or to R2 through its S3-compatible endpoint, when the room ends.",
-      "A recording notice: a message tells every page that recording is on, and the pages show an indicator.",
-      "Signed download links handed out by your app to people allowed to see the recording."
+      "A recorder service with POST /recordings: your server sends a room name and a passcode, and the service joins that room as a participant that only receives.",
+      "One Matroska file per track (Opus, VP8 or H.264 kept as received), named by start time, identity, source and kind, written to local disk while the room runs.",
+      "A manifest per session listing each file with its participant, source, kind, codec, first and last moment and the wall-clock time of its first frame.",
+      "An upload to an S3 bucket, or to R2 through its S3-compatible endpoint, once nobody else has been in the room for a minute: large files in parts, the manifest last.",
+      "A recording notice: a message on the topic recording tells every page when recording starts and stops.",
+      "GET /recordings/{room}, which reports the state of the room's last recording and the object keys to store with the meeting."
     ],
     "flow": [
-      { "from": "Your app server", "to": "Go recorder", "label": "start recording room R" },
-      { "from": "Go recorder", "to": "purpleUMe", "label": "join, subscribe to all tracks" },
-      { "from": "purpleUMe", "to": "Your app server", "label": "room.finished webhook" },
-      { "from": "Go recorder", "to": "S3 or R2", "label": "upload files and manifest" }
+      { "from": "Your app server", "to": "Go recorder", "label": "POST /recordings for room R" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "join, subscribe to every track" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "recording message on, then off" },
+      { "from": "Go recorder", "to": "S3 or R2", "label": "upload the files, then the manifest" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join as the recorder, receive each subscribed track's packets, and notice tracks that start and stop." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token with publish: false and identity recorder, so pages can recognise and hide it." },
-      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "Cross-check the manifest: every published track should have a file." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Tell the recorder to close its files and start the upload." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Announce recording on and off on a recording topic so every page can show it." }
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join as the recorder, read each subscribed track with ReadSample, and notice tracks and participants that come and go." },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token on the service with publish false, subscribe true and message false, and a fresh one through GetToken on reconnect." },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "Post {\"recording\":true} and later false on the topic recording, so every page can show that the room is recorded." },
+      { "name": "Publication.Concealed", "doc": "/docs/moderation/", "use": "Leave video that moderation conceals out of the files, frame by frame." }
     ],
     "steps": [
-      "Write the Go recorder with the rtc package: take a room name and a token, join, and log every track it subscribes to with its codec.",
-      "For each track, open a file in a container that fits the codec without re-encoding: Ogg for Opus audio, IVF or WebM for VP8, an Annex B or MP4 file for H.264.",
-      "Write packets as they arrive, keep the first packet's wall-clock time per file, and handle tracks that are muted or leave and come back by starting a new file segment.",
-      "Add the start route in your app server: check the caller may record, mint the recorder token, start the process, and post a recording-on message into the room.",
-      "On room.finished, have the recorder close every file, write the manifest, and upload with the AWS SDK for Go's multipart uploader; for R2, set the endpoint to the account's R2 address and the region to auto.",
-      "Store the object keys in your database and serve recordings with short-lived presigned URLs.",
-      "Add a bucket lifecycle rule that deletes or archives recordings after the period your app promises."
+      "Write the start route: check the bearer passcode in constant time, validate the room name against the 1 to 128 allowed characters, refuse a second recording of the same room, and record in a goroutine.",
+      "Mint the recorder's token with the Go server SDK and join with rtc.Connect, passing GetToken so a reconnect after expiry gets a new token.",
+      "On every TrackSubscribed event, start a goroutine that reads samples until io.EOF and writes them to a Matroska file without decoding; ask for the high simulcast layer for video and for a keyframe after lost packets.",
+      "Send the recording message through the REST API once joined, check the participant list every second, and leave once nobody else has been there for the idle time.",
+      "Close the files, write manifest.json with the timing of every track, and upload with the AWS SDK for Go v2 transfer manager, asking for checksums only when S3 requires them so R2 accepts the requests.",
+      "Delete the local files once the manifest is in the bucket and keep them when an upload fails; report the keys through GET /recordings/{room} so your server can store them.",
+      "Deploy the Docker image to Railway or Render with the secrets in the environment, keep the bucket private and add a lifecycle rule for old recordings."
     ],
     "notes": [
-      "Per-track files are faithful and cheap to produce, because nothing is decoded; turning them into one watchable video is a separate job, usually FFmpeg after the room ends. The manifest's timestamps are what let that job line the tracks up, so record them carefully.",
-      "Tell people they are being recorded before it starts and show it while it runs; decide where that consent lives in your product. Disk on the recorder fills at the rate of every track in the room, so size it for the longest and busiest room you allow, and upload as you go for very long sessions."
+      "Per-track files are faithful and cheap to produce, because nothing is decoded; turning them into one watchable video is a separate job, usually ffmpeg after the upload. The manifest's startMs values count from the same moment for every file, which is what lines the tracks up.",
+      "Tell people they are being recorded before you start the recorder and show the recording message while it runs. The recorder's disk fills at the rate of every track in the rooms it records, until the upload; for sessions of many hours, close and upload files as you go."
     ]
   },
   "ja": {
     "title": "Goの参加者でルームのトラックをS3やR2に録画する方法",
     "description": "参加者としてルームに入るGoのプログラムでpurpleUMeのトラックを1本ずつ録画し、ルームが終わったらAmazon S3やCloudflare R2にアップロードします。",
     "keywords": ["WebRTC 録画 S3", "ビデオ通話 録画 Go", "WebRTC 録画 R2", "トラック別 録画"],
-    "lede": "purpleUMeはルームを録画しないので、録画は自分で動かす参加者が受け持ちます。SDKのrtcパッケージで作ったGoのプログラムがルームに入り、受け取った音声と映像のトラックを1本ずつファイルに書き、誰のものかといつ始まったかを書いた目録と一緒にS3やR2へアップロードします。",
+    "lede": "purpleUMeはルームを録画しないので、録画は自分で動かす参加者が受け持ちます。SDKのrtcパッケージで作ったこのGoのサービスは、アプリのサーバーに頼まれたルームに入り、受け取った音声と映像のトラックを1本ずつMatroskaのファイルに書きます。ルームが空になったら、誰のファイルでいつ始まるかを書いた目録と一緒にS3やR2へアップロードします。",
     "build": [
-      "依頼を受けてルームに入り、すべてのトラックを受信して、自分は何も送らない録画サービス。",
-      "トラックごとに1つのファイル。ルーム・identity・トラックIDで名前を付け、ルームが動いている間はローカルのディスクに書きます。",
-      "ルームごとの目録。各ファイルの参加者、種類、コーデック、最初と最後の時刻を並べます。",
-      "ルームが終わったら、S3のバケットへ、またはS3互換のエンドポイントでR2へマルチパートでアップロードします。",
-      "録画中のお知らせ。メッセージで全ページに録画中であることを伝え、表示を出します。",
-      "録画を見てよい人に、アプリが渡す署名付きのダウンロードリンク。"
+      "POST /recordingsを持つ録画サービス。アプリのサーバーがルーム名と合言葉を送ると、受信だけの参加者としてそのルームに入ります。",
+      "トラックごとに1つのMatroskaのファイル。Opus・VP8・H.264を受け取ったまま入れ、開始時刻・identity・ソース・種類で名前を付け、ルームが動いている間はローカルのディスクに書きます。",
+      "セッションごとの目録。各ファイルの参加者、ソース、種類、コーデック、最初と最後の時点、最初のフレームの時刻を並べます。",
+      "ほかに誰もいない状態が1分続いたら、S3のバケットへ、またはS3互換のエンドポイントでR2へアップロードします。大きなファイルは分割して送り、目録は最後に送ります。",
+      "録画中のお知らせ。recordingのトピックのメッセージで、録画の開始と終了を全ページに伝えます。",
+      "GET /recordings/{room}。そのルームの最後の録画の状態と、会議と一緒に保存するオブジェクトのキーを返します。"
     ],
     "flow": [
-      { "from": "アプリのサーバー", "to": "Goの録画プログラム", "label": "ルームRの録画を開始" },
-      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "入室してすべてのトラックを受信" },
-      { "from": "purpleUMe", "to": "アプリのサーバー", "label": "room.finishedのWebhook" },
-      { "from": "Goの録画プログラム", "to": "S3かR2", "label": "ファイルと目録をアップロード" }
+      { "from": "アプリのサーバー", "to": "Goの録画サービス", "label": "ルームRで POST /recordings" },
+      { "from": "Goの録画サービス", "to": "purpleUMe", "label": "入室してすべてのトラックを受信" },
+      { "from": "Goの録画サービス", "to": "purpleUMe", "label": "録画中のメッセージ（開始と終了）" },
+      { "from": "Goの録画サービス", "to": "S3かR2", "label": "ファイル、最後に目録をアップロード" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "録画用の参加者として入り、受信したトラックのパケットを受け取り、トラックの開始と停止に気づきます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録画用のトークンはpublish: false、identityをrecorderにして、ページ側で見分けて隠せるようにします。" },
-      { "name": "track.published / track.unpublished", "doc": "/docs/webhooks/", "use": "目録の照合に使います。送られたトラックにはすべてファイルがあるはずです。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "録画プログラムにファイルを閉じてアップロードを始めるよう伝えます。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "recordingのトピックで録画の開始と終了を知らせ、すべてのページに表示させます。" }
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "録画用の参加者として入り、受信したトラックをReadSampleで読み、参加者とトラックの出入りに気づきます。" },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "録画用の接続トークンをサービスの中で作ります。publishとmessageはfalse、subscribeはtrueにし、再接続のときはGetTokenで新しいものを渡します。" },
+      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "recordingのトピックで{\"recording\":true}を、終わりにfalseを送り、どのページでも録画中と表示できるようにします。" },
+      { "name": "Publication.Concealed", "doc": "/docs/moderation/", "use": "モデレーションが隠した映像を、フレームごとにファイルから外します。" }
     ],
     "steps": [
-      "rtcパッケージでGoの録画プログラムを書きます。ルーム名とトークンを受け取って入室し、受信したトラックとコーデックをログに出します。",
-      "トラックごとに、変換なしでそのコーデックを入れられる形式のファイルを開きます。Opusの音声はOgg、VP8はIVFかWebM、H.264はAnnex BかMP4です。",
-      "届いたパケットを書き、ファイルごとに最初のパケットの時刻を覚えます。ミュートしたトラックや、抜けて戻ってきたトラックは、新しいファイルの区切りを始めて扱います。",
-      "アプリのサーバーに開始のルートを足します。呼んだ人が録画してよいかを確かめ、録画用トークンを作ってプロセスを起動し、ルームに録画開始のメッセージを送ります。",
-      "room.finishedで録画プログラムにすべてのファイルを閉じさせて目録を書き、AWS SDK for Goのマルチパートアップローダーでアップロードします。R2ならエンドポイントをアカウントのR2のアドレスにし、リージョンをautoにします。",
-      "オブジェクトのキーをデータベースに保存し、録画は期限の短い署名付きURLで渡します。",
-      "アプリが約束した期間を過ぎた録画を消すか保管庫に移す、バケットのライフサイクルのルールを足します。"
+      "開始のルートを書きます。Bearerの合言葉を一定時間の比較で確かめ、ルーム名が1〜128文字の許された文字かを確かめ、同じルームの2つ目の録画を断り、goroutineで録画します。",
+      "GoのサーバーSDKで録画用の接続トークンを作り、rtc.Connectで入室します。GetTokenを渡しておくと、期限が切れた後の再接続でも新しいトークンを使えます。",
+      "TrackSubscribedのイベントごとにgoroutineを始め、io.EOFまでサンプルを読み、デコードせずにMatroskaのファイルへ書きます。映像はsimulcastの高い層を求め、パケットが抜けたらキーフレームを求めます。",
+      "入室したらREST APIで録画中のメッセージを送ります。参加者の一覧を毎秒確かめ、ほかに誰もいない状態が決めた時間続いたら退出します。",
+      "ファイルを閉じ、各トラックの時刻を書いたmanifest.jsonを作り、AWS SDK for Go v2のtransfer managerでアップロードします。チェックサムはS3が求めるときだけにして、R2でも受け付けられるようにします。",
+      "目録がバケットに入ったらローカルのファイルを消し、アップロードに失敗したときは残します。キーはGET /recordings/{room}で返し、アプリのサーバーが保存できるようにします。",
+      "DockerのイメージをRailwayかRenderに置き、秘密は環境変数で渡します。バケットは非公開にし、古い録画を消すライフサイクルのルールを足します。"
     ],
     "notes": [
-      "トラック別のファイルは何もデコードしないので、元のままで、作るのも軽い処理です。1本の見やすい動画にするのは別の仕事で、ふつうはルームが終わってからFFmpegで行います。その処理がトラックの時刻を合わせる手がかりは目録の時刻なので、正確に記録します。",
-      "録画を始める前に録画されることを伝え、録画中は表示し続けます。その同意を製品のどこで取るかを決めておきます。録画プログラムのディスクは、ルームのすべてのトラックの分だけ埋まっていきます。許可するいちばん長く混んだルームに合わせて容量を決め、とても長いセッションでは途中からアップロードします。"
+      "トラック別のファイルは何もデコードしないので、元のままで、作るのも軽い処理です。1本の見やすい動画にするのは別の仕事で、ふつうはアップロードの後にffmpegで行います。目録のstartMsはどのファイルも同じ時点から数えるので、それでトラックの時刻をそろえます。",
+      "録画を始める前に録画されることを伝え、録画中はメッセージを受けて表示し続けます。録画サービスのディスクは、アップロードまで、録画しているルームのすべてのトラックの分だけ埋まっていきます。何時間も続くセッションでは、途中でファイルを閉じてアップロードします。"
     ]
   }
 }

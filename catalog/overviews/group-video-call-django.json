@@ -2,84 +2,82 @@
   "name": "group-video-call-django",
   "en": {
     "title": "How to build a group video meeting app with Django",
-    "description": "A group meeting with Django and purpleUMe: tokens from the Python SDK, a lobby that lists who is inside, and host controls tied to Django groups.",
+    "description": "A group meeting in Django: meetings as model rows, the attendee in the session, tokens from the Python SDK, a grid with a speaking highlight and screen share.",
     "keywords": ["group video call django", "django video conference", "python video meeting app", "django webrtc", "django screen share"],
-    "lede": "An organisation's members open a meeting page in a Django site, see who is already inside, then join a grid with a speaking highlight and screen share. Django decides who may join and who may moderate through its users and groups; the Python server SDK mints tokens and calls the REST API for the lobby and the host controls.",
+    "lede": "A host creates a meeting link from a Django form, people open it, pick a camera and microphone in a lobby, and join a grid that highlights whoever is talking. Django keeps the meetings in its database and the attendee in its session; the Python server SDK signs the tokens, and the page joins with the browser SDK loaded from a CDN.",
     "build": [
-      "A meeting detail page that acts as a lobby: the list of people already inside, read from the REST API, and a Join button.",
-      "A call view rendered from a Django template with a grid of camera tiles and a speaking highlight.",
-      "Screen share with the shared screen shown large and cameras in a side column.",
-      "A Hosts group in Django: its members see mute and remove buttons on every tile.",
-      "A cap on who may share the screen, enforced in the token's sources rather than in the page.",
-      "An audit list in the Django admin of who was removed, by whom and when."
+      "A passcode form that saves a Meeting row with a random code and redirects to the meeting's page.",
+      "A lobby with a camera preview and menus for the camera and microphone.",
+      "A grid whose columns follow the number of people, nine tiles per page, with a green border on the person talking.",
+      "Screen share that switches everyone to a presenter layout: the screen large, the cameras in a strip.",
+      "Mute, camera on and off, device menus that follow plugged-in devices, and a banner while the connection is restored.",
+      "Rate limits on the passcode form and the JSON views, counted in Django's cache."
     ],
     "flow": [
-      { "from": "Browser (Django template)", "to": "Django views", "label": "open the lobby, press Join" },
-      { "from": "Django views", "to": "purpleUMe", "label": "list participants for the lobby" },
-      { "from": "Django views", "to": "Browser (Django template)", "label": "token with sources for this user" },
+      { "from": "Browser (Django template)", "to": "Django views", "label": "passcode form, then the name for this meeting" },
+      { "from": "Django views", "to": "Browser (Django template)", "label": "identity kept in the session; token for meet-<code>" },
       { "from": "Browser (Django template)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "Django views", "to": "purpleUMe", "label": "host mutes or removes a participant" }
+      { "from": "purpleUMe", "to": "Browser (Django template)", "label": "everyone's tracks, connection quality" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in a JSON view; add screen to sources only for users with the share permission." },
-      { "name": "participants list", "doc": "/docs/api/", "use": "Show the lobby's who-is-inside list from the Python SDK, cached for a few seconds." },
-      { "name": "participants mute and remove", "doc": "/docs/api/", "use": "Run host actions from views protected by permission_required, then write an audit row." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call page's module script and build tiles from participant and track events." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen when the token allows the screen source; hide the button otherwise." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token in a POST view from the meeting row and the session: camera, microphone and screen, no messages, ten minutes." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page's module script, with getToken posting to the same view when the SDK reconnects." },
+      { "name": "publishCamera and publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish the devices chosen in the lobby; publish again with another deviceId when the menu changes." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the click handler; the presenter layout follows whether any screen track is in the room." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "On by default for cameras, so each person in a large grid receives the layer their bandwidth allows." }
     ],
     "steps": [
-      "Add the purpleume Python package to the project, read the API key secret from the environment in settings.py, and create a meetings app with Meeting and RemovalLog models.",
-      "Create a Hosts group and a custom permission can_share_screen; assign them in the Django admin.",
-      "Write the lobby view: fetch the participant list for the meeting's room through the Python SDK, cache it briefly with Django's cache framework, and render it.",
-      "Write a token view that returns JSON with a token whose sources include screen only when request.user has can_share_screen.",
-      "Write the call page script: fetch the token, connect, render tiles, measure speaking with the Web Audio API, and show host buttons when the page context says the user is a host.",
-      "Write host views decorated with permission_required that mute a track or remove a participant and save a RemovalLog row.",
-      "Bundle the script with esbuild into static files, serve them with WhiteNoise, and deploy with gunicorn on Render or your own server."
+      "Create the Django project with a meetings app, add the purpleume package to requirements.txt, and read the API key secret and the host passcode from the environment in settings.py.",
+      "Add a Meeting model with a random code and a room property that turns the code into the room name, and register it in the admin.",
+      "Write the home view as a Django form: compare the passcode in constant time, count tries in the cache, save a Meeting and redirect.",
+      "Write a join view that stores a random identity, the meeting code and the cleaned name in request.session.",
+      "Write the token view: look up the meeting, check that the session belongs to it, and return the signed token as JSON.",
+      "Write the page script as a static file: lobby preview, Room.connect, a grid drawn from participant and track events, Web Audio meters for the speaking highlight, and the screen share button.",
+      "Serve the static files with WhiteNoise, run Gunicorn from a Dockerfile, and deploy with the Render Blueprint or on Railway."
     ],
     "notes": [
-      "Putting the share rule in the token's sources means the server enforces it: a user who edits the page still cannot publish a screen. The same applies to viewers you want to keep quiet, who can get a token with publish set to false.",
-      "The lobby's participant list is a REST call per page view, so cache it for a few seconds rather than calling on every refresh. Room size follows the plan (Free 10, Pro 25, Business 100 participants per room); show the count in the lobby so people see a full meeting before they try to join."
+      "The session decides who joins which room: the token view never reads a room name or an identity from the request body, and Django's CSRF check stays on for the JSON views, with the page sending the csrftoken cookie in a header.",
+      "purpleUMe does not pick an active speaker, so the page measures every unmuted microphone and moves the highlight only after a short delay. Room size follows the plan (Free 10, Pro 25, Business 100 participants per room). SQLite is fine on your computer; on a container host use PostgreSQL so meeting links survive a deploy."
     ]
   },
   "ja": {
     "title": "Djangoでグループビデオ会議アプリを作る方法",
-    "description": "DjangoとpurpleUMeでグループ会議を作ります。Python SDKでのトークン発行、中にいる人がわかるロビー、Djangoのグループと結び付いた主催者の操作で構成します。",
+    "description": "DjangoとpurpleUMeでグループ会議を作ります。会議はモデルの行、参加者はDjangoのセッションに置き、Python SDKのトークンで、話し中の強調と画面共有のあるグリッドに入ります。",
     "keywords": ["グループビデオ通話 Django", "Django ビデオ会議", "Python ビデオ会議", "Django WebRTC", "Django 画面共有"],
-    "lede": "組織のメンバーはDjangoのサイトで会議のページを開き、すでに中にいる人を確かめてから、話し中の強調と画面共有のあるグリッドに入ります。誰が参加でき、誰が場を仕切れるかはDjangoのユーザーとグループで決めます。PythonのサーバーSDKが接続トークンを作り、ロビーと主催者の操作のためにREST APIを呼びます。",
+    "lede": "主催者はDjangoのフォームから会議のリンクを作り、参加者はそのリンクを開いてロビーでカメラとマイクを選び、話している人が強調されるグリッドに入ります。会議はDjangoのデータベースに、参加者はセッションに置きます。PythonのサーバーSDKが接続トークンに署名し、ページはCDNから読み込んだブラウザー用SDKで参加します。",
     "build": [
-      "ロビーを兼ねる会議の詳細ページ。REST APIから読んだ在室者の一覧と、参加ボタンがあります。",
-      "Djangoのテンプレートで描く通話の画面。カメラのタイルのグリッドと、話し中の強調があります。",
-      "共有された画面を大きく、カメラを横の列に出す画面共有。",
-      "DjangoのHostsグループ。そのメンバーには、すべてのタイルにミュートと退出のボタンが出ます。",
-      "画面を共有できる人の制限。ページではなくトークンのsourcesで決めます。",
-      "誰が、誰に、いつ外されたかをDjangoの管理画面で見られる記録。"
+      "合言葉のフォーム。正しければランダムなコードのMeetingの行を保存し、会議のページへ移ります。",
+      "カメラのプレビューと、カメラ・マイクを選ぶメニューのあるロビー。",
+      "人数に合わせて列が変わり、1ページ9枚のタイルで、話している人に緑の枠が付くグリッド。",
+      "画面共有。始まると全員の画面が、共有画面を大きく、カメラを横の列に並べる配置に変わります。",
+      "ミュート、カメラのオン・オフ、つないだ機器に追従する機器メニュー、接続を戻している間の表示。",
+      "合言葉のフォームとJSONのビューへの回数制限。数えるのはDjangoのキャッシュです。"
     ],
     "flow": [
-      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "ロビーを開いて参加を押す" },
-      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "ロビー用に参加者の一覧を取る" },
-      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "利用者に合わせたsourcesのトークン" },
+      { "from": "ブラウザー（Djangoのテンプレート）", "to": "Djangoのビュー", "label": "合言葉のフォーム、次にこの会議での名前" },
+      { "from": "Djangoのビュー", "to": "ブラウザー（Djangoのテンプレート）", "label": "identityはセッションに保存、meet-<code>のトークン" },
       { "from": "ブラウザー（Djangoのテンプレート）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "Djangoのビュー", "to": "purpleUMe", "label": "主催者がミュートや退出を行う" }
+      { "from": "purpleUMe", "to": "ブラウザー（Djangoのテンプレート）", "label": "全員のトラックと接続品質" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "JSONを返すビューでトークンを作ります。共有の権限を持つ利用者にだけ、sourcesにscreenを加えます。" },
-      { "name": "participants list", "doc": "/docs/api/", "use": "Python SDKでロビーの在室者の一覧を出し、数秒だけキャッシュします。" },
-      { "name": "participants mute and remove", "doc": "/docs/api/", "use": "permission_requiredで守ったビューから主催者の操作を行い、記録の行を書きます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話の画面のモジュールのスクリプトから参加し、参加者とトラックのイベントからタイルを作ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "トークンがscreenを許していれば画面を共有し、許していなければボタンを隠します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "POSTのビューで、会議の行とセッションからトークンに署名します。カメラ・マイク・画面を許し、メッセージは許さず、有効期間は10分です。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページのモジュールのスクリプトから参加します。SDKがつなぎ直すときは、getTokenが同じビューにPOSTします。" },
+      { "name": "publishCamera and publishMicrophone", "doc": "/docs/web-sdk/", "use": "ロビーで選んだ機器を送信します。メニューで機器を変えたら、別のdeviceIdで送信し直します。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "クリックの処理から画面を共有します。共有中の配置は、ルームに画面のトラックがあるかどうかで決まります。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラでは既定で有効です。大きなグリッドでも、各参加者は自分の帯域に合う層を受け取ります。" }
     ],
     "steps": [
-      "プロジェクトにPythonのpurpleumeパッケージを入れ、settings.pyで環境変数からAPIキーのシークレットを読み、MeetingとRemovalLogのモデルを持つmeetingsのアプリを作ります。",
-      "Hostsグループと独自の権限can_share_screenを作り、Djangoの管理画面で割り当てます。",
-      "ロビーのビューを書きます。Python SDKで会議のルームの参加者の一覧を取り、Djangoのキャッシュで短く保持して表示します。",
-      "トークンのビューを書きます。request.userがcan_share_screenを持つときだけsourcesにscreenを含め、JSONで返します。",
-      "通話の画面のスクリプトを書きます。トークンを取って接続し、タイルを描き、Web Audio APIで話し中を測り、ページの情報で主催者とわかればボタンを出します。",
-      "permission_requiredを付けた主催者のビューを書き、トラックのミュートや参加者の退出を行って、RemovalLogの行を保存します。",
-      "スクリプトはesbuildで静的ファイルにまとめてWhiteNoiseで配り、Renderか自分のサーバーでgunicornを使って公開します。"
+      "meetingsアプリを持つDjangoのプロジェクトを作り、requirements.txtにpurpleumeを加え、settings.pyで環境変数からAPIキーのシークレットと主催者の合言葉を読みます。",
+      "ランダムなコードを持つMeetingのモデルを作り、コードをルーム名に変えるプロパティを付けて、管理画面に登録します。",
+      "ホームのビューをDjangoのフォームで書きます。合言葉は一定時間で比べ、試した回数をキャッシュで数え、Meetingを保存して移動させます。",
+      "参加のビューを書き、ランダムなidentity、会議のコード、整えた名前をrequest.sessionに入れます。",
+      "トークンのビューを書きます。会議を探し、セッションがその会議のものかを確かめて、署名したトークンをJSONで返します。",
+      "ページのスクリプトを静的ファイルとして書きます。ロビーのプレビュー、Room.connect、参加者とトラックのイベントから描くグリッド、話し中の強調のためのWeb Audioのメーター、画面共有のボタンです。",
+      "静的ファイルはWhiteNoiseで配り、DockerfileでGunicornを動かし、RenderのBlueprintかRailwayで公開します。"
     ],
     "notes": [
-      "共有のルールをトークンのsourcesに入れると、サーバー側で守られます。ページを書き換えても画面は送信（publish）できません。黙って見てもらうだけの人も同じで、publishをfalseにしたトークンを渡せば済みます。",
-      "ロビーの在室者の一覧はページを開くたびにRESTを呼ぶので、更新のたびに呼ばず数秒キャッシュします。1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。ロビーに人数を出しておけば、満員の会議に入ろうとする前に気づけます。"
+      "誰がどのルームに入るかはセッションで決まります。トークンのビューはリクエストの本文からルーム名もidentityも読みません。JSONのビューでもDjangoのCSRFの確認は有効のままで、ページはcsrftokenのクッキーの値をヘッダーで送ります。",
+      "purpleUMeは話している人を選ばないので、ページがミュートしていないマイクをすべて測り、少し待ってから強調を移します。1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。手元ではSQLiteで足りますが、コンテナのホストでは、配備のあとも会議のリンクが残るようPostgreSQLを使います。"
     ]
   }
 }

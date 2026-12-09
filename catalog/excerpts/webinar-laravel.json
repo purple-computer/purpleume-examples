@@ -1,0 +1,8 @@
+{
+  "name": "webinar-laravel",
+  "file": "app/Http/Controllers/StageController.php",
+  "lang": "php",
+  "start": 36,
+  "end": 63,
+  "code": "/**\n * A presenter approves a question: {\"key\", \"text\", \"asker\"}. It is saved\n * first, then sent to everyone in the room on the topic \"stage\".\n */\npublic function approve(Request $request): JsonResponse\n{\n    $person = $request->attributes->get('person');\n    if ($person['role'] !== 'presenter') {\n        return response()->json(['error' => 'only presenters approve questions'], 403);\n    }\n    $key = $request->input('key');\n    $text = mb_substr(trim((string) $request->input('text')), 0, self::MAX_QUESTION);\n    $asker = mb_substr(trim((string) $request->input('asker')), 0, 40);\n    // \"<asker's identity>:<question id>\", from the message's verified sender.\n    if (! is_string($key) || ! preg_match('/^attendee-[\\w-]{1,20}:[\\w-]{1,40}$/', $key) || $text === '') {\n        return response()->json(['error' => 'send {\"key\", \"text\", \"asker\"}'], 422);\n    }\n    $approved = $this->stage->approve($key, $text, $asker, $person['identity']);\n    if ($approved === null) {\n        return response()->json(['error' => 'the stage is full'], 409);\n    }\n    [$question, $created] = $approved;\n    if ($created) {\n        $this->sendToRoom('stage', $question);\n    }\n\n    return response()->json(['question' => $question, 'sent' => $created]);\n}\n"
+}

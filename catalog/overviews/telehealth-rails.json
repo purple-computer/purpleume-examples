@@ -2,86 +2,196 @@
   "name": "telehealth-rails",
   "en": {
     "title": "How to build a telehealth video visit app with Ruby on Rails",
-    "description": "Video visits with a waiting room in Rails: an Appointment with enum status, Turbo Streams for the lobby, a Stimulus call controller and tokens from POST /v1/tokens.",
-    "keywords": ["telehealth app rails", "rails video consultation", "ruby telemedicine video call", "turbo streams waiting room"],
-    "lede": "A patient opens the visit link, checks their camera, and waits; the clinician's lobby updates the moment they arrive, and Admit lets them into a two-person video visit. Rails keeps appointments in Active Record, pushes lobby changes with Turbo Streams, gets tokens from the purpleUMe REST API, and a Stimulus controller runs the Web SDK on the page.",
+    "description": "Video visits with a waiting room in Rails: visits in Rails.cache under one lock, no patient token before Admit, tokens signed in Ruby, End visit closes the room.",
+    "keywords": [
+      "telehealth app rails",
+      "rails video consultation",
+      "ruby telemedicine video call",
+      "rails video waiting room"
+    ],
+    "lede": "A clinician creates a visit and sends the patient a link; the patient checks their camera, waits, and the clinician's Admit lets them into a two-person video visit with a chat beside it. Rails keeps the visits in Rails.cache, gives the patient a token only after Admit, signs the tokens with Ruby's openssl because there is no Ruby SDK, and closes the room when the visit ends.",
     "build": [
-      "An Appointment model with enum status (scheduled, waiting, admitted, finished) and a clinician and patient association.",
-      "A patient visit page whose waiting panel is replaced by the call through a Turbo Stream when the clinician admits.",
-      "A clinician lobby that receives new arrivals instantly through broadcasts from the Appointment model.",
-      "A Stimulus controller that connects to the room on connect(), attaches tracks, and disconnects on disconnect() when Turbo swaps the page.",
-      "End visit, which closes the room and finishes the appointment.",
-      "Webhook handling that stores when each visit really started and ended."
+      "A Visits model over Rails.cache: each visit has its own room, a link key of which only the SHA-256 is kept, and a state of scheduled, waiting, admitted or finished, changed under one lock (SET NX on Redis).",
+      "A patient link at /v/<key> that starts a patient session in Rails' session cookie and redirects, so the key leaves the address bar; opening it again ends the earlier session.",
+      "A patient page with a device check (camera preview and measureRtt) and a waiting room that posts every two seconds; a page that stops asking leaves the waiting room.",
+      "A clinic page behind a passcode sign-in with a lobby that lists the visits every two seconds and an Admit button for whoever is waiting.",
+      "Tokens for the visit's room only after Admit, with camera, microphone and the message grant for the chat.",
+      "End visit, which closes the room through DELETE /v1/rooms/{room} and makes the link stop working.",
+      "Optional webhook handling that records when each call really started and ended."
     ],
     "flow": [
-      { "from": "Patient browser", "to": "Rails app", "label": "arrive, subscribe to the appointment stream" },
-      { "from": "Clinician browser", "to": "Rails app", "label": "Admit" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for the patient" },
-      { "from": "Rails app", "to": "Patient browser", "label": "Turbo Stream with the call frame" },
-      { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" }
+      {
+        "from": "Patient browser",
+        "to": "Rails app",
+        "label": "GET /v/<key>, then POST /api/visit/wait every 2 s"
+      },
+      {
+        "from": "Clinician browser",
+        "to": "Rails app",
+        "label": "Admit: POST /api/clinic/visits/:id/admit"
+      },
+      {
+        "from": "Rails app",
+        "to": "Patient browser",
+        "label": "wait answers admitted, then /api/visit/token"
+      },
+      {
+        "from": "Patient browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "Rails app",
+        "to": "purpleUMe",
+        "label": "DELETE /v1/rooms/{room} on End visit"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Called from a service object with the API key as Bearer when the patient's call frame asks for a token." },
-      { "name": "Connection tokens", "doc": "/docs/concepts/", "use": "Grants for a visit: camera, microphone and message for both; signing the JWT locally is the alternative to the HTTP call." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Run inside the Stimulus controller, with getToken fetching from the appointment's token action." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Show the clinician that the patient has left the visit and offer to end it." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Closed from the end action so both sides are disconnected." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Processed in an Active Job to record actual visit times." }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "Sign each side's JWT in Ruby with OpenSSL and a key derived from the API key secret, checked against the SDKs' test vectors."
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "Grants for a visit: camera, microphone and message for both sides, identities patient and clinician chosen by the server."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from both pages with getToken pointing at the token route, so a reconnect is checked again."
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "The patient's device check measures the round trip to purpleUMe before the visit, without a token."
+      },
+      {
+        "name": "sendMessage",
+        "doc": "/docs/web-sdk/",
+        "use": "The chat beside the video, on the topic chat, retried while the message channel is still opening."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "Called with Net::HTTP from End visit so both sides are disconnected."
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Verified over request.raw_post and applied once per event id to record actual visit times."
+      }
     ],
     "steps": [
-      "Store the API key secret in Rails credentials and write a service that requests tokens from /v1/tokens and closes rooms through the REST API.",
-      "Generate the Appointment model with the enum status, add Devise for clinicians and signed tokens (generates_token_for) for patient links.",
-      "Add broadcasts_to on Appointment so the clinician lobby and the patient's page receive Turbo Stream updates when the status changes.",
-      "Write AppointmentsController actions arrive, admit, token and finish, each checking that the current user belongs to the appointment and the status allows it.",
-      "Pin @purpleume/rtc with importmap (or bundle it) and write a call Stimulus controller: device check, Room.connect with a token from the token action, track attachment and cleanup.",
-      "Add a webhooks controller with skip_forgery_protection that verifies the signature over request.raw_post and enqueues a job per event id.",
-      "Deploy with Kamal or your host, run Action Cable and a job backend, and register the webhook URL."
+      "Keep the API key secret in the environment and write lib/purpleume_token.rb for local signing, with tests against the SDKs' token vectors, and lib/purpleume_api.rb for closing rooms.",
+      "Write the Visits model on Rails.cache: create, open_link, wait, leave_waiting, admit and finish, each changing a visit only while holding a lock written with unless_exist.",
+      "Add ClinicController behind a session sign-in for creating visits, the lobby, Admit, the clinician's token and End visit, and limit sign-ins with Rails 8's rate_limit.",
+      "Add PatientController for the link, the waiting room and the patient's token, which answers 403 until the visit is admitted.",
+      "Pin the vendored @purpleume/rtc with importmap-rails and write the pages' scripts: the device check, the waiting loop, the call and the chat, sending the CSRF token in a header.",
+      "Add a webhooks controller with skip_forgery_protection that verifies the signature over request.raw_post and applies each event id once.",
+      "Deploy the Docker image with Redis for REDIS_URL, set SECRET_KEY_BASE and TRUST_PROXY=1, and register the webhook URL."
     ],
     "notes": [
-      "With Turbo, admission is a server render: the admit action updates the appointment, the model broadcasts a new partial, and the patient's waiting panel becomes the call frame without custom polling code. The Stimulus controller's connect and disconnect then match the lifetime of that frame, which is exactly the lifetime of the visit.",
-      "Rails has no purpleUMe SDK, so the token step is one HTTP call or a local Ed25519 signature. Keep it behind the same authorization as the page, and answer getToken during reconnects only while the appointment is admitted."
+      "Admit is the only door into the room: the patient's token route answers 403 until the clinician admits a patient who is waiting at that moment, and the change from waiting to admitted happens under the lock, so it happens once. Because each side passes its token route as getToken, a reconnect after End visit is refused as well.",
+      "Rails.cache is the whole datastore here, and visits are forgotten after seven days. With Redis behind it, the lock is shared by every Puma process and server; keep the visit records in your own database under the rules for health records where you work."
     ]
   },
   "ja": {
     "title": "Ruby on Railsでオンライン診療のビデオ通話を作る方法",
-    "description": "Railsで待合室付きのビデオ診療を作ります。enumの状態を持つAppointment、Turbo Streamsの待合、Stimulusの通話のコントローラー、POST /v1/tokensのトークンを使います。",
-    "keywords": ["オンライン診療 Rails", "Rails ビデオ通話", "Ruby オンライン診療", "Turbo Streams 待合室"],
-    "lede": "患者は診察のリンクを開いてカメラを確かめ、待ちます。来た瞬間に医師の待合の一覧が更新され、入室を許すと2人のビデオ診察になります。予約はRailsのActive Recordに持ち、待合の変化はTurbo Streamsで送り、接続トークンはpurpleUMeのREST APIから受け取り、ページではStimulusのコントローラーがWeb SDKを動かします。",
+    "description": "Railsで待合室付きのビデオ診療を作ります。診察と患者のリンクをRails.cacheに一つのロックで持ち、入室許可の前は患者にトークンを渡さず、トークンはRubyで署名し、診察終了でルームを閉じます。",
+    "keywords": [
+      "オンライン診療 Rails",
+      "Rails ビデオ通話",
+      "Ruby オンライン診療",
+      "Rails 待合室 ビデオ"
+    ],
+    "lede": "医師が診察を作って患者にリンクを送ります。患者はカメラを確かめて待ち、医師が入室を許すと、チャット付きの2人のビデオ診察になります。Railsは診察をRails.cacheに置き、入室許可の後にだけ患者にトークンを渡し、RubyのSDKはないのでトークンをRubyのopensslで署名し、診察が終わるとルームを閉じます。",
     "build": [
-      "enumの状態（予定、待合中、入室許可、終了）と、医師と患者の関連を持つAppointmentのモデル。",
-      "患者の診察のページ。医師が入室を許すと、待機の部分がTurbo Streamで通話に差し替わります。",
-      "医師の待合。Appointmentのモデルからのブロードキャストで、来た人がすぐに出ます。",
-      "Stimulusのコントローラー。connect()でルームに入ってトラックをつなぎ、Turboがページを差し替えるとdisconnect()で抜けます。",
-      "診察終了。ルームを閉じ、予約を終了にします。",
-      "診察が実際に始まった時刻と終わった時刻を残すWebhookの処理。"
+      "Rails.cacheの上のVisitsモデルです。診察ごとにルームを持ち、リンクの鍵はSHA-256だけを残し、状態（予定、待合中、入室許可、終了）は一つのロック（RedisではSET NX）の中で変えます。",
+      "/v/<key>の患者のリンクです。Railsのセッションのクッキーに患者のセッションを作ってリダイレクトするので、鍵はアドレスバーから消えます。もう一度開くと前のセッションは無効になります。",
+      "患者のページです。機器の確認（カメラのプレビューとmeasureRtt）と、2秒ごとに知らせる待合室があり、知らせが止まったページは待合室から外れます。",
+      "合言葉でサインインする医師のページです。待合の一覧を2秒ごとに出し、待っている人に入室許可のボタンを出します。",
+      "入室許可の後にだけ出す、その診察のルームのトークンです。カメラ、マイク、チャットのためのmessageの権限を持ちます。",
+      "診察終了です。DELETE /v1/rooms/{room}でルームを閉じ、リンクも使えなくなります。",
+      "任意のWebhookの処理です。通話が実際に始まった時刻と終わった時刻を記録します。"
     ],
     "flow": [
-      { "from": "患者のブラウザー", "to": "Railsのアプリ", "label": "到着、予約のストリームを購読" },
-      { "from": "医師のブラウザー", "to": "Railsのアプリ", "label": "入室を許可" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "患者の分を POST /v1/tokens" },
-      { "from": "Railsのアプリ", "to": "患者のブラウザー", "label": "通話の枠を入れたTurbo Stream" },
-      { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" }
+      {
+        "from": "患者のブラウザー",
+        "to": "Railsのアプリ",
+        "label": "GET /v/<key>、その後2秒ごとにPOST /api/visit/wait"
+      },
+      {
+        "from": "医師のブラウザー",
+        "to": "Railsのアプリ",
+        "label": "入室許可：POST /api/clinic/visits/:id/admit"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "患者のブラウザー",
+        "label": "waitがadmittedを返し、/api/visit/tokenへ"
+      },
+      {
+        "from": "患者のブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "purpleUMe",
+        "label": "診察終了でDELETE /v1/rooms/{room}"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "患者の通話の枠がトークンを求めたら、サービスオブジェクトからAPIキーをBearerにして呼びます。" },
-      { "name": "Connection tokens", "doc": "/docs/concepts/", "use": "診察の権限（grant）は2人ともカメラ、マイク、messageです。HTTPで頼む代わりにJWTを手元で署名する方法もあります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーの中で動かし、getTokenは予約のtokenのアクションから取ります。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "患者が診察から抜けたことを医師に見せ、終了を勧めます。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "終了のアクションから閉じ、2人とも切断します。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Active Jobで処理し、実際の診察の時刻を記録します。" }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "APIキーのシークレットから導いた鍵とOpenSSLで、両者のJWTにRubyで署名します。SDKのテストベクターと照合します。"
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "診察の権限（grant）は2人ともカメラ、マイク、messageです。identityのpatientとclinicianはサーバーが決めます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "両方のページから参加し、getTokenにはトークンのルートを渡すので、再接続のときも確かめ直します。"
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "患者の機器の確認で、診察の前にpurpleUMeまでの往復時間をトークンなしで測ります。"
+      },
+      {
+        "name": "sendMessage",
+        "doc": "/docs/web-sdk/",
+        "use": "映像の横のチャットです。トピックはchatで、メッセージの経路がまだ開いている途中なら送り直します。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "診察終了からNet::HTTPで呼び、2人とも切断します。"
+      },
+      {
+        "name": "room.started and room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "request.raw_postで署名を確かめ、イベントIDごとに1回だけ反映して、実際の診察の時刻を記録します。"
+      }
     ],
     "steps": [
-      "APIキーのシークレットはRailsのcredentialsに置き、/v1/tokensにトークンを頼み、REST APIでルームを閉じるサービスを書きます。",
-      "enumの状態を持つAppointmentのモデルを作り、医師にはDevise、患者のリンクには署名付きのトークン（generates_token_for）を使います。",
-      "Appointmentにbroadcasts_toを足し、状態が変わると医師の待合と患者のページにTurbo Streamの更新が届くようにします。",
-      "AppointmentsControllerにarrive、admit、token、finishのアクションを書き、どれも今の利用者がその予約の人か、状態がそれを許すかを確かめます。",
-      "importmapで@purpleume/rtcを読み込み（かバンドルし）、通話のStimulusのコントローラーを書きます。機器の確認、tokenのアクションから取ったトークンでのRoom.connect、トラックの接続、後片付けです。",
-      "skip_forgery_protectionを付けたWebhookのコントローラーを足し、request.raw_postで署名を確かめ、イベントIDごとにジョブを積みます。",
-      "Kamalかいつもの置き場所に公開し、Action Cableとジョブの仕組みを動かして、WebhookのURLを登録します。"
+      "APIキーのシークレットは環境変数に置き、ローカル署名のlib/purpleume_token.rb（SDKのトークンのテストベクターとのテスト付き）と、ルームを閉じるlib/purpleume_api.rbを書きます。",
+      "Rails.cacheの上にVisitsモデルを書きます。create、open_link、wait、leave_waiting、admit、finishのどれも、unless_existで書くロックを持っている間だけ診察を変えます。",
+      "セッションでのサインインの後ろにClinicControllerを置き、診察の作成、待合、入室許可、医師のトークン、診察終了を書きます。サインインはRails 8のrate_limitで制限します。",
+      "PatientControllerにリンク、待合室、患者のトークンを書きます。トークンは入室許可までは403を返します。",
+      "同梱した@purpleume/rtcをimportmap-railsで読み込み、機器の確認、待機のループ、通話、チャットのページのスクリプトを書きます。CSRFトークンはヘッダーで送ります。",
+      "skip_forgery_protectionを付けたWebhookのコントローラーを足し、request.raw_postで署名を確かめ、イベントIDごとに1回だけ反映します。",
+      "REDIS_URLにRedisを付けてDockerのイメージを配備し、SECRET_KEY_BASEとTRUST_PROXY=1を設定して、WebhookのURLを登録します。"
     ],
     "notes": [
-      "Turboを使うと、入室許可はサーバーでの描画になります。admitのアクションが予約を更新し、モデルが新しい部分テンプレートを送り、患者の待機の部分が通話の枠に変わります。問い合わせのコードを自分で書く必要はありません。Stimulusのコントローラーのconnectとdisconnectはその枠の寿命に重なり、それがそのまま診察の長さです。",
-      "RailsにはpurpleUMeのSDKがないので、トークンは1回のHTTPの呼び出しか、手元でのEd25519の署名です。ページと同じ権限の確認の裏に置き、再接続のgetTokenには予約が入室許可の間だけ答えます。"
+      "ルームに入る入口は入室許可だけです。患者のトークンのルートは、医師がその瞬間に待っている患者を許すまで403を返し、待合中から入室許可への変化はロックの中で起きるので1回だけです。両者ともトークンのルートをgetTokenに渡すので、診察終了の後の再接続も断られます。",
+      "ここではRails.cacheがデータの置き場のすべてで、診察は7日で消えます。後ろにRedisがあれば、ロックはすべてのPumaのプロセスとサーバーで共有されます。診察の記録は、その土地の診療記録の決まりに沿って自分のデータベースに残してください。"
     ]
   }
 }

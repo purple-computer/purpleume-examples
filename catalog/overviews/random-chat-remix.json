@@ -2,86 +2,86 @@
   "name": "random-chat-remix",
   "en": {
     "title": "How to build a random video chat app with Remix",
-    "description": "Random one-to-one video chat with Remix and purpleUMe: matching in an action, token refresh through a resource route, Next, Report and moderation.",
+    "description": "Random one-to-one video chat with Remix (React Router) and purpleUMe: matching in a resource route, Next, Report, text chat and moderation.",
     "keywords": ["random video chat remix", "remix webrtc video chat", "omegle clone remix", "remix video call app", "react router video chat"],
-    "lede": "Strangers press Start and are paired for a video call, with text chat, Next and Report. Remix keeps the server work in route modules: an action on the match route puts the visitor in the queue and returns a room and token, a resource route hands out fresh tokens on reconnect, and the call itself runs in a React component with the Web SDK.",
+    "lede": "Strangers press Start and are paired for a video call, with text chat, Next and Report. The server work lives in React Router resource routes: one action puts the visitor in the queue and returns a token once they are paired, others report, leave and hand out fresh tokens, and a webhook route removes whoever moderation flags. The call itself runs in a React component with the Web SDK.",
     "build": [
-      "A match route whose action, submitted with a fetcher, adds the visitor to a Redis queue and returns a room and token when a partner is found.",
-      "A cookie session that gives each anonymous visitor a stable id, used as the identity in the token and for bans.",
-      "A call component that connects in useEffect, attaches tracks, and shows the partner's video and a chat panel.",
-      "Next, submitted as another fetcher action, which disconnects and re-queues the visitor while avoiding the last partner.",
-      "Report, an action that removes the partner with ban and stores the ban against their session id.",
-      "A webhook resource route for moderation.flagged that bans without waiting for a report."
+      "A match resource route that the page posts to once a second; it puts the visitor in a queue (memory or Upstash Redis) and answers with a token for a new room once they are paired.",
+      "An anonymous visitor id in a cookie, turned into the room identity with an HMAC so the other person cannot act as you.",
+      "A call component that connects with Room.connect, shows both cameras, and leaves on Next, Stop or when the other person goes.",
+      "Text chat with room.sendMessage on a chat topic, with the message grant in the token.",
+      "Report, an action that bans the peer the server paired from matching and removes them from the room with ban.",
+      "A webhook resource route that verifies the signature on request.text() and removes and bans whoever moderation.flagged names."
     ],
     "flow": [
-      { "from": "Browser (Remix route)", "to": "Remix server", "label": "fetcher.submit to the match action" },
-      { "from": "Remix server", "to": "Browser (Remix route)", "label": "room and token in the action data" },
-      { "from": "Browser (Remix route)", "to": "purpleUMe", "label": "Room.connect, camera, microphone, chat" },
-      { "from": "purpleUMe", "to": "Remix server", "label": "moderation.flagged to a resource route" },
-      { "from": "Remix server", "to": "purpleUMe", "label": "remove with ban" }
+      { "from": "Browser (React Router)", "to": "React Router server", "label": "POST /api/match until paired" },
+      { "from": "React Router server", "to": "Browser (React Router)", "label": "token for the new room" },
+      { "from": "Browser (React Router)", "to": "purpleUMe", "label": "Room.connect, camera, microphone, chat" },
+      { "from": "purpleUMe", "to": "React Router server", "label": "moderation.flagged to a resource route" },
+      { "from": "React Router server", "to": "purpleUMe", "label": "remove with ban on a report or a flag" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the pair's tokens in the match action, with the session id as identity and the message grant." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect in a useEffect and pass getToken that fetches a resource route for the current room." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send and receive chat on a chat topic, held in component state." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove the reported partner from the report action." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the visitor's token in the match action, with the HMAC identity, the message grant and moderation on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect with the token and a getToken that posts to the token resource route for the current match." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send and receive chat on a chat topic, with a retry while the channel is still opening." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove the reported or flagged participant and keep them out until their token expires." },
       { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Verify the signature with request.text() in the resource route's action and ban the flagged identity." },
-      { "name": "moderation", "doc": "/docs/moderation/", "use": "Show the viewer that a partner's video was blurred and offer Next." }
+      { "name": "moderation", "doc": "/docs/moderation/", "use": "Show the viewer that a video was hidden, and that moderation is paused when it is." }
     ],
     "steps": [
-      "Create a Remix app (or React Router in framework mode), add @purpleume/rtc and @purpleume/server, and read the secrets from process.env only in .server.ts modules.",
-      "Add a createCookieSessionStorage session that assigns an anonymous id on the first visit.",
-      "Write the match route's action: check bans, push or pair through Redis, mint two tokens, and return json; the page polls with a fetcher while waiting.",
-      "Write the call component: useEffect to connect and to disconnect in its cleanup, refs for video elements, and state for chat lines.",
-      "Add the Next and Report actions with intent values on the same route, and a resource route that mints a fresh token for the current room.",
-      "Add the webhook resource route: an action that reads request.text(), verifies the signature, de-duplicates the event id, and removes with ban.",
-      "Deploy to a Node server or a platform such as Fly.io, with Redis reachable from every instance, and set the webhook URL in the dashboard."
+      "Create a React Router app in framework mode, add @purpleume/rtc, @purpleume/server and @upstash/redis, and read the secrets only in .server.ts modules.",
+      "Give each visitor a random id in an HTTP-only cookie and derive the room identity from it with an HMAC.",
+      "Write the match resource route: check bans, pair through the store (a Lua script in Redis), and return a token for the new room.",
+      "Write the call component: connect, publish camera and microphone, and search again when the other person leaves.",
+      "Add the token, leave and report resource routes; the report route takes the peer from the server's record of the match, never from the browser.",
+      "Add the webhook resource route: read request.text(), verify the signature, and remove the flagged participant with ban.",
+      "Deploy on Vercel with an Upstash Redis database, or on Render with one instance, and add the webhook URL in the dashboard."
     ],
     "notes": [
-      "Remix encourages forms and actions, which suits matching well: Start, Next and Report are all mutations, and fetchers let them run without navigating away from the call. Keep the SDK out of loaders; it only runs in the browser.",
-      "In development React's strict mode runs effects twice, which would connect twice; make the effect's cleanup disconnect so the second run starts clean. Set rules, reports and ban length before launch; moderation reviews video only and does not estimate age."
+      "On Vercel each request may run in a new instance, so the queue must be in Redis; the app refuses to start matching there without it. One Render instance can keep it in memory.",
+      "Set rules, reports and ban length before launch. Moderation reviews video only and does not estimate age, and while it is paused nothing is flagged: choose the closed fail mode for strangers on camera."
     ]
   },
   "ja": {
     "title": "Remixでランダムビデオチャットを作る方法",
-    "description": "RemixとpurpleUMeで1対1のランダムビデオチャットを作ります。マッチングはaction、再接続のトークンはリソースルート、Next・通報・モデレーション付きです。",
+    "description": "Remix（React Router）とpurpleUMeで1対1のランダムビデオチャットを作ります。マッチングはリソースルート、Next・通報・チャット・モデレーション付きです。",
     "keywords": ["ランダムビデオチャット Remix", "Remix WebRTC", "Remix ビデオ通話", "React Router ビデオチャット"],
-    "lede": "知らない人同士がStartを押して組になり、テキストチャット、Next、通報のあるビデオ通話をします。Remixではサーバーの仕事をルートのモジュールに置きます。matchのルートのactionが訪問者を待ち行列に入れてルームと接続トークンを返し、リソースルートが再接続のときに新しいトークンを渡します。通話そのものはWeb SDKを使うReactのコンポーネントで動きます。",
+    "lede": "知らない人同士がStartを押して組になり、テキストチャット、Next、通報のあるビデオ通話をします。サーバーの仕事はReact Routerのリソースルートに置きます。1つのactionが訪問者を待ち行列に入れ、組になったら接続トークンを返します。ほかのルートが通報、退出、新しいトークンを受け持ち、Webhookのルートがモデレーションで引っかかった人を外します。通話そのものはWeb SDKを使うReactのコンポーネントで動きます。",
     "build": [
-      "fetcherから送るactionで訪問者をRedisの待ち行列に入れ、相手が見つかったらルームとトークンを返すmatchのルート。",
-      "匿名の訪問者に変わらないIDを与えるCookieのセッション。トークンのidentityとbanに使います。",
-      "useEffectで接続してトラックをつなぎ、相手の映像とチャットの欄を出す通話のコンポーネント。",
-      "もう1つのfetcherのactionとして送るNext。切断し、直前の相手を避けて待ち行列に戻します。",
-      "相手をban付きで外し、そのセッションIDにbanを記録するReportのaction。",
-      "通報を待たずにbanするmoderation.flagged用のWebhookのリソースルート。"
+      "ページが1秒ごとに送るmatchのリソースルート。訪問者を待ち行列（メモリかUpstash Redis）に入れ、組になったら新しいルームのトークンを返します。",
+      "Cookieに入れた匿名の訪問者ID。HMACでルームのidentityに変えるので、相手があなたになりすますことはできません。",
+      "Room.connectで接続して双方のカメラを出し、Next、Stop、相手の退出で抜ける通話のコンポーネント。",
+      "chatのトピックでroom.sendMessageを使うテキストチャット。トークンにmessageの権限を付けます。",
+      "通報のaction。サーバーが組にした相手をマッチングからbanし、ban付きでルームから外します。",
+      "request.text()で署名を確かめ、moderation.flaggedに書かれた人を外してbanするWebhookのリソースルート。"
     ],
     "flow": [
-      { "from": "ブラウザー（Remixのルート）", "to": "Remixのサーバー", "label": "matchのactionにfetcher.submit" },
-      { "from": "Remixのサーバー", "to": "ブラウザー（Remixのルート）", "label": "actionのデータでルームとトークン" },
-      { "from": "ブラウザー（Remixのルート）", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、チャット" },
-      { "from": "purpleUMe", "to": "Remixのサーバー", "label": "リソースルートにmoderation.flagged" },
-      { "from": "Remixのサーバー", "to": "purpleUMe", "label": "ban付きで外す" }
+      { "from": "ブラウザー（React Router）", "to": "React Routerのサーバー", "label": "組になるまでPOST /api/match" },
+      { "from": "React Routerのサーバー", "to": "ブラウザー（React Router）", "label": "新しいルームの接続トークン" },
+      { "from": "ブラウザー（React Router）", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、チャット" },
+      { "from": "purpleUMe", "to": "React Routerのサーバー", "label": "リソースルートにmoderation.flagged" },
+      { "from": "React Routerのサーバー", "to": "purpleUMe", "label": "通報やフラグでban付きで外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "matchのactionで組のトークンを作ります。identityはセッションIDで、messageの権限を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "useEffectで接続し、今のルームのリソースルートを取りに行くgetTokenを渡します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送受信し、コンポーネントの状態に持ちます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Reportのactionから、通報された相手を外します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "matchのactionで訪問者のトークンを作ります。identityはHMACで作り、messageの権限とモデレーションを付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンと、今の組のトークンをリソースルートに取りに行くgetTokenを渡して接続します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送受信します。チャネルが開いた直後の失敗はやり直します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された人やフラグの付いた人を外し、トークンが切れるまで戻れないようにします。" },
       { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "リソースルートのactionでrequest.text()を使って署名を確かめ、引っかかったidentityをbanします。" },
-      { "name": "moderation", "doc": "/docs/moderation/", "use": "相手の映像がぼかされたことを見る側に知らせ、Nextを勧めます。" }
+      { "name": "moderation", "doc": "/docs/moderation/", "use": "映像が隠されたこと、モデレーションが止まっていることを見る側に知らせます。" }
     ],
     "steps": [
-      "Remixのアプリ（かフレームワークモードのReact Router）を作り、@purpleume/rtcと@purpleume/serverを入れます。シークレットは.server.tsのモジュールの中でだけprocess.envから読みます。",
-      "初めての訪問で匿名のIDを割り当てる、createCookieSessionStorageのセッションを足します。",
-      "matchのルートのactionを書きます。banを確かめ、Redisで並べるか組にし、トークンを2つ作ってjsonで返します。待っている間、ページはfetcherで定期的に確かめます。",
-      "通話のコンポーネントを書きます。useEffectで接続し、そのクリーンアップで切断します。video要素はref、チャットの行は状態に持ちます。",
-      "同じルートにintentの値でNextとReportのactionを足し、今のルームの新しいトークンを作るリソースルートも用意します。",
-      "Webhookのリソースルートを足します。actionでrequest.text()を読んで署名を確かめ、イベントIDで重複を除き、ban付きで外します。",
-      "NodeのサーバーかFly.ioなどに公開し、どのインスタンスからもRedisに届くようにして、ダッシュボードにWebhookのURLを設定します。"
+      "React Routerのアプリをフレームワークモードで作り、@purpleume/rtc、@purpleume/server、@upstash/redisを入れます。シークレットは.server.tsのモジュールの中でだけ読みます。",
+      "訪問者ごとに乱数のIDをHTTP-onlyのCookieに入れ、HMACでルームのidentityを導きます。",
+      "matchのリソースルートを書きます。banを確かめ、ストア（RedisではLuaのスクリプト）で組にし、新しいルームのトークンを返します。",
+      "通話のコンポーネントを書きます。接続してカメラとマイクを送り、相手が抜けたらまた探します。",
+      "token、leave、reportのリソースルートを足します。通報する相手はブラウザーからでなく、サーバーが記録した組から決めます。",
+      "Webhookのリソースルートを足します。request.text()を読んで署名を確かめ、引っかかった人をban付きで外します。",
+      "Upstash Redisを付けてVercelに、または1インスタンスでRenderに公開し、ダッシュボードにWebhookのURLを登録します。"
     ],
     "notes": [
-      "Remixはフォームとactionを中心に作るので、マッチングとよく合います。Start、Next、Reportはどれも書き込みの操作で、fetcherを使えば通話の画面から移らずに実行できます。SDKはブラウザーでしか動かないので、loaderには入れません。",
-      "開発中はReactのstrict modeでエフェクトが2回動き、2回接続してしまいます。エフェクトのクリーンアップで切断すれば、2回目はきれいな状態から始まります。ルール、通報、banの長さは公開前に決めます。モデレーションは映像だけを見て、年齢は推定しません。"
+      "Vercelではリクエストごとに別のインスタンスで動くことがあるので、待ち行列はRedisに置きます。無いとマッチングを始めません。Renderの1インスタンスならメモリで足ります。",
+      "ルール、通報、banの長さは公開前に決めます。モデレーションは映像だけを見て、年齢は推定しません。止まっている間は何もフラグされないので、知らない人同士のカメラにはclosedのフェイルモードを選びます。"
     ]
   }
 }

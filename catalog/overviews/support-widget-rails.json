@@ -2,82 +2,174 @@
   "name": "support-widget-rails",
   "en": {
     "title": "How to build a video support widget with Ruby on Rails",
-    "description": "An embeddable video support button backed by Rails: Active Record call queue, a Turbo Streams agent console, rack-cors per site and tokens from POST /v1/tokens.",
-    "keywords": ["video support widget rails", "rails video call customer support", "turbo streams agent queue", "ruby embeddable video chat"],
-    "lede": "A script tag on a customer's site adds a Talk to us button; a visitor who presses it waits until an agent in your Rails app accepts, and then both are in a purpleUMe video room. Rails keeps the sites, calls and agents in Active Record, pushes the queue to agents with Turbo Streams, and gets tokens from the purpleUMe REST API because there is no Ruby SDK.",
+    "description": "An embeddable video support button backed by Rails: a queue in Rails.cache under one lock, an agent console, per-site CORS and tokens signed in Ruby without an SDK.",
+    "keywords": [
+      "video support widget rails",
+      "rails video call customer support",
+      "rails embeddable video chat",
+      "ruby webrtc support queue"
+    ],
+    "lede": "A script tag on a customer's site adds a Talk to us button; a visitor who presses it waits until an agent in your Rails app answers, and then both are in a purpleUMe video room. Rails keeps the queue in Rails.cache, checks which sites may use the widget, and signs each side's token with Ruby's openssl, because there is no Ruby SDK.",
     "build": [
-      "A widget.js served by Rails that renders the button and panel inside a shadow DOM and only loads the Web SDK after a click.",
-      "Site and SupportCall models; each site has a public key and a list of allowed origins.",
-      "An agent console where new waiting calls appear at once through Turbo Stream broadcasts, with the visitor's page and wait time.",
-      "Accept, which makes the call active and returns tokens to the agent page and to the visitor's next poll.",
-      "Agent screen share and text chat for order numbers, both governed by token grants.",
-      "Call records completed by room.finished webhooks, used for wait and call length reports."
+      "A widget.js served by Rails that draws the button and panel inside a shadow DOM and loads the Web SDK from the same server only after a click.",
+      "A Tickets model over Rails.cache: each visitor gets a ticket id and a random key, and answering happens under one lock (SET NX on Redis) so two agents never take the same visitor.",
+      "A VisitorController that refuses origins outside ALLOWED_ORIGINS, answers the CORS preflight for the allowed ones and skips the CSRF check, since the widget sends no cookie.",
+      "An agent console at /agent, behind a passcode kept in Rails' session cookie with SameSite=Strict, that lists the queue every two seconds and answers with one click.",
+      "Tokens for the call's own room: the agent may publish the screen as well, the visitor only the camera and microphone.",
+      "Hang up from either side, which closes the room through DELETE /v1/rooms/{room} so nobody stays connected."
     ],
     "flow": [
-      { "from": "Widget on customer site", "to": "Rails app", "label": "POST /widget/calls with site key" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for visitor and agent" },
-      { "from": "Rails app", "to": "Widget on customer site", "label": "visitor token after Accept" },
-      { "from": "Widget on customer site", "to": "purpleUMe", "label": "Room.connect, publish microphone" }
+      {
+        "from": "Widget on customer site",
+        "to": "Rails app",
+        "label": "POST /api/visitor/call, then wait every 2 s"
+      },
+      {
+        "from": "Agent console",
+        "to": "Rails app",
+        "label": "Answer: POST /api/agent/accept"
+      },
+      {
+        "from": "Rails app",
+        "to": "Widget on customer site",
+        "label": "visitor token on the next wait"
+      },
+      {
+        "from": "Widget on customer site",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "Rails app",
+        "to": "purpleUMe",
+        "label": "DELETE /v1/rooms/{room} on hang up"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request tokens from a small Ruby service object with the API key as Bearer; sign the JWT locally instead if you want no network call." },
-      { "name": "Connection tokens", "doc": "/docs/concepts/", "use": "Decide the grants: the agent may publish screen, the visitor gets camera and microphone, both get message." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the widget and from a Stimulus controller on the agent page." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Agents walk visitors through a screen during the call." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close out the SupportCall record and record the call length." }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "Sign each side's JWT in Ruby with OpenSSL and a key derived from the API key secret, checked against the SDKs' test vectors."
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "Decide the grants: the agent may publish screen, the visitor gets camera and microphone, neither gets message."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the widget and from the console, each with getToken that asks the server again on reconnect."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Agents walk visitors through a screen during the call."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "Called with Net::HTTP when either side hangs up, which disconnects the other."
+      }
     ],
     "steps": [
-      "Store the API key secret in Rails credentials and write a PurpleumeTokens service that posts to /v1/tokens with Net::HTTP or Faraday and returns the token.",
-      "Generate Site and SupportCall models; configure rack-cors with an origin block that looks up the site key and allows only that site's origins.",
-      "Add a Widget::CallsController for create, show (poll) and token, scoped by the site key and the call id stored in the visitor's widget.",
-      "Build the agent console with Devise for login, broadcasts_to on SupportCall for the queue, and a Stimulus controller that connects to the room on Accept and disconnects on disconnect().",
-      "Write widget.js, bundled with jsbundling-rails or esbuild so @purpleume/rtc is included, and serve it with a long cache and a version in the path.",
-      "Add a WebhooksController with skip_forgery_protection that verifies the signature over request.raw_post and hands the event to an Active Job.",
-      "Deploy with Kamal or your usual host, run Solid Queue or Sidekiq for jobs, and register the webhook URL."
+      "Keep the API key secret in the environment and write lib/purpleume_token.rb for local signing, with tests against the SDKs' token vectors, and lib/purpleume_api.rb for closing rooms.",
+      "Write the Tickets model on Rails.cache: create, wait (which keeps a waiting ticket alive), accept and finish, each changing the queue only while holding a lock written with unless_exist.",
+      "Add VisitorController for call, wait and end: check the Origin against ALLOWED_ORIGINS, answer OPTIONS, set Access-Control-Allow-Origin for that origin, and limit calls per IP with Rails 8's rate_limit.",
+      "Add AgentController behind a session sign-in, and a console page that sends the CSRF token from the meta tag and takes a new one after sign-in.",
+      "Write widget.js as a plain script with a shadow root, and serve it and the vendored @purpleume/rtc file from a controller that allows any origin.",
+      "Mint the tokens for room support-<ticket> with identities chosen by the server, and close the room when a side hangs up.",
+      "Deploy the Docker image with Redis for REDIS_URL, set SECRET_KEY_BASE and TRUST_PROXY=1, and list your customers' sites in ALLOWED_ORIGINS."
     ],
     "notes": [
-      "Rails has no purpleUMe SDK, so tokens come from POST /v1/tokens or from signing the Ed25519 JWT yourself as /docs/concepts/ describes. Wrap that in one service object, cache nothing, and call it at Accept time so the token's room and grants match the call exactly.",
-      "Turbo Streams work well for the agent console because it is your own origin and your own Action Cable. The widget is on customer domains, so it polls a JSON endpoint instead of opening a cable connection; that keeps cookies and cross-origin cable settings out of other people's pages."
+      "The widget runs on other people's sites, so it uses no cookie at all: a random key in the widget's memory proves the visitor owns the ticket, the Origin header limits which sites can embed it, and CORS is answered per origin. The console, on your own origin, uses Rails' session and CSRF protection as usual.",
+      "Rails.cache is the whole datastore here. With Redis behind it, the lock is shared by every Puma process and server; with the memory store it works for one process on your computer. Keep call records in your own database if you need a history after the queue forgets them."
     ]
   },
   "ja": {
-    "title": "Ruby on Railsでビデオのサポートウィジェットを作る方法",
-    "description": "Railsで、サイトに埋め込むビデオのお問い合わせボタンを作ります。Active Recordの待ち行列、Turbo Streamsの担当者画面、サイトごとのrack-cors、POST /v1/tokensのトークンを使います。",
-    "keywords": ["ビデオ サポート ウィジェット Rails", "Rails ビデオ通話 問い合わせ", "Turbo Streams 待ち行列", "Ruby 埋め込み ビデオチャット"],
-    "lede": "お客様のサイトのscriptタグが「お問い合わせ」のボタンを足します。押した訪問者は、Railsのアプリの担当者が受け付けるまで待ち、受け付けられると2人ともpurpleUMeのビデオのルームに入ります。サイト、通話、担当者はActive Recordに置き、待ち行列はTurbo Streamsで担当者に届けます。RubyのSDKはないので、接続トークンはpurpleUMeのREST APIから受け取ります。",
+    "title": "Ruby on Railsでビデオサポートのウィジェットを作る方法",
+    "description": "Railsで動く、埋め込み型のビデオサポートのボタンです。Rails.cacheのキューを一つのロックで守り、担当者の画面、サイトごとのCORS、SDKなしのRubyでのトークン署名を備えます。",
+    "keywords": [
+      "ビデオサポート ウィジェット Rails",
+      "Rails ビデオ通話 カスタマーサポート",
+      "Rails 埋め込み ビデオチャット",
+      "Ruby WebRTC サポート 待ち行列"
+    ],
+    "lede": "お客様のサイトにscriptタグを1行入れると「Talk to us」のボタンが出ます。押した訪問者はRailsのアプリの担当者が応答するまで待ち、応答するとpurpleUMeのビデオのルームで二人が話せます。RailsはキューをRails.cacheに置き、ウィジェットを使えるサイトを確かめ、RubyのSDKはないので、両者のトークンをRubyのopensslで署名します。",
     "build": [
-      "Railsが配るwidget.js。shadow DOMの中にボタンとパネルを描き、クリックされてからWeb SDKを読み込みます。",
-      "SiteとSupportCallのモデル。サイトごとに公開のキーと、使ってよいOriginの一覧を持ちます。",
-      "担当者の画面。新しく待ち始めた通話がTurbo Streamのブロードキャストですぐに現れ、訪問者がいたページと待ち時間も出ます。",
-      "受け付け。通話を通話中にし、担当者の画面と、訪問者の次の問い合わせにトークンを返します。",
-      "担当者の画面共有と、注文番号のための文字のチャット。どちらもトークンの権限（grant）で決まります。",
-      "room.finishedのWebhookで仕上げる通話の記録。待ち時間と通話の長さの集計に使います。"
+      "Railsが配るwidget.jsです。ボタンとパネルをshadow DOMの中に描き、クリックされてから同じサーバーのWeb SDKを読み込みます。",
+      "Rails.cacheの上のTicketsモデルです。訪問者ごとにチケットのIDとランダムな鍵を渡し、応答は一つのロック（RedisではSET NX）の中で行うので、二人の担当者が同じ訪問者を取ることはありません。",
+      "ALLOWED_ORIGINSにないオリジンを断り、許可したオリジンにだけCORSのプリフライトに答えるVisitorControllerです。ウィジェットはクッキーを送らないので、CSRFの確認は外します。",
+      "/agentの担当者の画面です。合言葉でのサインインをSameSite=StrictのRailsのセッションのクッキーに持ち、2秒ごとにキューを並べ、ボタン一つで応答します。",
+      "通話ごとのルームのトークンです。担当者は画面も送信（publish）でき、訪問者はカメラとマイクだけです。",
+      "どちらからでも切れます。切るとDELETE /v1/rooms/{room}でルームを閉じるので、誰もつながったままになりません。"
     ],
     "flow": [
-      { "from": "お客様のサイトのウィジェット", "to": "Railsのアプリ", "label": "サイトキー付きで POST /widget/calls" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "訪問者と担当者の分を POST /v1/tokens" },
-      { "from": "Railsのアプリ", "to": "お客様のサイトのウィジェット", "label": "受け付け後に訪問者のトークン" },
-      { "from": "お客様のサイトのウィジェット", "to": "purpleUMe", "label": "Room.connect、マイクを送信" }
+      {
+        "from": "お客様のサイトのウィジェット",
+        "to": "Railsのアプリ",
+        "label": "POST /api/visitor/call、その後2秒ごとにwait"
+      },
+      {
+        "from": "担当者の画面",
+        "to": "Railsのアプリ",
+        "label": "応答：POST /api/agent/accept"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "お客様のサイトのウィジェット",
+        "label": "次のwaitで訪問者のトークン"
+      },
+      {
+        "from": "お客様のサイトのウィジェット",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "purpleUMe",
+        "label": "切るときにDELETE /v1/rooms/{room}"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "小さなRubyのサービスオブジェクトから、APIキーをBearerにしてトークンを頼みます。通信を避けたいならJWTを手元で署名します。" },
-      { "name": "Connection tokens", "doc": "/docs/concepts/", "use": "権限を決めます。担当者はscreenを送信（publish）でき、訪問者はカメラとマイク、両者にmessageを付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ウィジェットと、担当者の画面のStimulusのコントローラーから入ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "通話中に担当者が画面を見せながら案内します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "SupportCallの記録を閉じ、通話の長さを残します。" }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "APIキーのシークレットから導いた鍵とOpenSSLで、両者のJWTにRubyで署名します。SDKのテストベクターと照合します。"
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "権限（grant）を決めます。担当者はscreenも送信でき、訪問者はcameraとmicrophoneだけ、どちらもmessageはなしです。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ウィジェットと担当者の画面から参加します。どちらも、再接続のときにサーバーへ聞き直すgetTokenを渡します。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "担当者が通話中に画面を見せながら案内します。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "どちらかが切ったときにNet::HTTPで呼び、相手も切断します。"
+      }
     ],
     "steps": [
-      "APIキーのシークレットはRailsのcredentialsに置き、Net::HTTPかFaradayで/v1/tokensに送ってトークンを返すPurpleumeTokensのサービスを書きます。",
-      "SiteとSupportCallのモデルを作り、rack-corsのoriginにブロックを渡して、サイトキーからそのサイトのOriginだけを許します。",
-      "Widget::CallsControllerにcreate、show（問い合わせ）、tokenを作り、サイトキーとウィジェットが持つ通話のIDで範囲を絞ります。",
-      "担当者の画面はログインにDevise、待ち行列にSupportCallのbroadcasts_toを使い、受け付けでルームに入りdisconnect()で抜けるStimulusのコントローラーを書きます。",
-      "widget.jsはjsbundling-railsかesbuildで@purpleume/rtcごとまとめ、パスに版を入れて長いキャッシュで配ります。",
-      "skip_forgery_protectionを付けたWebhooksControllerを足し、request.raw_postで署名を確かめ、イベントはActive Jobに渡します。",
-      "Kamalかいつもの置き場所に公開し、ジョブにはSolid QueueかSidekiqを動かして、WebhookのURLを登録します。"
+      "APIキーのシークレットは環境変数に置き、ローカル署名のlib/purpleume_token.rb（SDKのトークンのテストベクターとのテスト付き）と、ルームを閉じるlib/purpleume_api.rbを書きます。",
+      "Rails.cacheの上にTicketsモデルを書きます。作成、待機（待っているチケットを生かし続ける）、応答、終了のどれも、unless_existで書くロックを持っている間だけキューを変えます。",
+      "call、wait、endのVisitorControllerを足します。OriginをALLOWED_ORIGINSと比べ、OPTIONSに答え、そのオリジンにAccess-Control-Allow-Originを付け、Rails 8のrate_limitでIPごとの呼び出しを制限します。",
+      "セッションでのサインインの後ろにAgentControllerを置き、担当者の画面からはmetaタグのCSRFトークンを送り、サインインの後は新しいトークンに替えます。",
+      "widget.jsはshadow rootを使う素のスクリプトとして書き、それと同梱した@purpleume/rtcのファイルを、どのオリジンにも許可するコントローラーから配ります。",
+      "support-<ticket>のルームのトークンを、サーバーが決めたidentityで発行し、どちらかが切ったらルームを閉じます。",
+      "REDIS_URLにRedisを付けてDockerのイメージを配備し、SECRET_KEY_BASEとTRUST_PROXY=1を設定し、お客様のサイトをALLOWED_ORIGINSに並べます。"
     ],
     "notes": [
-      "RailsにはpurpleUMeのSDKがないので、トークンはPOST /v1/tokensから受け取るか、/docs/concepts/のとおりにEd25519のJWTを自分で署名します。1つのサービスオブジェクトにまとめ、キャッシュせず、受け付けの時点で呼ぶと、トークンのルームと権限が通話にぴったり合います。",
-      "担当者の画面は自分のOriginと自分のAction Cableなので、Turbo Streamsが向いています。ウィジェットはお客様のドメインにあるので、cableをつながずにJSONのエンドポイントを問い合わせます。他人のページにCookieやクロスオリジンのcableの設定を持ち込まずに済みます。"
+      "ウィジェットはほかの人のサイトで動くので、クッキーをまったく使いません。ウィジェットのメモリーにあるランダムな鍵でチケットの持ち主であることを示し、Originのヘッダーで埋め込めるサイトを絞り、CORSにはオリジンごとに答えます。自分のオリジンにある担当者の画面は、いつも通りRailsのセッションとCSRFの保護を使います。",
+      "ここではRails.cacheがデータの置き場のすべてです。後ろにRedisがあれば、ロックはすべてのPumaのプロセスとサーバーで共有されます。メモリーのストアでも手元の1プロセスなら動きます。キューが忘れた後も履歴が要るなら、通話の記録は自分のデータベースに残してください。"
     ]
   }
 }

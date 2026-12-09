@@ -1,0 +1,8 @@
+{
+  "name": "random-chat-django",
+  "file": "chat/views.py",
+  "lang": "python",
+  "start": 48,
+  "end": 80,
+  "code": "@never_cache\n@require_POST\n@rate_limit(\"match\", 90, 60)\ndef match(request):\n    \"\"\"Pairs the visitor with someone, or keeps them waiting. The page calls\n    it about once a second while it waits. The answer to a match carries a\n    token for the new room: the browser never picks the room or the identity.\"\"\"\n    visitor, refused = _visitor_or_403(request)\n    if refused:\n        return refused\n    result = matchmaker.match(visitor, visitors.ip(request))\n    if result.status == \"banned\":\n        return JsonResponse({\"status\": \"banned\"}, status=403)\n    if result.status == \"waiting\":\n        return JsonResponse({\"status\": \"waiting\"})\n    # AccessToken.mint: this room only, camera and microphone, the message\n    # grant for the text chat, and moderation on for this participant.\n    return JsonResponse({\"status\": \"matched\", \"token\": calls.mint(result.room, visitor)})\n\n\n@never_cache\n@require_POST\n@rate_limit(\"token\", 30, 60)\ndef token(request):\n    \"\"\"A new token for the room of the visitor's current match. The SDK asks\n    for it (getToken) when it reconnects after the first token's 10 minutes.\"\"\"\n    visitor, refused = _visitor_or_403(request)\n    if refused:\n        return refused\n    call = matchmaker.current_call(visitor)\n    if call is None:\n        return JsonResponse({\"error\": \"no match\"}, status=404)\n    return JsonResponse({\"token\": calls.mint(call.room, visitor)})\n"
+}

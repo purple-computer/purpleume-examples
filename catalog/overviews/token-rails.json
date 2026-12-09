@@ -2,80 +2,156 @@
   "name": "token-rails",
   "en": {
     "title": "How to build a purpleUMe token endpoint with Ruby on Rails",
-    "description": "A Rails controller and service object that issue purpleUMe tokens via POST /v1/tokens or local Ed25519 signing, and a Stimulus controller that joins the room.",
-    "keywords": ["rails webrtc token", "rails video call", "ruby on rails jwt ed25519", "stimulus video room"],
-    "lede": "A Rails app usually has Devise for sign-in, policies for who may see what, and Hotwire on the page. This sample fits purpleUMe into those pieces: a TokensController asks a policy whether the user may enter the room, a service object issues the connection token without an SDK, and a Stimulus controller joins the room.",
+    "description": "A Rails controller, a policy and a service object that issue purpleUMe tokens by local Ed25519 signing with openssl or by POST /v1/tokens, without an SDK.",
+    "keywords": [
+      "rails webrtc token",
+      "rails video call",
+      "ruby on rails jwt ed25519",
+      "ruby openssl ed25519 jwt"
+    ],
+    "lede": "A Rails app usually has a sign-in, policies for who may see what, and service objects for work that is not a request. This sample fits purpleUMe into those pieces: TokensController asks RoomPolicy whether the user may enter the room, and ConnectionToken issues the token either by signing it in Ruby or by asking the REST API, because there is no Ruby SDK.",
     "build": [
-      "POST /rooms/:room_id/token handled by TokensController, behind authenticate_user! from Devise.",
-      "A Pundit policy, RoomPolicy#join?, that decides entry, and a role method that decides whether the user publishes or only watches.",
-      "A PurpleumeToken service object with one public call method; inside, either POST /v1/tokens or local Ed25519 signing, chosen by configuration.",
-      "The API key secret stored in Rails credentials per environment, read once at boot.",
-      "A Stimulus controller on the room page that fetches the token, calls Room.connect, attaches tracks to video targets and disconnects on disconnect().",
-      "Request specs that check a viewer's token has publish false and that strangers get 403."
+      "POST /rooms/:room_id/token handled by TokensController, behind protect_from_forgery and a signed-in check on Rails' encrypted session cookie.",
+      "RoomPolicy#join?, shaped like a Pundit policy, that decides entry, and a role (host or viewer) that decides whether the user publishes or only watches.",
+      "ConnectionToken.issue(user:, room:), the one place that builds the grants and returns a token, usable from a job or a console as well as a controller.",
+      "Local signing in lib/purpleume_token.rb with Ruby's openssl only: the key id from the secret, the Ed25519 seed from two HMACs, the claims as compact JSON, the signature.",
+      "PURPLEUME_TOKEN_MODE=api, which asks POST /v1/tokens with Net::HTTP instead and turns a refusal into 502 with purpleUMe's error code.",
+      "A test page that signs in, fetches a token with the CSRF header and joins with the Web SDK, plus tests that compare the signer with the SDKs' token test vectors byte for byte."
     ],
     "flow": [
-      { "from": "Stimulus controller", "to": "Rails app", "label": "POST /rooms/:id/token with CSRF meta token" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens from the service object" },
-      { "from": "Rails app", "to": "Stimulus controller", "label": "token and room name as JSON" },
-      { "from": "Stimulus controller", "to": "purpleUMe", "label": "Room.connect, publish per role" }
+      {
+        "from": "Browser (Rails page)",
+        "to": "Rails app",
+        "label": "POST /rooms/:id/token with the X-CSRF-Token header"
+      },
+      {
+        "from": "Rails app",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens (only in api mode)"
+      },
+      {
+        "from": "Rails app",
+        "to": "Browser (Rails page)",
+        "label": "token, room and identity as JSON"
+      },
+      {
+        "from": "Browser (Rails page)",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish per role"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Issue a token for the room, identity, ttl and grants from the service object, with the API key as Bearer." },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "The alternative inside the same service object: sign the Ed25519 JWT with the jwt gem." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Stimulus controller, passing getToken that calls the same Rails route." },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "Remove a participant from a live room when an admin revokes access in your app." }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "Derive the Ed25519 key from the API key secret and sign the JWT with OpenSSL::PKey, no gem and no network call."
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "The other mode of the same service object: room, identity, name, ttl and grants, with the API key as Bearer."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the test page, passing getToken that posts to the same Rails route on reconnect."
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/concepts/",
+        "use": "Written out in full per role, since anything omitted from grants is allowed; viewers get publish false and no sources."
+      }
     ],
     "steps": [
-      "Add the secret with bin/rails credentials:edit under a purpleume key for each environment, and add the ed25519 and jwt gems only if you plan to sign locally.",
-      "Write app/services/purpleume_token.rb taking a user, a room and a role; it builds the grants and returns the token, raising a named error if the REST call fails.",
-      "For the REST path, use Net::HTTP or Faraday with short timeouts and the Bearer header; for the local path, derive the key as the concepts page explains and encode with EdDSA.",
-      "Add the route and TokensController#create: find the room, call authorize with Pundit, call the service, and render json; rescue the service error into a 502.",
-      "Generate a Stimulus controller with a video container target; in connect(), read the CSRF token from the meta tag, post to the route, and call Room.connect with getToken; in disconnect(), call room.disconnect so Turbo navigation does not leave a call open.",
-      "Write request specs for a host, a viewer and a non-member, decoding the returned token in the local-signing mode to assert the grants.",
-      "Deploy with your usual Rails setup and the master key in the host's environment."
+      "Keep the API key secret in the server's environment, and read it with the role passcodes and the list of rooms once at boot into config.x.",
+      "Write lib/purpleume_token.rb: the key id from the secret, the seed as HMAC-SHA256 of HMAC-SHA256(secret, \"rtc-token-v1\") with \"rtc-token-ed25519-v1\", the key from that seed, and the header and claims written as JSON in the SDKs' member order.",
+      "Copy the SDKs' token test vectors into test/fixtures/files and test every step against them, so a wrong derivation fails in CI and not at join time.",
+      "Write lib/purpleume_api.rb for POST /v1/tokens with Net::HTTP, short timeouts and the Bearer header, raising one error class that carries purpleUMe's error code.",
+      "Write ConnectionToken with the grants per role and a single issue method that picks local signing or the API from configuration.",
+      "Add SessionsController for sign-in (a passcode per role here; Devise in your app), RoomPolicy, and TokensController#create that checks the room name, the policy, and renders the token.",
+      "On the page, send the CSRF token from the meta tag with every fetch, take the new one after sign-in, and pass getToken to Room.connect.",
+      "Deploy the Docker image with Puma, set SECRET_KEY_BASE and TRUST_PROXY=1 behind Render's or Railway's proxy."
     ],
     "notes": [
-      "Turbo keeps the page alive across navigations, so a call that is not ended in the Stimulus disconnect callback keeps the camera on after the user clicks away. Tie the room's lifetime to the controller, not to window unload.",
-      "For a mobile app talking to the same backend, expose the token route under an API namespace with token authentication instead of the session cookie; the service object stays the same. Keep grants explicit per role, since anything omitted from grants is allowed."
+      "Both modes give the same token format, so the choice is operational: local signing costs no request and cannot fail on the network, while POST /v1/tokens lets purpleUMe check the account and region before the user tries to join. Keeping both behind one service object means a controller, a job and a console command never care which is used.",
+      "reset_session at sign-in also replaces the CSRF token, so a page that signs in with fetch must take the new token from the answer before its next POST. For a mobile app on the same backend, expose the token route under an API namespace with token authentication; ConnectionToken stays the same."
     ]
   },
   "ja": {
     "title": "Ruby on Railsで接続トークンを発行するエンドポイントを作る方法",
-    "description": "Railsのコントローラーとサービスオブジェクトで、POST /v1/tokensか手元のEd25519署名で接続トークンを出し、Stimulusのコントローラーでルームに入ります。",
-    "keywords": ["Rails WebRTC トークン", "Rails ビデオ通話", "Ruby on Rails JWT", "Stimulus ビデオ通話"],
-    "lede": "Railsのアプリには、サインインのDevise、見てよい範囲を決めるポリシー、画面のHotwireがたいていそろっています。このサンプルはpurpleUMeをその部品にはめ込みます。TokensControllerがポリシーにルームへ入れるかを尋ね、サービスオブジェクトがSDKなしで接続トークンを出し、Stimulusのコントローラーがルームに入ります。",
+    "description": "Railsのコントローラー、ポリシー、サービスオブジェクトで、SDKなしに接続トークンを出します。opensslでのEd25519のローカル署名と、POST /v1/tokensのどちらかを設定で選べます。",
+    "keywords": [
+      "Rails WebRTC トークン",
+      "Rails ビデオ通話",
+      "Ruby on Rails JWT Ed25519",
+      "Ruby openssl Ed25519"
+    ],
+    "lede": "Railsのアプリには、サインイン、見てよい範囲を決めるポリシー、リクエストの外でも使う処理をまとめたサービスオブジェクトがたいていあります。このサンプルはpurpleUMeをその形にはめ込みます。TokensControllerがRoomPolicyにルームへ入れるかを尋ね、ConnectionTokenがトークンを出します。RubyのSDKはないので、Rubyで署名するか、REST APIに頼みます。",
     "build": [
-      "POST /rooms/:room_id/token をTokensControllerで受けます。前にはDeviseのauthenticate_user!を置きます。",
-      "PunditのRoomPolicy#join?で入室を判断し、役割のメソッドで送信（publish）するか見るだけかを決めます。",
-      "公開メソッドがcallだけのPurpleumeTokenサービスオブジェクト。中身はPOST /v1/tokensか手元のEd25519署名で、設定で切り替えます。",
-      "APIキーのシークレットは環境ごとにRailsのcredentialsへ入れ、起動時に1回だけ読みます。",
-      "ルームの画面のStimulusのコントローラー。トークンを取り、Room.connectを呼び、トラックをvideoのターゲットにつなぎ、disconnect()で切断します。",
-      "視聴者のトークンがpublish falseであること、所属していない人が403になることを確かめるリクエストスペック。"
+      "POST /rooms/:room_id/tokenをTokensControllerで受けます。protect_from_forgeryと、Railsの暗号化されたセッションのクッキーによるサインインの確認を通ったものだけです。",
+      "Punditのポリシーと同じ形のRoomPolicy#join?で入室を決め、役割（hostかviewer）で送信（publish）するか見るだけかを決めます。",
+      "ConnectionToken.issue(user:, room:)が、権限（grant）を組み立ててトークンを返す唯一の場所です。コントローラーのほか、ジョブやコンソールからも同じように使えます。",
+      "lib/purpleume_token.rbで、Ruby標準のopensslだけを使ってローカルに署名します。シークレットからキーIDを取り出し、2回のHMACでEd25519のシードを作り、クレームを詰めたJSONにして署名します。",
+      "PURPLEUME_TOKEN_MODE=apiにすると、代わりにNet::HTTPでPOST /v1/tokensを呼びます。断られたときは、purpleUMeのエラーコードを付けて502を返します。",
+      "サインインし、CSRFのヘッダー付きでトークンを取り、Web SDKで参加するテスト用のページと、署名の結果をSDKのテストベクターと1バイト単位で比べるテストが付きます。"
     ],
     "flow": [
-      { "from": "Stimulusのコントローラー", "to": "Railsのアプリ", "label": "CSRFのmetaトークン付きで POST /rooms/:id/token" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "サービスオブジェクトから POST /v1/tokens" },
-      { "from": "Railsのアプリ", "to": "Stimulusのコントローラー", "label": "トークンとルーム名のJSON" },
-      { "from": "Stimulusのコントローラー", "to": "purpleUMe", "label": "Room.connect、役割に応じて送信" }
+      {
+        "from": "ブラウザー（Railsのページ）",
+        "to": "Railsのアプリ",
+        "label": "X-CSRF-Token付きで POST /rooms/:id/token"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens（apiモードのときだけ）"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "ブラウザー（Railsのページ）",
+        "label": "トークン、ルーム名、identityのJSON"
+      },
+      {
+        "from": "ブラウザー（Railsのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、役割に応じて送信"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "サービスオブジェクトから、APIキーをBearerにして、ルーム・identity・ttl・権限のトークンを出します。" },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "同じサービスオブジェクトのもう一つの方法です。jwtのgemでEd25519のJWTに署名します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーからルームに入ります。getTokenには同じRailsのルートを呼ぶ関数を渡します。" },
-      { "name": "Rooms and participants REST API", "doc": "/docs/api/", "use": "アプリで管理者が権限を取り消したとき、通話中のルームからその参加者を外します。" }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "APIキーのシークレットからEd25519の鍵を導き、OpenSSL::PKeyでJWTに署名します。gemもネットワークも使いません。"
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "同じサービスオブジェクトのもう一つのモードです。ルーム、identity、名前、ttl、権限を、APIキーをBearerにして送ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "テスト用のページから参加します。再接続のときに同じRailsのルートへ投げるgetTokenを渡します。"
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/concepts/",
+        "use": "省いた項目は許可になるので、役割ごとにすべて書きます。viewerはpublish falseで、sourcesは空です。"
+      }
     ],
     "steps": [
-      "bin/rails credentials:editで、環境ごとにpurpleumeのキーの下へシークレットを入れます。手元で署名するつもりなら、ed25519とjwtのgemを足します。",
-      "app/services/purpleume_token.rbを書きます。ユーザー・ルーム・役割を受け取って権限（grant）を組み、トークンを返します。RESTの呼び出しが失敗したら名前の付いたエラーを上げます。",
-      "RESTの方法ではNet::HTTPかFaradayを使い、タイムアウトを短くしてBearerのヘッダーを付けます。手元の方法では、コンセプトのページのとおりに鍵を導き、EdDSAでエンコードします。",
-      "ルートとTokensController#createを足します。ルームを探し、Punditでauthorizeし、サービスを呼んでrender jsonします。サービスのエラーはrescueして502にします。",
-      "videoのコンテナーをターゲットに持つStimulusのコントローラーを作ります。connect()でmetaタグからCSRFトークンを読み、ルートにPOSTし、getToken付きでRoom.connectを呼びます。disconnect()ではroom.disconnectを呼び、Turboで画面を移っても通話が残らないようにします。",
-      "ホスト・視聴者・所属していない人のリクエストスペックを書きます。手元で署名する設定では、返ったトークンを読み戻して権限を確かめます。",
-      "いつものRailsの手順で公開し、マスターキーはホストの環境変数に置きます。"
+      "APIキーのシークレットはサーバーの環境変数に置き、役割ごとの合言葉とルームの一覧と一緒に、起動時に一度だけconfig.xへ読み込みます。",
+      "lib/purpleume_token.rbを書きます。シークレットからキーIDを取り、HMAC-SHA256(secret, \"rtc-token-v1\")にもう一度\"rtc-token-ed25519-v1\"でHMACをかけてシードにし、その鍵で、SDKと同じ順番のヘッダーとクレームのJSONに署名します。",
+      "SDKのトークンのテストベクターをtest/fixtures/filesに写し、各段階をそれと比べるテストを書きます。導き方を間違えると、参加のときではなくCIで落ちます。",
+      "POST /v1/tokens用のlib/purpleume_api.rbを、Net::HTTP、短いタイムアウト、Bearerのヘッダーで書き、purpleUMeのエラーコードを持つ例外を一つだけ投げるようにします。",
+      "役割ごとの権限と、設定でローカル署名かAPIかを選ぶissueメソッドを持つConnectionTokenを書きます。",
+      "サインインのSessionsController（ここでは役割ごとの合言葉、実際のアプリではDeviseなど）、RoomPolicy、ルーム名とポリシーを確かめてトークンを返すTokensController#createを足します。",
+      "ページでは、metaタグのCSRFトークンをfetchのたびに送り、サインインの後は返ってきた新しいトークンに替え、Room.connectにgetTokenを渡します。",
+      "DockerのイメージをPumaで動かし、RenderやRailwayのプロキシの後ろではSECRET_KEY_BASEとTRUST_PROXY=1を設定します。"
     ],
     "notes": [
-      "Turboは画面を移ってもページを生かしたままにするので、Stimulusのdisconnectで通話を終えないと、別の画面に移ったあともカメラが点いたままになります。ルームの寿命はwindowのunloadではなくコントローラーに結び付けます。",
-      "同じバックエンドをモバイルアプリからも使うなら、セッションのCookieではなくトークン認証のAPI用の名前空間にトークンのルートを出します。サービスオブジェクトはそのまま使えます。grantsで省いた項目は許可扱いになるので、役割ごとに権限を明示してください。"
+      "どちらのモードでもトークンの形は同じなので、選ぶ基準は運用です。ローカル署名は通信がなく、ネットワークで失敗しません。POST /v1/tokensなら、参加の前にpurpleUMeがアカウントとリージョンを確かめます。両方を一つのサービスオブジェクトの中に置けば、コントローラー、ジョブ、コンソールのどれも、どちらを使っているかを気にせずに済みます。",
+      "サインインでreset_sessionを呼ぶとCSRFトークンも変わります。fetchでサインインするページは、次のPOSTの前に、答えに入った新しいトークンへ替える必要があります。同じバックエンドを使うモバイルアプリには、トークン認証のAPIの名前空間にトークンのルートを出します。ConnectionTokenはそのまま使えます。"
     ]
   }
 }

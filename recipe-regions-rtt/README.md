@@ -52,7 +52,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 6. **The round trip in the call.** `room.getStats()` adds `rttMs` and `connectionType` (`udp`, `tcp` or `relay`) once media has flowed for a moment.
 7. **The token.** `/api/token` makes a new identity (`guest-<uuid>`) and signs a token for the room `regions-<room>` that allows the camera and the microphone, with a "seat" for reconnecting as the same identity. The token names the region `global`; the SDK finds the connection point by itself.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version. A page that only measures can load `dist/rtt.js` (the `@purpleume/rtc/rtt` entry point), which has none of the room code.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version. A page that only measures can load `dist/rtt.js` (the `@purpleume/rtc/rtt` entry point), which has none of the room code.
 
 ## Before you go live
 

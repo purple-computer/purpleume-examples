@@ -1,0 +1,8 @@
+{
+  "name": "hls-to-r2",
+  "file": "hls.go",
+  "lang": "go",
+  "start": 234,
+  "end": 270,
+  "code": "// upload puts every segment that ffmpeg has finished into R2, then the\n// playlist if it changed. Segments go first, so a player never reads a\n// playlist that lists a segment not there yet. An uploaded segment is\n// deleted here: R2 keeps it, for the live stream and for the recording.\nfunc (h *stream) upload(ctx context.Context) error {\n\th.upMu.Lock()\n\tdefer h.upMu.Unlock()\n\tsegments, _ := filepath.Glob(filepath.Join(h.cfg.dir, \"*.ts\")) // ffmpeg writes *.ts.tmp until a segment is complete\n\tfor _, f := range segments {\n\t\tkey := h.cfg.prefix + \"/\" + filepath.Base(f)\n\t\tbody, err := os.ReadFile(f)\n\t\tif errors.Is(err, os.ErrNotExist) {\n\t\t\tcontinue // being renamed; the next pass takes it\n\t\t} else if err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := h.cfg.bucket.put(ctx, key, body, \"video/mp2t\", segmentCache); err != nil {\n\t\t\treturn err\n\t\t}\n\t\th.uploaded[key] = true\n\t\t_ = os.Remove(f)\n\t}\n\tlist, err := os.ReadFile(filepath.Join(h.cfg.dir, playlistName))\n\tif errors.Is(err, os.ErrNotExist) {\n\t\treturn nil\n\t} else if err != nil {\n\t\treturn err\n\t}\n\tif sum := sha256.Sum256(list); sum != h.listHash && h.allUploaded(list) {\n\t\tkey := h.cfg.prefix + \"/\" + playlistName\n\t\tif err := h.cfg.bucket.put(ctx, key, list, \"application/vnd.apple.mpegurl\", playlistCache); err != nil {\n\t\t\treturn err\n\t\t}\n\t\th.uploaded[key], h.listHash = true, sum\n\t}\n\treturn nil\n}\n"
+}

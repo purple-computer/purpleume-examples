@@ -1,0 +1,8 @@
+{
+  "name": "rag-voice-agent",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 192,
+  "end": 215,
+  "code": "async def _converse(self, heard: bytes, caller: str) -> None:\n    await self._state(\"thinking\")\n    text = (await self.speech.transcribe(heard, RATE)).strip()\n    if not text:\n        return\n    await self._transcript(text, caller)\n    # The passages closest to the question go to the model with it.\n    answer, found = await self.answerer.answer(text, self._history[-HISTORY:])\n    await self._send(self.room.send_message(json.dumps({\"sources\": sources(found)}), topic=\"agent.sources\"))\n    self._history += [{\"role\": \"user\", \"content\": text}, {\"role\": \"assistant\", \"content\": answer}]\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        for sentence in sentences(answer):\n            pcm = await self.speech.speak(sentence, RATE)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        if spoken:  # what the caller heard before any interruption\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=True)\n"
+}

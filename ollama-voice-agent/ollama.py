@@ -108,6 +108,7 @@ async def sentences(pieces: AsyncIterator[str]) -> AsyncIterator[str]:
                 yield ready.strip()
                 ready = ""
         if ready:
-            buffer = _join(ready, buffer) if buffer else ready
+            # A short sentence waits for the next one, with the space that the split took away.
+            buffer = _join(ready, buffer) if buffer else _join(ready, "")
     if buffer.strip():
         yield buffer.strip()

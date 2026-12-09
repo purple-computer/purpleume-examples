@@ -34,7 +34,7 @@ test('serves the page and its script, and nothing else from the folder', async (
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-type'), /text\/html/);
   const html = await page.text();
-  assert.match(html, /@purpleume\/rtc@0\.1\.0-beta\.3/);
+  assert.match(html, /@purpleume\/rtc@0\.1\.0-beta\.4/);
   assert.doesNotMatch(html, /pum_sk_/);
   const js = await fetch(`${base}/devices.js`);
   assert.equal(js.status, 200);

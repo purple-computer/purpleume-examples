@@ -1,0 +1,124 @@
+# AWS SAM template: an HTTP API with a JWT authorizer, the token function,
+# the webhook function, and the DynamoDB table of received events.
+#
+#   sam build
+#   sam deploy --guided
+#
+# Before the first deploy, put the two secrets in Secrets Manager (README.md,
+# "Run it") and pass their ARNs as parameters. The template holds no secret.
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: purpleUMe token endpoint and webhook receiver
+
+Parameters:
+  ApiKeySecretArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret that holds the purpleUMe API key secret (pum_sk_...)
+  WebhookSecretArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret that holds the webhook signing secret (whsec_...)
+  JwtIssuer:
+    Type: String
+    Description: Issuer of your users' JWTs, for example https://cognito-idp.<region>.amazonaws.com/<user pool id>
+  JwtAudience:
+    Type: CommaDelimitedList
+    Description: Accepted audiences (for Cognito, the app client id)
+  AllowedOrigin:
+    Type: String
+    Description: The origin of your site, for CORS (for example https://app.example.com)
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 10
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [POST]
+        AllowHeaders: [authorization, content-type]
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: UserJwt
+        Authorizers:
+          UserJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Ref JwtIssuer
+              audience: !Ref JwtAudience
+
+  TokenFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/token.handler
+      Environment:
+        Variables:
+          PURPLEUME_API_SECRET_ARN: !Ref ApiKeySecretArn
+      Policies:
+        # Read this one secret, nothing else.
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref ApiKeySecretArn
+      Events:
+        Token:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /token
+
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/webhook.handler
+      Environment:
+        Variables:
+          PURPLEUME_WEBHOOK_SECRET_ARN: !Ref WebhookSecretArn
+          EVENTS_TABLE: !Ref EventsTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref WebhookSecretArn
+        - DynamoDBWritePolicy:
+            TableName: !Ref EventsTable
+      Events:
+        Webhook:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Method: POST
+            Path: /webhooks/purpleume
+            # purpleUMe signs the body instead of sending a JWT.
+            Auth:
+              Authorizer: NONE
+
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+Outputs:
+  TokenUrl:
+    Description: POST here with the user's JWT as the Bearer token
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/token
+  WebhookUrl:
+    Description: Add this as a webhook endpoint in the purpleUMe dashboard
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/webhooks/purpleume

@@ -3,80 +3,170 @@
   "en": {
     "title": "How to build a virtual job fair with booths in Next.js",
     "description": "Company booths with a line of candidates and one-to-one video talks with recruiters, built with a Next.js queue and purpleUMe rooms.",
-    "keywords": ["virtual job fair platform", "online career fair video", "next.js job fair booths", "recruiter video interview queue"],
+    "keywords": [
+      "virtual job fair platform",
+      "online career fair video",
+      "next.js job fair booths",
+      "recruiter video interview queue"
+    ],
     "lede": "A university runs its career fair online. Candidates browse company booths, join the line at the ones they like, and talk for a few minutes with the next free recruiter. Each booth has several recruiters working at once. Next.js runs the booths and the lines; purpleUMe runs one short room per conversation.",
     "build": [
       "A hall page listing booths with the company, open roles and the current length of each line.",
       "A Join line button per booth; a candidate can stand in up to three lines at a time and sees their place in each.",
-      "A recruiter console showing the booth's line with each candidate's name, field and CV, and a Call next button.",
+      "A recruiter console showing the booth's line with each candidate's name and field (marked when they are talking at another booth), and a Call next button.",
       "A one-to-one call between the recruiter and the candidate, with a time limit set by the booth.",
-      "Notes the recruiter writes during the call, saved to the candidate's record for the company after the fair."
+      "Notes the recruiter writes during the call, saved with the talk and downloaded as CSV for the company after the fair."
     ],
     "flow": [
-      { "from": "Candidate browser", "to": "Next.js app", "label": "join a booth's line" },
-      { "from": "Recruiter console", "to": "Next.js app", "label": "Call next" },
-      { "from": "Next.js app", "to": "Candidate browser", "label": "token for the talk room" },
-      { "from": "Candidate browser", "to": "purpleUMe", "label": "join the one-to-one room" },
-      { "from": "Recruiter console", "to": "purpleUMe", "label": "join the same room" }
+      {
+        "from": "Candidate browser",
+        "to": "Next.js app",
+        "label": "join a booth's line"
+      },
+      {
+        "from": "Recruiter console",
+        "to": "Next.js app",
+        "label": "Call next"
+      },
+      {
+        "from": "Next.js app",
+        "to": "Candidate browser",
+        "label": "token for the talk room"
+      },
+      {
+        "from": "Candidate browser",
+        "to": "purpleUMe",
+        "label": "join the one-to-one room"
+      },
+      {
+        "from": "Recruiter console",
+        "to": "purpleUMe",
+        "label": "join the same room"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint two tokens per talk, for the recruiter and the candidate, for a new room named after the talk, with a ttl at the booth's time limit." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the talk room from the candidate's page and the recruiter console." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Return the recruiter's console to the line when the candidate leaves the talk." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Free the recruiter and record the talk's length on the server even if a page was closed." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End a talk from the server when the booth's time limit is reached." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint each side's token for the talk's own room, only once a recruiter has started the talk; the token's ttl covers joining, and the booth's limit is enforced by the server."
+      },
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "Join the talk room from the candidate's page and the recruiter console, with getToken pointing at each side's token route."
+      },
+      {
+        "name": "participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "Tell the recruiter on the console that the candidate left the talk."
+      },
+      {
+        "name": "participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "End the talk and free the recruiter on the server even if a page was closed."
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "End a talk from the server when the recruiter presses End talk or the booth's time limit is reached; both sides are disconnected."
+      }
     ],
     "steps": [
-      "Model fairs, booths, recruiters, lines and talks in your database; a talk has the booth, the recruiter, the candidate, a room name and start and end times.",
-      "Build the hall and booth pages as server components that read booths and line lengths; candidates sign in with the university account before joining a line.",
-      "Write a server action for Join line that adds the candidate to the line and limits each candidate to three lines; push line positions to the page with server-sent events.",
-      "Build the recruiter console as a client component; Call next takes the first candidate who is not already in another talk, creates the talk and mints both tokens.",
-      "Make the candidate's page pick up its token from the event stream, show a short 'you are next' prompt with a camera check, and connect.",
-      "Add the participant.left webhook to close talks and free recruiters, and a scheduled job that removes participants when a talk passes its limit.",
-      "After the fair, export each booth's talks and recruiter notes for the company."
+      "Model booths, lines and talks; a talk has the booth, the recruiter, the candidate, a room name of its own, the start time, the end time set by the booth's limit, and the notes.",
+      "Write the hall route that returns each booth with its line length and the candidate's place, and the lines route that adds a candidate to a line and refuses a fourth one; candidates sign in with the university account first.",
+      "Write Call next as a Route Handler that takes a lock, skips candidates who are in a talk at another booth so they keep their place, takes the first one left, and starts a talk in a new room.",
+      "Write the token routes: the candidate gets a token only for an open talk a recruiter started with them, and the recruiter for their own current talk.",
+      "Build the candidate's page and the recruiter console as client components that poll every few seconds; the candidate sees a short 'you are next' prompt and joins with RoomProvider, and both see the time left.",
+      "End talks with rooms close: on End talk, when a request finds a talk past the booth's limit, and from the participant.left webhook when the candidate leaves.",
+      "Save the recruiter's notes with the talk and offer each booth its talks and notes as a CSV download after the fair."
     ],
     "notes": [
-      "A candidate can be at the front of two lines at once, so the console must skip candidates who are already in a talk and keep their place. A room only needs a name, so give every talk its own room rather than a fixed booth room; it keeps one conversation from leaking into the next and lets each webhook point to exactly one talk.",
+      "A candidate can be at the front of two lines at once, so Call next skips candidates who are already in a talk and keeps their place. A room only needs a name, so give every talk its own room rather than a fixed booth room; it keeps one conversation from leaking into the next and lets each webhook point to exactly one talk. A token's ttl only limits how long it can be used to join, so the time limit is enforced by closing the room.",
       "CVs and notes are files and text that your app stores; room messages are for live events, not file transfer. purpleUMe moderates camera video if you turn it on, and the recruiter can end any talk from the console."
     ]
   },
   "ja": {
     "title": "Next.jsでブースのあるオンライン就職フェアを作る方法",
     "description": "企業ブースに候補者が並び、採用担当と1対1のビデオで話すオンライン就職フェアを、Next.jsの待ち行列とpurpleUMeのルームで作ります。",
-    "keywords": ["オンライン就職フェア", "オンライン合同説明会 ビデオ", "Next.js 就活 イベント", "採用 面談 待ち行列"],
+    "keywords": [
+      "オンライン就職フェア",
+      "オンライン合同説明会 ビデオ",
+      "Next.js 就活 イベント",
+      "採用 面談 待ち行列"
+    ],
     "lede": "大学がキャリアフェアをオンラインで開きます。候補者は企業のブースを見て回り、気になるブースの列に並び、空いた採用担当と数分話します。1つのブースでは複数の採用担当が同時に対応します。ブースと列はNext.jsが受け持ち、purpleUMeは会話ごとに短いルームを1つ動かします。",
     "build": [
       "会場の画面。企業、募集職種、今の列の長さをブースごとに並べます。",
       "ブースごとの「列に並ぶ」ボタン。候補者は同時に3つまで並べ、それぞれの順番が見えます。",
-      "採用担当の画面。ブースの列を、名前、専攻、履歴書付きで並べ、「次の人を呼ぶ」ボタンを置きます。",
+      "採用担当の画面。ブースの列を名前と専攻付きで並べ（ほかのブースで会話中の人には印を付けます）、「次の人を呼ぶ」ボタンを置きます。",
       "採用担当と候補者の1対1の通話。時間の上限はブースが決めます。",
-      "通話中に採用担当が書いたメモを、フェアの後に企業向けの候補者の記録として保存します。"
+      "通話中に採用担当が書いたメモ。会話と一緒に保存し、フェアの後に企業向けにCSVで書き出します。"
     ],
     "flow": [
-      { "from": "候補者のブラウザー", "to": "Next.jsのアプリ", "label": "ブースの列に並ぶ" },
-      { "from": "採用担当の画面", "to": "Next.jsのアプリ", "label": "次の人を呼ぶ" },
-      { "from": "Next.jsのアプリ", "to": "候補者のブラウザー", "label": "会話のルームのトークン" },
-      { "from": "候補者のブラウザー", "to": "purpleUMe", "label": "1対1のルームに入る" },
-      { "from": "採用担当の画面", "to": "purpleUMe", "label": "同じルームに入る" }
+      {
+        "from": "候補者のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "ブースの列に並ぶ"
+      },
+      {
+        "from": "採用担当の画面",
+        "to": "Next.jsのアプリ",
+        "label": "次の人を呼ぶ"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "候補者のブラウザー",
+        "label": "会話のルームのトークン"
+      },
+      {
+        "from": "候補者のブラウザー",
+        "to": "purpleUMe",
+        "label": "1対1のルームに入る"
+      },
+      {
+        "from": "採用担当の画面",
+        "to": "purpleUMe",
+        "label": "同じルームに入る"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "会話ごとに、会話の名前の新しいルームに対して採用担当と候補者の2つのトークンを、ブースの時間の上限に合わせたttlで作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "候補者の画面と採用担当の画面から会話のルームに入ります。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "候補者が会話を抜けたら、採用担当の画面を列の表示に戻します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "画面が閉じられた場合でもサーバー側で採用担当を空きにし、会話の長さを記録します。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ブースの時間の上限に達したら、サーバーから会話を終わらせます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "採用担当が会話を始めてから、会話ごとのルームに対してそれぞれのトークンを作ります。ttlは参加までの時間で、ブースの時間の上限はサーバーが守ります。"
+      },
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "候補者の画面と採用担当の画面から会話のルームに入ります。getTokenはそれぞれのトークンのルートに向けます。"
+      },
+      {
+        "name": "participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "候補者が会話を抜けたことを採用担当の画面に出します。"
+      },
+      {
+        "name": "participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "画面が閉じられた場合でも、サーバー側で会話を終えて採用担当を空きにします。"
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "採用担当が会話を終えたときやブースの時間の上限に達したときに、サーバーからルームを閉じます。両側が切断されます。"
+      }
     ],
     "steps": [
-      "フェア、ブース、採用担当、列、会話をデータベースに持ちます。会話はブース、採用担当、候補者、ルーム名、開始と終了の時刻を持ちます。",
-      "会場とブースの画面はブースと列の長さを読むServer Componentで作ります。候補者は列に並ぶ前に大学のアカウントでログインします。",
-      "「列に並ぶ」をServer Actionで書き、候補者を列に加え、1人3つまでに制限します。列の順番はServer-Sent Eventsで画面に送ります。",
-      "採用担当の画面をクライアントコンポーネントで作ります。「次の人を呼ぶ」は、ほかの会話中でない最初の候補者を選び、会話を作って2つのトークンを作ります。",
-      "候補者の画面はイベントの流れからトークンを受け取り、「次はあなたです」とカメラの確認を短く出してから接続します。",
-      "participant.leftのWebhookを足して会話を閉じて採用担当を空きにし、上限を過ぎた会話の参加者を外す定期実行の処理を足します。",
-      "フェアの後、ブースごとの会話と採用担当のメモを企業向けに書き出します。"
+      "ブース、列、会話を持ちます。会話はブース、採用担当、候補者、会話ごとのルーム名、開始時刻、ブースの上限で決まる終了時刻、メモを持ちます。",
+      "ブースごとの列の長さと候補者の順番を返す会場のルートと、候補者を列に加えて4つ目を断る列のルートを書きます。候補者は先に大学のアカウントでサインインします。",
+      "「次の人を呼ぶ」をRoute Handlerで書きます。ロックを取り、ほかのブースで会話中の候補者は順番を残したまま飛ばし、残った先頭の人と新しいルームで会話を始めます。",
+      "トークンのルートを書きます。候補者には採用担当が始めた会話があるときだけ、採用担当には自分の今の会話のトークンを作ります。",
+      "候補者の画面と採用担当の画面を、数秒ごとに問い合わせるクライアントコンポーネントで作ります。候補者には「次はあなたです」を短く出してRoomProviderで参加させ、両方に残り時間を出します。",
+      "rooms closeで会話を終えます。「会話を終える」のとき、ブースの上限を過ぎた会話をリクエストが見つけたとき、候補者が抜けたことをparticipant.leftのWebhookが知らせたときです。",
+      "採用担当のメモを会話と一緒に保存し、フェアの後にブースごとの会話とメモをCSVでダウンロードできるようにします。"
     ],
     "notes": [
-      "候補者が2つの列で同時に先頭になることがあるので、採用担当の画面は会話中の候補者を飛ばし、その人の順番は残しておきます。ルームは名前を付けるだけで使えるので、ブースに固定のルームを置かず、会話ごとに別のルームにします。前の会話が次に混ざらず、Webhookがどの会話のものかも一つに決まります。",
+      "候補者が2つの列で同時に先頭になることがあるので、「次の人を呼ぶ」は会話中の候補者を飛ばし、その人の順番は残しておきます。ルームは名前を付けるだけで使えるので、ブースに固定のルームを置かず、会話ごとに別のルームにします。前の会話が次に混ざらず、Webhookがどの会話のものかも一つに決まります。トークンのttlは参加に使える時間を決めるだけなので、時間の上限はルームを閉じて守ります。",
       "履歴書やメモはアプリが保存するファイルと文字です。ルームのメッセージは通話中のやり取りのためのもので、ファイルの受け渡しには使いません。モデレーションを有効にすればpurpleUMeがカメラの映像をチェックし、採用担当は画面からいつでも会話を終えられます。"
     ]
   }

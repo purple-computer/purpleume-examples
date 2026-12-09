@@ -2,88 +2,84 @@
   "name": "live-stage-express",
   "en": {
     "title": "How to build a live stream with guests on stage using Express",
-    "description": "An Express server for a live show with guests from the audience: Redis holds hands and the stage, routes issue tokens, and the host page hands out an OBS stream key.",
+    "description": "An Express server for a live show with guests from the audience: routes issue view-only and stage tokens, memory holds the hands, the host gets an OBS stream key.",
     "keywords": ["express live stream", "node live broadcast guests", "express raise hand", "express whip obs", "node.js webrtc stage"],
-    "lede": "A podcast-style live show: the host broadcasts, often from OBS, and listeners raise a hand to join the conversation on camera. An Express server holds the raised hands and the stage in Redis, issues tokens with the Node server SDK, and removes guests through the REST API when the host sends them back.",
+    "lede": "A live show where the host broadcasts from the browser or from OBS and viewers raise a hand to come on camera. One Express process signs the tokens with the Node server SDK, keeps the raised hands and the stage in memory, and removes guests through the REST API when the host sends them back. Two plain JavaScript pages load the browser SDK straight from node_modules, with no bundler.",
     "build": [
-      "An Express API with routes for tokens, hands, bring, send-back and an OBS stream key, plus static pages for the host and the audience.",
-      "Hands and the stage stored in Redis with expiry, so a hand whose page stops checking in disappears from the host's list.",
-      "A host page that shows hands, guests on stage, and a Go live from OBS panel with the WHIP address and a stream key.",
-      "A viewer page that watches the host and guests and, when picked, joins again with a stage token to publish camera and microphone.",
-      "Rate limits per visitor and per IP address on every route, and a lock-out after repeated failed host sign-ins.",
-      "A webhook route that logs moderation.flagged and sends a flagged guest back automatically."
+      "An Express app with JSON routes for joining, tokens, hands, polling, bring, send-back and an OBS stream key, plus the viewer page and the host console at /host.",
+      "A host sign-in with a passcode and a signed, HTTP-only cookie, checked by middleware mounted on /api/host, with express-rate-limit allowing 10 attempts per IP address in 10 minutes.",
+      "View-only tokens for the audience and, for each turn on stage, a publishing token with its own identity and moderation turned on.",
+      "A viewer page that raises a hand, polls /api/me every 2 seconds, and leaves and rejoins the room when the host brings it on stage or sends it back.",
+      "A stage of up to three guests next to the host, with each tile saying when moderation blurs or hides the video and a notice while moderation is paused.",
+      "Request limits per viewer and per IP address counted in the same in-memory store."
     ],
     "flow": [
-      { "from": "OBS or browser", "to": "Express server", "label": "host: stream key / token" },
-      { "from": "OBS or browser", "to": "purpleUMe", "label": "WHIP or Room.connect, publish" },
-      { "from": "OBS or browser", "to": "Express server", "label": "viewer: POST /api/hand, then poll /api/me" },
-      { "from": "Express server", "to": "OBS or browser", "label": "on stage: stage token" },
-      { "from": "purpleUMe", "to": "Express server", "label": "moderation.flagged webhook" },
-      { "from": "Express server", "to": "purpleUMe", "label": "remove guest with ban" }
+      { "from": "Host page or OBS", "to": "Express server", "label": "sign in, host token or WHIP stream key" },
+      { "from": "Viewer page", "to": "Express server", "label": "POST /api/hand, then poll /api/me" },
+      { "from": "Express server", "to": "Viewer page", "label": "on stage: token that can publish" },
+      { "from": "Viewer page", "to": "purpleUMe", "label": "Room.connect again, publish camera" },
+      { "from": "Express server", "to": "purpleUMe", "label": "send back: remove the stage identity with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint view-only tokens, stage tokens and a long ttl token for the studio identity that OBS uses as its stream key." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "OBS publishes the host's program over WHIP with H.264 Constrained Baseline or VP8 video and Opus audio." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Send a guest back, or remove one flagged by moderation, so their stage token no longer works." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body with express.raw, de-duplicate on the event id, and send the flagged guest back." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viewers and guests join from the browser; getToken asks /api/token, which answers according to the stage state in Redis." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Guests' browsers send layers so viewers with less bandwidth still see them." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint view-only tokens, stage tokens with moderation: true, the host's token, and a 4-hour token for the studio identity that OBS uses as its stream key." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Send a guest back: the stage identity leaves the room and cannot rejoin with the stage token the page still holds." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Viewers, guests and the host join from the browser; getToken posts to the token route, which answers for where the viewer is now." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "OBS publishes the host's program with the address and bearer token shown on the host console." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The SDK blurs or blacks out flagged video in elements made with track.attach, and the tiles read publication.moderation to say so." }
     ],
     "steps": [
-      "Create the Express app with a Redis client, cookie-parser with a signing secret, and express-rate-limit, and load the API key secret from the environment.",
-      "Write the token route: read the visitor's cookie, look up whether they are on stage in Redis, and mint a view-only or stage token accordingly.",
-      "Write hand, me, bring and send-back routes; give hands a TTL in Redis that each /api/me call renews.",
-      "Add the host sign-in and the OBS stream key route, which mints a token for the studio identity lasting the length of the broadcast and shows it once.",
-      "Build the host and viewer pages with Vite and @purpleume/rtc, with the viewer page switching to a stage token when /api/me reports it.",
-      "Mount the webhook route with express.raw before express.json and handle moderation.flagged by sending the guest back.",
-      "Deploy on Railway or Render with a Redis add-on, and set trust proxy so the rate limiter sees the real client address."
+      "Create the Express app with createApp(config) in one module and a small server.mjs that reads PURPLEUME_API_SECRET and HOST_PASSCODE, so the tests can build the app with a made-up secret and a fake REST client.",
+      "Write the store: viewers with their state (audience, raised, stage), the stage identity of their current turn, when they raised a hand and when their page last asked, plus fixed-window counters for the limits.",
+      "Write the viewer routes: /api/join sets a cookie with a random value and returns a view-only token whose identity is an HMAC of that value, so the identity others see cannot be used as the cookie, /api/token mints for the current state, /api/hand and /api/me update and report it.",
+      "Add the host routes behind a middleware that checks the signed cookie: sign-in with express-rate-limit, the host token, the WHIP token for the studio identity, the list of hands and guests, bring and send-back.",
+      "In send-back, change the store first and then call participants.remove with ban: true, treating not_found as already gone.",
+      "Serve node_modules/@purpleume/rtc/dist/index.js as /rtc.js and write the pages: the viewer page rejoins with a new token when its state changes, and the host console polls the stage every 2 seconds.",
+      "Deploy the Dockerfile on Render or Railway as a single instance, and set TRUST_PROXY=1 so req.ip and secure cookies come from the platform's forwarded headers."
     ],
     "notes": [
-      "The OBS token is a stream key: OBS sends the same token each time it connects, so it has to last the whole show. Show it once, treat it like a password, and mint a new one for the next broadcast. OBS needs H.264 Constrained Baseline or VP8 for WHIP; set the encoder profile to baseline.",
-      "Behind a hosting platform's proxy, Express sees the proxy's address unless trust proxy is set, and a rate limit per IP would then limit everyone together. Set it to the number of proxies in front of the app, not to true, so clients cannot set the forwarded address themselves."
+      "A token's grants are fixed for the whole connection, so going on stage is a rejoin: the server flips the viewer's state, and the page notices on its next poll, disconnects and connects again with a token that can publish. A new stage identity each turn keeps an old stage token from bringing someone back after a ban.",
+      "Everything that decides who is on stage lives in one Node process, which suits one instance and is lost on restart. To run several instances, move the store to Redis and keep the same routes. The OBS token is a stream key that lasts the whole broadcast; treat it like a password."
     ]
   },
   "ja": {
     "title": "Expressでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "Expressで客席からゲストを迎えるライブ番組のサーバーを作ります。挙手と舞台はRedisに置き、ルートがトークンを出し、OBSのストリームキーは配信者のページで出します。",
+    "description": "Expressで客席からゲストを迎えるライブ番組のサーバーを作ります。ルートが視聴用と舞台用のトークンを出し、挙手はメモリーに置き、配信者にはOBSのストリームキーを渡します。",
     "keywords": ["ライブ配信 Express", "Node.js 配信 ゲスト", "Express 挙手", "Express WHIP OBS", "Node.js WebRTC 登壇"],
-    "lede": "ポッドキャストのようなライブ番組です。配信者はOBSから配信することが多く、リスナーは手を挙げてカメラで会話に加わります。挙手と舞台の状態はExpressのサーバーがRedisに持ち、トークンはNodeのサーバーSDKで作り、配信者がゲストを戻すときはREST APIで外します。",
+    "lede": "配信者がブラウザーかOBSから配信し、視聴者が手を挙げるとカメラで舞台に上がれるライブ番組です。1つのExpressのプロセスがNodeのサーバーSDKで接続トークンを作り、挙手と舞台の状態をメモリーに持ち、配信者がゲストを戻すときはREST APIで外します。2枚の素のJavaScriptのページは、ブラウザー用のSDKをnode_modulesからそのまま読み込み、バンドラーは使いません。",
     "build": [
-      "トークン、挙手、bring、send-back、OBSのストリームキーのルートを持つExpressのAPIと、配信者と客席の静的なページ。",
-      "期限付きでRedisに置く挙手と舞台の状態。ページからの問い合わせが止まった挙手は、配信者の一覧から消えます。",
-      "配信者のページ。挙手、舞台のゲスト、WHIPのアドレスとストリームキーを出すOBSで配信する欄があります。",
-      "視聴者のページ。配信者とゲストを見て、選ばれたら舞台用のトークンで入り直し、カメラとマイクを送信します。",
-      "すべてのルートで訪問者ごと・IPアドレスごとの回数制限をかけ、配信者のログインに何度も失敗したら締め出します。",
-      "moderation.flaggedを記録し、引っかかったゲストを自動で客席に戻すWebhookのルート。"
+      "参加、トークン、挙手、問い合わせ、bring、send-back、OBSのストリームキーのJSONのルートを持つExpressのアプリと、視聴者のページ、/hostの配信者の画面。",
+      "パスコードと署名付きのHTTP-onlyのクッキーによる配信者のログイン。/api/hostに付けたミドルウェアが確かめ、express-rate-limitでIPアドレスごとに10分で10回まで試せます。",
+      "客席には視聴専用のトークン、舞台に上がるたびに専用のidentityとモデレーションを有効にした送信（publish）できるトークン。",
+      "手を挙げて2秒ごとに/api/meを問い合わせ、配信者に舞台へ上げられたり戻されたりするとルームに入り直す視聴者のページ。",
+      "配信者の隣に最大3人のゲストが並ぶ舞台。モデレーションが映像をぼかしたりブロックしたりするとタイルに出し、モデレーションが一時停止中ならお知らせを出します。",
+      "同じメモリーのストアで数える、視聴者ごと・IPアドレスごとの回数制限。"
     ],
     "flow": [
-      { "from": "OBSかブラウザー", "to": "Expressサーバー", "label": "配信者：ストリームキーかトークン" },
-      { "from": "OBSかブラウザー", "to": "purpleUMe", "label": "WHIPかRoom.connectで送信" },
-      { "from": "OBSかブラウザー", "to": "Expressサーバー", "label": "視聴者：POST /api/hand の後 /api/me を問い合わせ" },
-      { "from": "Expressサーバー", "to": "OBSかブラウザー", "label": "舞台へ：舞台用トークン" },
-      { "from": "purpleUMe", "to": "Expressサーバー", "label": "moderation.flagged のWebhook" },
-      { "from": "Expressサーバー", "to": "purpleUMe", "label": "ゲストをban付きで外す" }
+      { "from": "配信者のページかOBS", "to": "Expressサーバー", "label": "ログイン、配信者のトークンかWHIPのストリームキー" },
+      { "from": "視聴者のページ", "to": "Expressサーバー", "label": "POST /api/hand の後 /api/me を問い合わせ" },
+      { "from": "Expressサーバー", "to": "視聴者のページ", "label": "舞台へ：送信できるトークン" },
+      { "from": "視聴者のページ", "to": "purpleUMe", "label": "Room.connectで入り直してカメラを送信" },
+      { "from": "Expressサーバー", "to": "purpleUMe", "label": "戻す：舞台のidentityをban付きで外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴専用のトークン、舞台用のトークン、OBSがストリームキーとして使うstudioのidentityの長いttlのトークンを作ります。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "OBSが配信者の番組をWHIPで送ります。映像はH.264 Constrained BaselineかVP8、音声はOpusです。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストを客席に戻したり、モデレーションに引っかかったゲストを外したりし、舞台用のトークンを使えなくします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "express.rawで生の本文の署名を確かめ、イベントIDで重複を除き、引っかかったゲストを戻します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴者とゲストはブラウザーから入ります。getTokenは/api/tokenを呼び、Redisの舞台の状態に合ったトークンが返ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "ゲストのブラウザーが複数の層を送るので、帯域の少ない視聴者にもゲストが映ります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴専用のトークン、moderation: true付きの舞台用のトークン、配信者のトークン、OBSがストリームキーとして使うstudioのidentityの4時間のトークンを作ります。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストを客席に戻します。舞台のidentityはルームから外れ、ページがまだ持っている舞台用のトークンでは入り直せません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴者、ゲスト、配信者はブラウザーから入ります。getTokenはトークンのルートにPOSTし、その時点の立場に合ったトークンが返ります。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者の画面に出るアドレスとBearerトークンで、OBSが番組を送ります。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "track.attachで作った要素では、引っかかった映像をSDKがぼかすか黒にします。タイルはpublication.moderationを読んでそのことを書きます。" }
     ],
     "steps": [
-      "Redisのクライアント、署名用のシークレット付きのcookie-parser、express-rate-limitを入れてExpressのアプリを作り、APIキーのシークレットは環境変数から読みます。",
-      "トークンのルートを書きます。訪問者のクッキーを読み、Redisで舞台にいるかを確かめ、視聴専用か舞台用のトークンを作ります。",
-      "hand、me、bring、send-backのルートを書きます。挙手にはRedisのTTLを付け、/api/meが呼ばれるたびに延ばします。",
-      "配信者のログインと、OBSのストリームキーのルートを足します。配信の長さだけ有効なstudioのidentityのトークンを作り、1回だけ見せます。",
-      "Viteと@purpleume/rtcで配信者と視聴者のページを作ります。視聴者のページは、/api/meが舞台を知らせたら舞台用のトークンに切り替えます。",
-      "Webhookのルートをexpress.jsonより前にexpress.raw付きで付け、moderation.flaggedではゲストを客席に戻します。",
-      "RailwayかRenderでRedisのアドオン付きで公開し、回数制限が本当のクライアントのアドレスを見るようにtrust proxyを設定します。"
+      "createApp(config)を1つのモジュールに置き、PURPLEUME_API_SECRETとHOST_PASSCODEを読む小さなserver.mjsから起動します。テストは作り物のシークレットと偽のRESTクライアントでアプリを組み立てられます。",
+      "ストアを書きます。視聴者ごとに立場（客席・挙手・舞台）、今回の舞台のidentity、手を挙げた時刻、ページが最後に問い合わせた時刻を持ち、回数制限用の固定の時間枠のカウンターも置きます。",
+      "視聴者のルートを書きます。/api/joinはランダムな値のクッキーを付けて、その値のHMACをidentityにした視聴専用のトークンを返し（ほかの人に見えるidentityをクッキーに使っても本人になれません）、/api/tokenは今の立場でトークンを作り、/api/handと/api/meは立場を変えたり返したりします。",
+      "署名付きのクッキーを確かめるミドルウェアの後ろに、配信者のルートを足します。express-rate-limit付きのログイン、配信者のトークン、studioのWHIPのトークン、挙手とゲストの一覧、bringとsend-backです。",
+      "send-backでは先にストアを変え、その後でban: true付きでparticipants.removeを呼びます。not_foundはもういないものとして扱います。",
+      "node_modules/@purpleume/rtc/dist/index.jsを/rtc.jsとして配り、ページを書きます。視聴者のページは立場が変わると新しいトークンで入り直し、配信者の画面は2秒ごとに舞台を問い合わせます。",
+      "DockerfileをRenderかRailwayで1台だけ動かし、TRUST_PROXY=1を設定して、req.ipとSecureのクッキーがプラットフォームの転送ヘッダーに従うようにします。"
     ],
     "notes": [
-      "OBSのトークンはストリームキーです。OBSは接続するたびに同じトークンを送るので、番組の間ずっと有効でなければなりません。見せるのは1回だけにしてパスワードと同じように扱い、次の配信では作り直します。WHIPではOBSにH.264 Constrained BaselineかVP8が要るので、エンコーダーのプロファイルはbaselineにします。",
-      "ホスティングのプロキシの後ろでは、trust proxyを設定しないとExpressにはプロキシのアドレスしか見えず、IPアドレスごとの制限が全員まとめての制限になります。trueではなく前にあるプロキシの数を設定し、転送元のアドレスをクライアントが自分で書き換えられないようにします。送信（publish）と受信（subscribe）の権限（grant）はトークンで決まります。"
+      "トークンの権限（grant）は接続の間ずっと変わらないので、舞台に上がるのは入り直しです。サーバーが視聴者の立場を変え、ページが次の問い合わせで気づき、切断してから送信できるトークンで接続し直します。上がるたびにidentityを新しくするので、banの後に古い舞台用のトークンで戻ってくることはできません。受信（subscribe）だけの視聴者は何も送れません。",
+      "舞台に誰がいるかを決める情報はすべて1つのNodeのプロセスにあり、1台で動かす前提で、再起動すると消えます。複数台にするならストアをRedisに移し、ルートはそのまま使います。OBSのトークンは配信の間ずっと使うストリームキーなので、パスワードと同じように扱います。"
     ]
   }
 }

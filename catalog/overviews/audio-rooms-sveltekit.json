@@ -2,84 +2,84 @@
   "name": "audio-rooms-sveltekit",
   "en": {
     "title": "How to build audio rooms with speakers and listeners in SvelteKit",
-    "description": "Audio-only rooms in SvelteKit with purpleUMe: load functions hand out role-based tokens, form actions promote listeners, and Svelte state tracks the stage.",
-    "keywords": ["audio rooms sveltekit", "svelte live audio", "sveltekit clubhouse clone", "svelte webrtc audio room"],
-    "lede": "Hosts run talks where a handful of speakers are on stage and the rest of the room listens. In SvelteKit the room page's server load function mints the token for the visitor's role, form actions handle raising hands and inviting speakers, and the browser plays the conversation with the purpleUMe Web SDK.",
+    "description": "Audio-only rooms in SvelteKit with purpleUMe: a +server.ts endpoint mints role-based tokens, form actions run the host's controls, and runes track the stage.",
+    "keywords": ["audio rooms sveltekit", "svelte live audio", "sveltekit clubhouse clone", "svelte webrtc audio room", "sveltekit form actions"],
+    "lede": "Hosts run talks where a handful of speakers are on stage and the rest of the room listens. In SvelteKit a +server.ts endpoint mints each visitor's token from the role the server has recorded, the host's buttons are form actions that call the purpleUMe REST API, and a class with Svelte 5 runes plays the conversation with the Web SDK in the browser.",
     "build": [
-      "A room page whose server load returns the room's topic, the current speakers and a token for the visitor's role.",
-      "Listeners hear the stage with no microphone prompt; speakers publish their microphone and see a mute toggle.",
-      "A Raise hand form that works as a plain POST and updates live when JavaScript is running.",
-      "A host panel with the hands queue and Invite, Move to audience and Remove buttons, each a form action.",
-      "An End room action that closes the room for everyone and returns them to the list.",
-      "Speaking indicators driven by the audio levels of subscribed tracks."
+      "A rooms list rendered by a server load, with a name form and an Open a room form that are both form actions.",
+      "A room page whose load returns the topic, the host and the visitor's role; the audio part starts in onMount.",
+      "Listeners hear the stage with no microphone prompt; the host and speakers publish their microphone and see a mute toggle.",
+      "A Raise hand button that sends a message to the host only, and a hands queue on the host's page with Invite to speak.",
+      "Host buttons for Mute and Unmute, To audience, Remove and End room, each a small form posting to a named action with use:enhance.",
+      "A speaking highlight measured with Web Audio from each microphone track."
     ],
     "flow": [
-      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server", "label": "load: role and token for this room" },
-      { "from": "Browser (SvelteKit page)", "to": "purpleUMe", "label": "Room.connect, listen or speak" },
-      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server", "label": "form action ?/invite from the host" },
-      { "from": "SvelteKit server", "to": "purpleUMe", "label": "invite message to the listener" },
-      { "from": "Browser (SvelteKit page)", "to": "SvelteKit server", "label": "invalidate: load returns a speaker token" }
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "POST /rooms/[id]/token: token for the recorded role" },
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect, listen or speak, hand message to the host" },
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "host posts the form action ?/invite" },
+      { "from": "SvelteKit server", "to": "purpleUMe", "label": "invite message to that listener, mute, remove, close" },
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "invited page asks again: speaker token" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token inside +page.server.ts load, with maxResolution audio and publish false unless the user is a speaker." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect when the page mounts and again when the load data carries a new speaker token." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Show raised hands to the host instantly on a hands topic, alongside the form action that records them." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the invite from the form action so it carries the server's authority." },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "Remove a participant or close the room from the host's form actions." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the +server.ts endpoint with maxResolution audio, the role in metadata, and publish false for listeners." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a runes class in onMount with getToken pointing at the same endpoint, and join again after an invitation or a move to the audience." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a raised hand on the hand topic to the host's identity only, retrying once when messages are still opening." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the invitation from the form action, so it arrives without a from field and a listener cannot fake it." },
+      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "Mute a speaker's microphone, remove with or without a ban, and close the room from the host's form actions." }
     ],
     "steps": [
-      "Create the SvelteKit app, add @purpleume/rtc and @purpleume/server, and keep the API key secret in $env/static/private; read the signed-in user in hooks.server.ts and put it on event.locals.",
-      "Write src/routes/rooms/[id]/+page.server.ts: the load function looks up the user's role in the room and returns the room data plus a freshly minted token with maxResolution audio.",
-      "In +page.svelte, connect on mount with the token from data, keep speakers and listener count in $state, and disconnect when the component is destroyed.",
-      "Add form actions in the same +page.server.ts: raise, invite, demote, remove and end; each checks locals.user against the room's host before doing anything.",
-      "Use enhance on the forms so the page stays connected; after the invite action, the invited listener's page calls invalidateAll, gets a speaker token from load, reconnects and publishes the microphone.",
-      "Have invite and remove also call the REST API: a server message to tell the listener, a participant removal for Remove, a room close for End.",
-      "Deploy with adapter-node or adapter-vercel and set the API key secret in the host's environment."
+      "Create the SvelteKit app, add @purpleume/rtc and @purpleume/server, and declare the API key secret in src/env.ts so server files import it from $app/env/private.",
+      "Write a hook that reads the visitor's cookies into event.locals, and a store for rooms, roles and removals: memory on one server, Upstash Redis on Vercel.",
+      "Add the rooms list with a load function and two form actions, name and create; create records the topic and the host, then redirects to the room.",
+      "Write POST /rooms/[id]/token in +server.ts: look up the role, refuse removed people, and mint an audio-only token with the role in metadata.",
+      "Write the browser class with $state fields and a $derived view; keep the Room in a plain private field and bump a counter on its events.",
+      "Add the host's form actions on the room page, each checking that the visitor is the host before calling the REST API, and post to them with use:enhance.",
+      "Handle the disconnected reasons: kicked joins again with the new role, room_closed ends the page; then deploy with adapter-vercel or adapter-node on Render."
     ],
     "notes": [
-      "Putting the token in load means the role check runs on every navigation and every invalidate, so a stale speaker token is never handed to someone who was moved back to the audience. Keep the token's ttl short for the same reason; the SDK's getToken can call a small +server.ts endpoint when it needs a fresh one while connected.",
-      "Form actions give the host panel a working path even before hydration, but the live parts (who is talking, the hands queue) only exist once the room is connected in the browser. Decide how many speakers the stage holds; the room size limit of the plan applies to everyone, speakers and listeners alike."
+      "Form actions fit the host's controls: every button is a form named after its action, the server checks the session and the host in one place, and use:enhance with a callback keeps the call running instead of reloading the page. The token stays in a +server.ts endpoint because the SDK's getToken and the rejoin after an invitation need it without a form post.",
+      "Every listener is a participant, so room size follows the plan: Free 10, Pro 25 and Business 100 per room. Raised hands live in the host's page, and removals last as long as the room record; keep them in your database if they must outlast it."
     ]
   },
   "ja": {
-    "title": "SvelteKitで登壇者と聞き手のいる音声ルームを作る方法",
-    "description": "SvelteKitとpurpleUMeで音声だけのルームを作ります。loadで役割に合うトークンを渡し、フォームアクションで登壇させ、壇上の様子はSvelteの状態で持ちます。",
-    "keywords": ["音声ルーム SvelteKit", "Svelte 音声配信", "SvelteKit 音声チャット", "SvelteKit WebRTC"],
-    "lede": "ホストがトークの場を開き、数人の登壇者が話して、残りの人は聞きます。SvelteKitではルームのページのサーバー側のloadが訪問者の役割に合わせて接続トークンを作り、挙手や招待はフォームアクションで受け、会話はブラウザーでpurpleUMeのWeb SDKが再生します。",
+    "title": "SvelteKitで話し手と聞き手のいる音声ルームを作る方法",
+    "description": "SvelteKitとpurpleUMeで音声だけのルームを作ります。+server.tsで役割ごとの接続トークンを作り、ホストの操作はフォームアクション、ステージの状態はルーンで持ちます。",
+    "keywords": ["音声ルーム SvelteKit", "Svelte ライブ音声", "SvelteKit Clubhouse風", "Svelte WebRTC 音声", "SvelteKit フォームアクション"],
+    "lede": "ホストがテーマを決めて話し、数人の話し手がステージに上がり、残りは聞きます。SvelteKitでは、サーバーが記録した役割から+server.tsのエンドポイントが接続トークンを作り、ホストのボタンはpurpleUMeのREST APIを呼ぶフォームアクションになります。ブラウザーではSvelte 5のルーンで書いたクラスがWeb SDKで会話を流します。",
     "build": [
-      "ルームのページ。サーバー側のloadがテーマ、今の登壇者、訪問者の役割に合うトークンを返します。",
-      "聞き手はマイクの許可を聞かれずに壇上の声を聞き、登壇者はマイクを送信してミュートの切り替えを使えます。",
-      "挙手のフォーム。普通のPOSTとしても動き、JavaScriptが動いていればその場で更新します。",
-      "ホストのパネル。挙手の順番と、招待・聴衆に戻す・退出のボタンがあり、どれもフォームアクションです。",
-      "ルームを終えるアクション。全員のルームを閉じて一覧に戻します。",
-      "受信したトラックの音量から、誰が話しているかを表示します。"
+      "サーバーのloadで描くルームの一覧。名前のフォームと「ルームを開く」のフォームは、どちらもフォームアクションです。",
+      "loadがテーマ、ホスト、訪問者の役割を返すルームのページ。音声の部分はonMountで始まります。",
+      "聞き手はマイクの確認なしでステージを聞き、ホストと話し手はマイクを送信（publish）してミュートのボタンを使います。",
+      "ホストだけにメッセージを送る「手を挙げる」ボタンと、ホストのページの挙手の列と「話してもらう」ボタン。",
+      "ミュートと解除、聞き手に戻す、退出させる、ルームを終えるのホストのボタン。どれも名前付きのアクションへ送る小さなフォームで、use:enhanceを使います。",
+      "マイクのトラックごとにWeb Audioで測る、話している人の強調。"
     ],
     "flow": [
-      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバー", "label": "loadで役割とトークン" },
-      { "from": "ブラウザー（SvelteKitのページ）", "to": "purpleUMe", "label": "Room.connectで聞くか話す" },
-      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバー", "label": "ホストのフォームアクション ?/invite" },
-      { "from": "SvelteKitのサーバー", "to": "purpleUMe", "label": "聞き手への招待メッセージ" },
-      { "from": "ブラウザー（SvelteKitのページ）", "to": "SvelteKitのサーバー", "label": "invalidateでloadが登壇者のトークンを返す" }
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "POST /rooms/[id]/token：記録した役割の接続トークン" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connect、聞く・話す、ホストへ挙手のメッセージ" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "ホストがフォームアクション?/inviteを送る" },
+      { "from": "SvelteKitのサーバー", "to": "purpleUMe", "label": "その聞き手へ招待のメッセージ、ミュート、退出、終了" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "招待されたページが取り直す：話し手のトークン" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+page.server.tsのloadの中で、maxResolutionをaudioにしてトークンを作ります。登壇者でなければpublishはfalseです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページの表示時に接続し、loadのデータに登壇者のトークンが来たらもう一度接続します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手を記録するフォームアクションと並べて、handsのトピックでホストにすぐ見せます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "招待はフォームアクションから送り、サーバーからの通知として届けます。" },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "ホストのフォームアクションから参加者を外したり、ルームを閉じたりします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのエンドポイントで、maxResolutionをaudio、metadataに役割を入れ、聞き手はpublishをfalseにしたトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ルーンのクラスからonMountで入ります。getTokenは同じエンドポイントを指し、招待や聞き手に戻されたあとに入り直します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手をhandのトピックでホストのidentityだけに送ります。メッセージがまだつながっていないときは1回だけ送り直します。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "招待はフォームアクションから送ります。fromの無いメッセージとして届くので、聞き手がなりすませません。" },
+      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "ホストのフォームアクションから、話し手のマイクのミュート、BANあり・なしの退出、ルームの終了を行います。" }
     ],
     "steps": [
-      "SvelteKitのアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットは$env/static/privateに置きます。ログイン中の利用者はhooks.server.tsで読んでevent.localsに載せます。",
-      "src/routes/rooms/[id]/+page.server.tsを書きます。loadでその利用者のルームでの役割を調べ、ルームの情報と、maxResolutionをaudioにした新しいトークンを返します。",
-      "+page.svelteでは、表示時にdataのトークンで接続し、登壇者と聞き手の人数を$stateに持ち、コンポーネントが消えるときに切断します。",
-      "同じ+page.server.tsにフォームアクションを足します。raise・invite・demote・remove・endの5つで、どれもまずlocals.userがルームのホストかを確かめます。",
-      "フォームにはenhanceを付けて、ページの接続を保ちます。inviteの後、招かれた聞き手のページはinvalidateAllを呼び、loadから登壇者のトークンを受け取って接続し直し、マイクを送信します。",
-      "inviteとremoveではREST APIも呼びます。聞き手に知らせるサーバーのメッセージ、退出のための参加者の削除、終了のためのルームのクローズです。",
-      "adapter-nodeかadapter-vercelで公開し、APIキーのシークレットを公開先の環境変数に入れます。"
+      "SvelteKitのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはsrc/env.tsで宣言し、サーバーのファイルで$app/env/privateから読みます。",
+      "訪問者のクッキーをevent.localsに入れるフックと、ルーム・役割・退出を持つストアを書きます。1台のサーバーではメモリー、VercelではUpstash Redisです。",
+      "ルームの一覧をloadで描き、nameとcreateの2つのフォームアクションを置きます。createはテーマとホストを記録してルームへリダイレクトします。",
+      "+server.tsにPOST /rooms/[id]/tokenを書きます。役割を調べ、退出させた人は断り、役割をmetadataに入れた音声だけのトークンを作ります。",
+      "ブラウザーのクラスを$stateのフィールドと$derivedのviewで書きます。Roomは普通のプライベートフィールドに置き、イベントのたびにカウンターを進めます。",
+      "ルームのページにホストのフォームアクションを置きます。どれもREST APIを呼ぶ前に訪問者がホストかを確かめ、ページからはuse:enhanceで送ります。",
+      "切断の理由を扱います。kickedなら新しい役割で入り直し、room_closedならページを終えます。最後にadapter-vercel、またはRenderでadapter-nodeを使って公開します。"
     ],
     "notes": [
-      "トークンをloadで作ると、画面の移動やinvalidateのたびに役割の確認が走ります。聴衆に戻された人に古い登壇者のトークンが渡ることはありません。同じ理由でトークンの期限は短くし、接続中に新しいものが要るときはSDKのgetTokenから小さな+server.tsのエンドポイントを呼びます。",
-      "フォームアクションなら、ハイドレーションの前でもホストのパネルが動きます。ただし、誰が話しているかや挙手の順番といったライブの部分は、ブラウザーでルームに接続してから現れます。壇上に何人まで上げるかも決めておきます。プランのルームの人数の上限は、登壇者にも聞き手にも同じようにかかります。"
+      "ホストの操作はフォームアクションと相性がよいです。ボタンごとにアクション名の付いたフォームを置けば、セッションとホストの確認がサーバーの1か所にまとまり、コールバック付きのuse:enhanceならページを読み込み直さずに通話が続きます。接続トークンは+server.tsのエンドポイントに残します。SDKのgetTokenと招待後の入り直しは、フォームを送らずにトークンを取るためです。",
+      "聞き手も参加者に数えるので、1ルームの人数はプランに従います（Freeは10人、Proは25人、Businessは100人）。挙手はホストのページだけが持ち、退出はルームの記録が続く間だけ有効です。ルームより長く残すなら自分のデータベースに保存します。"
     ]
   }
 }

@@ -8,7 +8,7 @@
 // data-token-url is optional: by default the token function next to this file.
 // The SDK comes from jsDelivr, pinned to one version. The README's snippet
 // preloads it with an integrity hash, so the browser refuses any other bytes.
-import { PurpleumeError, Room } from 'https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js';
+import { PurpleumeError, Room } from 'https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js';
 
 const DEFAULT_TOKEN_URL = new URL('api/token', import.meta.url).href;
 
