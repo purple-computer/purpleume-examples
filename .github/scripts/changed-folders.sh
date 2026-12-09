@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints folders=<JSON list> to $GITHUB_OUTPUT: the example folders to check.
+# Prints folders=<JSON list> to $GITHUB_OUTPUT: the example folders to check,
+# and folders1/folders2: the same list cut in two (at most 200 in the first).
 # workflow_dispatch: every example folder. Otherwise: the folders with changes
 # between BASE and HEAD (a new branch or a forced push: every folder).
 set -euo pipefail
@@ -25,3 +26,6 @@ fi
 json=$(printf '%s\n' $list | jq -R . | jq -cs 'map(select(length > 0))')
 echo "folders: $json"
 echo "folders=$json" >> "$GITHUB_OUTPUT"
+# A matrix holds at most 256 jobs: samples.yml checks the list in two parts.
+echo "folders1=$(jq -c '.[:200]' <<<"$json")" >> "$GITHUB_OUTPUT"
+echo "folders2=$(jq -c '.[200:]' <<<"$json")" >> "$GITHUB_OUTPUT"
