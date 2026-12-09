@@ -1,0 +1,8 @@
+{
+  "name": "ama-live",
+  "file": "lib/ama.ts",
+  "lang": "typescript",
+  "start": 98,
+  "end": 122,
+  "code": "/**\n * Puts an approved question on every screen, or clears the screen with null.\n * The store first, so a viewer who joins later loads the same card; then one\n * message from the server, so every page shows it at the same moment.\n */\nexport async function putOnScreen(store: Kv, id: string | null): Promise<PublicQuestion | null | false> {\n  const q = id === null ? null : await questionOf(store, id);\n  if (id !== null && (!q || (q.state !== 'approved' && q.state !== 'answered'))) return false;\n\n  // The question that was on screen counts as answered.\n  const previous = await store.get<string>('current');\n  const old = previous ? await questionOf(store, previous) : null;\n  if (old && old.state === 'approved') await store.set(`question:${old.id}`, { ...old, state: 'answered', answeredAt: Date.now() });\n  await store.set('current', q?.id ?? '');\n\n  const card = q ? toPublic({ ...q, votes: (await store.get<number>(`votes:${q.id}`)) ?? 0 }) : null;\n  try {\n    // Sent by the server: the pages accept question cards only without `from`.\n    await rest().rooms.sendMessage(amaRoom(), { topic: QUESTION_TOPIC, payload: JSON.stringify({ question: card }) });\n  } catch (err) {\n    if (!notFound(err)) throw err; // nobody in the room yet\n  }\n  await broadcast(LIST_TOPIC, { changed: true });\n  return card;\n}\n"
+}

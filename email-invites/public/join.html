@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Join the call</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash (see the vanilla-cdn example). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 .25rem; font-size: 1.4rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Your invitation</h1>
+  <p id="when"></p>
+  <div id="grid"></div>
+  <p>
+    <button id="join" hidden>Join</button>
+    <button id="leave" hidden>Leave</button>
+  </p>
+  <p id="status" role="status">Checking your link...</p>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (t) => { $('status').textContent = t; };
+    // The link value is in the fragment: the browser does not send it with
+    // the page request. Take it out of the address bar right away.
+    const invite = new URLSearchParams(location.hash.slice(1)).get('i');
+    history.replaceState(null, '', location.pathname);
+
+    let room;
+    let preview;
+
+    async function post(path) {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invite }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.opensAt ? `The room opens at ${new Date(body.opensAt).toLocaleString()}.` : (body.error ?? `HTTP ${res.status}`));
+      return body;
+    }
+    // Asked again by the SDK when it reconnects: the same invite, a new token.
+    const getToken = async () => (await post('/api/join')).token;
+
+    function tileFor(participant, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = participant.identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        tile.append(name);
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    async function start() {
+      if (!invite) return show('This page needs the link from your invitation email.');
+      try {
+        // Showing the meeting mints nothing: a mail scanner that opens the link joins no call.
+        const info = await post('/api/invitation');
+        $('title').textContent = info.title;
+        $('when').textContent = `${new Date(info.startsAt).toLocaleString()} (${info.minutes} minutes)${info.name ? `, as ${info.name}` : ''}`;
+        $('join').hidden = false;
+        show('Check your camera, then click Join.');
+        // A camera preview before joining, with the browser's own API.
+        preview = await navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null);
+        if (preview) {
+          const v = document.createElement('video');
+          v.muted = true; v.playsInline = true; v.autoplay = true; v.srcObject = preview;
+          tileFor({ identity: 'preview' }, 'Preview').prepend(v);
+        }
+      } catch (err) {
+        show(err.message);
+      }
+    }
+
+    $('join').onclick = async () => {
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        preview?.getTracks().forEach((t) => t.stop());
+        $('grid').replaceChildren();
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show('In the call'));
+        room.on('disconnected', ({ reason }) => {
+          $('grid').replaceChildren();
+          $('leave').hidden = true;
+          show(reason === 'kicked' || reason === 'banned' ? 'The organizer removed you from the call.' : `Left the call (${reason}).`);
+        });
+        $('join').hidden = true;
+        $('leave').hidden = false;
+        show('In the call');
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant, 'You').prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+    $('leave').onclick = () => room.disconnect();
+    start();
+  </script>
+</body>
+</html>

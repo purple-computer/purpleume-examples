@@ -6,10 +6,10 @@
     "keywords": ["purpleume events api python", "missed webhooks recovery", "webhook replay python", "get v1 events", "webhook reconciliation job"],
     "lede": "Webhook deliveries are retried, but an endpoint that is down for long enough, or a deploy that broke signature checks, still leaves holes. If your app bills, takes attendance or closes sessions from webhooks, those holes become wrong numbers. This Python sample closes them: a job reads GET /v1/events for the period at risk, compares it with the events your app already stored, and runs every missing one through the handlers your webhook endpoint uses.",
     "build": [
-      "A processed_events table written by the webhook endpoint, keyed by event id, which both paths share.",
-      "Handlers split out of the webhook view into plain functions, so the endpoint and the catch-up job call the same code.",
-      "A catch-up command that pages through GET /v1/events from a saved position, skips ids already in the table and runs the rest.",
-      "A nightly run that covers the last day even when nothing seemed wrong, plus a manual run with a start time after an incident.",
+      "A processed_events table, keyed by event id, that the webhook endpoint and the catch-up share, with SQLite on a server and Upstash Redis on Vercel.",
+      "Handlers split out of the webhook route into plain functions, so the endpoint and the catch-up job call the same code.",
+      "A catch-up function that pages through GET /v1/events from a saved position with a short look-back, skips ids already in the table and runs the rest.",
+      "Three ways to run it: a command for cron with an optional --since, a route that Vercel Cron calls with a secret, and a loop every minute on a server that keeps running.",
       "A summary at the end: how many events were read, how many were already processed, how many were replayed, by type."
     ],
     "flow": [
@@ -19,19 +19,19 @@
       { "from": "Catch-up job (Python)", "to": "Your database", "label": "run handlers for missing events, save position" }
     ],
     "apis": [
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Read the events purpleUMe recorded for your project over the period you need to check." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Read the events purpleUMe recorded for your project with client.events.list, page by page with since and the cursor." },
       { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "The same event types and ids the endpoint receives, so one de-duplication table serves both paths." },
       { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Often the event that matters most to recover, since it closes sessions and usage records." },
       { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Fill gaps in attendance or per-minute records." }
     ],
     "steps": [
-      "Move the work of each webhook type out of your view into a function such as handle_room_finished(event) that takes the parsed event and is safe to run twice.",
-      "Make the webhook endpoint and the job both start with one insert into processed_events; if the id is already there, they stop.",
-      "Write the job with httpx: send the API key as Bearer, call GET /v1/events from the saved position, and follow the paging until there are no more events.",
-      "For each event, check the table, call the matching handler inside a database transaction, and commit the event id with the handler's changes so a crash cannot leave one without the other.",
-      "Save the position after each page, so a job that stops halfway continues where it left off on the next run.",
-      "Add a --since option for runs after an incident, and print the summary by event type at the end.",
-      "Schedule the nightly run with cron or your platform's scheduler, and run it by hand after any webhook outage you notice."
+      "Move the work of each webhook type out of your route into a function such as handle_event(event, source) that takes the parsed event and is safe to run twice.",
+      "Make the webhook endpoint and the job both go through one handle_once function: if the id is already in processed_events it stops, otherwise it runs the handler and stores the id in the same transaction.",
+      "Write the job with the purpleume Client: call client.events.list with since as an aware datetime and limit 200, and follow next_cursor until it is None.",
+      "After each event, move the saved position forward to its created time; the next run starts ten minutes before that position, and the first run reads the last 24 hours.",
+      "Verify webhook deliveries with verify_webhook on the raw body, answer 204 after the handler and 500 when it fails, so purpleUMe retries; a webhook does not move the position.",
+      "Add a --since option for runs after an incident, a status route with counts only, and print the summary by event type at the end.",
+      "Schedule it: Vercel Cron calls the catch-up route with CRON_SECRET, a long-running server loops every minute, or plain cron runs the command."
     ],
     "notes": [
       "Ordering matters for some handlers. Process the events in the order the API returns them, and make handlers compare event times rather than assume the last call wins: a replayed participant.joined should not reopen a session that a later room.finished closed.",
@@ -44,10 +44,10 @@
     "keywords": ["purpleUMe イベント API Python", "Webhook 取りこぼし 復旧", "Webhook 再処理 Python", "GET /v1/events"],
     "lede": "Webhookの配信は再送されますが、受け口が長く止まっていたり、デプロイで署名の検証が壊れたりすると、抜けが残ります。Webhookで課金や出席やセッションの終了を扱っているなら、その抜けは数字の誤りになります。このPythonのサンプルは抜けを埋めます。危ない期間のGET /v1/eventsを読み、アプリが保存済みのイベントと比べ、足りないものをすべてWebhookの受け口と同じ処理に通します。",
     "build": [
-      "Webhookの受け口が書く、イベントIDをキーにしたprocessed_eventsの表。2つの経路で共有します。",
-      "Webhookのビューから切り出した処理の関数。受け口と取り戻しのジョブが同じコードを呼びます。",
-      "保存した位置からGET /v1/eventsをページごとにたどり、表にあるIDを飛ばし、残りを処理するコマンド。",
-      "何も起きていないように見える日でも直近1日分を見直す夜間の実行と、障害の後に開始時刻を指定して動かす手動の実行。",
+      "Webhookの受け口と取り戻しが共有する、イベントIDをキーにしたprocessed_eventsの表。サーバーではSQLite、VercelではUpstash Redisに置きます。",
+      "Webhookのルートから切り出した処理の関数。受け口と取り戻しのジョブが同じコードを呼びます。",
+      "保存した位置から少しさかのぼってGET /v1/eventsをページごとにたどり、表にあるIDを飛ばし、残りを処理する関数。",
+      "3つの動かし方。--sinceを付けられるcron用のコマンド、Vercel Cronが合言葉付きで呼ぶルート、動き続けるサーバーでの1分ごとのループ。",
       "最後の集計。読んだ件数、処理済みだった件数、流し直した件数を種類ごとに出します。"
     ],
     "flow": [
@@ -57,19 +57,19 @@
       { "from": "取り戻しのジョブ（Python）", "to": "自分のデータベース", "label": "足りないイベントを処理し、位置を保存" }
     ],
     "apis": [
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "確かめたい期間について、purpleUMeがプロジェクトに記録したイベントを読みます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "purpleUMeがプロジェクトに記録したイベントを、client.events.listでsinceとカーソルを使いページごとに読みます。" },
       { "name": "Webhook events", "doc": "/docs/webhooks/", "use": "受け口に届くのと同じ種類とIDなので、重複除けの表を1つで両方に使えます。" },
       { "name": "room.finished", "doc": "/docs/webhooks/", "use": "セッションや利用の記録を閉じるので、取り戻す価値がいちばん高いことの多いイベントです。" },
       { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "出席や分単位の記録の抜けを埋めます。" }
     ],
     "steps": [
-      "Webhookの種類ごとの処理をビューから出し、handle_room_finished(event)のように解析済みのイベントを受け取る関数にします。二度動いても大丈夫なように書きます。",
-      "Webhookの受け口もジョブも、最初にprocessed_eventsへ1行入れるところから始めます。IDがすでにあればそこで止まります。",
-      "httpxでジョブを書きます。APIキーをBearerで送り、保存した位置からGET /v1/eventsを呼び、イベントが無くなるまでページをたどります。",
-      "イベントごとに表を確かめ、対応する処理をデータベースのトランザクションの中で呼び、処理の変更と一緒にイベントIDをコミットします。途中で落ちても片方だけが残ることはありません。",
-      "ページごとに位置を保存します。途中で止まったジョブも、次の実行で続きから始められます。",
-      "障害の後のために--sinceのオプションを付け、最後にイベントの種類ごとの集計を出します。",
-      "夜間の実行はcronかプラットフォームのスケジューラーに登録し、Webhookの停止に気づいたときは手でも動かします。"
+      "Webhookの種類ごとの処理をルートから出し、handle_event(event, source)のように解析済みのイベントを受け取る関数にします。二度動いても大丈夫なように書きます。",
+      "Webhookの受け口もジョブも、1つのhandle_onceを通します。IDがprocessed_eventsにあればそこで止まり、なければ処理を動かして、同じトランザクションでIDを保存します。",
+      "purpleumeのClientでジョブを書きます。sinceをタイムゾーン付きのdatetimeにし、limitを200にしてclient.events.listを呼び、next_cursorがNoneになるまでたどります。",
+      "イベントごとに、保存した位置をそのcreatedの時刻まで進めます。次の実行はその位置の10分前から始め、最初の実行は直近24時間を読みます。",
+      "Webhookの配信は生のbodyに対してverify_webhookで確かめ、処理の後に204、失敗したら500を返してpurpleUMeに再送させます。Webhookでは位置を動かしません。",
+      "障害の後のために--sinceのオプションを付け、件数だけを返す状態のルートを足し、最後にイベントの種類ごとの集計を出します。",
+      "実行を予定に入れます。Vercel CronがCRON_SECRET付きで取り戻しのルートを呼ぶか、動き続けるサーバーが1分ごとに回すか、普通のcronでコマンドを動かします。"
     ],
     "notes": [
       "処理によっては順番が大事です。APIが返す順に処理し、最後に呼ばれたものが勝つと決めつけず、イベントの時刻を比べるようにします。流し直したparticipant.joinedが、後のroom.finishedで閉じたセッションを開き直してはいけません。",

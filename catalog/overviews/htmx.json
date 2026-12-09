@@ -2,84 +2,175 @@
   "name": "htmx",
   "en": {
     "title": "How to build a video call app with htmx and server-rendered pages",
-    "description": "Server-rendered pages with htmx for the lobby and room list, and one small script for the call itself. The server uses the Python SDK for tokens and webhooks.",
-    "keywords": ["htmx video call", "htmx webrtc", "server rendered video chat", "flask htmx video call", "hypermedia video call"],
-    "lede": "The lobby, the room list and the participant roster are HTML fragments rendered by your server and swapped in by htmx. Only the call needs client-side code: one short script reads a token from the swapped fragment and joins the purpleUMe room with the Web SDK.",
+    "description": "Server-rendered pages with htmx for the lobby, the room list and the roster, and one small script for the call itself. The server is Flask with the Python SDK.",
+    "keywords": [
+      "htmx video call",
+      "htmx webrtc",
+      "server rendered video chat",
+      "flask htmx video call",
+      "hypermedia video call"
+    ],
+    "lede": "The lobby, the room list and the participant roster are HTML fragments rendered by a Flask server and swapped in by htmx. Only the call needs client-side code: one short script takes the token out of the fragment htmx just inserted and joins the purpleUMe room with the Web SDK.",
     "build": [
-      "A lobby page with a form that posts with hx-post and receives the call fragment in place, without a full page load.",
-      "A call fragment that carries the token in a data attribute and an empty video grid the script fills.",
-      "A room list that refreshes itself every few seconds with hx-trigger, showing how many people are in each room.",
-      "A roster kept on the server from participant.joined and participant.left webhooks and rendered as a fragment.",
-      "A Leave button that disconnects in the script and then asks htmx to swap the lobby back in.",
-      "Server code in Python with Flask and the Python server SDK; the same pattern works with Go or PHP templates."
+      "A lobby form that posts with hx-post and receives the call fragment in place, without a full page load; a wrong passcode comes back as the same form with the error, answered with 422.",
+      "A call fragment that carries the token in a data attribute, an empty video grid the script fills, and Mute, Camera off and Leave buttons.",
+      "A room list that refreshes itself every five seconds with hx-trigger, showing how many people are in each room of the app.",
+      "A roster under the videos, rendered from the REST participant list every five seconds, with each muted track shown.",
+      "A Leave button that is a plain hx-post: the script disconnects on htmx:beforeSwap, and the server swaps the lobby back in.",
+      "Server code in Python with Flask, Jinja templates and the Python server SDK; the same pattern works with Go or PHP templates."
     ],
     "flow": [
-      { "from": "Browser (htmx and call script)", "to": "Your Flask server", "label": "hx-post /rooms/:name/join" },
-      { "from": "Your Flask server", "to": "Browser (htmx and call script)", "label": "call fragment with data-token" },
-      { "from": "Browser (htmx and call script)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Your Flask server", "label": "participant.joined and participant.left webhooks" },
-      { "from": "Browser (htmx and call script)", "to": "Your Flask server", "label": "hx-get the roster fragment" }
+      {
+        "from": "Browser (htmx and call script)",
+        "to": "Your Flask server",
+        "label": "hx-post /join with name, room and passcode"
+      },
+      {
+        "from": "Your Flask server",
+        "to": "Browser (htmx and call script)",
+        "label": "call fragment with data-token"
+      },
+      {
+        "from": "Browser (htmx and call script)",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "Browser (htmx and call script)",
+        "to": "Your Flask server",
+        "label": "hx-get /rooms and /roster every 5 s"
+      },
+      {
+        "from": "Your Flask server",
+        "to": "purpleUMe",
+        "label": "REST: list rooms and participants"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the join view with the Python server SDK and write it into the fragment." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call script after htmx inserts the fragment, with getToken posting to a token view." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep a roster table on the server that the roster fragment renders." },
-      { "name": "List participants", "doc": "/docs/api/", "use": "Rebuild the roster from the REST API after a restart, instead of trusting a stale table." },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave before htmx swaps the call fragment out of the page." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the token in the join view with the Python server SDK and write it into the call fragment."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the call script on htmx:load, with getToken posting to a view that signs for the room in the session."
+      },
+      {
+        "name": "List rooms",
+        "doc": "/docs/api/",
+        "use": "Render the room list fragment with the number of people in each room of the app."
+      },
+      {
+        "name": "List participants",
+        "doc": "/docs/api/",
+        "use": "Render the roster fragment with names and muted tracks, cached for a few seconds."
+      },
+      {
+        "name": "room.disconnect",
+        "doc": "/docs/web-sdk/",
+        "use": "Leave before htmx swaps the call fragment out of the page."
+      }
     ],
     "steps": [
-      "Create a Flask app with Jinja templates, add htmx with a script tag, and install the Python server SDK; load the API key secret from the environment.",
-      "Render the lobby and room list as templates, and give the room list hx-get with hx-trigger every 5s so it stays current without client state.",
-      "Write the join view: check the form, mint a token, and return the call fragment with the token in data-token and the room name in data-room.",
-      "Write call.js: on htmx:afterSwap, find the call fragment, call Room.connect, publish camera and microphone, and attach subscribed tracks to video elements in the grid.",
-      "On htmx:beforeSwap for the call target, and on pagehide, call room.disconnect so a swapped-out fragment does not leave a room running.",
-      "Add the webhook view: read the raw request body, verify the signature, skip event ids already handled, and update the roster table; render it as a fragment.",
-      "Deploy behind a WSGI server such as Gunicorn, set the API key and webhook secrets, and register the webhook URL in the dashboard."
+      "Create a Flask app with Jinja templates, add htmx and the Web SDK with script tags pinned to one version with integrity hashes, and install the Python server SDK; load the API key secret from the environment.",
+      "Render the lobby form and the room list; give the room list hx-get with hx-trigger every 5s, and set htmx-config so that 422 answers are swapped like 200.",
+      "Write the join view: check the name, the room and the passcode, keep a new identity and the room in the signed session cookie, mint a token and return the call fragment with the token in data-token.",
+      "Write call.js: in htmx.onLoad, act only on the call fragment that still has its token, remove the attribute, call Room.connect, publish camera and microphone, and attach subscribed tracks to the grid.",
+      "Add a token view for getToken that signs again for the identity and room in the session and ignores the request body, so that a reconnect is the same participant.",
+      "Render the roster from the REST participant list in a fragment that swaps only its own list, and cache REST answers for a few seconds so that many open pages make few calls.",
+      "Make Leave an hx-post that clears the room from the session; in call.js, disconnect on htmx:beforeSwap of the call target and on pagehide. Deploy behind Gunicorn with the secret and the passcode set."
     ],
     "notes": [
-      "htmx replaces parts of the page, so the call script must not assume a page load per call. Bind it to htmx events and make it idempotent: if afterSwap runs twice for the same fragment, the second run should see a connected room and do nothing. With hx-boost on, links also swap the body instead of navigating, so disconnect on beforeSwap as well as on pagehide.",
-      "Keep media out of htmx entirely: video elements created by the SDK should live in a container htmx never swaps, or a roster refresh will remove them. The roster can come from webhooks because htmx polls the server anyway; the browser does not need to forward participant events to you."
+      "htmx replaces parts of the page, so the call script must not assume a page load per call. Bind it to htmx events and make it idempotent: htmx:load fires for every inserted element, roster items included, so the script starts a call only for the call fragment and only once, and removes the token from the page after reading it. With hx-boost on, links also swap the body instead of navigating, so disconnect on beforeSwap as well as on pagehide.",
+      "Keep media out of htmx: the polling fragments must never contain the video grid, or a refresh would remove the SDK's video elements. The roster and the room list come from the REST API because htmx polls the server anyway; the browser does not forward participant events. Polling costs REST calls, so cache on the server and pick an interval that fits the number of open pages."
     ]
   },
   "ja": {
     "title": "htmxとサーバー描画のページでビデオ通話アプリを作る方法",
-    "description": "ロビーやルームの一覧はhtmxでサーバー描画し、通話だけを小さなスクリプトで動かします。サーバーはPythonのSDKでトークンとWebhookを扱います。",
-    "keywords": ["htmx ビデオ通話", "htmx WebRTC", "サーバー描画 ビデオチャット", "Flask htmx"],
-    "lede": "ロビー、ルームの一覧、参加者の名簿は、サーバーが描画したHTMLの断片をhtmxが差し替えて表示します。クライアント側のコードが必要なのは通話だけです。短いスクリプトが差し込まれた断片からトークンを読み、Web SDKでpurpleUMeのルームに入ります。",
+    "description": "ロビー、ルームの一覧、名簿はhtmxでサーバー描画し、通話だけを小さなスクリプトで動かします。サーバーはFlaskとPythonのSDKです。",
+    "keywords": [
+      "htmx ビデオ通話",
+      "htmx WebRTC",
+      "サーバー描画 ビデオチャット",
+      "Flask htmx"
+    ],
+    "lede": "ロビー、ルームの一覧、参加者の名簿は、Flaskのサーバーが描画したHTMLの断片をhtmxが差し替えて表示します。クライアント側のコードが必要なのは通話だけです。短いスクリプトが、htmxが差し込んだばかりの断片からトークンを取り出し、Web SDKでpurpleUMeのルームに入ります。",
     "build": [
-      "hx-postで送信するフォームのあるロビー。ページ全体を読み込み直さず、その場に通話の断片を受け取ります。",
-      "data属性にトークンを持つ通話の断片と、スクリプトが埋める空の映像のグリッド。",
-      "hx-triggerで数秒ごとに自分を更新するルームの一覧。ルームごとの人数を出します。",
-      "participant.joinedとparticipant.leftのWebhookでサーバーに持つ名簿と、それを描画する断片。",
-      "スクリプトで切断してから、htmxにロビーを差し戻させる退出ボタン。",
-      "サーバーはPythonのFlaskとPythonのサーバーSDK。GoやPHPのテンプレートでも同じ作りにできます。"
+      "hx-postで送信するロビーのフォーム。ページ全体を読み込み直さず、その場に通話の断片を受け取ります。合言葉の誤りは、エラー付きの同じフォームが422で返ります。",
+      "data属性にトークンを持つ通話の断片。スクリプトが埋める空の映像のグリッドと、ミュート、カメラオフ、退出のボタンがあります。",
+      "hx-triggerで5秒ごとに自分を更新するルームの一覧。アプリのルームごとに人数を出します。",
+      "映像の下の名簿。RESTの参加者一覧から5秒ごとに描画し、ミュート中のトラックも出します。",
+      "ただのhx-postである退出ボタン。スクリプトがhtmx:beforeSwapで切断し、サーバーがロビーを差し戻します。",
+      "サーバーはPythonのFlask、Jinjaのテンプレート、PythonのサーバーSDK。GoやPHPのテンプレートでも同じ作りにできます。"
     ],
     "flow": [
-      { "from": "ブラウザー（htmxと通話のスクリプト）", "to": "Flaskのサーバー", "label": "hx-post /rooms/:name/join" },
-      { "from": "Flaskのサーバー", "to": "ブラウザー（htmxと通話のスクリプト）", "label": "data-token付きの通話の断片" },
-      { "from": "ブラウザー（htmxと通話のスクリプト）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Flaskのサーバー", "label": "participant.joined と participant.left のWebhook" },
-      { "from": "ブラウザー（htmxと通話のスクリプト）", "to": "Flaskのサーバー", "label": "名簿の断片を hx-get" }
+      {
+        "from": "ブラウザー（htmxと通話のスクリプト）",
+        "to": "Flaskのサーバー",
+        "label": "名前・ルーム・合言葉を hx-post /join"
+      },
+      {
+        "from": "Flaskのサーバー",
+        "to": "ブラウザー（htmxと通話のスクリプト）",
+        "label": "data-token付きの通話の断片"
+      },
+      {
+        "from": "ブラウザー（htmxと通話のスクリプト）",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      },
+      {
+        "from": "ブラウザー（htmxと通話のスクリプト）",
+        "to": "Flaskのサーバー",
+        "label": "5秒ごとに /rooms と /roster を hx-get"
+      },
+      {
+        "from": "Flaskのサーバー",
+        "to": "purpleUMe",
+        "label": "REST：ルームと参加者の一覧"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "参加のビューでPythonのサーバーSDKを使ってトークンを作り、断片に書き込みます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "htmxが断片を差し込んだあと、通話のスクリプトからルームに入ります。getTokenはトークン用のビューにPOSTします。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "サーバー側に名簿の表を持ち、名簿の断片はそれを描画します。" },
-      { "name": "List participants", "doc": "/docs/api/", "use": "サーバーを再起動したあとは、古い表を信じずにREST APIから名簿を作り直します。" },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "htmxが通話の断片をページから外す前にルームを出ます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "参加のビューでPythonのサーバーSDKを使ってトークンを作り、通話の断片に書き込みます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "htmx:loadで通話のスクリプトからルームに入ります。getTokenは、セッションのルームについて署名し直すビューにPOSTします。"
+      },
+      {
+        "name": "List rooms",
+        "doc": "/docs/api/",
+        "use": "アプリのルームごとの人数を、ルームの一覧の断片に描画します。"
+      },
+      {
+        "name": "List participants",
+        "doc": "/docs/api/",
+        "use": "名前とミュート中のトラックを名簿の断片に描画します。結果は数秒だけ取っておきます。"
+      },
+      {
+        "name": "room.disconnect",
+        "doc": "/docs/web-sdk/",
+        "use": "htmxが通話の断片をページから外す前にルームを出ます。"
+      }
     ],
     "steps": [
-      "Jinjaのテンプレートを使うFlaskのアプリを作り、htmxをscriptタグで読み込み、PythonのサーバーSDKを入れます。APIキーのシークレットは環境変数から読みます。",
-      "ロビーとルームの一覧をテンプレートで描画します。一覧にはhx-getとhx-trigger every 5sを付け、クライアントに状態を持たずに最新にします。",
-      "参加のビューを書きます。フォームを確かめてトークンを作り、data-tokenにトークン、data-roomにルーム名を入れた通話の断片を返します。",
-      "call.jsを書きます。htmx:afterSwapで通話の断片を見つけたらRoom.connectし、カメラとマイクを送信して、受信したトラックをグリッドのvideo要素につなぎます。",
-      "通話の差し替え先のhtmx:beforeSwapとpagehideでroom.disconnectを呼び、外された断片のルームが動き続けないようにします。",
-      "Webhookのビューを足します。生のリクエスト本文を読んで署名を確かめ、処理済みのイベントIDは飛ばし、名簿の表を更新します。表は断片として描画します。",
-      "GunicornなどのWSGIサーバーの後ろで公開し、APIキーとWebhookのシークレットを設定して、ダッシュボードにWebhookのURLを登録します。"
+      "Jinjaのテンプレートを使うFlaskのアプリを作り、htmxとWeb SDKを版を固定したscriptタグでintegrity付きで読み込み、PythonのサーバーSDKを入れます。APIキーのシークレットは環境変数から読みます。",
+      "ロビーのフォームとルームの一覧を描画します。一覧にはhx-getとhx-trigger every 5sを付け、htmx-configで422の答えも200と同じように差し替えるようにします。",
+      "参加のビューを書きます。名前、ルーム、合言葉を確かめ、新しいidentityとルームを署名付きのセッションCookieに入れ、トークンを作って、data-tokenにトークンを入れた通話の断片を返します。",
+      "call.jsを書きます。htmx.onLoadで、まだトークンを持っている通話の断片にだけ反応し、属性を消してRoom.connectし、カメラとマイクを送信（publish）して、受信（subscribe）したトラックをグリッドにつなぎます。",
+      "getToken用のビューを足します。セッションにあるidentityとルームについて署名し直し、リクエストの本文は見ません。再接続しても同じ参加者になります。",
+      "名簿はRESTの参加者一覧から、自分のリストだけを差し替える断片として描画します。開いているページが多くてもRESTの呼び出しが増えないよう、答えをサーバーで数秒取っておきます。",
+      "退出はセッションからルームを消すhx-postにします。call.jsでは通話の差し替え先のhtmx:beforeSwapとpagehideで切断します。シークレットと合言葉を設定し、Gunicornの後ろで公開します。"
     ],
     "notes": [
-      "htmxはページの一部を入れ替えるので、通話のスクリプトは通話ごとにページが読み込まれる前提で書けません。htmxのイベントに結び付け、何回呼ばれても同じ結果になるようにします。同じ断片でafterSwapが2回動いても、2回目は接続済みのルームを見て何もしない作りです。hx-boostを使うとリンクも画面遷移ではなく本文の差し替えになるので、pagehideに加えてbeforeSwapでも切断します。",
-      "映像そのものはhtmxに触らせません。SDKが作るvideo要素は、htmxが差し替えない入れ物に置きます。そうしないと名簿を更新したときに映像が消えます。名簿をWebhookから作れるのは、htmxがどのみちサーバーに問い合わせているからです。ブラウザーが参加者のイベントをサーバーに送り直す必要はありません。"
+      "htmxはページの一部を入れ替えるので、通話のスクリプトは通話ごとにページが読み込まれる前提で書けません。htmxのイベントに結び付け、何回呼ばれても同じ結果になるようにします。htmx:loadは名簿の行も含め差し込まれた要素すべてで動くので、スクリプトは通話の断片についてだけ、1回だけ通話を始め、読んだトークンはページから消します。hx-boostを使うとリンクも画面遷移ではなく本文の差し替えになるので、pagehideに加えてbeforeSwapでも切断します。",
+      "映像そのものはhtmxに触らせません。定期的に取り直す断片に映像のグリッドを含めると、更新のたびにSDKのvideo要素が消えます。名簿とルームの一覧をREST APIから作れるのは、htmxがどのみちサーバーに問い合わせているからで、ブラウザーが参加者のイベントをサーバーに送り直す必要はありません。取り直しはRESTの呼び出しになるので、サーバーで答えを取っておき、開くページの数に合った間隔にします。"
     ]
   }
 }

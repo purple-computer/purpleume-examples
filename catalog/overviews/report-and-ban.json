@@ -4,80 +4,84 @@
     "title": "How to build user reports and bans for video calls with Next.js",
     "description": "Let people report someone in a purpleUMe video room, review the reports in Next.js, and ban through the REST API with your own blocklist.",
     "keywords": ["report user video chat", "ban user webrtc nextjs", "user reporting system nextjs", "video call abuse report"],
-    "lede": "Automatic moderation looks at video, but people also misbehave in chat, in what they say and in how they act. This sample adds the human side: a Report button in the call, a review queue for your staff in Next.js, and a ban that removes the person from the room through the REST API and stops your server from minting them another token.",
+    "lede": "Automatic moderation looks at video, but people also misbehave in what they say and how they act. This sample adds the human side: a Report button in the call, a review page for your staff in Next.js, and a ban that removes the person from the room through the REST API and stops your server from minting them another token for any room.",
     "build": [
       "A Report button on each remote participant's tile, with a short list of reasons and an optional comment.",
-      "A reports table in your database holding the reporter, the reported identity, the room, the reason and the time.",
-      "An automatic step: when several different people report the same identity in the same room, it is removed at once and the case goes to review.",
-      "A review page for staff that groups reports by reported user and shows their earlier reports and bans.",
-      "Ban, Dismiss and Warn decisions; Ban removes the participant with ban and adds the user to your blocklist with an end date.",
+      "Cases kept per reported identity, holding the reporter, the room, the reason, the comment and the time of each report.",
+      "An automatic step: when three different people report the same identity in the same room, it is removed at once, without a ban, and the case waits for review.",
+      "A review page for staff that groups reports by reported user and shows their earlier decisions and any ban in force.",
+      "Ban, Warn and Dismiss decisions: Ban removes the participant with ban from every room of the case and adds the user to your blocklist with an end date; Warn sends a message to that person only.",
       "A token route that refuses users on the blocklist, so a ban holds across every room."
     ],
     "flow": [
-      { "from": "Caller's browser", "to": "Next.js server", "label": "POST report (Server Action)" },
+      { "from": "Caller's browser", "to": "Next.js server", "label": "POST report" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "list participants to check the room" },
       { "from": "Staff browser", "to": "Next.js server", "label": "Ban decision" },
       { "from": "Next.js server", "to": "purpleUMe", "label": "remove participant with ban" },
-      { "from": "purpleUMe", "to": "Caller's browser", "label": "participantLeft with reason kicked" }
+      { "from": "purpleUMe", "to": "Caller's browser", "label": "participantLeft with reason banned" }
     ],
     "apis": [
-      { "name": "participants list", "doc": "/docs/api/", "use": "Check on the server that the reported identity is really in the reporter's room before storing the report." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take a banned person out of the room and keep them from rejoining it." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens only after checking the blocklist, which is what makes a ban apply to every room." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Check on the server that the reporter and the reported identity are both in the room before storing the report." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take a person out of the room automatically after three reporters (without ban), or on a staff Ban (with ban) so their tokens no longer work there." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short tokens only after checking the blocklist, which is what makes a ban apply to every room." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Send a staff warning to the reported identity only, with to." },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Show the other people in the room that the reported person was removed, using the reason." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Record on the server when the removal took effect, next to the decision." }
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Record on the case when the removal took effect, from the reason kicked or banned." }
     ],
     "steps": [
-      "Add tables for reports, decisions and the blocklist to your database, keyed by the identity you put in tokens.",
-      "Add a Report menu to the call page; on submit, call a Server Action with the room, the reported identity, the reason and the comment.",
-      "In the Server Action, take the reporter's identity from the session, not from the form, check with the participants list that both people are in that room, and limit how many reports one user can send per hour.",
-      "Apply the automatic rule: if enough distinct reporters name the same identity in one room, remove that participant with ban right away and mark the case urgent.",
-      "Build app/admin/reports as a Server Component for staff, grouped by reported user, with Ban, Dismiss and Warn buttons as Server Actions.",
-      "Make Ban do three things: remove with ban in the current room, add the user to the blocklist with an end date, and save who decided and why.",
-      "Check the blocklist in the token route before calling AccessToken.mint and return 403 to blocked users."
+      "Create a Next.js App Router project with @purpleume/rtc and @purpleume/server, and a store for reports, cases and the blocklist, keyed by the identity you put in tokens.",
+      "Add a Report menu to each tile on the call page; on submit, post the room, the reported identity, the reason and the comment to a report route.",
+      "In the report route, take the reporter's identity from the session, check with participants.list that both people are in that room, and limit how many reports one user can send per hour.",
+      "Apply the automatic rule: count distinct reporters per room, and at three remove that participant without ban and keep the case open.",
+      "Build a review page for staff behind a passcode, grouped by reported user, with Ban, Warn and Dismiss.",
+      "Make Ban add the user to the blocklist with an end date first, then remove them with ban from each room of the case, and save who decided.",
+      "Check the blocklist in the token route before calling AccessToken.mint and return 403 with the end date to blocked users."
     ],
     "notes": [
-      "The reports, the review and the decision are your app's data, stored in your own database. What purpleUMe does is the enforcement in a room, by removing a participant and banning them from that room. A ban across your whole app comes from your token route refusing to mint for that user.",
-      "Decide the numbers before launch: how many reporters trigger an automatic removal, how long a first ban lasts, and how a user can appeal. Reports can be used to attack someone, so count distinct reporters, not reports, and keep the reporter's identity hidden from the reported user."
+      "The reports, the review and the decision are your app's data, stored in your own database. What purpleUMe does is the enforcement in a room, by removing a participant and, with ban, keeping their current tokens from working there. A ban across your whole app comes from your token route refusing to mint for that user.",
+      "Decide the numbers before launch: how many reporters trigger an automatic removal, how long a first ban lasts, and how a user can appeal. Reports can be used to attack someone, so count distinct reporters, not reports, remove without a ban until staff decide, and keep the reporter's identity hidden from the reported user."
     ]
   },
   "ja": {
     "title": "Next.jsでビデオ通話の通報とbanを作る方法",
-    "description": "purpleUMeのビデオ通話で参加者を通報できるようにし、Next.jsで通報を確かめ、REST APIと自前のブロックリストでbanします。",
+    "description": "purpleUMeのビデオルームで参加者を通報できるようにし、Next.jsで確認して、REST APIと自社のブロックリストでbanする仕組みを作ります。",
     "keywords": ["通報機能 作り方", "ビデオ通話 ban", "Next.js 通報 管理", "迷惑ユーザー 対策"],
-    "lede": "自動のモデレーションが見るのは映像です。けれども迷惑な行為はチャットや発言、振る舞いにも表れます。このサンプルはそこを人の手で補います。通話中の通報ボタン、Next.jsで作るスタッフ向けの確認の列、そしてREST APIでルームから外し、以後の接続トークンを発行しないbanです。",
+    "lede": "自動のモデレーションは映像を見ますが、人は話す内容や振る舞いでも問題を起こします。このサンプルは人の側の仕組みを足します。通話中の通報ボタン、スタッフが確認するNext.jsの画面、そしてREST APIでルームから外し、どのルームにも新しいトークンを出さなくするbanです。",
     "build": [
-      "相手の参加者のタイルに付く通報ボタン。理由の選択肢と任意のコメント欄があります。",
-      "データベースの通報の表。通報した人、された人のidentity、ルーム、理由、時刻を持ちます。",
-      "自動の一手。同じルームで別々の何人かが同じidentityを通報したら、すぐに外して確認の列に回します。",
-      "スタッフ向けの確認画面。通報されたユーザーごとにまとめ、過去の通報とbanも並べます。",
-      "ban・見送り・警告の判断。banはban付きで参加者を外し、期限付きでブロックリストに入れます。",
+      "相手の参加者のタイルごとの通報ボタン。理由の短い一覧と、任意のコメント欄があります。",
+      "通報された人のidentityごとのケース。通報ごとに通報者、ルーム、理由、コメント、時刻を持ちます。",
+      "自動の段階。同じルームで別々の3人が同じidentityを通報すると、banなしでその場で外し、ケースはスタッフの確認を待ちます。",
+      "スタッフの確認画面。通報を通報された人ごとにまとめ、これまでの判断と有効なbanを出します。",
+      "ban・警告・却下の判断。banはケースのすべてのルームからban付きで外し、終わりの日付を付けてブロックリストに入れます。警告はその人だけにメッセージを送ります。",
       "ブロックリストの人を断るトークンのルート。これでbanがどのルームにも効きます。"
     ],
     "flow": [
-      { "from": "通話中のブラウザー", "to": "Next.jsのサーバー", "label": "通報を送る（Server Action）" },
+      { "from": "通話中のブラウザー", "to": "Next.jsのサーバー", "label": "通報をPOST" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "参加者の一覧でルームを確認" },
       { "from": "スタッフのブラウザー", "to": "Next.jsのサーバー", "label": "banの判断" },
       { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "ban付きで参加者を外す" },
-      { "from": "purpleUMe", "to": "通話中のブラウザー", "label": "participantLeft（reason: kicked）" }
+      { "from": "purpleUMe", "to": "通話中のブラウザー", "label": "理由bannedのparticipantLeft" }
     ],
     "apis": [
-      { "name": "participants list", "doc": "/docs/api/", "use": "通報を保存する前に、通報されたidentityが本当に通報者のルームにいるかをサーバーで確かめます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "banした人をルームから外し、そのルームに戻れないようにします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ブロックリストを確かめてからトークンを作ります。これがbanをすべてのルームに効かせる仕組みです。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "reasonを見て、通報された人が外されたことをルームの他の人に示します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "外したことが反映された時刻を、判断の記録の横にサーバーで残します。" }
+      { "name": "participants list", "doc": "/docs/api/", "use": "通報を保存する前に、通報者と通報された人がどちらもそのルームにいるかをサーバーで確かめます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "3人の通報で自動的に（banなしで）外し、スタッフのbanではban付きで外して、手持ちのトークンでも戻れないようにします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ブロックリストを確かめてから短いトークンを作ります。これでbanがすべてのルームに効きます。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "スタッフの警告をtoで通報された人だけに送ります。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "理由を使って、通報された人が外されたことをルームのほかの人に知らせます。" },
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "理由がkickedかbannedのとき、退出が効いた時刻をケースに記録します。" }
     ],
     "steps": [
-      "データベースに通報・判断・ブロックリストの表を作ります。キーはトークンに入れるidentityです。",
-      "通話の画面に通報のメニューを付け、送信でルーム・通報されたidentity・理由・コメントをServer Actionに渡します。",
-      "Server Actionでは通報者のidentityをフォームでなくセッションから取り、参加者の一覧で2人がそのルームにいることを確かめ、1人が1時間に送れる通報の数を絞ります。",
-      "自動のルールを入れます。1つのルームで決めた人数以上の別々の通報者が同じidentityを挙げたら、すぐにban付きで外し、急ぎの案件にします。",
-      "スタッフ向けにapp/admin/reportsをServer Componentで作り、通報されたユーザーごとにまとめ、ban・見送り・警告をServer Actionのボタンにします。",
-      "banで3つのことをします。今のルームからban付きで外す、期限付きでブロックリストに入れる、誰がなぜ決めたかを保存する、です。",
-      "トークンのルートでAccessToken.mintを呼ぶ前にブロックリストを確かめ、ブロック中のユーザーには403を返します。"
+      "App RouterのNext.jsプロジェクトに@purpleume/rtcと@purpleume/serverを入れ、通報、ケース、ブロックリストのストアを、トークンに入れるidentityで引けるように用意します。",
+      "通話ページの各タイルに通報のメニューを足し、送信でルーム、通報されたidentity、理由、コメントを通報のルートに送ります。",
+      "通報のルートでは通報者のidentityをセッションから取り、participants.listで2人ともそのルームにいるかを確かめ、1人が1時間に送れる通報の数を制限します。",
+      "自動のルールを入れます。ルームごとに別々の通報者を数え、3人でbanなしで外し、ケースは開いたままにします。",
+      "合言葉で入るスタッフの確認画面を作り、通報された人ごとにまとめて、ban・警告・却下のボタンを置きます。",
+      "banはまず終わりの日付付きでブロックリストに入れ、それからケースの各ルームからban付きで外し、誰が判断したかを保存します。",
+      "トークンのルートでAccessToken.mintの前にブロックリストを確かめ、banされた人には終わりの日付付きで403を返します。"
     ],
     "notes": [
-      "通報、確認、判断はアプリのデータで、自社のデータベースに置きます。purpleUMeが受け持つのはルームの中での執行で、参加者を外し、そのルームへのbanをかけます。アプリ全体でのbanは、トークンのルートがそのユーザーに発行しないことで実現します。",
-      "公開前に数字を決めておきます。何人の通報で自動で外すか、初回のbanの長さ、利用者が異議を申し立てる方法です。通報は嫌がらせにも使われるので、通報の件数ではなく別々の通報者の数で数え、通報した人のidentityは通報された人に見せないようにします。"
+      "通報、確認、判断は自社のデータで、自社のデータベースに置きます。purpleUMeが受け持つのはルームの中での実行で、参加者を外し、banを付ければ手持ちのトークンでもそのルームに戻れなくします。アプリ全体でのbanは、トークンのルートがその人に作らないことで成り立ちます。",
+      "公開前に数を決めておきます。何人の通報で自動的に外すか、最初のbanをどれだけ続けるか、どう異議を申し立てられるか。通報は人を攻撃する道具にもなるので、通報の数ではなく通報者の数を数え、スタッフが判断するまではbanなしで外し、通報者のidentityは通報された人に見せません。"
     ]
   }
 }

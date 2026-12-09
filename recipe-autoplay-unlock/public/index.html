@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autoplay unlock</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #link { word-break: break-all; color: #4d4a63; font-size: .9rem; }
+    /* The banner covers the bottom of the screen, with a button large enough for a thumb. */
+    #banner { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: center; padding: 1rem; border-radius: 10px; background: #1d1b2e; color: #fff; box-shadow: 0 4px 20px rgb(0 0 0 / .3); z-index: 10; }
+    #banner button { min-height: 3rem; padding: .6rem 1.4rem; font-size: 1.1rem; background: #fff; color: #1d1b2e; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Autoplay unlock</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+  <p>Or open a link that joins without a click and only watches, the case browsers block:<br><a id="link" href="#"></a></p>
+
+  <div class="controls" id="controls" hidden>
+    <button id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <div id="banner" role="alert" hidden>
+    <span id="banner-text"></span>
+    <button id="unlock">Click to hear the call</button>
+  </div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { autoJoinFrom, bannerText } from './unlock.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    // The link that opens straight into the call as a viewer, for the room typed above.
+    function renderLink() {
+      const q = new URLSearchParams({ room: $('room').value, name: 'Guest', join: 'auto', watch: '1' });
+      $('link').href = $('link').textContent = `${location.origin}/?${q}`;
+    }
+    $('room').oninput = renderLink;
+    renderLink();
+
+    function tileFor(participant) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+      if (!tile) {
+        tile = Object.assign(document.createElement('div'), { className: 'tile' });
+        tile.dataset.identity = participant.identity;
+        const label = participant.isLocal ? `${participant.name ?? 'You'} (you)` : participant.name ?? participant.identity;
+        tile.append(Object.assign(document.createElement('span'), { className: 'name', textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // purpleume:excerpt start
+    // The banner shows while the browser refuses to play something.
+    function renderBanner() {
+      const text = bannerText(room?.playbackBlockedElements.length ?? 0);
+      $('banner-text').textContent = text;
+      $('banner').hidden = text === '';
+    }
+
+    // Call resumePlayback first thing in the click, before any await: the
+    // browser only allows play() while it is handling the user's gesture.
+    $('unlock').onclick = () => {
+      room.resumePlayback().then(renderBanner);
+    };
+
+    function listen(room) {
+      // Fires once per element: a new participant's audio can be blocked later too.
+      room.on('playbackBlocked', renderBanner);
+      room.on('reconnected', renderBanner);
+      room.on('trackSubscribed', ({ participant, track }) => {
+        if (track.kind === 'audio') {
+          const el = track.attach();
+          el.hidden = true;
+          return document.body.append(el);
+        }
+        // A muted <video> may autoplay: the picture shows before any click.
+        // The sound comes from the separate audio element above.
+        const video = Object.assign(document.createElement('video'), { muted: true });
+        tileFor(participant).prepend(track.attach(video));
+      });
+    }
+    // purpleume:excerpt end
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      renderBanner();
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    async function join(watch = false) {
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        listen(room);
+        room.on('trackUnsubscribed', ({ track }) => { track.detach().forEach((el) => el.remove()); renderBanner(); });
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        // Watching only: nothing captured, no click so far. This is the visitor
+        // a browser is most likely to keep silent.
+        if (watch) return;
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    }
+
+    // The usual way: the click on Join is the interaction the browser wants,
+    // so most visitors never see the banner.
+    $('join-form').onsubmit = (event) => {
+      event.preventDefault();
+      join();
+    };
+
+    // A link with join=auto joins on load, without a click: the banner case.
+    const auto = autoJoinFrom(location.search);
+    if (auto) {
+      $('room').value = auto.room;
+      $('name').value = auto.name;
+      join(auto.watch);
+    }
+
+    $('leave').onclick = () => room.disconnect();
+  </script>
+</body>
+</html>

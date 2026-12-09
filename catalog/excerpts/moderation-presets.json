@@ -1,0 +1,8 @@
+{
+  "name": "moderation-presets",
+  "file": "api/presets.js",
+  "lang": "javascript",
+  "start": 24,
+  "end": 47,
+  "code": "export async function POST(request) {\n  return adminOnly(request, async () => {\n    const body = await readJson(request);\n    const preset = PRESETS[body?.preset];\n    if (!preset) return json({ error: `preset: one of ${Object.keys(PRESETS).join(', ')}` }, 400);\n    if (typeof body?.base !== 'object' || body.base === null) return json({ error: 'base: the settings the page showed' }, 400);\n\n    const live = view(await purpleume().moderation.getSettings());\n    const changes = diff(live, preset.settings);\n    if (changes.length === 0) return json({ preset: body.preset, changes: [], settings: live });\n\n    // Someone changed a field this preset would overwrite since the page loaded.\n    const clash = conflicts(body.base, live, changes);\n    if (clash.length) return json({ error: `changed by someone else: ${clash.join(', ')}`, settings: live }, 409);\n\n    // Only the differing members, and in actions and thresholds only the\n    // differing categories: everything else keeps its value.\n    const patch = toPatch(changes, preset.settings);\n    const after = view(await purpleume().moderation.updateSettings(patch));\n    // Who applied which preset, and every field before and after. Keep this in your database.\n    console.log(JSON.stringify({ event: 'moderation_preset_applied', by: 'admin', preset: body.preset, changes, at: new Date().toISOString() }));\n    return json({ preset: body.preset, changes, patch, settings: after });\n  });\n}\n"
+}

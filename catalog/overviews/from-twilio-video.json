@@ -2,82 +2,172 @@
   "name": "from-twilio-video",
   "en": {
     "title": "How to move a React app from Twilio Video to purpleUMe",
-    "description": "Map Twilio Video access tokens with a Video grant, rooms, participants, track publications and data tracks to purpleUMe tokens, tracks and messages in React.",
-    "keywords": ["twilio video alternative", "migrate from twilio video react", "twilio video replacement webrtc", "twilio video to sfu"],
-    "lede": "Twilio Video apps mint an access token with a Video grant, call connect with the token and a room name, and walk participants and their track publications to attach video. purpleUMe follows a similar room model, so the React structure can stay; the changes are in the token, the event names, data tracks and the server's REST and callback handling.",
+    "description": "Move a twilio-video React app: the token without the Video grant, a room hook with renamed events, track.attach as before, and status callbacks from webhooks.",
+    "keywords": [
+      "twilio video alternative",
+      "migrate from twilio video react",
+      "twilio video replacement webrtc",
+      "twilio video to sfu"
+    ],
+    "lede": "Most twilio-video React apps have one hook that connects and keeps the room, participant components that attach tracks to their own elements, and a status callback handler on the server. This sample keeps that shape on @purpleume/rtc: the events are renamed, track.attach and detach stay, and signed purpleUMe webhooks are turned into the StatusCallbackEvent fields your old handler reads.",
     "build": [
-      "The same React components for the room, participant tiles and controls, rewired from twilio-video objects to the purpleUMe Web or React SDK.",
-      "A token endpoint that mints a purpleUMe token with the room name inside it, replacing the account SID, API key and Video grant combination.",
-      "Data tracks replaced by room messages, so chat and hand raises no longer need a published LocalDataTrack.",
-      "Status callbacks replaced by signed purpleUMe webhooks for room and participant events.",
-      "Room REST calls (completing a room, removing a participant) mapped to purpleUMe's REST API."
+      "A token endpoint that signs one secret's token with the room inside, in place of the account SID, API key pair and VideoGrant.",
+      "A useVideoRoom hook on Room.connect with getToken: participantJoined, participantLeft, trackSubscribed and trackMuted in place of participantConnected, participantDisconnected and trackDisabled, safe under React StrictMode.",
+      "Participant tiles that read getPublication and call track.attach(el) and track.detach(el) in an effect, as the Twilio version did.",
+      "An event log on the page that shows each purpleUMe event next to the twilio-video name it replaces.",
+      "A webhook function that verifies the signature on the raw body, drops repeats by event id, and hands toStatusCallback(event) to your old handler: room-created, participant-connected, track-added, room-ended and the rest."
     ],
     "flow": [
-      { "from": "Browser (React app)", "to": "Your server", "label": "GET /token (was: Video grant)" },
-      { "from": "Your server", "to": "Browser (React app)", "label": "purpleUMe token naming the room" },
-      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Your server", "label": "webhooks (was: status callbacks)" }
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "POST /api/token (was: AccessToken + VideoGrant)"
+      },
+      {
+        "from": "Your server",
+        "to": "Browser (React app)",
+        "label": "purpleUMe token with the room inside"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "Room.connect, publishCamera, publishMicrophone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Your server",
+        "label": "signed webhooks, read as status callbacks"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces the AccessToken with a VideoGrant; the room and the identity are in the token, along with grants." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Replaces connect(token, { name }); the room comes from the token rather than an option." },
-      { "name": "participantJoined and trackSubscribed", "doc": "/docs/web-sdk/", "use": "Replace participantConnected and the per-participant trackSubscribed handlers." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Replaces sending on a LocalDataTrack and listening on remote data tracks." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Replace room status callbacks; verify the signature on the raw body." },
-      { "name": "Rooms close and participants remove", "doc": "/docs/api/", "use": "Replace setting a room to completed and removing a participant through Twilio's REST API." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Replaces the AccessToken with a VideoGrant; the room, the identity, a display name and the grants are in the token."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Replaces connect(token, { name }); getToken replaces the code that fetched a token before the old one expired."
+      },
+      {
+        "name": "participantJoined and trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "Room events for everyone, in place of participantConnected and a trackSubscribed listener on each participant."
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "Checks the Purpleume-Signature header on the raw body before the event is translated for the old handler."
+      },
+      {
+        "name": "Rooms close and participants remove",
+        "doc": "/docs/server-sdks/",
+        "use": "Replace setting a room to completed and a participant to disconnected through Twilio's REST API."
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/webhooks/",
+        "use": "Catches up on events an endpoint missed, which status callbacks offered no way to do."
+      }
     ],
     "steps": [
-      "Change the token endpoint: keep your auth, drop the account SID and API key pair, and mint a purpleUMe token with the room name and identity you already use.",
-      "Swap twilio-video for @purpleume/rtc or @purpleume/react, and replace connect with Room.connect plus getToken, which also replaces your own token refresh code.",
-      "Rename events in your room hook: participantConnected becomes participantJoined, participantDisconnected becomes participantLeft, and track events move from each participant to the room.",
-      "Replace createLocalTracks with publishCamera and publishMicrophone, and attach subscribed tracks with track.attach on the video elements you already render.",
-      "Move data-track messages to room.sendMessage with a topic per message kind, and add the message grant to the tokens.",
-      "Point room and participant callbacks to a webhook handler with signature checks, and map REST calls for completing rooms and removing people.",
-      "If you used Twilio's recordings or compositions, run a recorder participant in Go or Python that writes files and an FFmpeg step that builds the final video."
+      "Change the token endpoint: keep your sign-in check, drop the account SID and API key pair, and mint a purpleUMe token with the room name and identity you already use.",
+      "Replace connect in your room hook with Room.connect and getToken, and publish the camera and microphone once it resolves.",
+      "Rename the events: participantConnected to participantJoined, participantDisconnected to participantLeft, trackDisabled and trackEnabled to trackMuted, and listen to track events on the room instead of on each participant.",
+      "Keep your participant components: read participant.publications or getPublication, and attach and detach tracks in an effect as before.",
+      "Add a webhook endpoint in the dashboard, verify the signature on the raw body, and pass toStatusCallback(event) to the handler you wrote for Twilio.",
+      "Replace sids stored in your database with purpleUMe session ids or with room names and identities, and de-duplicate webhooks on the event id.",
+      "Move data tracks to room messages, recordings to a Go or Python recorder participant, and whole rooms to purpleUMe one at a time."
     ],
     "notes": [
-      "Twilio's track publication objects (subscribed or not, enabled or not) map to a simpler set of events: trackSubscribed and trackUnsubscribed for presence, trackMuted for a muted track, and trackPaused and trackResumed when delivery of a track is paused and resumed. Show each state on the tile so people know why a video is dark.",
-      "Twilio rooms had types with different size limits; purpleUMe room size comes from your plan (Free 10, Pro 25, Business 100 participants per room). Check that your largest calls fit before you migrate them."
+      "twilio-video reports tracks per participant, so apps add listeners when someone arrives and remove them when they go. @purpleume/rtc reports everybody's tracks on the room, which removes that bookkeeping; the hook in this sample adds its listeners once.",
+      "Twilio had room types with different sizes; purpleUMe room size comes from your plan (Free 10, Pro 25, Business 100 participants per room). track-enabled and track-disabled callbacks have no webhook counterpart: the clients see trackMuted, and your server can read participants with the REST API when it needs the state."
     ]
   },
   "ja": {
     "title": "ReactアプリをTwilio VideoからpurpleUMeへ移す方法",
-    "description": "Twilio VideoのVideo grant付きアクセストークン、ルーム、参加者、トラックのパブリケーション、データトラックを、ReactでpurpleUMeのトークン・トラック・メッセージに置き換えます。",
-    "keywords": ["Twilio Video 代替", "Twilio Video 移行 React", "Twilio Video 置き換え", "Twilio Video SFU"],
-    "lede": "Twilio Videoのアプリは、Video grant付きのアクセストークンを作り、トークンとルーム名でconnectし、参加者とそのトラックのパブリケーションをたどって映像をつなぎます。purpleUMeも似たルームの考え方なので、Reactの構成はそのまま使えます。変わるのはトークン、イベント名、データトラック、サーバーのRESTとコールバックの処理です。",
+    "description": "twilio-videoのReactアプリを移します。Video grantのないトークン、イベント名を替えたルームのフック、これまでどおりのtrack.attach、Webhookから作るステータスコールバックです。",
+    "keywords": [
+      "Twilio Video 代替",
+      "Twilio Video 移行 React",
+      "Twilio Video 置き換え",
+      "Twilio Video SFU"
+    ],
+    "lede": "twilio-videoのReactアプリの多くは、接続してルームを持つフックが1つ、トラックを自分の要素に付ける参加者の部品、サーバーのステータスコールバックの処理という形です。このサンプルはその形のまま@purpleume/rtcで動きます。イベント名は替わり、track.attachとdetachはそのまま、署名付きのWebhookは古い処理が読むStatusCallbackEventの項目に直して渡します。",
     "build": [
-      "ルーム、参加者のタイル、操作ボタンのReactのコンポーネントはそのまま、twilio-videoのオブジェクトからpurpleUMeのWebかReactのSDKにつなぎ替えます。",
-      "アカウントSID、APIキー、Video grantの組み合わせに代えて、ルーム名を中に入れたpurpleUMeのトークンを作る受け口。",
-      "データトラックはルームのメッセージに置き換え、チャットや挙手のためにLocalDataTrackを送信する必要がなくなります。",
-      "ステータスのコールバックは、ルームと参加者のイベントを知らせる署名付きのpurpleUMeのWebhookに置き換えます。",
-      "ルームのREST呼び出し（ルームの終了、参加者を外す）は、purpleUMeのREST APIに対応させます。"
+      "アカウントSID、APIキーの組、VideoGrantの代わりに、1つのシークレットでルーム名入りのトークンに署名する受け口。",
+      "getToken付きのRoom.connectで動くuseVideoRoomフック。participantConnected・participantDisconnected・trackDisabledの代わりにparticipantJoined・participantLeft・trackSubscribed・trackMutedを使い、ReactのStrictModeでも接続は1回です。",
+      "getPublicationで読み、エフェクトの中でtrack.attach(el)とtrack.detach(el)を呼ぶ参加者のタイル。Twilio版と同じ書き方です。",
+      "purpleUMeのイベントを、置き換えたtwilio-videoの名前と並べて見せるイベントのログ。",
+      "生の本文で署名を確かめ、イベントIDで重複を除き、toStatusCallback(event)を古い処理に渡すWebhookの関数。room-created、participant-connected、track-added、room-endedなどになります。"
     ],
     "flow": [
-      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー", "label": "GET /token（旧：Video grant）" },
-      { "from": "自社のサーバー", "to": "ブラウザー（Reactアプリ）", "label": "ルームを示すpurpleUMeのトークン" },
-      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "自社のサーバー", "label": "Webhook（旧：ステータスのコールバック）" }
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "POST /api/token（以前はAccessToken＋VideoGrant）"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "ブラウザー（Reactアプリ）",
+        "label": "ルーム名入りのpurpleUMeのトークン"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、publishCamera、publishMicrophone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "自社のサーバー",
+        "label": "署名付きWebhookをステータスコールバックとして読む"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "VideoGrant付きのAccessTokenの代わりです。ルームとidentityが権限（grant）と一緒にトークンに入ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "connect(token, { name })の代わりです。ルームはオプションではなくトークンから決まります。" },
-      { "name": "participantJoined and trackSubscribed", "doc": "/docs/web-sdk/", "use": "participantConnectedと、参加者ごとのtrackSubscribedの処理の代わりです。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "LocalDataTrackで送り、相手のデータトラックで受けていた処理の代わりです。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "ルームのステータスのコールバックの代わりです。生の本文で署名を確かめます。" },
-      { "name": "Rooms close and participants remove", "doc": "/docs/api/", "use": "TwilioのREST APIでルームをcompletedにし、参加者を外していた処理の代わりです。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "VideoGrant付きのAccessTokenの代わりです。ルーム、identity、表示名、権限がトークンに入ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "connect(token, { name })の代わりです。期限の前にトークンを取り直していた処理はgetTokenに替わります。"
+      },
+      {
+        "name": "participantJoined and trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "participantConnectedと参加者ごとのtrackSubscribedの代わりに、全員分をルームのイベントで受けます。"
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "古い処理向けに変換する前に、生の本文でPurpleume-Signatureヘッダーを確かめます。"
+      },
+      {
+        "name": "Rooms close and participants remove",
+        "doc": "/docs/server-sdks/",
+        "use": "TwilioのREST APIでルームをcompletedにする処理と、参加者をdisconnectedにする処理の代わりです。"
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/webhooks/",
+        "use": "受け口が受け取り損ねたイベントを後から読み直せます。"
+      }
     ],
     "steps": [
-      "トークンの受け口を変えます。認証は残し、アカウントSIDとAPIキーの組をやめ、今使っているルーム名とidentityでpurpleUMeのトークンを作ります。",
-      "twilio-videoを@purpleume/rtcか@purpleume/reactに替え、connectをgetToken付きのRoom.connectにします。自分で書いたトークンの更新処理もgetTokenに置き換わります。",
-      "ルームのフックのイベント名を替えます。participantConnectedはparticipantJoined、participantDisconnectedはparticipantLeftになり、トラックのイベントは参加者ごとではなくルームで受けます。",
-      "createLocalTracksをpublishCameraとpublishMicrophoneに替え、受信したトラックは今描いているvideo要素にtrack.attachでつなぎます。",
-      "データトラックのメッセージはメッセージの種類ごとのトピックでroom.sendMessageに移し、トークンにmessageの権限を足します。",
-      "ルームと参加者のコールバックを署名を確かめるWebhookの処理に向け、ルームの終了と参加者を外すREST呼び出しを対応させます。",
-      "Twilioの録画やコンポジションを使っていたなら、ファイルを書くGoかPythonの録画の参加者と、最終の動画を作るFFmpegの手順を用意します。"
+      "トークンの受け口を替えます。ログインの確認は残し、アカウントSIDとAPIキーの組を外し、今使っているルーム名とidentityでpurpleUMeのトークンを作ります。",
+      "ルームのフックのconnectをRoom.connectとgetTokenに替え、接続できたらカメラとマイクを送信（publish）します。",
+      "イベント名を替えます。participantConnectedはparticipantJoined、participantDisconnectedはparticipantLeft、trackDisabledとtrackEnabledはtrackMutedです。トラックのイベントは参加者ごとではなくルームで受けます。",
+      "参加者の部品は残します。participant.publicationsかgetPublicationで読み、これまでどおりエフェクトの中でトラックを付け外しします。",
+      "ダッシュボードでWebhookの受け口を作り、生の本文で署名を確かめてから、toStatusCallback(event)をTwilio向けに書いた処理に渡します。",
+      "データベースに保存していたsidは、purpleUMeのセッションIDか、ルーム名とidentityに替えます。Webhookの重複はイベントIDで除きます。",
+      "データトラックはルームのメッセージへ、録画はGoかPythonの録画用の参加者へ移し、ルームは1つずつpurpleUMeへ切り替えます。"
     ],
     "notes": [
-      "Twilioのトラックのパブリケーション（受信しているか、有効か）は、purpleUMeではもっと少ないイベントになります。あるかないかはtrackSubscribedとtrackUnsubscribed、ミュートはtrackMuted、届くのが止まったときと戻ったときはtrackPausedとtrackResumedです。映像が暗い理由がわかるよう、それぞれの状態をタイルに出します。",
-      "Twilioのルームには種類ごとに人数の上限がありました。purpleUMeのルームの人数はプランで決まります（1ルームあたりFree 10人、Pro 25人、Business 100人）。移す前に、一番大きな通話が収まるかを確かめます。"
+      "twilio-videoはトラックを参加者ごとに知らせるので、アプリは人が来るたびにリスナーを付け、去るたびに外していました。@purpleume/rtcは全員のトラックをルームで知らせるので、その管理が要りません。このサンプルのフックはリスナーを1回だけ付けます。",
+      "Twilioにはサイズの違うルームの種類がありましたが、purpleUMeのルームの人数はプラン（1ルームあたりFree 10人、Pro 25人、Business 100人）で決まります。track-enabledとtrack-disabledに当たるWebhookはなく、クライアントがtrackMutedで受けます。サーバーで状態が必要なときはREST APIで参加者を読みます。"
     ]
   }
 }

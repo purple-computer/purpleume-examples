@@ -2,84 +2,84 @@
   "name": "live-commerce",
   "en": {
     "title": "How to build a live shopping app with Next.js",
-    "description": "Stream a host selling products with Next.js and purpleUMe: product cards pushed to viewers as room messages, and a buy button wired to your checkout.",
+    "description": "Stream a host selling products with Next.js and purpleUMe: product cards pushed to viewers as server messages, comments, a pinned comment and a buy button.",
     "keywords": ["live shopping app nextjs", "live commerce webrtc", "shoppable live stream", "live selling video app"],
-    "lede": "A host goes live from the browser, talks about a product, and presses a button in the studio to put that product's card on every viewer's screen. Viewers tap Buy and check out without leaving the stream. Next.js holds the catalog, the studio and checkout; purpleUMe carries the host's video and delivers the card as a room message.",
+    "lede": "A host goes live from the browser, talks about a product, and presses Show now in the studio to put that product's card, with price and stock, on every viewer's screen. Viewers comment and tap Buy without leaving the stream. Next.js holds the catalog, the stock and the orders; purpleUMe carries the host's video and delivers the card as a message from your server.",
     "build": [
-      "A studio page for the host with camera, microphone and the list of products for today's show, each with a Show now button.",
-      "A watch page where viewers see the stream and, under it, the card of the product being presented with price and stock.",
-      "A Buy button on the card that opens checkout in a sheet over the video, so the stream keeps playing.",
-      "Viewer comments sent as messages and shown over the video, with the host able to pin one.",
-      "A sold count on the card that the server updates after each paid order.",
-      "A schedule page listing upcoming shows with a link that opens the watch page at start time."
+      "A studio page for the host with camera, microphone and today's products, each with a Show now button.",
+      "A watch page where viewers see the stream and, over it, the card of the product being presented with price, stock left and sold count.",
+      "A Buy button on the card that opens a checkout sheet over the video, so the stream keeps playing.",
+      "Viewer comments sent as room messages, with the host able to pin one for everyone.",
+      "Stock taken under a short lock on each order, and the new count sent to every card by the server.",
+      "The card on screen kept on the server, so a viewer who arrives mid-show sees it at once."
     ],
     "flow": [
       { "from": "Host studio", "to": "purpleUMe", "label": "publish camera and microphone" },
       { "from": "Host studio", "to": "Next.js app", "label": "Show now for a product" },
-      { "from": "Next.js app", "to": "purpleUMe", "label": "send the product card message" },
-      { "from": "purpleUMe", "to": "Viewer page", "label": "video and the product card" },
-      { "from": "Viewer page", "to": "Next.js app", "label": "Buy: create checkout" }
+      { "from": "Next.js app", "to": "purpleUMe", "label": "product card on the topic product" },
+      { "from": "purpleUMe", "to": "Viewer page", "label": "host video and the product card" },
+      { "from": "Viewer page", "to": "Next.js app", "label": "Buy: take one from the stock" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the host publish rights and viewers publish false with the message grant, so viewers can comment but not appear on camera." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Push the product card from the server on a product topic, so the price and stock come from your database, not from the host's browser." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send viewer comments on a comments topic and the host's pinned comment back to everyone." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the host camera and microphone, and viewers publish false with the message grant, so viewers can comment but not appear on camera." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Push the product card and each stock update from the server with rooms.sendMessage, so the price and stock come from your data, not from the host's browser." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send viewer comments on the topic comment and the host's pin on the topic pin, accepted only when from is the host." },
       { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let viewers on phones receive a smaller layer of the host's video while those on fast connections get the full one." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join as host or viewer; viewers attach the host's track to a video element and listen for message events." }
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join as host or viewer with messages on; viewers attach the host's tracks and listen for message events." }
     ],
     "steps": [
-      "Create a Next.js App Router project with @purpleume/rtc in client components and @purpleume/server in route handlers; store products, shows and orders in your database.",
-      "Build the studio as a client component: Room.connect with the host token, publishCamera and publishMicrophone, and a product list whose Show now button calls a server action.",
-      "In that server action, read the product from the database and send it on a product topic with the server messages API; remember the current product on the show row for late joiners.",
-      "Build the watch page: a server component renders the show and the current product, and a client component connects with a viewer token, attaches the host video and replaces the card when a product message arrives.",
-      "Add comments on a separate topic, trimmed and rate-limited in your own code before display.",
-      "Wire Buy to a checkout route handler; when your payment provider confirms the order, update stock and send a short sold update on the product topic.",
-      "Deploy, set the secrets, and test a show with several phones to see the simulcast layers switch."
+      "Create a Next.js App Router project with @purpleume/rtc in a client component and @purpleume/server in route handlers, and a store for the card on screen, the stock and the orders.",
+      "Write a join route with a host passcode and a token route that gives the host camera and microphone and viewers publish false with the message grant.",
+      "Build the studio and the watch page in one client component: Room.connect with messages true, publishCamera and publishMicrophone for the host, the host's tracks attached for viewers.",
+      "Add a Show now route: check the host, build the card from the catalog and the stock, remember it as the card on screen, and send it with rooms.sendMessage on the topic product.",
+      "On the viewer page, accept product messages only without from, and read GET for the card on screen when the page joins late.",
+      "Add comments on the topic comment and a pin on the topic pin that pages accept only from the host's identity.",
+      "Add a Buy route that accepts only the product on screen, takes one from the stock under a lock, and sends the updated card to everyone; replace its demo order with your checkout."
     ],
     "notes": [
-      "Send the product card from the server, not from the host's page. The server is where the price, stock and product id are known to be correct, and a viewer who joins mid-show gets the current card from the page render instead of waiting for the next message.",
-      "Room size sets the audience: Free rooms hold 10 participants, Pro 25 and Business 100, and every viewer counts as a participant. Plan the size of your shows by plan before you advertise them."
+      "Send the product card from the server, not from the host's page. The server is where the price, stock and product id are known to be correct, and a message sent through the REST API arrives without from, so a viewer cannot put a fake card on other screens.",
+      "Room size sets the audience: Free rooms hold 10 participants, Pro 25 and Business 100, and every viewer counts as a participant. Plan the size of your shows by plan before you advertise them, and take payment in your checkout before the stock and the card change."
     ]
   },
   "ja": {
     "title": "Next.jsでライブコマースのアプリを作る方法",
-    "description": "Next.jsとpurpleUMeで、配信者が商品を紹介するライブ販売を作ります。商品カードはルームのメッセージで視聴者に届け、購入ボタンは自社の決済につなぎます。",
+    "description": "Next.jsとpurpleUMeで、ホストが商品を紹介するライブ配信を作ります。商品カードをサーバーからメッセージで送り、コメント、固定表示、購入ボタンを付けます。",
     "keywords": ["ライブコマース 作り方", "ライブ販売 アプリ Next.js", "ライブショッピング WebRTC", "ライブ配信 購入ボタン"],
-    "lede": "配信者がブラウザーから配信を始め、商品を紹介しながらスタジオのボタンを押すと、その商品のカードが視聴者全員の画面に出ます。視聴者は購入を押し、配信を見たまま決済できます。商品の一覧、スタジオ、決済はNext.jsが持ち、配信者の映像と商品カードのメッセージはpurpleUMeが届けます。",
+    "lede": "ホストがブラウザーから配信して商品を紹介し、スタジオで「今すぐ表示」を押すと、価格と残り在庫の入った商品カードが全員の画面に出ます。視聴者はコメントし、配信を見たまま購入できます。商品、在庫、注文はNext.jsが持ち、ホストの映像とサーバーからの商品カードはpurpleUMeが届けます。",
     "build": [
-      "配信者用のスタジオ。カメラ、マイク、今日の商品の一覧があり、商品ごとに「いま紹介」ボタンがあります。",
-      "視聴ページ。配信の下に、紹介中の商品のカードを価格と在庫付きで出します。",
-      "カードの購入ボタン。映像の上に決済のシートを開くので、配信は止まりません。",
-      "メッセージで送る視聴者のコメントを映像に重ねて出し、配信者は1件を固定できます。",
-      "支払いが済むたびにサーバーが更新する、カードの販売数。",
-      "これからの配信の予定ページ。開始時刻に視聴ページを開くリンクを並べます。"
+      "ホスト用のスタジオ。カメラ、マイク、今日の商品の一覧と、商品ごとの「今すぐ表示」ボタンがあります。",
+      "視聴ページ。配信の上に、紹介中の商品のカードを価格、残り在庫、売れた数とともに出します。",
+      "カードの購入ボタン。映像の上に購入シートを開くので、配信は止まりません。",
+      "視聴者のコメントをルームのメッセージで送り、ホストは1つを全員の画面に固定表示できます。",
+      "注文のたびに短いロックの中で在庫を減らし、新しい数をサーバーから全員のカードに送ります。",
+      "表示中のカードはサーバーに保存し、途中から来た視聴者にもすぐ出します。"
     ],
     "flow": [
-      { "from": "配信者のスタジオ", "to": "purpleUMe", "label": "カメラとマイクを送信" },
-      { "from": "配信者のスタジオ", "to": "Next.jsのアプリ", "label": "商品をいま紹介にする" },
-      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "商品カードのメッセージを送る" },
-      { "from": "purpleUMe", "to": "視聴ページ", "label": "映像と商品カード" },
-      { "from": "視聴ページ", "to": "Next.jsのアプリ", "label": "購入で決済を作る" }
+      { "from": "ホストのスタジオ", "to": "purpleUMe", "label": "カメラとマイクを送信" },
+      { "from": "ホストのスタジオ", "to": "Next.jsのアプリ", "label": "商品を今すぐ表示" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "productのトピックで商品カード" },
+      { "from": "purpleUMe", "to": "視聴ページ", "label": "ホストの映像と商品カード" },
+      { "from": "視聴ページ", "to": "Next.jsのアプリ", "label": "購入：在庫を1つ確保" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "配信者には送信（publish）の権限を、視聴者にはpublish falseとmessageの権限（grant）を付けます。視聴者はコメントできても映りません。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "productのトピックでサーバーから商品カードを送ります。価格と在庫は配信者のブラウザーではなくデータベースから出します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "commentsのトピックで視聴者のコメントを送り、配信者が固定したコメントを全員に返します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "スマートフォンの視聴者には配信者の映像の小さい層を、速い回線の視聴者には大きい層を届けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "配信者か視聴者として参加します。視聴者は配信者のトラックをvideo要素につなぎ、messageイベントを待ちます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ホストにはカメラとマイクを、視聴者にはpublish falseとmessageの権限（grant）を付け、コメントはできてもカメラには映らないようにします。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "商品カードと在庫の更新をrooms.sendMessageでサーバーから送ります。価格と在庫はホストのブラウザーではなく自社のデータから出ます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者のコメントをcommentのトピックで、ホストの固定表示をpinのトピックで送ります。pinはfromがホストのときだけ受け付けます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "スマートフォンの視聴者には小さな層を、速い回線の視聴者には大きな層を届けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "メッセージを有効にしてホストか視聴者として参加します。視聴者はホストのトラックをつなぎ、messageイベントを受けます。" }
     ],
     "steps": [
-      "App RouterのNext.jsプロジェクトを作り、クライアントコンポーネントに@purpleume/rtc、ルートハンドラーに@purpleume/serverを入れます。商品、配信、注文はデータベースに持ちます。",
-      "スタジオをクライアントコンポーネントで作ります。配信者のトークンでRoom.connectし、publishCameraとpublishMicrophoneを呼び、商品一覧の「いま紹介」ボタンからサーバーアクションを呼びます。",
-      "そのサーバーアクションで商品をデータベースから読み、サーバーのメッセージAPIでproductのトピックに送ります。途中から来た人のために、配信の行にいまの商品を覚えておきます。",
-      "視聴ページを作ります。サーバーコンポーネントが配信といまの商品を描き、クライアントコンポーネントが視聴者のトークンで接続して配信者の映像をつなぎ、productのメッセージが届いたらカードを差し替えます。",
-      "コメントは別のトピックにし、表示の前に自分のコードで長さを切り、送る回数を制限します。",
-      "購入ボタンを決済のルートハンドラーにつなぎます。決済サービスが注文を確定したら在庫を更新し、productのトピックに短い販売数の更新を送ります。",
-      "公開してシークレットを設定し、複数のスマートフォンで配信を試して、Simulcastの層が切り替わるのを確かめます。"
+      "App RouterのNext.jsプロジェクトを作り、クライアントコンポーネントに@purpleume/rtc、ルートハンドラーに@purpleume/serverを入れます。表示中のカード、在庫、注文はストアに置きます。",
+      "ホスト用の合言葉で受け付ける参加のルートと、ホストにはカメラとマイク、視聴者にはpublish falseとmessageの権限を付けるトークンのルートを書きます。",
+      "スタジオと視聴ページを1つのクライアントコンポーネントで作ります。messagesをtrueにしてRoom.connectし、ホストはpublishCameraとpublishMicrophone、視聴者はホストのトラックをつなぎます。",
+      "「今すぐ表示」のルートを書きます。ホストかを確かめ、商品と在庫からカードを作り、表示中として保存し、rooms.sendMessageでproductのトピックに送ります。",
+      "視聴ページはfromのないproductのメッセージだけを受け付け、途中から参加したときはGETで表示中のカードを読みます。",
+      "commentのトピックでコメントを、pinのトピックで固定表示を足します。pinはホストのidentityから来たものだけを受け付けます。",
+      "購入のルートを書きます。表示中の商品だけを受け付け、ロックの中で在庫を1つ減らし、更新したカードを全員に送ります。見本の注文は自社の決済に置き換えます。"
     ],
     "notes": [
-      "商品カードは配信者のページではなく、サーバーから送ります。価格、在庫、商品IDが確かなのはサーバーで、配信の途中で来た視聴者も次のメッセージを待たずに、ページの描画でいまのカードを受け取れます。",
-      "視聴できる人数はルームの人数で決まります。Freeは1ルーム10人、Proは25人、Businessは100人で、視聴者も1人の参加者として数えます。告知する前に、プランに合わせて配信の規模を決めてください。"
+      "商品カードはホストのページではなくサーバーから送ります。価格、在庫、商品のidが正しいと分かるのはサーバーで、REST APIで送ったメッセージにはfromが付かないので、視聴者が偽のカードをほかの画面に出すことはできません。",
+      "視聴者の人数はルームの人数で決まります。Freeは10人、Proは25人、Businessは100人で、視聴者も参加者に数えます。告知の前にプランで配信の規模を決め、在庫とカードを変えるのは決済で支払いを受けた後にします。"
     ]
   }
 }

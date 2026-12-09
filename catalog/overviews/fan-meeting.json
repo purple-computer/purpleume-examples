@@ -4,80 +4,82 @@
     "title": "How to build an online meet-and-greet with timed 1:1 calls in Next.js",
     "description": "A Next.js meet-and-greet on purpleUMe: the talent stays in one room, fans are let in one at a time from a ticketed queue, and the server ends each turn on time.",
     "keywords": ["online meet and greet app", "fan meeting video call", "timed video call queue", "virtual meet and greet nextjs"],
-    "lede": "A talent sits in one room for the whole event, and fans holding a ticket wait in a queue. When a fan's turn comes, your Next.js server mints them a token for that room, starts a countdown, and when the time is up removes them through the REST API and lets the next fan in. The talent never has to touch a button.",
+    "lede": "A talent sits in one room for the whole event, and fans holding a ticket wait in a queue. When a fan's turn comes, your Next.js server mints them a token for that room, starts a countdown once they are really inside, and when the time is up removes them through the REST API and calls the next fan. The talent never has to touch a button.",
     "build": [
-      "Ticket check before the queue: each ticket buys one turn of a set length.",
-      "A waiting page showing the fan's place, the estimated time and a camera check so they are ready when called.",
-      "A single room for the talent; fans are admitted one at a time with a short-lived token.",
-      "A countdown on both screens, a warning shortly before the end, and automatic removal when time is up.",
-      "A staff view to pause the queue, skip a fan who does not show, or remove someone at once.",
-      "Video moderation on fan cameras, set to block, so the talent does not see flagged video."
+      "Tickets with a secret code and a turn length; redeeming one with a name puts the fan in the queue.",
+      "A waiting page that shows the fan's place in the queue and turns into the call when their turn comes.",
+      "A single room for the talent; fans are admitted one at a time with a token that only answers during their turn.",
+      "A countdown on both screens from one server message, a warning in the last ten seconds, and removal when time is up.",
+      "Staff controls to pause the queue, end a turn at once, and move past a fan who does not join in time.",
+      "Video moderation on every fan's camera, whatever the project's default is."
     ],
     "flow": [
-      { "from": "Fan browser", "to": "Next.js server", "label": "ticket check, wait in queue" },
-      { "from": "Next.js server", "to": "Fan browser", "label": "your turn: token with short ttl" },
+      { "from": "Fan browser", "to": "Next.js server", "label": "redeem the ticket, poll the queue" },
+      { "from": "Next.js server", "to": "Fan browser", "label": "your turn: token with a short ttl" },
       { "from": "Fan browser", "to": "purpleUMe", "label": "join the talent's room" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "is the fan in? the end time to both pages" },
       { "from": "Next.js server", "to": "purpleUMe", "label": "remove the fan when time is up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a fan token only at their turn, with a ttl just long enough to join, and an identity tied to the ticket." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End each turn on time from the server, without the talent having to do anything." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a fan who behaves badly and keep them from rejoining the talent's room." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Start the turn's countdown when the fan is actually in the room, not when the token was sent." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "On the fan's page, show a thank-you screen when the reason shows the turn was ended." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Block flagged fan video before it reaches the talent's screen." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a fan token only at their turn, with a ttl just long enough to join, an identity tied to the ticket and moderation true." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Start the countdown when the called fan's identity is in the room, not when the token was handed out." },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Send the end time of the turn to the room, so the talent's and the fan's countdowns start together." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "End each turn on time from the server; the ban keeps the fan's token from bringing them back." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Check every fan's video; with the action block, flagged video does not reach the talent." }
     ],
     "steps": [
-      "Sell or issue tickets in your own checkout and store them with the event, the turn length and a status.",
-      "Build the queue: a Server Action redeems a ticket and adds a queue entry; the waiting page reads its position from a Route Handler every few seconds.",
-      "Give the talent a token for the event room at the start and keep them connected throughout; staff join the same room with viewer tokens.",
-      "Write a worker that admits the next fan: mark the entry as called, mint the token, deliver it to the waiting page, and give them a short window to join.",
-      "Handle participant.joined to start the countdown, store the end time, and send the end time to both pages as a message.",
-      "When the end time passes, remove the fan through the REST API, mark the ticket used, and admit the next one; a fan who never joins is skipped and keeps their ticket for a later slot if your rules allow."
+      "Store tickets with a public id, a secret code, the turn length and a status (unused, queued, called, live, used), and a queue of ticket ids.",
+      "Write the redeem route: it checks the code, stores the fan's name, adds the ticket to the queue and keeps the code in an HTTP-only cookie.",
+      "Give the talent a token for the event room at the start and keep them connected throughout.",
+      "Write one tick function that every poll of the fans' and the talent's pages runs: call the first queued fan, and let the token route answer for that ticket only.",
+      "While a fan is called, check participants.list for their identity; when they are in, store the end time and send it to the room as a server message.",
+      "When the end time passes, mark the ticket used, remove the fan with ban true, and call the next one; a fan who never joins is moved past and keeps the ticket.",
+      "Add staff controls for pause, resume and end this turn now on the talent's page."
     ],
     "notes": [
-      "Keeping the talent in one room means their camera and microphone are published once for the whole event, and each fan's join and leave is quick. The fan's identity should come from the ticket, so a removed or banned fan cannot come back with a new token under another name.",
-      "The timer belongs to your server: a Next.js function will not wake itself up, so run the admit and remove logic in a worker process or a queue with delayed jobs. Decide what happens when a fan's connection drops mid-turn: the SDK reconnects by itself, and your rule can either keep the original end time or give back the lost seconds."
+      "Keeping the talent in one room means their camera and microphone are published once for the whole event, and each fan's join and leave is quick. The fan's identity comes from the ticket, so a removed fan cannot come back with a new token under another name.",
+      "The timer belongs to your server, and a Next.js function will not wake itself up. Running the tick on every poll works because the talent's page is open for the whole event; on several instances, take a short lock in Redis around it so two polls do not call two fans. Decide what happens when a fan's connection drops mid-turn: the SDK reconnects by itself, and your rule can keep the original end time or give back the lost seconds."
     ]
   },
   "ja": {
     "title": "Next.jsで時間制の1対1オンラインお話し会を作る方法",
     "description": "purpleUMeとNext.jsのお話し会です。タレントは1つのルームに居続け、チケットを持つファンを1人ずつ入れ、時間が来たらサーバーが交代させます。",
     "keywords": ["オンラインお話し会 作り方", "ファンミーティング ビデオ通話", "オンライン握手会", "時間制 ビデオ通話"],
-    "lede": "タレントはイベントの間ずっと1つのルームにいて、チケットを持つファンが待ち行列に並びます。順番が来たファンにNext.jsのサーバーがそのルームの接続トークンを作り、残り時間を刻み、時間になったらREST APIでルームから外して次のファンを入れます。タレントはボタンに触れる必要がありません。",
+    "lede": "タレントはイベントの間ずっと1つのルームにいて、チケットを持つファンが待ち行列に並びます。順番が来たファンにNext.jsのサーバーがそのルームの接続トークンを作り、本当にルームに入ってから残り時間を刻み、時間になったらREST APIでルームから外して次のファンを呼びます。タレントはボタンに触れる必要がありません。",
     "build": [
-      "待ち行列に入る前のチケットの確認。チケット1枚で決まった長さの順番が1回分です。",
-      "順番、目安の時刻、カメラの確認を出す待機のページ。呼ばれたときにすぐ話せます。",
-      "タレントのいるルームは1つだけ。ファンは短い期限のトークンで1人ずつ入ります。",
-      "両方の画面に出る残り時間、終わる少し前の知らせ、時間になったときの自動の退出。",
-      "スタッフの画面。待ち行列を止める、来ないファンを飛ばす、すぐに外す、ができます。",
-      "ファンのカメラにかける映像のモデレーション。ブロックにして、引っかかった映像をタレントに見せません。"
+      "秘密のコードと持ち時間を持つチケット。名前を添えて使うと待ち行列に入ります。",
+      "待ち行列の何番目かを出し、順番が来たら通話に切り替わる待機のページ。",
+      "タレントのための1つのルーム。ファンは1人ずつ、順番の間だけ発行されるトークンで入ります。",
+      "サーバーからの1通のメッセージで両方の画面に出る残り時間、最後の10秒の警告、時間切れでの退出。",
+      "待ち行列の一時停止、その場での交代、時間内に入らなかったファンの飛ばしを行うスタッフの操作。",
+      "プロジェクトの既定に関わらず、すべてのファンのカメラにかける映像のモデレーション。"
     ],
     "flow": [
-      { "from": "ファンのブラウザー", "to": "Next.jsのサーバー", "label": "チケット確認、待ち行列で待つ" },
-      { "from": "Next.jsのサーバー", "to": "ファンのブラウザー", "label": "順番です：短い期限のトークン" },
+      { "from": "ファンのブラウザー", "to": "Next.jsのサーバー", "label": "チケットを使い、順番を問い合わせる" },
+      { "from": "Next.jsのサーバー", "to": "ファンのブラウザー", "label": "順番が来た：有効期限の短いトークン" },
       { "from": "ファンのブラウザー", "to": "purpleUMe", "label": "タレントのルームに入る" },
-      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "時間でファンを外す" }
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "入ったかの確認、終了時刻を両方の画面へ" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "時間切れでファンを外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ファンのトークンは順番のときだけ、入るのに足りる短いttlと、チケットにひも付いたidentityで作ります。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "タレントが何もしなくても、サーバーから時間どおりに順番を終わらせます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "振る舞いの悪いファンを外し、タレントのルームに戻れないようにします。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "トークンを渡した時点ではなく、ファンが実際にルームに入った時点から残り時間を数えます。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "reasonで順番が終わったと分かったら、ファンのページにお礼の画面を出します。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "引っかかったファンの映像を、タレントの画面に届く前にブロックします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ファンのトークンは順番が来たときだけ、入るのに足りる短い有効期限、チケットに結び付いたidentity、moderation trueで作ります。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "トークンを渡した時点ではなく、呼んだファンのidentityがルームに現れた時点で残り時間を刻み始めます。" },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "持ち時間の終了時刻をルームに送り、タレントとファンの残り時間を同時に始めます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "サーバーから時間どおりに交代させます。banにより、ファンの手元のトークンでは戻れません。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "すべてのファンの映像を確認します。動作をblockにすると、フラグの付いた映像はタレントに届きません。" }
     ],
     "steps": [
-      "チケットは自前の決済で販売・発行し、イベント、順番の長さ、状態と一緒に保存します。",
-      "待ち行列を作ります。Server Actionでチケットを使って行を足し、待機のページは数秒ごとにRoute Handlerから自分の位置を読みます。",
-      "タレントには最初にイベントのルームのトークンを渡し、ずっと接続したままにします。スタッフは視聴用のトークンで同じルームに入ります。",
-      "次のファンを入れるワーカーを書きます。行を呼び出し中にしてトークンを作り、待機のページに渡し、入るまでの短い猶予を与えます。",
-      "participant.joinedで残り時間を数え始め、終わる時刻を保存し、両方のページにメッセージで送ります。",
-      "終わる時刻を過ぎたらREST APIでファンを外し、チケットを使用済みにして次の人を入れます。入ってこなかったファンは飛ばし、ルールが許せば後の枠でチケットを使えるようにします。"
+      "チケットを、公開のid、秘密のコード、持ち時間、状態（未使用・待ち・呼び出し中・通話中・使用済み）とともに保存し、チケットidの待ち行列を持ちます。",
+      "チケットを使うルートを書きます。コードを確かめ、ファンの名前を保存し、待ち行列に加え、コードをHTTP-onlyのCookieに入れます。",
+      "タレントには最初にイベントのルームのトークンを渡し、イベントの間つないだままにします。",
+      "ファンとタレントの画面が問い合わせるたびに動く関数を1つ書きます。待ち行列の先頭を呼び、トークンのルートはそのチケットにだけ応えます。",
+      "呼び出し中はparticipants.listでそのidentityを確かめ、入っていたら終了時刻を保存して、サーバーからのメッセージでルームに送ります。",
+      "終了時刻を過ぎたらチケットを使用済みにし、ban trueでファンを外して次を呼びます。入ってこなかったファンは飛ばし、チケットは残します。",
+      "タレントの画面に、一時停止・再開・今すぐ交代のスタッフ用の操作を付けます。"
     ],
     "notes": [
-      "タレントを1つのルームに置いたままにすると、カメラとマイクの送信はイベント全体で1回で済み、ファンの出入りは短くなります。ファンのidentityはチケットから決めます。外されたりbanされたりしたファンが、別の名前の新しいトークンで戻ってこられないようにするためです。",
-      "タイマーはサーバーが持ちます。Next.jsの関数は自分では起きないので、入れる・外すの処理はワーカーのプロセスか遅延ジョブの使えるキューで動かします。順番の途中でファンの接続が切れたときの扱いも決めておきます。SDKは自分で再接続するので、終わる時刻をそのままにするか、失った秒数を返すかをルールで選びます。"
+      "タレントを1つのルームに置くと、カメラとマイクの送信はイベントを通して1回で済み、ファンの出入りも速くなります。ファンのidentityはチケットから作るので、外されたファンが別の名前の新しいトークンで戻ることはできません。",
+      "時間を管理するのはサーバーですが、Next.jsの関数は自分では起きません。問い合わせのたびに進める作りは、タレントの画面がイベントの間ずっと開いているから成り立ちます。複数のインスタンスで動かすときは、2つの問い合わせが2人のファンを呼ばないよう、Redisで短いロックを取ります。通話の途中で回線が切れたときの扱いも決めます。SDKは自動で再接続するので、終了時刻をそのままにするか、失った秒数を足すかをルールにします。"
     ]
   }
 }

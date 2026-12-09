@@ -1,0 +1,8 @@
+{
+  "name": "call-in-show",
+  "file": "lib/show.ts",
+  "lang": "typescript",
+  "start": 80,
+  "end": 109,
+  "code": "/** Puts a waiting caller on air: your store first, then the cue to their page. */\nexport async function putOnAir(store: Kv, id: string): Promise<'ok' | 'not_waiting' | 'busy'> {\n  const caller = await callerOf(store, id);\n  if (!caller || caller.state !== 'waiting') return 'not_waiting';\n  if ((await lineup(store)).onAir) return 'busy'; // one caller on air at a time\n  // The next token the page asks for can publish: a new identity for this turn.\n  await store.set(`caller:${id}`, { ...caller, state: 'onair', airIdentity: `${id}.air-${randomUUID().slice(0, 8)}` });\n  try {\n    // The page watches with the viewer's identity; the cue tells it to rejoin now.\n    await rest().rooms.sendMessage(showRoom(), { topic: CUE_TOPIC, payload: JSON.stringify({ onAir: true }), to: [id] });\n  } catch (err) {\n    if (!notFound(err)) throw err; // not watching right now: the page sees it on its next poll\n  }\n  return 'ok';\n}\n\n/** Takes the caller off air. With ban, the on-air identity cannot rejoin with a token the page still holds. */\nexport async function drop(store: Kv, id: string): Promise<boolean> {\n  const caller = await callerOf(store, id);\n  if (!caller || caller.state === 'done') return false;\n  await store.set(`caller:${id}`, { ...caller, state: 'done' });\n  await store.remove('queue', id);\n  if (caller.state !== 'onair') return true;\n  try {\n    await rest().participants.remove(showRoom(), caller.airIdentity, { ban: true });\n  } catch (err) {\n    if (!notFound(err)) throw err; // they had already left\n  }\n  return true;\n}\n"
+}

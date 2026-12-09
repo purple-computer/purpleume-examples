@@ -3,76 +3,158 @@
   "en": {
     "title": "How to build a spotlight video layout in JavaScript",
     "description": "Pin one participant large and show the rest in a strip with the purpleUMe Web SDK: local pins, a host-wide spotlight sent as a room message, and simulcast.",
-    "keywords": ["spotlight video layout", "pin participant video call", "speaker view javascript webrtc", "video call filmstrip layout"],
+    "keywords": [
+      "spotlight video layout",
+      "pin participant video call",
+      "speaker view javascript webrtc",
+      "video call filmstrip layout"
+    ],
     "lede": "A spotlight layout puts one person on the big stage and everyone else in a filmstrip. This recipe builds it with the purpleUMe Web SDK: each viewer can pin whoever they want, and a host can spotlight a speaker for the whole room with a room message.",
     "build": [
       "A stage area with one large video and a filmstrip of small videos below or beside it.",
       "Click a filmstrip tile to pin that person locally; click again to return to the automatic choice.",
-      "An automatic choice when nothing is pinned: a screen share first, otherwise the person who spoke last.",
+      "An automatic choice when nothing is pinned: someone else's screen share first, otherwise whoever arrived first.",
       "A host-only Spotlight for everyone action that sends a message so all viewers move the same person to the stage.",
-      "A stage that falls back to the next choice when the spotlighted person leaves or turns off their camera."
+      "A stage that falls back to the next choice when the person on it leaves or turns off their camera, and a host page that tells each newcomer the current spotlight."
     ],
     "flow": [
-      { "from": "Host browser", "to": "purpleUMe", "label": "sendMessage on a spotlight topic" },
-      { "from": "purpleUMe", "to": "Viewer browser", "label": "message event with the identity" },
-      { "from": "Viewer browser", "to": "purpleUMe", "label": "receives the stage video at a high layer" },
-      { "from": "Your token endpoint", "to": "Host browser", "label": "token with the message grant" }
+      {
+        "from": "Host browser",
+        "to": "purpleUMe",
+        "label": "sendMessage on a spotlight topic"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Viewer browser",
+        "label": "message event with the identity"
+      },
+      {
+        "from": "Viewer browser",
+        "to": "purpleUMe",
+        "label": "receives the stage video at a high layer"
+      },
+      {
+        "from": "Your token endpoint",
+        "to": "Host browser",
+        "label": "token with the message grant"
+      }
     ],
     "apis": [
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the spotlighted identity on a spotlight topic from the host to the whole room." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Move the named participant to the stage when a spotlight message arrives." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the message grant to hosts only, so viewers cannot move the spotlight for everyone." },
-      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "Attach videos to the stage or the strip and choose a new stage when someone leaves." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The stage video receives a high layer and filmstrip tiles a low one, from the size each element is shown at." }
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send the spotlighted identity on a spotlight topic from the host to the whole room."
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "Move the named participant to the stage when a spotlight message arrives."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Give the message grant to hosts only, so viewers cannot move the spotlight for everyone."
+      },
+      {
+        "name": "trackSubscribed / participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "Attach videos to the stage or the strip and choose a new stage when someone leaves."
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "The stage video receives a high layer and filmstrip tiles a low one, from the size each element is shown at."
+      }
     ],
     "steps": [
-      "Join with Room.connect and adaptive stream, and keep one video element per participant from track.attach().",
-      "Write a chooseStage() function that returns the identity for the stage: a local pin, then the host's spotlight, then a screen share, then the last speaker.",
-      "Render by moving elements: the chosen video goes into the stage container, the others into the filmstrip; moving an element keeps it playing.",
-      "On a filmstrip click, set or clear the local pin and call chooseStage() again.",
-      "Mint host tokens with the message grant and viewer tokens without it; the host's Spotlight button calls room.sendMessage on a spotlight topic with the identity, and every page handles the message event.",
-      "Call chooseStage() again on participantLeft, trackMuted and when screen shares start or stop."
+      "Join with Room.connect, adaptiveStream on and messages on, and wrap each video from track.attach() in a tile keyed by identity and source, so a camera and a screen share are separate tiles.",
+      "Write a chooseStage() function that returns the tile for the stage: a local pin, then the host's spotlight (their screen share first), then someone else's screen share, then the first to arrive, skipping tiles whose camera is muted.",
+      "Render by moving elements: the chosen tile goes into the stage container, the others into the filmstrip; moving an element keeps it playing.",
+      "On a filmstrip click, set or clear the local pin and render again.",
+      "Mint host tokens with the message grant and guest tokens with message false; the host's Spotlight button calls room.sendMessage on a spotlight topic with the identity, and every page accepts the message event only from a host identity.",
+      "On participantJoined, the host's page sends the current spotlight to the newcomer with the to option, retrying while recipients is 0, and every page renders again on trackMuted, participantLeft and the end of a screen share."
     ],
     "notes": [
-      "A room message is not stored for later joiners, so someone who arrives after the spotlight was set will not see it. Keep the current spotlight on your server too, and return it with the token so new viewers start with the same stage.",
+      "A room message is not stored for later joiners. Here the host's page sends the current spotlight to each newcomer; if no host is in the room, nobody can. Keep the spotlight with the room on your server too, and return it with the token or send it from your server when the participant.joined webhook arrives.",
       "Let a local pin win over the host's spotlight, or decide the reverse for a webinar where the host must control the view. Either way, the size of each element sets the simulcast layer it receives, so the stage costs more bandwidth than the strip."
     ]
   },
   "ja": {
     "title": "JavaScriptでスポットライト表示のレイアウトを作る方法",
     "description": "purpleUMeのWeb SDKで1人を大きく、他の人を小さく並べます。各自のピン留め、ルームのメッセージで全員に伝えるスポットライト、サイマルキャストを使います。",
-    "keywords": ["スポットライト表示 ビデオ通話", "ピン留め 参加者", "話者ビュー JavaScript", "フィルムストリップ レイアウト"],
+    "keywords": [
+      "スポットライト表示 ビデオ通話",
+      "ピン留め 参加者",
+      "話者ビュー JavaScript",
+      "フィルムストリップ レイアウト"
+    ],
     "lede": "スポットライトのレイアウトでは、1人を大きな舞台に出し、他の人を下の帯に並べます。このレシピではpurpleUMeのWeb SDKでこれを作ります。見る人はそれぞれ好きな人をピン留めでき、ホストはルームのメッセージで話す人を全員の舞台に出せます。",
     "build": [
       "大きな映像1本の舞台と、その下か横に並ぶ小さな映像の帯。",
       "帯のタイルを押すとその人を自分の画面だけでピン留めし、もう一度押すと自動の選択に戻ります。",
-      "ピン留めが無いときの自動の選択。画面共有があればそれ、無ければ最後に話した人です。",
+      "ピン留めが無いときの自動の選択。他の人の画面共有があればそれ、無ければ最初に来た人です。",
       "ホストだけの「全員にスポットライト」。メッセージを送り、見ている全員の舞台に同じ人を出します。",
-      "スポットライトの人が退出したりカメラを止めたりしたら、舞台は次の候補に替わります。"
+      "舞台の人が退出したりカメラを止めたりしたら、舞台は次の候補に替わります。ホストのページは、後から来た人に今のスポットライトを伝えます。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "purpleUMe", "label": "spotlightのトピックでsendMessage" },
-      { "from": "purpleUMe", "to": "視聴者のブラウザー", "label": "identity入りのmessageイベント" },
-      { "from": "視聴者のブラウザー", "to": "purpleUMe", "label": "舞台の映像を高い層で受信" },
-      { "from": "トークンのエンドポイント", "to": "ホストのブラウザー", "label": "message権限付きのトークン" }
+      {
+        "from": "ホストのブラウザー",
+        "to": "purpleUMe",
+        "label": "spotlightのトピックでsendMessage"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "視聴者のブラウザー",
+        "label": "identity入りのmessageイベント"
+      },
+      {
+        "from": "視聴者のブラウザー",
+        "to": "purpleUMe",
+        "label": "舞台の映像を高い層で受信"
+      },
+      {
+        "from": "トークンのエンドポイント",
+        "to": "ホストのブラウザー",
+        "label": "message権限付きのトークン"
+      }
     ],
     "apis": [
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ホストから、スポットライトにする人のidentityをspotlightのトピックでルーム全体に送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "spotlightのメッセージが届いたら、名前の挙がった参加者を舞台に移します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "messageの権限（grant）はホストにだけ付け、視聴者が全員のスポットライトを動かせないようにします。" },
-      { "name": "trackSubscribed / participantLeft", "doc": "/docs/web-sdk/", "use": "映像を舞台か帯につなぎ、誰かが退出したら舞台を選び直します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "表示サイズから、舞台の映像は高い層、帯のタイルは低い層を受け取ります。" }
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "ホストから、スポットライトにする人のidentityをspotlightのトピックでルーム全体に送ります。"
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "spotlightのメッセージが届いたら、名前の挙がった参加者を舞台に移します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "messageの権限（grant）はホストにだけ付け、視聴者が全員のスポットライトを動かせないようにします。"
+      },
+      {
+        "name": "trackSubscribed / participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "映像を舞台か帯につなぎ、誰かが退出したら舞台を選び直します。"
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "表示サイズから、舞台の映像は高い層、帯のタイルは低い層を受け取ります。"
+      }
     ],
     "steps": [
-      "adaptive stream付きのRoom.connectで入り、track.attach()から参加者ごとに1つのvideo要素を持ちます。",
-      "舞台に出すidentityを返すchooseStage()を書きます。順番は自分のピン留め、ホストのスポットライト、画面共有、最後に話した人です。",
-      "描画は要素を移すだけにします。選ばれた映像を舞台の枠へ、残りを帯へ移します。要素を移しても再生は続きます。",
-      "帯のタイルが押されたら自分のピン留めを付けるか外し、もう一度chooseStage()を呼びます。",
-      "ホストのトークンにはmessageの権限を付け、視聴者のトークンには付けません。ホストのSpotlightボタンはspotlightのトピックでidentityをroom.sendMessageし、すべてのページがmessageイベントを処理します。",
-      "participantLeft、trackMuted、画面共有の開始と終了のたびにchooseStage()を呼び直します。"
+      "adaptive streamとメッセージを有効にしてRoom.connectで入り、track.attach()の映像をidentityとsourceごとのタイルで包みます。カメラと画面共有は別のタイルです。",
+      "舞台に出すタイルを返すchooseStage()を書きます。順番は自分のピン留め、ホストのスポットライト（画面共有を優先）、他の人の画面共有、最初に来た人です。カメラを止めているタイルは飛ばします。",
+      "描画は要素を移すだけにします。選ばれたタイルを舞台の枠へ、残りを帯へ移します。要素を移しても再生は続きます。",
+      "帯のタイルが押されたら自分のピン留めを付けるか外し、もう一度描画します。",
+      "ホストのトークンにはmessageの権限を付け、ゲストのトークンはmessage: falseにします。ホストのSpotlightボタンはspotlightのトピックでidentityをroom.sendMessageし、すべてのページはホストのidentityから来たmessageイベントだけを受け入れます。",
+      "participantJoinedで、ホストのページはtoを付けて新しい人に今のスポットライトを送り、recipientsが0の間は数回やり直します。trackMuted、participantLeft、画面共有の終了のたびにすべてのページが描画し直します。"
     ],
     "notes": [
-      "ルームのメッセージは後から入った人のために残りません。スポットライトを決めた後で来た人には届かないので、今のスポットライトは自分のサーバーにも記録し、トークンと一緒に返して、新しい視聴者も同じ舞台から始まるようにします。",
+      "ルームのメッセージは後から入った人のために残りません。ここではホストのページが新しい人に今のスポットライトを送りますが、ルームにホストがいなければ誰も送れません。スポットライトはルームと一緒に自分のサーバーにも記録し、トークンと一緒に返すか、participant.joinedのWebhookが届いたときにサーバーから送ります。",
       "自分のピン留めをホストのスポットライトより優先するか、ホストが画面を決める必要があるウェビナーでは逆にするかを決めます。どちらでも、要素の大きさで受け取るサイマルキャストの層が決まるので、舞台は帯より帯域を使います。"
     ]
   }

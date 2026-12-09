@@ -2,82 +2,82 @@
   "name": "study-together",
   "en": {
     "title": "How to build study-with-me video rooms with Next.js",
-    "description": "Study-with-me rooms in Next.js on purpleUMe: cameras on, microphones off by token, and a shared Pomodoro timer kept in sync with messages.",
+    "description": "Study-with-me rooms in Next.js on purpleUMe: cameras on, microphones off by token, and a shared Pomodoro timer kept in sync with room messages.",
     "keywords": ["study with me app", "study room video nextjs", "pomodoro study together", "focus room webrtc"],
-    "lede": "People join a quiet room to study next to others: everyone's camera is on, nobody's microphone is, and a shared timer tells the whole room when to focus and when to take a break. The token itself leaves out the microphone, so silence is enforced by the server rather than by a button, and the timer is carried by room messages.",
+    "lede": "People join a quiet room to study next to others: everyone's camera is on, nobody's microphone is, and a shared timer tells the whole room when to focus and when to take a break. The token itself leaves out the microphone, so silence is enforced by purpleUMe rather than by a button, and the timer travels between the pages as room messages.",
     "build": [
-      "A list of open study rooms with how many people are in each, and a Join button.",
-      "Camera-only participation: tokens allow the camera source and nothing else, so no one can publish audio.",
-      "A shared Pomodoro timer: 25 minutes of focus and 5 of break by default, the same on every screen.",
-      "A small goal line per person (\"chapter 4\", \"thesis intro\") shown under their tile.",
-      "Text chat that is only open during breaks, so focus time stays quiet.",
-      "A personal log of minutes studied, built from join and leave times."
+      "A list of study rooms with how many people are in each right now, read from the REST API.",
+      "Camera-only participation: tokens allow the camera source and nothing else, so no one can publish audio or a screen.",
+      "A shared Pomodoro timer: 25 minutes of focus and 5 of break, the same countdown on every screen, started or stopped by anyone in the room.",
+      "A late joiner's page asks for the timer and gets it from a few of the pages already there.",
+      "A short goal line per person (\"chapter 4\", \"thesis intro\") carried in the token's metadata and shown under their tile.",
+      "A text chat that is only open during breaks, so focus time stays quiet."
     ],
     "flow": [
-      { "from": "Browser (Next.js page)", "to": "Next.js server", "label": "join study room" },
-      { "from": "Next.js server", "to": "Browser (Next.js page)", "label": "camera-only token, current timer" },
-      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "publish camera" },
-      { "from": "Next.js server", "to": "purpleUMe", "label": "timer phase messages" },
-      { "from": "purpleUMe", "to": "Browser (Next.js page)", "label": "message events: focus, break" }
+      { "from": "Browser (Next.js page)", "to": "Next.js Route Handler", "label": "token for a study room" },
+      { "from": "Next.js Route Handler", "to": "Browser (Next.js page)", "label": "camera-only token with the goal in metadata" },
+      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "publish camera, send timer messages" },
+      { "from": "purpleUMe", "to": "Browser (Next.js page)", "label": "cameras, timer and chat messages" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with sources set to camera only and the message grant, so nobody can publish a microphone or screen." },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the camera on join; the page never asks for microphone permission." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send each timer phase change from the server, so the timer has one owner and late joiners are not out of step." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Update the timer, the goal lines and the break chat in the page." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record join and leave times for each person's study log and the room list counts." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with sources set to camera only and the message grant, with the person's goal line in metadata." },
+      { "name": "RoomProvider and useCamera", "doc": "/docs/react-sdk/", "use": "Join with messages turned on and publish the camera; the page never asks for microphone permission." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the timer's state with the topic timer, and answer a newcomer's timer-sync request with to set to that one identity." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Apply timer messages after checking them, since anyone in the room can send one." },
+      { "name": "rooms.listAll", "doc": "/docs/api/", "use": "Show how many people are in each study room on the home page." }
     ],
     "steps": [
-      "Create the Next.js app with sign-in, a rooms table and a Route Handler that mints camera-only tokens with the message grant.",
-      "Build the room page as a client component: Room.connect, publishCamera, and a grid of muted video tiles with each person's goal line.",
-      "Store each room's timer as a start time and phase in your database; a scheduled job or queue sends a message with topic timer when a phase ends.",
-      "Return the current phase and its end time with the token, so a person joining mid-session shows the right countdown before the next message arrives.",
-      "Send goal lines and break chat with room.sendMessage on their own topics, and disable the chat input while the phase is focus.",
-      "Handle participant.joined and participant.left webhooks to keep room counts and write each person's study minutes."
+      "Create the Next.js app with a list of study rooms and a Route Handler that mints camera-only tokens with the message grant for rooms on the list.",
+      "Keep the person's name and goal with a server-made identity in a signed cookie, and put the goal in the token's metadata.",
+      "Build the room page as a Client Component: RoomProvider with messages turned on, useCamera to publish, and a grid of camera tiles with each goal line.",
+      "Store the timer as a start time and two lengths, and compute the phase and countdown in the page from them.",
+      "Send start and stop with room.sendMessage on the topic timer, carrying the time elapsed since the start rather than a clock time.",
+      "When messages open, send a timer-sync request; the pages with the smallest identities answer the newcomer alone.",
+      "Add the break chat on its own topic with useMessages, and disable the input while the phase is focus."
     ],
     "notes": [
-      "Server Actions and Route Handlers run only when called, so they cannot tick a timer by themselves. Store the timer as times, compute the countdown in the browser, and use a cron job or a queue with delayed jobs to send phase changes. If the server message is late, the browser's countdown still reaches zero on time, so treat the message as confirmation rather than the clock.",
-      "Many quiet video tiles are mostly small views, which simulcast serves with low layers. Cap the tile count per page, and consider a lower maxResolution in the token for these rooms since nobody needs a sharp image of someone reading."
+      "Route Handlers run only when called, so they cannot tick a timer. Here the timer lives in the pages as a start time, and messages only move that start time between them. Sending the elapsed time instead of a timestamp keeps the countdowns together even when the computers' clocks differ.",
+      "Anyone in a room can start or stop the timer, which suits small rooms of people who know each other. For public rooms, move the timer to your server and send it with the REST API's messages, which arrive without a sender a participant could imitate. Many quiet tiles are mostly small views, which simulcast serves with low layers."
     ]
   },
   "ja": {
     "title": "Next.jsで一緒に勉強するビデオルームを作る方法",
-    "description": "purpleUMeとNext.jsで作る「一緒に勉強」のルームです。カメラはオン、マイクはトークンで禁止、メッセージでそろえるポモドーロのタイマー付きです。",
+    "description": "purpleUMeとNext.jsで作る「一緒に勉強」のルームです。カメラはオン、マイクはトークンで禁止、ルームのメッセージでそろえるポモドーロのタイマー付きです。",
     "keywords": ["一緒に勉強 アプリ", "勉強ルーム ビデオ", "ポモドーロ タイマー 共有", "もくもく会 オンライン"],
-    "lede": "静かなルームに入って、ほかの人と並んで勉強するためのアプリです。全員のカメラはオンでマイクはオフ、共有のタイマーがルーム全体に集中と休憩の切り替えを知らせます。マイクはトークンの段階で外すので、静かさはボタンではなくサーバーが守ります。タイマーはルームのメッセージで届けます。",
+    "lede": "静かなルームに入って、ほかの人と並んで勉強するためのアプリです。全員のカメラはオンでマイクはオフ、共有のタイマーがルーム全体に集中と休憩の切り替えを知らせます。マイクはトークンの段階で外すので、静かさはボタンではなくpurpleUMeが守ります。タイマーはルームのメッセージでページの間を行き来します。",
     "build": [
-      "開いている勉強ルームの一覧と人数、参加のボタン。",
-      "カメラだけの参加。トークンでカメラのソースだけを許すので、誰も音声を送れません。",
-      "共有のポモドーロのタイマー。既定は集中25分・休憩5分で、どの画面でも同じです。",
-      "タイルの下に出す、人ごとの短い目標（「4章」「卒論の序論」など）。",
-      "休憩中だけ開くテキストチャット。集中の時間は静かなままです。",
-      "入室と退室の時刻から作る、自分の勉強時間の記録。"
+      "勉強ルームの一覧と、今それぞれに何人いるか。人数はREST APIから読みます。",
+      "カメラだけの参加。トークンでカメラのソースだけを許すので、誰も音声や画面を送れません。",
+      "共有のポモドーロのタイマー。集中25分・休憩5分で、どの画面でも同じ残り時間です。ルームの誰でも始めたり止めたりできます。",
+      "途中から入った人のページはタイマーを問い合わせ、すでにいる数人のページから受け取ります。",
+      "トークンのmetadataに入れてタイルの下に出す、人ごとの短い目標（「4章」「卒論の序論」など）。",
+      "休憩中だけ開くテキストチャット。集中の時間は静かなままです。"
     ],
     "flow": [
-      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのサーバー", "label": "勉強ルームに入る" },
-      { "from": "Next.jsのサーバー", "to": "ブラウザー（Next.jsのページ）", "label": "カメラだけのトークンと今のタイマー" },
-      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "カメラを送信" },
-      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "タイマーの切り替えのメッセージ" },
-      { "from": "purpleUMe", "to": "ブラウザー（Next.jsのページ）", "label": "message イベント（集中・休憩）" }
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのRoute Handler", "label": "勉強ルームのトークンを要求" },
+      { "from": "Next.jsのRoute Handler", "to": "ブラウザー（Next.jsのページ）", "label": "目標をmetadataに入れた、カメラだけのトークン" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "カメラを送信し、タイマーのメッセージを送る" },
+      { "from": "purpleUMe", "to": "ブラウザー（Next.jsのページ）", "label": "カメラ、タイマーとチャットのメッセージ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "sourcesをカメラだけにし、messageの権限を付けたトークンを作ります。マイクや画面は誰も送れません。" },
-      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "入室時にカメラを送ります。ページはマイクの許可を一度も求めません。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "タイマーの切り替えをサーバーから送ります。持ち主が1つなので、途中から入った人もずれません。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "ページのタイマー、目標、休憩中のチャットを更新します。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "人ごとの勉強時間と、一覧の人数のために入退室の時刻を記録します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "sourcesをカメラだけにし、messageの権限を付け、目標をmetadataに入れたトークンを作ります。" },
+      { "name": "RoomProvider and useCamera", "doc": "/docs/react-sdk/", "use": "メッセージをオンにして入り、カメラを送信します。ページはマイクの許可を一度も求めません。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "タイマーの状態をtimerのトピックで送り、新しく入った人のtimer-syncの問い合わせには、toをその人だけにして答えます。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "ルームの誰でも送れるので、タイマーのメッセージは確かめてから反映します。" },
+      { "name": "rooms.listAll", "doc": "/docs/api/", "use": "トップページで、勉強ルームごとに何人いるかを出します。" }
     ],
     "steps": [
-      "ログイン、ルームの表、カメラだけでmessageの権限付きのトークンを作るRoute Handlerを持つNext.jsのアプリを作ります。",
-      "ルームのページをクライアントコンポーネントで作ります。Room.connectしてpublishCameraし、音のない映像のタイルと各人の目標を並べます。",
-      "ルームごとのタイマーは開始時刻とフェーズとしてデータベースに置き、フェーズが終わったら定期ジョブかキューがtimerのトピックでメッセージを送ります。",
-      "トークンと一緒に今のフェーズと終わる時刻を返し、途中で入った人も次のメッセージを待たずに正しい残り時間を出せるようにします。",
-      "目標と休憩中のチャットはそれぞれのトピックでroom.sendMessageし、集中のフェーズではチャットの入力を止めます。",
-      "participant.joinedとparticipant.leftのWebhookで、ルームの人数を保ち、人ごとの勉強時間を書き込みます。"
+      "勉強ルームの一覧と、一覧にあるルームにだけカメラだけでmessageの権限付きのトークンを作るRoute Handlerを持つNext.jsのアプリを作ります。",
+      "名前と目標は、サーバーが作ったidentityと一緒に署名付きCookieに入れ、目標はトークンのmetadataに入れます。",
+      "ルームのページをクライアントコンポーネントで作ります。メッセージをオンにしたRoomProviderで入り、useCameraで送信し、目標付きのカメラのタイルを並べます。",
+      "タイマーは開始時刻と2つの長さとして持ち、フェーズと残り時間はページでそこから計算します。",
+      "開始と停止はtimerのトピックでroom.sendMessageし、時刻ではなく開始からの経過時間を載せます。",
+      "メッセージが開いたらtimer-syncの問い合わせを送ります。identityの小さい数人のページが、新しく入った人にだけ答えます。",
+      "休憩中のチャットは別のトピックでuseMessagesを使い、集中のフェーズでは入力を止めます。"
     ],
     "notes": [
-      "Server ActionやRoute Handlerは呼ばれたときにしか動かないので、それだけでタイマーを刻むことはできません。タイマーは時刻として持ち、残り時間はブラウザーで計算し、切り替えのメッセージはcronや遅延ジョブの使えるキューから送ります。メッセージが遅れても、ブラウザーの残り時間は時間どおりに0になるので、メッセージは時計ではなく確認として扱います。",
-      "静かな映像のタイルが並ぶ画面は小さな表示がほとんどで、サイマルキャストが低い層を届けます。1ページのタイルの数に上限を設け、読書している人を鮮明に映す必要はないので、このルームのトークンではmaxResolutionを低めにすることも考えます。"
+      "Route Handlerは呼ばれたときにしか動かないので、タイマーを刻むことはできません。ここではタイマーを開始時刻としてページに持ち、メッセージはその開始時刻をページの間で受け渡すだけです。時刻ではなく経過時間を送るので、パソコンの時計がずれていても残り時間はそろいます。",
+      "ルームの誰でもタイマーを始めたり止めたりできます。知り合い同士の小さなルームならこれで足ります。誰でも入れるルームでは、タイマーをサーバーに移してREST APIのメッセージで送ります。こちらは参加者がまねできない、送り手のないメッセージとして届きます。静かなタイルが並ぶ画面は小さな表示がほとんどで、サイマルキャストが低い層を届けます。"
     ]
   }
 }

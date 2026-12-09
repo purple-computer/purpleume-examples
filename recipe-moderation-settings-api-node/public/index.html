@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moderation settings</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    label.check { display: flex; align-items: center; gap: .4rem; font-size: 1rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    fieldset { display: grid; gap: .75rem; max-width: 30rem; padding: 1rem; border: 1px solid #c9c6da; border-radius: 8px; background: #fff; }
+    .hint { margin: 0; color: #6b6880; font-size: .85rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    pre { max-width: 40rem; padding: .75rem; border-radius: 6px; background: #fff; font-size: .85rem; white-space: pre-wrap; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Moderation settings</h1>
+
+  <form id="sign-in">
+    <label>Admin passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Load the settings</button>
+  </form>
+
+  <form id="settings" hidden>
+    <fieldset>
+      <label class="check"><input id="enabled" type="checkbox"> Moderate video by default</label>
+      <label>Mode
+        <select id="mode">
+          <option value="auto">auto: one frame every 1 to 5 seconds</option>
+          <option value="fixed">fixed: one frame every second (paid plans)</option>
+        </select>
+      </label>
+      <p class="hint">What happens when a category is flagged. notify: event and webhook only. blur: viewers' SDKs blur the video. block: the server stops forwarding it. disconnect: the publisher is removed.</p>
+      <label>Sexual <select id="sexual"></select></label>
+      <label>Violence <select id="violence"></select></label>
+      <label>Dangerous <select id="dangerous"></select></label>
+      <button id="save">Save</button>
+    </fieldset>
+  </form>
+
+  <p id="status" role="status"></p>
+  <pre id="result" hidden></pre>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const CATEGORIES = ['sexual', 'violence', 'dangerous'];
+    for (const c of CATEGORIES) $(c).append(...['notify', 'blur', 'block', 'disconnect'].map((a) => new Option(a, a)));
+
+    // Kept in this tab only and sent with each request; never stored.
+    let passcode;
+    // The values the form was filled from: sent with Save so the server can
+    // tell whether someone else changed the same field in the meantime.
+    let base;
+
+    async function api(init = {}) {
+      const res = await fetch('/api/settings', { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${passcode}` } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(body.message ?? body.error ?? `HTTP ${res.status}`), { status: res.status, body });
+      return body;
+    }
+
+    function fill(settings) {
+      base = settings;
+      $('enabled').checked = settings.enabled;
+      $('mode').value = settings.mode;
+      for (const c of CATEGORIES) $(c).value = settings.actions[c];
+    }
+    const form = () => ({ enabled: $('enabled').checked, mode: $('mode').value, actions: Object.fromEntries(CATEGORIES.map((c) => [c, $(c).value])) });
+
+    $('sign-in').onsubmit = async (event) => {
+      event.preventDefault();
+      passcode = $('passcode').value;
+      try {
+        fill((await api()).settings);
+        $('sign-in').hidden = true;
+        $('settings').hidden = false;
+        show('These are the live settings of the project.');
+      } catch (err) {
+        show(`Could not load the settings: ${err.message}`);
+      }
+    };
+
+    $('settings').onsubmit = async (event) => {
+      event.preventDefault();
+      $('save').disabled = true;
+      try {
+        const { changes, settings } = await api({ method: 'POST', body: JSON.stringify({ base, next: form() }) });
+        fill(settings);
+        const none = Object.keys(changes).length === 0;
+        $('result').hidden = none;
+        $('result').textContent = JSON.stringify(changes, null, 2);
+        show(none ? 'Nothing changed.' : `Saved at ${new Date().toLocaleTimeString()}. Sent:`);
+      } catch (err) {
+        if (err.status === 409) {
+          // Show what is live now; the admin decides again.
+          fill(err.body.settings);
+          show(`Not saved: ${err.message}. The form now shows the live values.`);
+        } else {
+          show(`Not saved: ${err.message}`);
+        }
+      } finally {
+        $('save').disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

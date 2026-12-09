@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invite by email</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0 auto; max-width: 52rem; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form { display: grid; gap: .75rem; margin-bottom: 1.5rem; }
+    .row { display: flex; flex-wrap: wrap; gap: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, textarea { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    textarea { min-height: 5rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; justify-self: start; }
+    button.small { padding: .2rem .6rem; font-size: .85rem; background: #a33; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { padding: .4rem .6rem; border-bottom: 1px solid #e5e3ef; text-align: left; font-size: .9rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+  </style>
+</head>
+<body>
+  <h1>Invite people by email</h1>
+  <form id="invite">
+    <label>Organizer passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <div class="row">
+      <label>Room <input id="room" required pattern="[A-Za-z0-9_.:\-]{1,128}" value="weekly-review"></label>
+      <label>Title <input id="title" required maxlength="100" value="Weekly review"></label>
+      <label>Starts <input id="startsAt" type="datetime-local" required></label>
+      <label>Minutes <input id="minutes" type="number" min="5" max="600" value="30"></label>
+    </div>
+    <label>Addresses, one per line (<code>Ana &lt;ana@example.com&gt;</code> or <code>ana@example.com</code>, up to 20)
+      <textarea id="addresses" required></textarea></label>
+    <label>Message (optional) <textarea id="message" maxlength="1000"></textarea></label>
+    <button>Send invitations</button>
+  </form>
+  <p id="status" role="status"></p>
+  <table id="list" hidden>
+    <thead><tr><th>Invitee</th><th>Email</th><th>Attended</th><th>In the room</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (t) => { $('status').textContent = t; };
+
+    // Next full hour, in the browser's own time zone.
+    const next = new Date(Date.now() + 3600_000); next.setMinutes(0, 0, 0);
+    $('startsAt').value = new Date(next - next.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+    async function api(path, init = {}) {
+      const res = await fetch(path, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${$('passcode').value}` } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      return body;
+    }
+
+    async function refresh() {
+      const { invites } = await api(`/api/invites?room=${encodeURIComponent($('room').value)}`);
+      const rows = invites.map((i) => {
+        const tr = document.createElement('tr');
+        const cells = [i.name || '-', i.email + (i.mail === 'failed' ? ' (not sent)' : ''), i.attendedAt ? new Date(i.attendedAt).toLocaleTimeString() : '-', i.revoked ? 'revoked' : i.inRoom ? 'yes' : 'no'];
+        for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
+        const td = document.createElement('td');
+        if (!i.revoked) {
+          const b = document.createElement('button');
+          b.className = 'small'; b.textContent = 'Revoke';
+          b.onclick = async () => {
+            const r = await api('/api/revoke', { method: 'POST', body: JSON.stringify({ id: i.id }) }).catch((e) => show(e.message));
+            if (r) { show(r.removed ? `Revoked and removed ${i.email} from the room` : `Revoked ${i.email}`); refresh(); }
+          };
+          td.append(b);
+        }
+        tr.append(td);
+        return tr;
+      });
+      $('list').querySelector('tbody').replaceChildren(...rows);
+      $('list').hidden = rows.length === 0;
+    }
+
+    $('invite').onsubmit = async (e) => {
+      e.preventDefault();
+      show('Sending...');
+      try {
+        const r = await api('/api/invites', {
+          method: 'POST',
+          body: JSON.stringify({
+            room: $('room').value, title: $('title').value, message: $('message').value,
+            startsAt: new Date($('startsAt').value).toISOString(), minutes: Number($('minutes').value),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, addresses: $('addresses').value,
+          }),
+        });
+        const failed = r.invites.filter((i) => i.mail === 'failed').length;
+        show(`${r.invites.length - failed} sent${failed ? `, ${failed} could not be sent` : ''}.`);
+        await refresh();
+      } catch (err) { show(err.message); }
+    };
+    // Attendance and presence change during the call.
+    setInterval(() => { if ($('passcode').value && !$('list').hidden) refresh().catch(() => {}); }, 10_000);
+  </script>
+</body>
+</html>

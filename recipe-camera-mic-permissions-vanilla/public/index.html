@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera and microphone check</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls, .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; max-width: 22rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #check-panel { max-width: 44rem; }
+    #preview { width: 320px; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; object-fit: cover; }
+    #states, #problems { margin: .25rem 0 1rem; padding-left: 1.2rem; }
+    #problems li { color: #8a1c2b; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Camera and microphone check</h1>
+
+  <section id="check-panel">
+    <p>Before joining, check that the browser may use your camera and microphone.</p>
+    <ul id="states" aria-label="Permissions"></ul>
+    <div class="row">
+      <button id="check">Check camera and microphone</button>
+    </div>
+    <video id="preview" autoplay playsinline muted hidden></video>
+    <div class="row" id="pickers" hidden>
+      <label>Camera <select id="camera-select"></select></label>
+      <label>Microphone <select id="microphone-select"></select></label>
+    </div>
+    <form id="join-form" hidden>
+      <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+      <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+      <button id="join">Join</button>
+    </form>
+  </section>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="play" hidden>Start audio</button>
+    <button class="secondary" id="leave">Leave</button>
+  </div>
+
+  <ul id="problems" role="alert"></ul>
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { kindOf, explain, permissionStates, checkDevices, optionsOf, joinPlan } from './devices.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const STORE = 'purpleume-devices'; // the chosen device ids, for the next visit
+
+    let room;
+    let seat; // the identity, for a new token on reconnect
+    let passed = { camera: false, microphone: false };
+    let testStream;
+
+    function problem(text) {
+      $('problems').append(Object.assign(document.createElement('li'), { textContent: text }));
+    }
+
+    // --- before asking --------------------------------------------------------
+
+    // Where the browser can tell, say what it will do before the prompt appears.
+    // "denied" means no prompt at all: the user has to change the site settings.
+    async function showStates() {
+      const states = await permissionStates(navigator.permissions);
+      const words = { granted: 'allowed', denied: 'blocked for this site', prompt: 'the browser will ask', unknown: 'the browser will ask if needed' };
+      $('states').replaceChildren(...['camera', 'microphone'].map((name) =>
+        Object.assign(document.createElement('li'), { textContent: `${name[0].toUpperCase()}${name.slice(1)}: ${words[states[name]] ?? states[name]}` })));
+      if (states.camera === 'denied' || states.microphone === 'denied') {
+        problem(explain('denied', states.camera === 'denied' && states.microphone === 'denied' ? 'camera and microphone' : states.camera === 'denied' ? 'camera' : 'microphone'));
+      }
+    }
+    if (!window.isSecureContext) problem(explain('insecure'));
+    showStates();
+
+    // --- the check ------------------------------------------------------------
+
+    async function fillPickers() {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      // Labels are empty until the user has allowed access once.
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const saved = JSON.parse(localStorage.getItem(STORE) ?? '{}');
+      for (const [select, kind, key] of [[$('camera-select'), 'videoinput', 'cameraId'], [$('microphone-select'), 'audioinput', 'microphoneId']]) {
+        const current = select.value || saved[key];
+        select.replaceChildren(...optionsOf(devices, kind).map((o) => new Option(o.label, o.value)));
+        if ([...select.options].some((o) => o.value === current)) select.value = current;
+      }
+      $('pickers').hidden = false;
+    }
+
+    function stopTest() {
+      testStream?.getTracks().forEach((t) => t.stop());
+      testStream = undefined;
+      $('preview').srcObject = null;
+    }
+
+    // purpleume:excerpt start
+    // getUserMedia only after a click: a prompt without context gets denied,
+    // and some browsers remember the denial for the site.
+    $('check').onclick = async () => {
+      $('check').disabled = true;
+      $('problems').replaceChildren();
+      stopTest();
+      const result = await checkDevices(navigator.mediaDevices, {
+        cameraId: $('camera-select').value || undefined,
+        microphoneId: $('microphone-select').value || undefined,
+      });
+      testStream = result.stream ?? undefined;
+      passed = { camera: result.camera, microphone: result.microphone };
+      $('preview').hidden = !result.camera;
+      if (result.camera) $('preview').srcObject = testStream;
+      if (result.errors.camera && result.errors.camera === result.errors.microphone) problem(explain(result.errors.camera));
+      else for (const what of ['camera', 'microphone']) if (result.errors[what]) problem(explain(result.errors[what], what));
+      await fillPickers();
+      localStorage.setItem(STORE, JSON.stringify({ cameraId: $('camera-select').value, microphoneId: $('microphone-select').value }));
+      $('join').textContent = joinPlan(passed);
+      $('join-form').hidden = false;
+      $('check').textContent = 'Check again';
+      $('check').disabled = false;
+      showStates();
+    };
+    // purpleume:excerpt end
+
+    // A different device picked: check again with it.
+    $('camera-select').onchange = () => $('check').click();
+    $('microphone-select').onchange = () => $('check').click();
+    // Headsets and webcams plugged in or out before joining.
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('pickers').hidden) fillPickers(); });
+
+    // --- the call -------------------------------------------------------------
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    /** Publish one device; a failure here gets the same words as the check. */
+    async function publish(what) {
+      const lp = room.localParticipant;
+      try {
+        if (what === 'camera') {
+          const pub = await lp.publishCamera({ deviceId: $('camera-select').value || undefined });
+          tileFor(lp.identity, `${$('name').value} (you)`).prepend(pub.track.attach());
+        } else {
+          await lp.publishMicrophone({ deviceId: $('microphone-select').value || undefined });
+        }
+        return true;
+      } catch (err) {
+        if (!(err instanceof PurpleumeError)) throw err;
+        problem(err.code === 'forbidden' ? `Your token does not allow the ${what}.` : explain(kindOf(err), what));
+        return false;
+      }
+    }
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('check-panel').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      // The test tracks hold the devices; free them for the SDK.
+      stopTest();
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        // Remote sound refused by the autoplay policy: one click starts it all.
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+        // A device unplugged or its permission revoked mid-call.
+        room.on('trackEnded', ({ publication }) => {
+          if (publication.source === 'camera') document.querySelector(`[data-identity="${CSS.escape(room.localParticipant.identity)}"] video`)?.remove();
+          problem(`Your ${publication.source} stopped. Plug it back in; the call goes on without it meanwhile.`);
+        });
+        // Plugged back in: publish what is missing again.
+        room.on('devicesChanged', async () => {
+          await fillPickers();
+          const lp = room.localParticipant;
+          if (passed.microphone && !lp.getPublication('microphone')) await publish('microphone');
+          if (passed.camera && !lp.getPublication('camera')) await publish('camera');
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+
+        $('check-panel').hidden = true;
+        $('controls').hidden = false;
+        $('problems').replaceChildren();
+        const sent = [];
+        if (passed.camera && await publish('camera')) sent.push('camera');
+        if (passed.microphone && await publish('microphone')) sent.push('microphone');
+        show(`In room ${$('room').value}, ${sent.length ? `sending ${sent.join(' and ')}` : 'listening only'}`);
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

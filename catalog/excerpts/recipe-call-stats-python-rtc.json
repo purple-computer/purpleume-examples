@@ -1,0 +1,8 @@
+{
+  "name": "recipe-call-stats-python-rtc",
+  "file": "probe.py",
+  "lang": "python",
+  "start": 141,
+  "end": 168,
+  "code": "async def watch(self, room: rtc.Room) -> None:\n    \"\"\"Reads room.stats() every interval, in a task of its own, so a slow\n    model call in an agent does not delay it. ConnectionStats holds\n    relayed, round_trip_time in seconds (None before it is measured) and\n    bytes_sent / bytes_received since the connection started.\"\"\"\n    while True:\n        stats = await room.stats()  # None while there is no connection\n        if stats is not None:\n            now = time.monotonic()\n            iv = interval(self.prev, stats, now, time.time())\n            self.prev = (stats, now)\n            if iv is not None:\n                self.last = iv\n                line = json.dumps(iv.as_json(self.cfg.room))\n                self.lines.append(line)\n                print(line, flush=True)\n                if iv.rtt_ms is not None and iv.rtt_ms > self.cfg.rtt_warn_ms:\n                    log.warning(\"round-trip time %.0f ms in %s\", iv.rtt_ms, self.cfg.room)\n        await asyncio.sleep(self.cfg.every)\n\nasync def on_event(self, room: rtc.Room, event: rtc.Event) -> None:\n    if isinstance(event, rtc.Reconnecting):\n        log.info(\"reconnecting (attempt %s)\", event.attempt)\n    elif isinstance(event, rtc.Reconnected):\n        log.info(\"reconnected: starting the intervals again\")\n        self.reset()  # no interval across two connections\n    elif isinstance(event, rtc.TrackSubscribed):\n        log.info(\"receiving %s of %s\", event.publication.source, event.participant.identity)\n"
+}

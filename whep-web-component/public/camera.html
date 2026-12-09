@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera for the whep-player demo</title>
+  <link rel="stylesheet" href="/style.css">
+  <!--
+    Only this page uses the browser SDK; the player does not. It comes from a
+    CDN, pinned to one version, and "integrity" makes the browser refuse it if
+    a single byte differs from the published package.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+</head>
+<body>
+  <h1>Camera</h1>
+  <p>Publishes this browser's camera and microphone into the room the player shows.</p>
+  <form id="start-form">
+    <label>Host passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="start">Start camera</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </form>
+  <p id="status" role="status">Not connected</p>
+  <div id="stage"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    // The passcode stays in this page's memory, so the SDK can ask for a new
+    // token when it reconnects.
+    async function getToken() {
+      const res = await fetch('/api/camera-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      return body.token;
+    }
+
+    function reset(text) {
+      $('stage').replaceChildren();
+      $('start').disabled = false;
+      $('stop').hidden = true;
+      show(text);
+    }
+
+    $('start-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('start').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        room.on('disconnected', ({ reason }) => reset(`Stopped: ${reason}`));
+        const camera = await room.localParticipant.publishCamera();
+        $('stage').append(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+        $('stop').hidden = false;
+        show('Live');
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+    $('stop').onclick = () => room.disconnect();
+  </script>
+</body>
+</html>

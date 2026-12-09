@@ -1,0 +1,8 @@
+{
+  "name": "email-invites",
+  "file": "api/join.js",
+  "lang": "javascript",
+  "start": 13,
+  "end": 41,
+  "code": "export async function POST(request) {\n  if (!allow(`join:${clientIp(request)}`, 20, 60_000)) return json({ error: 'too many requests, slow down' }, 429);\n  try {\n    const body = await readJson(request);\n    // The signature, the expiry, and whether the organizer revoked it.\n    const r = await inviteFromLink(body?.invite);\n    if (r.error) return json({ error: r.error }, r.status);\n    const { invite } = r;\n    const opensAt = Date.parse(invite.startsAt) - JOIN_EARLY_SECONDS * 1000;\n    if (Date.now() < opensAt) return json({ error: 'too early', opensAt: new Date(opensAt).toISOString() }, 425);\n\n    const token = accessToken().mint({\n      room: invite.room,\n      // The invite id, not the address: identities appear in webhooks and logs.\n      identity: identityFor(invite.id),\n      name: invite.name || 'Guest',\n      ttl: 600, // seconds to join; people already in the call stay connected\n      // Written out: a token without grants allows everything.\n      grants: { publish: true, subscribe: true, sources: ['camera', 'microphone', 'screen'], message: false },\n    });\n    return json({ token, room: invite.room });\n  } catch (err) {\n    if (err instanceof ConfigError) {\n      console.error(err.message);\n      return json({ error: err.message }, 500);\n    }\n    throw err;\n  }\n}\n"
+}

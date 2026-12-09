@@ -2,82 +2,174 @@
   "name": "from-livekit",
   "en": {
     "title": "How to move a React app from LiveKit to purpleUMe",
-    "description": "LiveKit and purpleUMe share rooms, participants, tracks and grant-based tokens. This guide maps grants, the server URL, components, data and egress in a React app.",
-    "keywords": ["livekit alternative", "migrate from livekit react", "livekit to purpleume", "livekit components replacement"],
-    "lede": "If your app runs on LiveKit, the concepts carry over almost one to one: rooms, participants, tracks, an access token with grants, webhooks. The work is in the details: the grant names, the missing server URL, the React components, data messages, and anything that relied on egress or the agents framework.",
+    "description": "LiveKit and purpleUMe share rooms, tracks and grant-based tokens. This React guide translates the VideoGrant, drops the server URL and moves data to messages.",
+    "keywords": [
+      "livekit alternative",
+      "migrate from livekit react",
+      "livekit to purpleume",
+      "livekit components replacement"
+    ],
+    "lede": "If your app runs on LiveKit, most concepts carry over: rooms, participants, tracks, a token with grants, webhooks. This sample keeps the VideoGrant your token code already builds and translates it, removes the server URL from the client, replaces the LiveKit React components with @purpleume/react hooks, and moves data packets to room messages on the same topic.",
     "build": [
-      "The React app running on @purpleume/react hooks and components in place of the LiveKit components package.",
-      "The token endpoint switched from the LiveKit AccessToken to purpleUMe's AccessToken, with grants renamed.",
-      "Data packets and text streams moved to room messages on topics with the message grant.",
-      "Webhook handling pointed at purpleUMe's event names and signature check.",
-      "Server-side agents or recorders rebuilt as Go or Python participants with the purpleUMe server SDKs."
+      "A token endpoint that keeps the LiveKit VideoGrant and translates it with fromVideoGrant: canPublish to publish, canPublishData to message, screen_share to screen, and a list of the fields it dropped.",
+      "No server URL anywhere: the page mounts RoomProvider with getToken, and the region in the token decides where the browser connects.",
+      "A grid from useTracks for screen shares and useParticipants for cameras, in place of GridLayout and ParticipantTile.",
+      "A control bar on useCamera, useMicrophone and useScreenShare, with RoomAudio and usePlaybackBlocked in place of RoomAudioRenderer and StartAudio.",
+      "Chat moved from publishData and useDataChannel to useMessages on the same topic, with payloads checked before they are drawn as text.",
+      "Tables in the README for the server side: RoomServiceClient calls, webhook event names, egress, ingress and agents."
     ],
     "flow": [
-      { "from": "Browser (React app)", "to": "Your server", "label": "asks for a token, as before" },
-      { "from": "Your server", "to": "Browser (React app)", "label": "purpleUMe token with renamed grants" },
-      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect(token): no server URL argument" },
-      { "from": "purpleUMe", "to": "Your server", "label": "signed webhooks: participant.joined, room.finished" }
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "POST /api/token, as before"
+      },
+      {
+        "from": "Your server",
+        "to": "Browser (React app)",
+        "label": "token from the translated VideoGrant, no serverUrl"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "RoomProvider joins; camera and microphone published"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "chat on topic chat (was publishData)"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with publish, subscribe, sources and message in place of canPublish, canSubscribe, canPublishSources and canPublishData." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Takes the token and a getToken callback; the token decides where to connect, so there is no URL to configure." },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Hooks and components that replace LiveKitRoom, the participant tile and the track hooks." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Replaces publishData and text streams; payloads are sent on a topic to everyone or to one identity." },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "Rebuild agents, transcribers and recorders as Go or Python participants." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Verify the signature on the raw body and de-duplicate on the event id, then map event names." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the token with the publish, subscribe, message and sources grants that fromVideoGrant made from the LiveKit grant."
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider, useTracks, useParticipants, useCamera, useMicrophone, useScreenShare and VideoTrack replace the LiveKit components."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "Replaces useDataChannel and publishData; the topic name stays the same."
+      },
+      {
+        "name": "adaptiveStream",
+        "doc": "/docs/simulcast/",
+        "use": "The connect option has the same name as LiveKit's room option and lowers the layer of small or hidden video."
+      },
+      {
+        "name": "participants.mute and remove",
+        "doc": "/docs/server-sdks/",
+        "use": "Replace mutePublishedTrack and removeParticipant of RoomServiceClient; a server mute holds until the room closes."
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "room_started and participant_joined become room.started and participant.joined, verified on the raw body."
+      }
     ],
     "steps": [
-      "Read through your token code and rename grants: room join and room name become the room claim, canPublish becomes publish, canPublishSources becomes sources, canPublishData becomes message.",
-      "Remove the LiveKit server URL from your config and client; Room.connect takes the token and getToken, and getToken replaces any manual token refresh you wrote.",
-      "Replace LiveKit React components with @purpleume/react, starting with the room provider, then the participant grid, then controls such as mute and screen share.",
-      "Move data messages to room.sendMessage and the message event, keeping your topic names so the rest of the UI does not change.",
-      "Point webhooks at your handler with purpleUMe's secret and map event names such as participant.joined, track.published and room.finished.",
-      "Move egress jobs and agents to Go or Python participants; for HLS, a Go participant writes the segments.",
-      "Run a test room on each platform and compare join time, reconnection behaviour and getStats numbers before switching traffic."
+      "Find where your server builds the VideoGrant and keep that code; pass its result through fromVideoGrant and read the dropped list in your logs once.",
+      "Replace the LiveKit AccessToken with AccessToken.mint, turn a ttl such as 10m into seconds, and stop returning the server URL.",
+      "Swap LiveKitRoom for RoomProvider with getToken and a seat, so that a reconnect gets a token for the same identity.",
+      "Rebuild the grid and the control bar with the purpleUMe hooks, keying tiles by identity rather than sid.",
+      "Move publishData and useDataChannel to useMessages on the same topic, and check payload shapes before you render them.",
+      "Move admin grants to server routes that call the REST API, and rename the events in your webhook receiver.",
+      "Move whole rooms at a time, since LiveKit and purpleUMe clients cannot see each other, then turn off the LiveKit project."
     ],
     "notes": [
-      "The biggest difference is where recording, HLS and AI voice agents run: they become participants you run with the Go or Python SDK, and ingest comes in over WHIP. If your LiveKit app was mostly client side, the move is mostly renaming.",
-      "Both platforms reconnect on their own, but the events differ in name and timing; read the reconnection page and check that your UI shows reconnecting and reconnected states. Moderation of video is available in purpleUMe and is set per project, which may replace a third-party image check you had added."
+      "Egress, ingress and the agents framework move out of the client: recording, HLS and voice agents become Go or Python participants you run, and streams come in over WHIP. If your LiveKit app was mostly client side, the move is mostly the renaming this sample shows.",
+      "Some LiveKit grants describe server powers (roomAdmin, roomRecord) or presence (hidden). In purpleUMe those stay with your server and the API key, and everyone in a room is listed, so fromVideoGrant reports them instead of guessing."
     ]
   },
   "ja": {
     "title": "ReactアプリをLiveKitからpurpleUMeへ移す方法",
-    "description": "LiveKitとpurpleUMeはルーム・参加者・トラック・権限付きトークンという同じ考え方です。Reactアプリで権限、サーバーURL、部品、データ、egressの対応を説明します。",
-    "keywords": ["LiveKit 代替", "LiveKit 移行 React", "LiveKit purpleUMe", "LiveKit コンポーネント 置き換え"],
-    "lede": "LiveKitで動いているアプリなら、考え方はほぼそのまま移せます。ルーム、参加者、トラック、権限（grant）付きのアクセストークン、Webhookです。手間がかかるのは細部で、権限の名前、なくなるサーバーのURL、Reactの部品、データのメッセージ、egressやagentsのフレームワークに頼っていた部分です。",
+    "description": "LiveKitとpurpleUMeはルーム・トラック・権限付きトークンという同じ考え方です。ReactアプリでVideoGrantを変換し、サーバーURLを外し、データパケットをメッセージへ移します。",
+    "keywords": [
+      "LiveKit 代替",
+      "LiveKit 移行 React",
+      "LiveKit purpleUMe",
+      "LiveKit コンポーネント 置き換え"
+    ],
+    "lede": "LiveKitで動いているアプリなら、考え方の大半はそのまま移せます。ルーム、参加者、トラック、権限（grant）付きのトークン、Webhookです。このサンプルは、トークンのコードが組み立てているVideoGrantをそのまま残して変換し、クライアントからサーバーURLを外し、LiveKitのReact部品を@purpleume/reactのフックに替え、データパケットを同じトピックのルームのメッセージへ移します。",
     "build": [
-      "LiveKitのcomponentsパッケージの代わりに、@purpleume/reactのフックとコンポーネントで動くReactアプリ。",
-      "トークンの受け口はLiveKitのAccessTokenからpurpleUMeのAccessTokenに替え、権限の名前を付け替えます。",
-      "データパケットとテキストストリームは、message権限を使うトピック付きのルームのメッセージへ移します。",
-      "Webhookの処理は、purpleUMeのイベント名と署名の確認に合わせます。",
-      "サーバー側のエージェントや録画は、purpleUMeのサーバーSDKを使うGoかPythonの参加者として作り直します。"
+      "LiveKitのVideoGrantを残したまま、fromVideoGrantで変換するトークンの受け口。canPublishはpublish、canPublishDataはmessage、screen_shareはscreenになり、落とした項目は一覧で返ります。",
+      "どこにもサーバーURLがありません。ページはgetToken付きでRoomProviderを置き、接続先はトークンのリージョンで決まります。",
+      "GridLayoutとParticipantTileの代わりに、画面共有はuseTracks、カメラはuseParticipantsから作るグリッド。",
+      "useCamera・useMicrophone・useScreenShareで作る操作バー。RoomAudioRendererとStartAudioはRoomAudioとusePlaybackBlockedに替わります。",
+      "publishDataとuseDataChannelのチャットを、同じトピックのuseMessagesへ。届いた中身は形を確かめてから文字として表示します。",
+      "サーバー側の対応はREADMEの表にまとめています。RoomServiceClientの呼び出し、Webhookのイベント名、egress、ingress、agentsです。"
     ],
     "flow": [
-      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー", "label": "これまでどおりトークンを求める" },
-      { "from": "自社のサーバー", "to": "ブラウザー（Reactアプリ）", "label": "権限の名前を替えたpurpleUMeのトークン" },
-      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connect(token)：サーバーURLの引数なし" },
-      { "from": "purpleUMe", "to": "自社のサーバー", "label": "署名付きWebhook：participant.joined、room.finished" }
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "これまでどおりPOST /api/token"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "ブラウザー（Reactアプリ）",
+        "label": "変換したVideoGrantのトークン（serverUrlなし）"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "RoomProviderで参加し、カメラとマイクを送信"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "トピックchatでチャット（以前はpublishData）"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "canPublish・canSubscribe・canPublishSources・canPublishDataの代わりに、publish・subscribe・sources・messageでトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンとgetTokenのコールバックを受け取ります。接続先はトークンで決まるので、設定するURLはありません。" },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "LiveKitRoom、参加者のタイル、トラックのフックの代わりになるフックとコンポーネントです。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "publishDataとテキストストリームの代わりです。トピックを付けて全員か1人のidentityに送ります。" },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "エージェント、文字起こし、録画をGoかPythonの参加者として作り直します。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめ、イベントIDで重複を除いてから、イベント名を対応させます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "fromVideoGrantがLiveKitの権限から作ったpublish・subscribe・message・sourcesでトークンに署名します。"
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider、useTracks、useParticipants、useCamera、useMicrophone、useScreenShare、VideoTrackがLiveKitの部品の代わりです。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "useDataChannelとpublishDataの代わりです。トピックの名前は変えません。"
+      },
+      {
+        "name": "adaptiveStream",
+        "doc": "/docs/simulcast/",
+        "use": "LiveKitのルームの設定と同じ名前の接続オプションで、小さい映像や見えていない映像を低いレイヤーにします。"
+      },
+      {
+        "name": "participants.mute and remove",
+        "doc": "/docs/server-sdks/",
+        "use": "RoomServiceClientのmutePublishedTrackとremoveParticipantの代わりです。サーバーからのミュートはルームが閉じるまで続きます。"
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "room_startedやparticipant_joinedはroom.startedやparticipant.joinedになり、生の本文で署名を確かめます。"
+      }
     ],
     "steps": [
-      "トークンのコードを読み、権限の名前を付け替えます。roomJoinとルーム名はroomの項目に、canPublishはpublish、canPublishSourcesはsources、canPublishDataはmessageになります。",
-      "設定とクライアントからLiveKitのサーバーURLを外します。Room.connectはトークンとgetTokenを受け取り、自分で書いたトークンの更新処理はgetTokenに置き換わります。",
-      "LiveKitのReactの部品を@purpleume/reactに替えます。ルームのプロバイダー、参加者のグリッド、ミュートや画面共有の操作の順に進めます。",
-      "データのメッセージはroom.sendMessageとmessageイベントに移します。トピックの名前を変えなければ、ほかの画面は変えずに済みます。",
-      "WebhookをpurpleUMeのシークレットで受ける処理に向け、participant.joined、track.published、room.finishedなどのイベント名を対応させます。",
-      "egressのジョブとエージェントはGoかPythonの参加者に移します。HLSはGoの参加者がセグメントを書きます。",
-      "両方のプラットフォームでテスト用のルームを動かし、参加にかかる時間、再接続のふるまい、getStatsの数値を比べてから利用者を切り替えます。"
+      "サーバーがVideoGrantを組み立てている場所を探し、そのコードは残します。結果をfromVideoGrantに通し、落とした項目の一覧を一度ログで確かめます。",
+      "LiveKitのAccessTokenをAccessToken.mintに替え、10mのようなttlを秒に直し、サーバーURLを返すのをやめます。",
+      "LiveKitRoomをgetTokenと席（seat）付きのRoomProviderに替えます。再接続のときも同じidentityのトークンが届きます。",
+      "グリッドと操作バーをpurpleUMeのフックで作り直します。タイルのkeyはsidではなくidentityにします。",
+      "publishDataとuseDataChannelを同じトピックのuseMessagesへ移し、表示する前に中身の形を確かめます。",
+      "管理用の権限は、REST APIを呼ぶサーバーの処理へ移します。Webhookの受け口ではイベント名を付け替えます。",
+      "LiveKitとpurpleUMeのクライアントは互いに見えないので、ルーム単位で切り替え、最後にLiveKitのプロジェクトを止めます。"
     ],
     "notes": [
-      "一番大きな違いは、録画、HLS、AIの音声エージェントの置き場所です。これらはGoかPythonのSDKで自分で動かす参加者になり、外からの映像の取り込みはWHIPで受けます。LiveKitのアプリがほぼクライアント側だけなら、移行の大半は名前の付け替えです。",
-      "どちらも自分で再接続しますが、イベントの名前と出るタイミングが違います。再接続のページを読み、画面に再接続中と再接続済みの状態が出るかを確かめます。purpleUMeには映像のモデレーションがあり、プロジェクトごとに設定できるので、後から足した外部の画像チェックを置き換えられることもあります。"
+      "egress、ingress、agentsのフレームワークはクライアントの外へ移ります。録画、HLS、音声エージェントは自分で動かすGoかPythonの参加者になり、外からの映像はWHIPで受けます。LiveKitのアプリがほぼクライアント側だけなら、移行の大半はこのサンプルにある名前の付け替えです。",
+      "LiveKitの権限の中には、サーバーの権限（roomAdmin、roomRecord）や見え方（hidden）を表すものがあります。purpleUMeではこれらはサーバーとAPIキーの側に残り、ルームの全員が一覧に出るので、fromVideoGrantは推測せずに報告します。"
     ]
   }
 }

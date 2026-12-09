@@ -4,35 +4,35 @@
     "title": "How to record only the audio of a room, per speaker, with Go",
     "description": "Record each speaker's microphone in a purpleUMe room to its own Opus file with a Go participant, for podcasts, interviews and per-speaker transcription.",
     "keywords": ["record webrtc audio per speaker", "multitrack podcast recording", "go record opus webrtc", "remote interview audio recording", "separate audio tracks video call"],
-    "lede": "Podcasters and interviewers want each voice on its own track, so they can fix levels and cut crosstalk later; transcription works better per speaker too. A Go program built on the SDK's rtc package joins the room, keeps only the audio tracks, and writes each speaker's Opus packets into an Ogg file without decoding, along with the time each file started.",
+    "lede": "Podcasters and interviewers want each voice on its own track, so they can fix levels and cut crosstalk later; transcription works better per speaker too. A Go program built on the SDK's rtc package joins the room with audio only, and writes each speaker's Opus packets into an Ogg file without decoding. Every file starts when the recording started and ends when it stopped, so the files line up in an editor.",
     "build": [
-      "A Go recorder that joins a room, handles only audio tracks, and ignores video entirely.",
-      "One Ogg Opus file per speaker, named by identity, written straight from the received packets.",
-      "Silence kept in place: gaps while someone is muted or disconnected are filled so every file shares one timeline.",
-      "A recording-on message so every guest's page shows that audio is being recorded.",
-      "Upload of the files and a small manifest to your storage when the room ends.",
-      "Optional conversion of each file to WAV for editors that do not open Opus."
+      "A Go recorder that joins a room with audio-only subscription and keeps only the microphones.",
+      "One Ogg Opus file per speaker, named by identity, written straight from the received packets by a small Ogg writer.",
+      "Silence kept in place: before a speaker's first word, while they are muted or away, and up to the end, so every file shares one timeline and one length.",
+      "A recording message on start and stop, sent from the server to every page in the room.",
+      "A host page and API behind a passcode to start, stop, list and download recordings, with a manifest per recording.",
+      "Automatic stop when the room has been empty for 30 seconds or ends."
     ],
     "flow": [
-      { "from": "Host's browser", "to": "Your server", "label": "start recording" },
-      { "from": "Your server", "to": "Go audio recorder", "label": "room name and token" },
-      { "from": "Go audio recorder", "to": "purpleUMe", "label": "join, take audio tracks only" },
-      { "from": "Go audio recorder", "to": "Your server", "label": "Ogg files and manifest" }
+      { "from": "Host's browser", "to": "Go audio recorder", "label": "start recording (passcode)" },
+      { "from": "Go audio recorder", "to": "purpleUMe", "label": "checks participants, joins with audio only" },
+      { "from": "Go audio recorder", "to": "purpleUMe", "label": "POST recording message to the room" },
+      { "from": "Host's browser", "to": "Go audio recorder", "label": "stop, then download the Ogg files" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join as the recorder, receive audio tracks and their packets, and see participants come and go." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token with publish: false; mint guests' tokens with the microphone source and maxResolution audio for an audio-only show." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Show guests who is muted; the recorder fills the same gaps with silence in each file." },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join as the recorder with SubscribeAudio, receive each microphone and read its Opus packets with ReadSample." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token with publish false and no sources, and the room's maxResolution (audio for an audio-only show)." },
+      { "name": "Participants list", "doc": "/docs/api/", "use": "Start only when somebody is already in the room, so the recorder never opens a room by itself." },
       { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Tell every guest's page that recording started or stopped." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Finalise the files and upload them if the host never pressed Stop." }
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Call the stop route if the host never pressed Stop and you do not want to wait for the idle timeout." }
     ],
     "steps": [
-      "Write the Go recorder with the rtc package: join with a subscribe-only token and, for each subscribed track, keep it only if it is audio.",
-      "Open an Ogg Opus writer per speaker identity and write each received packet with its timestamp; no decoding is needed because the room already carries Opus.",
-      "When a speaker is muted, leaves or reconnects, write silence frames for the gap based on wall-clock time, so all files start together and stay in step.",
-      "Add the host controls on your server: Start mints the recorder token, launches the process and posts a recording-on message; Stop tells the recorder to finish.",
-      "Write a manifest with each file's identity, display name and start time, and upload everything to your storage on stop or room.finished.",
-      "Offer a download page for the host, with an optional job that converts each Ogg file to 48 kHz WAV with FFmpeg."
+      "Write the Go recorder with the rtc package: before joining, list the room's participants and refuse to start in an empty room; then join with a subscribe-only token and SubscribeAudio.",
+      "On TrackSubscribed keep microphone tracks and unsubscribe the rest; read each kept track with ReadSample in its own goroutine until io.EOF.",
+      "Open an Ogg Opus writer per speaker identity (OpusHead, OpusTags, then one page per packet with the granule position in 48 kHz samples); no decoding is needed because the room already carries Opus.",
+      "Place each packet by its arrival time since the recording started; when a file falls more than 200 ms behind, write 20 ms silence frames for the gap, and pad every file to the end at stop.",
+      "Add host routes behind a passcode: start mints the token, joins and posts a recording-on message; stop leaves the room, closes the files and writes a manifest with each identity, name, file and start time.",
+      "Serve the finished files to the host for download, and convert them to 48 kHz WAV with FFmpeg for editors that do not open Opus."
     ],
     "notes": [
       "Each file is what the room received, so its quality is the guest's microphone and connection; a guest on a poor link will sound like it in the recording too. Ask guests to use headphones, since echo cancellation in the browser can thin out a voice when speakers play loudly next to the microphone.",
@@ -43,35 +43,35 @@
     "title": "Goでルームの音声だけを話者ごとに録音する方法",
     "description": "Goの参加者で、purpleUMeのルームの話者ごとのマイクを別々のOpusファイルに録音します。ポッドキャスト、インタビュー、話者別の文字起こしに使えます。",
     "keywords": ["WebRTC 音声 話者別 録音", "ポッドキャスト マルチトラック 録音", "Go Opus 録音", "リモート インタビュー 録音"],
-    "lede": "ポッドキャストやインタビューでは、声ごとに別のトラックがほしくなります。あとで音量をそろえたり、かぶった声を切ったりできるからです。文字起こしも話者ごとのほうがうまくいきます。SDKのrtcパッケージで作ったGoのプログラムがルームに入り、音声のトラックだけを取り、話者ごとのOpusのパケットをデコードせずにOggのファイルへ書きます。各ファイルが始まった時刻も残します。",
+    "lede": "ポッドキャストやインタビューでは、声ごとに別のトラックがほしくなります。あとで音量をそろえたり、かぶった声を切ったりできるからです。文字起こしも話者ごとのほうがうまくいきます。SDKのrtcパッケージで作ったGoのプログラムが音声だけを受け取ってルームに入り、話者ごとのOpusのパケットをデコードせずにOggのファイルへ書きます。どのファイルも録音の開始から停止までの長さなので、編集ソフトで並べるだけで位置がそろいます。",
     "build": [
-      "ルームに入り、音声のトラックだけを扱って映像は無視するGoの録音プログラム。",
-      "話者ごとに1つのOgg Opusのファイル。identityで名前を付け、受け取ったパケットをそのまま書きます。",
-      "無音を保ちます。ミュートや切断の間の空白を埋め、すべてのファイルが同じ時間軸を共有するようにします。",
-      "録音中のメッセージで、ゲスト全員のページに録音していることを出します。",
-      "ルームが終わったら、ファイルと小さな目録を自分のストレージに上げます。",
-      "Opusを開けない編集ソフトのために、各ファイルをWAVに変換することもできます。"
+      "音声だけを受信してルームに入り、マイクのトラックだけを残すGoの録音プログラム。",
+      "話者ごとに1つのOgg Opusのファイル。identityで名前を付け、受け取ったパケットを小さなOggの書き出し処理でそのまま書きます。",
+      "無音を保ちます。最初の発言の前、ミュートや不在のあいだ、終わりまでを埋め、すべてのファイルが同じ時間軸と長さを共有するようにします。",
+      "録音の開始と停止のときに、サーバーからルームのすべてのページへ送るメッセージ。",
+      "合言葉で守ったホスト用のページとAPI。録音の開始・停止・一覧・ダウンロードができ、録音ごとに目録を書きます。",
+      "ルームが30秒空いたとき、またはルームが終わったときの自動停止。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "自分のサーバー", "label": "録音を開始" },
-      { "from": "自分のサーバー", "to": "Goの録音プログラム", "label": "ルーム名とトークン" },
-      { "from": "Goの録音プログラム", "to": "purpleUMe", "label": "入室して音声のトラックだけを取る" },
-      { "from": "Goの録音プログラム", "to": "自分のサーバー", "label": "Oggのファイルと目録" }
+      { "from": "ホストのブラウザー", "to": "Goの録音プログラム", "label": "録音を開始（合言葉）" },
+      { "from": "Goの録音プログラム", "to": "purpleUMe", "label": "参加者を確かめ、音声だけで入室" },
+      { "from": "Goの録音プログラム", "to": "purpleUMe", "label": "録音中のメッセージをルームへPOST" },
+      { "from": "ホストのブラウザー", "to": "Goの録音プログラム", "label": "停止して、Oggのファイルをダウンロード" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "録音用の参加者として入り、音声のトラックとパケットを受け取り、参加者の出入りを知ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録音用のトークンはpublish: falseにします。音声だけの番組なら、ゲストにはmicrophoneのソースとmaxResolutionをaudioにしたトークンを作ります。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "誰がミュートしているかをゲストに見せます。録音プログラムは同じ空白を各ファイルで無音にします。" },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "SubscribeAudioで録音用の参加者として入り、マイクごとのOpusのパケットをReadSampleで読みます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録音用のトークンはpublishをfalse、ソースを空にし、ルームのmaxResolution（音声だけの番組ならaudio）を付けます。" },
+      { "name": "Participants list", "doc": "/docs/api/", "use": "すでに誰かがルームにいるときだけ始め、録音プログラムがひとりでルームを開かないようにします。" },
       { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "録音の開始と停止を、ゲスト全員のページに知らせます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ホストが停止を押さなかったときに、ファイルを仕上げてアップロードします。" }
+      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ホストが停止を押さなかったとき、空室の待ち時間を待たずに停止のルートを呼びます。" }
     ],
     "steps": [
-      "rtcパッケージでGoの録音プログラムを書きます。受信専用のトークンで入室し、受信したトラックのうち音声だけを残します。",
-      "話者のidentityごとにOgg Opusの書き出しを開き、受け取ったパケットを時刻付きで書きます。ルームはもともとOpusを運んでいるので、デコードはいりません。",
-      "話者がミュートしたり、抜けたり、入り直したりしたら、実時間をもとにその空白に無音のフレームを書き、すべてのファイルが同時に始まって足並みがそろうようにします。",
-      "サーバーにホスト用の操作を足します。開始では録音用のトークンを作ってプロセスを起動し、録音中のメッセージを送ります。停止では録音プログラムに終わるよう伝えます。",
-      "各ファイルのidentity、表示名、開始時刻を書いた目録を作り、停止かroom.finishedで全部をストレージに上げます。",
-      "ホスト向けのダウンロードページを用意し、必要ならFFmpegで各Oggファイルを48kHzのWAVに変えるジョブを付けます。"
+      "rtcパッケージでGoの録音プログラムを書きます。入る前にルームの参加者を確かめ、誰もいなければ始めません。それから受信専用のトークンとSubscribeAudioで入室します。",
+      "TrackSubscribedでマイクのトラックだけを残してほかは受信をやめ、残したトラックはそれぞれのゴルーチンでio.EOFまでReadSampleで読みます。",
+      "話者のidentityごとにOgg Opusの書き出しを開きます（OpusHead、OpusTags、そのあとパケットごとに1ページ、グラニュール位置は48kHzのサンプル数）。ルームはもともとOpusを運んでいるので、デコードはいりません。",
+      "パケットは録音の開始からの到着時刻で置きます。ファイルが200ミリ秒より遅れたら、その空白に20ミリ秒の無音フレームを書き、停止のときはすべてのファイルを終わりまで埋めます。",
+      "合言葉で守ったホスト用のルートを足します。開始ではトークンを作って入室し、録音中のメッセージを送ります。停止ではルームを出てファイルを閉じ、identity、表示名、ファイル、開始時刻を書いた目録を作ります。",
+      "仕上がったファイルをホストがダウンロードできるようにし、Opusを開けない編集ソフトのためにFFmpegで48kHzのWAVに変えます。"
     ],
     "notes": [
       "各ファイルはルームが受け取ったそのままなので、音質はゲストのマイクと回線しだいです。回線の悪いゲストは録音でもそのように聞こえます。マイクのそばでスピーカーを大きく鳴らすと、ブラウザーのエコーキャンセルで声が細くなることがあるので、ゲストにはヘッドホンを使ってもらいます。",

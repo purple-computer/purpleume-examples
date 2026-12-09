@@ -1,0 +1,8 @@
+{
+  "name": "virtual-office",
+  "file": "lib/office.ts",
+  "lang": "typescript",
+  "start": 36,
+  "end": 62,
+  "code": "/**\n * Who is in each team room right now. One call lists the open rooms; only the\n * rooms of the office with someone in them are asked for their participants.\n */\nexport async function floor(): Promise<Floor> {\n  const open = new Set<string>();\n  for await (const room of rest().rooms.listAll()) if (room.participantCount > 0) open.add(room.name);\n\n  return Promise.all(\n    teams().map(async (team) => {\n      if (!open.has(team.room)) return { team: team.name, room: team.room, people: [] };\n      try {\n        const page = await rest().participants.list(team.room);\n        const people = page.data.map((p) => ({\n          identity: p.identity,\n          name: p.name ?? p.identity,\n          microphone: p.tracks.some((t) => t.source === 'microphone' && !t.muted),\n          camera: p.tracks.some((t) => t.source === 'camera' && !t.muted),\n        }));\n        return { team: team.name, room: team.room, people };\n      } catch (err) {\n        if (!notFound(err)) throw err; // the last person left in between\n        return { team: team.name, room: team.room, people: [] };\n      }\n    }),\n  );\n}\n"
+}

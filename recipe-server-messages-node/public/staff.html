@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Send a notice</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form { display: grid; gap: .75rem; max-width: 34rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, textarea { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { justify-self: start; padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+  </style>
+</head>
+<body>
+  <h1>Send a notice into a room</h1>
+
+  <form id="send">
+    <label>Staff passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <label>Room <input id="room" required value="lobby" autocomplete="off"></label>
+    <label>Text <textarea id="text" required maxlength="500" rows="3">The session ends in five minutes.</textarea></label>
+    <label>Only to this identity (optional) <input id="to" autocomplete="off" placeholder="guest-..."></label>
+    <button id="submit">Send</button>
+  </form>
+
+  <p id="status" role="status"></p>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    $('send').onsubmit = async (event) => {
+      event.preventDefault();
+      $('submit').disabled = true;
+      try {
+        // The passcode goes in a header, never in the URL, and is not stored.
+        const res = await fetch('/api/announce', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${$('passcode').value}` },
+          body: JSON.stringify({ room: $('room').value, text: $('text').value, to: $('to').value }),
+        });
+        if (res.ok) return show(`Sent at ${new Date().toLocaleTimeString()}.`);
+        const body = await res.json().catch(() => ({}));
+        show(res.status === 404 ? 'Nobody is in that room (or that identity is not in it): nothing was sent.' : `Not sent: ${body.error ?? res.status}`);
+      } finally {
+        $('submit').disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

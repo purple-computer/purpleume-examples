@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulcast quality</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #panel { font-size: .85rem; color: #4d4a63; margin-bottom: 1rem; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; transition: opacity .3s; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    .tile .layer { position: absolute; left: .5rem; top: .4rem; padding: 0 .4rem; border-radius: 4px; color: #fff; font-size: .8rem; background: #555; }
+    .tile select { position: absolute; right: .5rem; top: .4rem; padding: .1rem .3rem; font-size: .8rem; }
+    /* The overlay's colour: the top layer, a lower one, or paused. */
+    .tile[data-state="top"] .layer { background: #1d7a3a; }
+    .tile[data-state="lower"] .layer { background: #a06400; }
+    .tile[data-state="paused"] .layer { background: #555; }
+    .tile[data-state="paused"] video { opacity: .35; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Simulcast quality</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button class="secondary" id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="panel" hidden>
+    <div>You send: <span id="my-layers">-</span></div>
+    <div>Up <span id="up">-</span> · down <span id="down">-</span> · round trip <span id="rtt">-</span></div>
+  </div>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { QUALITIES, layerOf, stateOf, overlayText, layersText, rate } from './layers.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // the identity, for a new token on reconnect
+    let timer;
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.append(Object.assign(document.createElement('span'), { className: 'name', textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // purpleume:excerpt start
+    // Each remote camera gets a menu that caps the layer the server forwards
+    // to this viewer (setQuality), and an overlay with what actually arrives.
+    function addRemoteVideo(participant, publication, track) {
+      const tile = tileFor(participant.identity, participant.name ?? participant.identity);
+      const video = track.attach();
+      const overlay = Object.assign(document.createElement('span'), { className: 'layer' });
+      const menu = document.createElement('select');
+      menu.setAttribute('aria-label', `Quality for ${participant.name ?? participant.identity}`);
+      menu.append(...QUALITIES.map((q) => new Option(q, q)));
+      menu.value = publication.quality; // remembered across reconnects
+      // Takes effect at the layer's next keyframe, without renegotiation.
+      menu.onchange = () => { publication.setQuality(menu.value); update(); };
+
+      // The frame size is whatever arrives: read it from the element.
+      function update() {
+        const height = video.videoHeight;
+        const layer = layerOf(height, publication.layers);
+        tile.dataset.state = stateOf({ paused: publication.paused, layer });
+        overlay.textContent = overlayText({ width: video.videoWidth, height, layer, quality: publication.quality, paused: publication.paused });
+      }
+      video.addEventListener('resize', update);
+      tile.update = update;
+      tile.prepend(video);
+      tile.append(overlay, menu);
+      update();
+    }
+    // purpleume:excerpt end
+
+    function refreshAll() {
+      for (const tile of document.querySelectorAll('.tile')) tile.update?.();
+    }
+
+    async function poll() {
+      if (room?.state !== 'connected') return;
+      const pub = room.localParticipant.getPublication('camera');
+      $('my-layers').textContent = pub ? layersText(pub.layers) : '-';
+      try {
+        const s = await room.getStats();
+        $('up').textContent = rate(s.bitrateUp);
+        $('down').textContent = rate(s.bitrateDown);
+        $('rtt').textContent = s.rttMs === null ? '-' : `${Math.round(s.rttMs)} ms`;
+      } catch { /* not connected for a moment */ }
+      refreshAll();
+    }
+
+    function reset(text) {
+      clearInterval(timer);
+      room = undefined;
+      seat = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('panel').hidden = true;
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        room.on('trackSubscribed', ({ participant, publication, track }) => {
+          if (track.kind === 'video') return addRemoteVideo(participant, publication, track);
+          const el = track.attach();
+          el.hidden = true;
+          $('grid').append(el);
+        });
+        room.on('trackUnsubscribed', ({ participant, track }) => {
+          track.detach().forEach((el) => el.remove());
+          if (track.kind !== 'video') return;
+          const tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+          tile?.querySelectorAll('.layer, select').forEach((el) => el.remove());
+          if (tile) { tile.update = undefined; delete tile.dataset.state; }
+        });
+        // The downlink cannot carry this video at all: the server stops it
+        // and keeps the subscription. Dim the tile instead of freezing it.
+        room.on('trackPaused', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.update?.());
+        room.on('trackResumed', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.update?.());
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        $('panel').hidden = false;
+        show(`In room ${$('room').value} (up to ${room.limits?.maxResolution ?? '720p'})`);
+
+        // Simulcast is on by default: the SDK sends up to three layers.
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+        timer = setInterval(poll, 2000);
+        poll();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

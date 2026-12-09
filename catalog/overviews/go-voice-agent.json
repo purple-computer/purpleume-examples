@@ -2,86 +2,86 @@
   "name": "go-voice-agent",
   "en": {
     "title": "How to build an AI voice agent in Go",
-    "description": "Write a voice agent as one Go binary: the rtc package of the Go SDK joins a purpleUMe room, hears callers and answers with speech from your AI services.",
+    "description": "Write a voice agent as one Go binary: the Go SDK's rtc package joins a purpleUMe room, hears the caller and answers with speech from your AI services.",
     "keywords": ["go voice agent", "golang ai voice assistant", "go webrtc agent", "realtime voice ai golang", "go sdk rtc participant"],
-    "lede": "A caller joins a room from a browser or phone app and talks to an assistant that is a Go program. The Go SDK's rtc package lets the program join the purpleUMe room as a participant, read the caller's audio, call speech and language services, and publish its spoken answer, all from one compiled binary you deploy next to your other Go services.",
+    "lede": "A caller opens a page, enters a passcode and talks to an assistant that is a Go program. The Go SDK's rtc package lets the program join the purpleUMe room as a participant, read the caller's Opus packets, call speech and language services over HTTP, and publish its spoken answer, all from one static binary with no audio codec library and no cgo.",
     "build": [
-      "A Go HTTP service that mints tokens for callers and starts an agent goroutine for each new room.",
-      "An agent that joins the room with the rtc package, subscribes to the caller's microphone and publishes one audio track of its own.",
-      "A pipeline of goroutines and channels per room: audio in, speech-to-text, language model, text-to-speech, audio out.",
-      "Barge-in: a context per reply that is cancelled when the caller speaks, stopping synthesis and playback together.",
-      "Agent state and captions sent as room messages so the client can show listening, thinking and speaking.",
-      "Clean shutdown: when the caller leaves, the agent disconnects and the room is closed through the REST API."
+      "A Go HTTP service with POST /api/call that checks a passcode, picks a new room, signs the caller's token and starts one agent goroutine for that room.",
+      "An agent that joins with the rtc package, subscribes to audio only and publishes one Opus track of its own.",
+      "Turn detection without decoding: the agent counts Opus packets that are larger than a silence frame and ends a turn after a run of small ones.",
+      "An echo mode that plays the caller's own packets back, so you can test the audio path before you have any AI keys.",
+      "An AI mode that wraps the turn in an Ogg file for speech-to-text, asks a chat model, and requests Opus speech that goes straight into a paced track.",
+      "Barge-in, agent state and captions: a new turn cancels the reply in progress, and state and transcript lines go out as room messages."
     ],
     "flow": [
-      { "from": "Caller's app", "to": "Go service", "label": "POST /call" },
-      { "from": "Go service", "to": "Caller's app", "label": "room name and token" },
+      { "from": "Caller's page", "to": "Go service", "label": "POST /api/call with the passcode" },
+      { "from": "Go service", "to": "Caller's page", "label": "room name and caller token" },
       { "from": "Go service", "to": "purpleUMe", "label": "agent goroutine joins with the rtc package" },
-      { "from": "Caller's app", "to": "purpleUMe", "label": "publishes the microphone" },
-      { "from": "purpleUMe", "to": "Go service", "label": "caller audio; agent publishes its reply" }
+      { "from": "Caller's page", "to": "purpleUMe", "label": "publishes the microphone" },
+      { "from": "purpleUMe", "to": "Go service", "label": "caller's Opus packets; agent publishes its reply" }
     ],
     "apis": [
-      { "name": "AccessToken (Go server SDK)", "doc": "/docs/server-sdks/", "use": "Mint the caller's token and the agent's token in the same handler that creates the room name." },
-      { "name": "rtc package (Go SDK)", "doc": "/docs/join-from-server/", "use": "Join the room as the agent, receive the caller's audio track and publish synthesized speech." },
-      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "Send agent state and caption lines to the room on their own topics." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the room when the call ends so no one is left in it." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Catch callers who drop without a clean hang-up and stop their agent goroutine." }
+      { "name": "AccessToken (Go server SDK)", "doc": "/docs/server-sdks/", "use": "Sign the caller's token and the agent's token for an audio-only room, with the grants written out for each side." },
+      { "name": "rtc.Connect (Go SDK)", "doc": "/docs/join-from-server/", "use": "Join the room as the agent with audio-only subscribe, messages on, and a GetToken callback for reconnection." },
+      { "name": "rtc.NewPacer and ReadSample", "doc": "/docs/join-from-server/", "use": "Read the caller's packets and write the agent's packets at real-time pace, with Clear for barge-in." },
+      { "name": "room.SendMessage", "doc": "/docs/messages/", "use": "Send agent state and transcript lines on the agent.state and transcript topics so the page can show them." },
+      { "name": "ParticipantLeft event", "doc": "/docs/join-from-server/", "use": "End the agent when the caller leaves, so it never sits alone in the room." }
     ],
     "steps": [
-      "Create a Go module with the purpleUMe Go SDK, read the API key secret from the environment, and write a /call handler that creates a room name and mints the caller's token.",
-      "In the same handler, mint an agent token and start a goroutine that joins the room with the rtc package; keep a map of active rooms guarded by a mutex.",
-      "Subscribe to the caller's audio track, decode it to PCM, and send frames on a channel to a voice activity detector that marks the end of each turn.",
-      "Stream each turn to the speech-to-text service you chose, send the text to your language model, and pass the reply to text-to-speech.",
-      "Write the synthesized audio to the agent's published track; wrap each reply in a context so a new caller utterance cancels it.",
-      "Send agent state and captions with messages so the caller's app can render them.",
-      "Add a webhook handler for participant.left that cancels the room's context, disconnects the agent and closes the room.",
-      "Build one static binary and run it under systemd or in a container; scale by running more instances behind your load balancer, each owning the rooms it started."
+      "Create a Go module with the purpleUMe Go SDK and its rtc module at pinned versions; read the API secret, a passcode and the mode from the environment.",
+      "Write POST /api/call: check the passcode, refuse new calls past MAX_CALLS, pick a random room name and sign the caller's audio-only token.",
+      "In the same handler, sign the agent's token and start a goroutine that calls rtc.Connect with a GetToken callback and publishes one Opus track.",
+      "Read the caller's audio track with ReadSample and feed each packet's size into the turn detector; tune the threshold with AGENT_SPEECH_BYTES if your callers are quiet.",
+      "In echo mode, push the turn's packets back through the pacer. In AI mode, upload the turn as Ogg Opus, ask the chat model, and request speech as Opus.",
+      "Wrap each reply in a context; when the caller starts a new turn, cancel it and clear the pacer so the agent stops talking.",
+      "Send state and transcript messages, and return from the agent when the ParticipantLeft event names the caller.",
+      "Build one static binary, run it in a container or under systemd, and add instances behind a load balancer when one is full."
     ],
     "notes": [
-      "Go fits this job because each room is a handful of goroutines and channels, and one process can carry many calls without a separate worker system. Watch CPU for audio encoding and decoding, and put a cap on rooms per instance.",
-      "The rtc package is a participant like any other: it counts toward the room's participant limit and its usage is metered the same way. Keep the agent in the room only while a caller is there."
+      "The rtc package hands you Opus packets and has no decoder, so this sample keeps the audio in Opus end to end. If you need PCM for your own voice activity detection or a speech service that wants raw audio, add a decoder in your code.",
+      "The agent is a participant like any other: it counts toward the room's participant limit and its usage is metered the same way. Keep it in the room only while a caller is there."
     ]
   },
   "ja": {
     "title": "GoでAI音声エージェントを作る方法",
     "description": "音声エージェントをGoの1つのバイナリーで書きます。Go SDKのrtcパッケージでpurpleUMeのルームに入り、相手の声を聞いて音声で答えます。",
     "keywords": ["Go 音声エージェント", "Golang AI 音声", "Go WebRTC エージェント", "Go SDK rtc"],
-    "lede": "利用者はブラウザーやスマートフォンのアプリからルームに入り、Goのプログラムであるアシスタントと話します。Go SDKのrtcパッケージを使うと、プログラムが参加者としてpurpleUMeのルームに入り、相手の音声を読み、音声認識と言語モデルを呼び、話した答えを送信できます。ほかのGoのサービスの隣に置ける1つのバイナリーで完結します。",
+    "lede": "利用者はページを開いて合言葉を入れ、Goのプログラムであるアシスタントと話します。Go SDKのrtcパッケージを使うと、プログラムが参加者としてpurpleUMeのルームに入り、相手のOpusパケットを読み、音声認識と言語モデルをHTTPで呼び、話した答えを送信できます。音声コーデックのライブラリーもcgoも使わない、静的な1つのバイナリーで完結します。",
     "build": [
-      "利用者の接続トークンを作り、新しいルームごとにエージェントのgoroutineを起動するGoのHTTPサービス。",
-      "rtcパッケージでルームに入り、利用者のマイクを受信（subscribe）し、自分の音声トラックを1つ送信（publish）するエージェント。",
-      "ルームごとのgoroutineとchannelのパイプライン。音声の入力、音声認識、言語モデル、音声合成、音声の出力の順に流れます。",
-      "割り込み。返事ごとにcontextを持ち、利用者が話したら取り消して合成と再生を同時に止めます。",
-      "エージェントの状態と字幕をルームのメッセージで送り、アプリに聞いている・考えている・話しているを表示します。",
-      "後片付け。利用者が退出したらエージェントが切断し、REST APIでルームを閉じます。"
+      "合言葉を確かめ、新しいルームを決め、利用者のトークンを作り、そのルーム用のエージェントのgoroutineを1つ起動するPOST /api/callを持つGoのHTTPサービス。",
+      "rtcパッケージで入室し、音声だけを受信（subscribe）し、自分のOpusトラックを1つ送信（publish）するエージェント。",
+      "デコードしないターン判定。無音のフレームより大きいOpusパケットを数え、小さいパケットが続いたらターンの終わりとします。",
+      "利用者のパケットをそのまま返すエコーモード。AIのキーがなくても音声の経路を試せます。",
+      "AIモード。ターンをOggファイルに包んで音声認識に送り、チャットモデルに聞き、Opusで受け取った音声をペース配分したトラックへそのまま流します。",
+      "割り込み・状態・字幕。新しいターンが始まると話し中の返事を取り消し、状態と文字起こしの行をルームのメッセージで送ります。"
     ],
     "flow": [
-      { "from": "利用者のアプリ", "to": "Goのサービス", "label": "POST /call" },
-      { "from": "Goのサービス", "to": "利用者のアプリ", "label": "ルーム名と接続トークン" },
+      { "from": "利用者のページ", "to": "Goのサービス", "label": "合言葉つきでPOST /api/call" },
+      { "from": "Goのサービス", "to": "利用者のページ", "label": "ルーム名と接続トークン" },
       { "from": "Goのサービス", "to": "purpleUMe", "label": "エージェントのgoroutineがrtcで入室" },
-      { "from": "利用者のアプリ", "to": "purpleUMe", "label": "マイクを送信" },
-      { "from": "purpleUMe", "to": "Goのサービス", "label": "利用者の音声（エージェントは返事を送信）" }
+      { "from": "利用者のページ", "to": "purpleUMe", "label": "マイクを送信" },
+      { "from": "purpleUMe", "to": "Goのサービス", "label": "利用者のOpusパケット（エージェントは返事を送信）" }
     ],
     "apis": [
-      { "name": "AccessToken (Go server SDK)", "doc": "/docs/server-sdks/", "use": "ルーム名を決めるハンドラーの中で、利用者とエージェントのトークンを作ります。" },
-      { "name": "rtc package (Go SDK)", "doc": "/docs/join-from-server/", "use": "エージェントとしてルームに入り、利用者の音声トラックを受け取り、合成した声を送信します。" },
-      { "name": "client.Rooms.SendMessage", "doc": "/docs/messages/", "use": "エージェントの状態と字幕の行を、それぞれのトピックでルームに送ります。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "通話が終わったらルームを閉じ、誰も残らないようにします。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "きちんと切らずに落ちた利用者を見つけ、そのエージェントのgoroutineを止めます。" }
+      { "name": "AccessToken (Go server SDK)", "doc": "/docs/server-sdks/", "use": "音声だけのルームに入る利用者とエージェントのトークンを、それぞれの権限を書き出して作ります。" },
+      { "name": "rtc.Connect (Go SDK)", "doc": "/docs/join-from-server/", "use": "音声だけを受信し、メッセージを有効にし、再接続用のGetTokenを渡してエージェントとして入室します。" },
+      { "name": "rtc.NewPacer and ReadSample", "doc": "/docs/join-from-server/", "use": "利用者のパケットを読み、エージェントのパケットを実時間の速さで書きます。割り込みにはClearを使います。" },
+      { "name": "room.SendMessage", "doc": "/docs/messages/", "use": "状態と文字起こしの行をagent.stateとtranscriptのトピックで送り、ページに表示させます。" },
+      { "name": "ParticipantLeft event", "doc": "/docs/join-from-server/", "use": "利用者が退出したらエージェントを終わらせ、ルームに1人で残らないようにします。" }
     ],
     "steps": [
-      "purpleUMeのGo SDKを入れたGoのモジュールを作り、APIキーのシークレットを環境変数から読み、ルーム名を決めて利用者のトークンを作る/callハンドラーを書きます。",
-      "同じハンドラーでエージェントのトークンも作り、rtcパッケージでルームに入るgoroutineを起動します。動いているルームはmutexで守ったmapに持ちます。",
-      "利用者の音声トラックを受信してPCMに戻し、フレームをchannelで無音判定に送り、ターンの終わりを見つけます。",
-      "ターンごとに選んだ音声認識サービスへ流し、文字を言語モデルに送り、返事を音声合成に渡します。",
-      "合成した音声をエージェントの送信トラックに書きます。返事ごとにcontextで包み、利用者が新しく話したら取り消します。",
-      "エージェントの状態と字幕をメッセージで送り、利用者のアプリで表示できるようにします。",
-      "participant.leftのWebhookハンドラーを足し、そのルームのcontextを取り消し、エージェントを切断してルームを閉じます。",
-      "静的な1つのバイナリーにビルドし、systemdかコンテナで動かします。増やすときはロードバランサーの後ろにインスタンスを並べ、各インスタンスが自分で始めたルームを受け持ちます。"
+      "purpleUMeのGo SDKとrtcモジュールを版を固定して入れたGoのモジュールを作り、APIシークレット・合言葉・モードを環境変数から読みます。",
+      "POST /api/callを書きます。合言葉を確かめ、MAX_CALLSを超えた新しい通話を断り、ランダムなルーム名を決め、音声だけの利用者トークンを作ります。",
+      "同じハンドラーでエージェントのトークンも作り、GetTokenを渡してrtc.Connectを呼び、Opusトラックを1つ送信するgoroutineを起動します。",
+      "利用者の音声トラックをReadSampleで読み、パケットの大きさをターン判定に渡します。声の小さい利用者が多いならAGENT_SPEECH_BYTESでしきい値を合わせます。",
+      "エコーモードではターンのパケットをペーサーで送り返します。AIモードではターンをOgg Opusで送り、チャットモデルに聞き、音声をOpusで受け取ります。",
+      "返事ごとにcontextで包み、利用者が新しいターンを始めたら取り消してペーサーを空にし、エージェントの声を止めます。",
+      "状態と文字起こしのメッセージを送り、ParticipantLeftのイベントが利用者を指したらエージェントを終えます。",
+      "静的な1つのバイナリーにビルドしてコンテナかsystemdで動かし、1台がいっぱいになったらロードバランサーの後ろにインスタンスを足します。"
     ],
     "notes": [
-      "ルーム1つがいくつかのgoroutineとchannelで済むので、Goなら別のワーカーの仕組みを用意せずに1つのプロセスで多くの通話を運べます。音声のエンコードとデコードのCPUを見て、インスタンスごとのルーム数に上限を設けます。",
-      "rtcパッケージで入ったエージェントも普通の参加者です。ルームの参加者数に数えられ、利用量も同じように計測されます。エージェントは利用者がいる間だけルームに置きます。"
+      "rtcパッケージが渡すのはOpusのパケットで、デコーダーは入っていません。そのためこのサンプルは音声を最後までOpusのまま扱います。自前の無音判定や生の音声を求める音声認識サービスにPCMが要るなら、デコーダーを自分のコードに足します。",
+      "エージェントも普通の参加者です。ルームの参加者数に数えられ、利用量も同じように計測されます。エージェントは利用者がいる間だけルームに置きます。"
     ]
   }
 }

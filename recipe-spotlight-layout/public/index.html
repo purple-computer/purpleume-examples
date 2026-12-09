@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spotlight layout</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    /* The stage holds one tile; the strip holds the rest. */
+    #stage { max-width: 960px; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
+    #strip { display: flex; gap: .5rem; margin-top: .75rem; overflow-x: auto; }
+    .tile { position: relative; background: #000; overflow: hidden; cursor: pointer; }
+    #stage .tile { width: 100%; height: 100%; }
+    #strip .tile { flex: 0 0 180px; aspect-ratio: 16 / 9; border-radius: 8px; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    #strip .tile video { object-fit: cover; }
+    .tile[data-live="false"] video { visibility: hidden; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    .tile .badge { position: absolute; left: .5rem; top: .4rem; display: none; padding: 0 .4rem; border-radius: 4px; background: #3f3a8f; color: #fff; font-size: .75rem; }
+    .tile[data-pinned] .badge.pin, .tile[data-spotlight] .badge.spot { display: inline-block; }
+    .tile .badge.spot { left: auto; right: .5rem; background: #b26a00; }
+    .tile .spotlight { position: absolute; right: .4rem; bottom: .4rem; padding: .15rem .5rem; font-size: .75rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Spotlight layout</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <label>Host passcode (optional) <input id="passcode" type="password" autocomplete="off"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="share">Share screen</button>
+    <button class="secondary" id="clear" hidden>Clear spotlight</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+    <span>Click a small video to pin it for yourself.</span>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="stage"></div>
+  <div id="strip"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { TOPIC, chooseStage, readSpotlight, spotlightPayload } from './stage.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    let isHost = false;
+    let pin; // the tile key this viewer clicked
+    let spotlight; // the identity the host put on the stage
+    let order = 0;
+    const tiles = new Map(); // key -> { key, identity, source, isLocal, order, live, el }
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      isHost = body.host;
+      return body.token;
+    }
+
+    /** One tile per video track: camera and screen share are separate tiles. */
+    function addTile(participant, source, video) {
+      const key = `${participant.identity}:${source}`;
+      tiles.get(key)?.el.remove();
+      const label = (participant.isLocal ? `${participant.name ?? 'You'} (you)` : participant.name ?? participant.identity)
+        + (source === 'screen' ? ' - screen' : '');
+      const el = document.createElement('div');
+      el.className = 'tile';
+      el.dataset.key = key;
+      el.dataset.identity = participant.identity;
+      el.dataset.source = source;
+      el.append(video,
+        Object.assign(document.createElement('span'), { className: 'badge pin', textContent: 'Pinned' }),
+        Object.assign(document.createElement('span'), { className: 'badge spot', textContent: 'Spotlight' }),
+        Object.assign(document.createElement('span'), { className: 'name', textContent: label }));
+      if (isHost) {
+        const btn = Object.assign(document.createElement('button'), { className: 'secondary spotlight', textContent: 'Spotlight for everyone' });
+        btn.onclick = (e) => { e.stopPropagation(); setSpotlight(participant.identity); };
+        el.append(btn);
+      }
+      el.onclick = () => { pin = pin === key ? undefined : key; render(); };
+      tiles.set(key, { key, identity: participant.identity, source, isLocal: participant.isLocal, order: order++, live: true, el });
+      render();
+    }
+    function removeTile(key) {
+      tiles.get(key)?.el.remove();
+      tiles.delete(key);
+      render();
+    }
+
+    // Moving an element to another parent keeps its video playing. With
+    // adaptive stream on, the SDK sees the new size and asks for the matching
+    // simulcast layer: high on the stage, low in the strip.
+    function render() {
+      const onStage = chooseStage({ tiles: [...tiles.values()], pin, spotlight });
+      for (const t of tiles.values()) {
+        const parent = t.key === onStage ? $('stage') : $('strip');
+        if (t.el.parentElement !== parent) parent.append(t.el);
+        t.el.dataset.live = String(t.live);
+        t.el.toggleAttribute('data-pinned', t.key === pin);
+        t.el.toggleAttribute('data-spotlight', t.identity === spotlight);
+      }
+      $('clear').hidden = !isHost || spotlight === undefined;
+    }
+
+    // purpleume:excerpt start
+    // Host only: put someone on everyone's stage. Messages go to the others,
+    // so the host's own page is updated here.
+    async function setSpotlight(identity) {
+      spotlight = identity ?? undefined;
+      render();
+      await room.sendMessage(spotlightPayload(identity), { topic: TOPIC })
+        .catch((err) => show(`Could not send the spotlight: ${err.message}`));
+    }
+
+    // Every page follows the host's spotlight message.
+    function onMessage(msg) {
+      const identity = readSpotlight(msg);
+      if (identity === undefined) return;
+      spotlight = identity ?? undefined;
+      render();
+    }
+
+    // Messages are not stored, so a host tells each newcomer the current
+    // spotlight. Their messages may still be opening: try a few times.
+    async function tellNewcomer(identity) {
+      for (let i = 0; i < 5 && isHost && spotlight !== undefined; i++) {
+        const sent = await room.sendMessage(spotlightPayload(spotlight), { topic: TOPIC, to: identity }).catch(() => null);
+        if (sent?.recipients) return;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    // purpleume:excerpt end
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      pin = undefined;
+      spotlight = undefined;
+      tiles.clear();
+      $('stage').replaceChildren();
+      $('strip').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // adaptiveStream: each remote video is received at the size it is shown.
+        room = await Room.connect(await getToken(), { getToken, messages: true, adaptiveStream: true });
+
+        room.on('trackSubscribed', ({ participant, publication, track }) => {
+          if (track.kind === 'audio') {
+            const el = track.attach();
+            el.hidden = true;
+            document.body.append(el);
+            return;
+          }
+          addTile(participant, publication.source, track.attach());
+          tiles.get(`${participant.identity}:${publication.source}`).live = !publication.muted;
+          render();
+        });
+        room.on('trackUnsubscribed', ({ participant, publication, track }) => {
+          track.detach().forEach((el) => el.remove());
+          if (track.kind === 'video') removeTile(`${participant.identity}:${publication.source}`);
+        });
+        // Your own screen share ends from the browser's Stop sharing bar too.
+        room.on('trackUnpublished', ({ participant, publication }) => {
+          if (participant.isLocal && publication.kind === 'video') removeTile(`${participant.identity}:${publication.source}`);
+          if (participant.isLocal && publication.source === 'screen') $('share').textContent = 'Share screen';
+        });
+        // A camera turned off leaves the stage; the next choice takes over.
+        room.on('trackMuted', ({ participant, publication, muted }) => {
+          const t = tiles.get(`${participant.identity}:${publication.source}`);
+          if (t) { t.live = !muted; render(); }
+        });
+        room.on('participantJoined', ({ participant }) => tellNewcomer(participant.identity));
+        room.on('participantLeft', ({ participant }) => {
+          for (const t of [...tiles.values()]) if (t.identity === participant.identity) removeTile(t.key);
+        });
+        room.on('message', onMessage);
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}${isHost ? ' as a host' : ''}`);
+
+        const camera = await room.localParticipant.publishCamera();
+        addTile(room.localParticipant, 'camera', camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('share').onclick = async () => {
+      const lp = room.localParticipant;
+      try {
+        if (lp.getPublication('screen')) return await lp.unpublish('screen');
+        const screen = await lp.publishScreen();
+        addTile(lp, 'screen', screen.track.attach());
+        $('share').textContent = 'Stop sharing';
+      } catch (err) {
+        show(err instanceof PurpleumeError && err.code === 'device_permission_denied' ? 'Screen share cancelled' : `Could not share: ${err.message}`);
+      }
+    };
+    $('clear').onclick = () => setSpotlight(null);
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

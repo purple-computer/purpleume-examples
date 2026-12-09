@@ -1,0 +1,8 @@
+{
+  "name": "whep-web-component",
+  "file": "public/whep-player.js",
+  "lang": "javascript",
+  "start": 179,
+  "end": 210,
+  "code": "async #start() {\n  const token = await this.#token();\n  const endpoint = whepUrl(this.getAttribute('endpoint'), {\n    identity: this.getAttribute('identity'),\n    source: this.getAttribute('source'),\n  });\n\n  const pc = new RTCPeerConnection();\n  this.#pc = pc;\n  // One section per track to play: one video and one audio, both receive-only.\n  const video = pc.addTransceiver('video', { direction: 'recvonly' });\n  const audio = pc.addTransceiver('audio', { direction: 'recvonly' });\n  this.#video.srcObject = new MediaStream([video.receiver.track, audio.receiver.track]);\n  this.#watch(pc, video.receiver.track);\n\n  await pc.setLocalDescription(await pc.createOffer());\n  await iceGatheringComplete(pc);\n  const res = await fetch(endpoint, {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/sdp', Authorization: `Bearer ${token}` },\n    body: pc.localDescription.sdp,\n  });\n  if (res.status !== 201) throw new WhepError(res.status, await res.text());\n  const session = new URL(res.headers.get('Location'), endpoint).href; // relative to the endpoint\n  if (pc !== this.#pc) {\n    // Stopped while the request was on its way: end the new session too.\n    fetch(session, { method: 'DELETE', keepalive: true }).catch(() => {});\n    return;\n  }\n  this.#session = session;\n  await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() });\n}\n"
+}

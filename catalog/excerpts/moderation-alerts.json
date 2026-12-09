@@ -1,0 +1,8 @@
+{
+  "name": "moderation-alerts",
+  "file": "lib/alerts.js",
+  "lang": "javascript",
+  "start": 138,
+  "end": 170,
+  "code": "/**\n * Handles one verified event. The parts are passed in so the tests can\n * replace them; the endpoint uses the real ones.\n */\nexport async function handleEvent(event, { store, send = post, cfg = config() }) {\n  if (!event.type.startsWith('moderation.') && event.type !== 'webhook.test') return 'ignored';\n  const url = event.type === 'moderation.flagged' && event.data?.category === 'sexual' ? cfg.sexualUrl : cfg.url;\n  if (!url) {\n    console.warn(`${event.id}: ${event.type} not posted, ALERT_WEBHOOK_URL is not set`);\n    return 'no_channel';\n  }\n\n  // One message per room per window; the flags in between are counted and\n  // reported with the next message.\n  let held = 0;\n  const room = event.data?.room?.name;\n  if (event.type === 'moderation.flagged' && room) {\n    const slot = await store.roomFlag(room, cfg.windowSeconds);\n    if (!slot.post) return 'held';\n    held = slot.held;\n  }\n\n  const alert = describe(event, cfg, held);\n  if (!alert) return 'ignored';\n  try {\n    await send(url, format(alert, cfg.format || toolOf(url)));\n  } catch (err) {\n    if (event.type === 'moderation.flagged' && room) await store.reopen(room, held);\n    throw err;\n  }\n  console.log(`${event.id}: posted \"${alert.title}\"`);\n  return 'posted';\n}\n"
+}

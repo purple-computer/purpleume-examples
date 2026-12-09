@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rooms console</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 64rem; padding: 0 1rem; color: #1d1b2e; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .5rem 0; }
+    input, button { font: inherit; padding: .3rem .6rem; }
+    table { border-collapse: collapse; width: 100%; margin: .5rem 0 1.5rem; }
+    th, td { border-bottom: 1px solid #ddd; padding: .4rem; text-align: left; vertical-align: top; }
+    td button { margin: 0 .25rem .25rem 0; }
+    .muted { color: #666; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Rooms console</h1>
+  <form id="signin">
+    <label>Admin passcode <input id="passcode" type="password" required autocomplete="off"></label>
+    <button>Sign in</button>
+  </form>
+  <p id="status" role="status"></p>
+
+  <section id="console" hidden>
+    <h2>Open rooms <button id="refresh" type="button">Refresh</button></h2>
+    <p class="muted">A room is open while someone is in it. To have one to look at, join from the <a href="/call.html" target="_blank">call page</a> in two windows.</p>
+    <table>
+      <thead><tr><th>Room</th><th>People</th><th>Since</th><th></th></tr></thead>
+      <tbody id="rooms"></tbody>
+    </table>
+
+    <div id="detail" hidden>
+      <h2 id="detail-title"></h2>
+      <form id="announce">
+        <input id="text" maxlength="500" placeholder="Announcement to everyone in the room" required size="40">
+        <button>Send</button>
+        <button type="button" id="watch">Look in</button>
+        <button type="button" id="close">Close room</button>
+      </form>
+      <table>
+        <thead><tr><th>Participant</th><th>Tracks</th><th>Joined</th><th></th></tr></thead>
+        <tbody id="people"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const say = (text) => { $('status').textContent = text; };
+    const cell = (text) => Object.assign(document.createElement('td'), { textContent: text });
+    let current = null; // the room shown in the detail
+
+    // The passcode is kept in this tab only and sent as a header: another
+    // site cannot make the browser send it, as it could a cookie.
+    async function api(method, path, body) {
+      const res = await fetch(path, {
+        method,
+        headers: { authorization: `Bearer ${sessionStorage.getItem('passcode')}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        body: body && JSON.stringify(body),
+      });
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      return data;
+    }
+
+    function button(label, onclick) {
+      return Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick });
+    }
+
+    async function refresh() {
+      try {
+        const { rooms } = await api('GET', '/api/rooms');
+        $('rooms').replaceChildren(...rooms.map((r) => {
+          const tr = document.createElement('tr');
+          tr.dataset.room = r.name;
+          const open = cell('');
+          open.append(button('Open', () => { current = r.name; showRoom(); }));
+          tr.append(cell(r.name), cell(String(r.participantCount)), cell(new Date(r.createdAt).toLocaleTimeString()), open);
+          return tr;
+        }));
+        if (!rooms.length) say('No room is open.');
+        if (current) await showRoom();
+      } catch (err) { say(`Could not list the rooms: ${err.message}`); }
+    }
+
+    async function act(path, body, done) {
+      try { await api('POST', path, body); say(done); await refresh(); } catch (err) { say(`${body.action} failed: ${err.message}`); }
+    }
+
+    async function showRoom() {
+      try {
+        const { participants } = await api('GET', `/api/rooms?room=${encodeURIComponent(current)}`);
+        $('detail').hidden = false;
+        $('detail-title').textContent = current;
+        $('people').replaceChildren(...participants.map((p) => {
+          const tr = document.createElement('tr');
+          tr.dataset.identity = p.identity;
+          const tracks = p.tracks.map((t) => `${t.source}${t.muted ? ' (muted)' : ''}`).join(', ') || 'none';
+          const actions = cell('');
+          const target = { room: current, identity: p.identity };
+          actions.append(
+            button('Mute mic', () => act('/api/participant', { ...target, action: 'mute' }, `Muted ${p.identity}`)),
+            button('Unmute', () => act('/api/participant', { ...target, action: 'unmute' }, `Unmuted ${p.identity}`)),
+            button('Remove', () => act('/api/participant', { ...target, action: 'remove' }, `Removed ${p.identity}`)),
+            button('Ban', () => confirm(`Ban ${p.identity} from ${current}?`) && act('/api/participant', { ...target, action: 'ban' }, `Banned ${p.identity}`)),
+          );
+          tr.append(cell(`${p.name ?? ''} ${p.identity}`.trim()), cell(tracks), cell(new Date(p.joinedAt).toLocaleTimeString()), actions);
+          return tr;
+        }));
+      } catch (err) {
+        // not_found: everyone left, or the room was closed.
+        $('detail').hidden = true;
+        current = null;
+        say(err.message === 'not_found' ? 'That room is no longer open.' : `Could not open the room: ${err.message}`);
+      }
+    }
+
+    $('signin').onsubmit = (e) => {
+      e.preventDefault();
+      sessionStorage.setItem('passcode', $('passcode').value);
+      $('console').hidden = false;
+      say('');
+      refresh();
+    };
+    $('refresh').onclick = refresh;
+    $('announce').onsubmit = (e) => {
+      e.preventDefault();
+      act('/api/room', { room: current, action: 'message', text: $('text').value }, 'Announcement sent');
+    };
+    $('close').onclick = () => confirm(`Close ${current} for everyone?`) && act('/api/room', { room: current, action: 'close' }, `Closed ${current}`);
+    $('watch').onclick = () => window.open(`/watch.html#${encodeURIComponent(current)}`, '_blank');
+    setInterval(() => { if (!$('console').hidden) refresh(); }, 5000);
+  </script>
+</body>
+</html>

@@ -2,172 +2,82 @@
   "name": "virtual-office",
   "en": {
     "title": "How to build an always-on virtual office with Next.js",
-    "description": "A Next.js virtual office on purpleUMe: one standing room per team, a floor plan showing who is in each, and one-click drop in and out.",
-    "keywords": [
-      "virtual office app nextjs",
-      "always on video room",
-      "remote team drop in video",
-      "gather alternative nextjs"
-    ],
-    "lede": "Each team has a room that is always there, like a desk area in an office. The home page shows every team room with the faces of who is inside right now, and joining is one click with the microphone muted. A Next.js server keeps the presence list from webhooks, so the floor plan is current even for people who have not joined anything yet.",
+    "description": "A Next.js virtual office on purpleUMe: one standing room per team, a floor plan showing who is in each, one-click drop in and out, and knocks.",
+    "keywords": ["virtual office app nextjs", "always on video room", "remote team drop in video", "gather alternative nextjs"],
+    "lede": "Each team has a room that is always there, like a desk area in an office. The home page shows every team room with the people inside right now and whose microphone is on, and joining is one click with the microphone and camera off. The Next.js server reads who is where from purpleUMe's REST API, so the app needs no database of its own.",
     "build": [
-      "A floor plan page listing every team room with the avatars of the people currently in it.",
-      "One-click drop in that joins muted with the camera off, and leaving that returns to the floor plan.",
-      "Rooms named from your teams table, so new teams get a room without anyone creating it by hand.",
-      "A knock message: someone outside a room can send a short note to a person inside before walking in.",
-      "Status text per person (focus, in a meeting, away) sent as room messages and shown on the floor plan.",
-      "Automatic leave after a period without activity, so a forgotten tab does not keep someone present all night."
+      "A floor plan page listing every team room with the people currently in it and a dot for an open microphone.",
+      "One-click drop in that joins with the microphone and camera off, and leaving that returns to the floor plan.",
+      "Rooms named from your list of teams, so a new team gets a room without anyone creating it.",
+      "A knock: someone on the floor plan sends a short note to one person inside before walking in.",
+      "Automatic leave after a period without input, so a forgotten tab does not keep someone present all night."
     ],
     "flow": [
-      {
-        "from": "Browser (Next.js page)",
-        "to": "Next.js server",
-        "label": "load floor plan, then join team room"
-      },
-      {
-        "from": "Next.js server",
-        "to": "Browser (Next.js page)",
-        "label": "presence list and token"
-      },
-      {
-        "from": "Browser (Next.js page)",
-        "to": "purpleUMe",
-        "label": "join muted, send status messages"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "Next.js server",
-        "label": "participant.joined and participant.left webhooks"
-      }
+      { "from": "Browser (Next.js page)", "to": "Next.js server", "label": "load the floor plan, ask for a team token" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "list rooms and participants" },
+      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "join the team room" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "knock: message to one identity" }
     ],
     "apis": [
-      {
-        "name": "AccessToken.mint",
-        "doc": "/docs/server-sdks/",
-        "use": "Mint a token for the team room the person picked, with the message grant for status and knocks."
-      },
-      {
-        "name": "participant.joined / participant.left",
-        "doc": "/docs/webhooks/",
-        "use": "Keep the presence table that the floor plan reads, without joining every room."
-      },
-      {
-        "name": "participants list",
-        "doc": "/docs/api/",
-        "use": "Rebuild the presence table on deploy or after missed webhooks."
-      },
-      {
-        "name": "room.sendMessage",
-        "doc": "/docs/messages/",
-        "use": "Send status changes to the room, and knocks to one person with the to option."
-      },
-      {
-        "name": "Server messages",
-        "doc": "/docs/messages/",
-        "use": "Deliver a knock from someone on the floor plan, who is not in the room, through the server's messages endpoint, with the recipient's identity in the payload so only that person's page shows it."
-      },
-      {
-        "name": "trackMuted",
-        "doc": "/docs/web-sdk/",
-        "use": "Show who has their microphone on in each room so people know when a conversation is happening."
-      }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the team room the person picked, with their signed-in id as identity and their name." },
+      { "name": "rooms listAll", "doc": "/docs/api/", "use": "Find the open rooms of the project in one call, so only team rooms with people in them are asked for details." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "List who is in each open team room, with their tracks, to draw the floor plan and the microphone dots." },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Deliver a knock from someone who is not in the room to one person inside, with the to option." },
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "Show knocks on the page inside the room, accepting only messages without a sender, which come from the server." },
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "Start the microphone only when the person presses Unmute, and mute it again with setMuted." }
     ],
     "steps": [
-      "Model teams and rooms in your database and give each team a stable room name; protect the app with your company sign-in.",
-      "Write the webhook Route Handler: verify the signature on the raw body, de-duplicate on event id, and insert or delete presence rows from participant.joined and participant.left.",
-      "Build the floor plan as a Server Component reading the presence table, refreshed every few seconds or with server-sent events from a Route Handler.",
-      "Add the join flow: a token route, then Room.connect with the microphone published muted and the camera off until the person turns it on.",
-      "Add status and knocks with room.sendMessage inside a room, and a server route that calls the messages endpoint for a knock from outside.",
-      "Add an idle timer in the client that disconnects after your chosen period without input, and a job that compares presence with the participants list every few minutes."
+      "List your teams in configuration or your database and give each a stable room name with a common prefix; protect the app with your company sign-in.",
+      "Write the token route: check the session and that the team exists, then mint a token for that team's room.",
+      "Write the floor plan route: rooms.listAll once, participants.list for each team room that is open, and share the answer for a couple of seconds between requests.",
+      "Build the floor plan as a client component that polls the route every few seconds and shows a Drop in button per team.",
+      "Join with a RoomProvider keyed by the team, publish nothing at first, and add Unmute and Camera on buttons.",
+      "Add the knock route that sends a server message to one identity, and show knocks in the room from messages without a sender.",
+      "Add an idle timer in the client that disconnects after your chosen period without input."
     ],
     "notes": [
-      "An always-on room has no natural end, so the cost is the time people stay connected. Joining muted with the camera off keeps the room quiet, and the idle disconnect keeps forgotten tabs from adding minutes.",
-      "Webhooks arrive at your server, not the browser, so the floor plan is only as fresh as your presence table. Keep the delivery path short (one table, indexed by room), and fall back to the participants list when a webhook was missed. Teams larger than the room size of your plan need to be split into several rooms."
+      "An always-on room has no natural end, so the cost is the time people stay connected, with cameras on or off. Joining with the microphone and camera off keeps the room quiet, and the idle disconnect keeps forgotten tabs from adding minutes.",
+      "Reading presence from the REST API keeps the app stateless and always matches the rooms. With many floor plans open on many servers, keep a presence table from the participant.joined and participant.left webhooks instead and rebuild it from participants.list after a deploy. Teams larger than the room size of your plan (Free 10, Pro 25, Business 100 participants) need to be split into several rooms."
     ]
   },
   "ja": {
-    "title": "Next.jsで常時つながるバーチャルオフィスを作る方法",
-    "description": "purpleUMeを使ったNext.jsのバーチャルオフィスです。チームごとの常設ルーム、誰がどこにいるかの見取り図、ワンクリックの出入りを作ります。",
-    "keywords": [
-      "バーチャルオフィス 作り方",
-      "Next.js 常設 ビデオルーム",
-      "リモートワーク 雑談 ツール",
-      "チーム ビデオ 常時接続"
-    ],
-    "lede": "チームごとに、オフィスの島のようにいつでもあるルームを用意します。トップページには各チームのルームと、今そこにいる人の顔が並び、クリック1回でマイクをミュートしたまま入れます。Next.jsのサーバーがWebhookから在席の一覧を保つので、まだどこにも入っていない人にも最新の見取り図が見えます。",
+    "title": "Next.jsで常設のバーチャルオフィスを作る方法",
+    "description": "purpleUMeとNext.jsのバーチャルオフィスです。チームごとに常設のルームを置き、誰がどこにいるかを見取り図に出し、ワンクリックで出入りし、ノックできます。",
+    "keywords": ["バーチャルオフィス 作り方", "常時接続 ビデオルーム", "リモートワーク 雑談部屋", "Next.js バーチャルオフィス"],
+    "lede": "チームごとに、オフィスの島のようにいつでもあるルームを用意します。トップページには各チームのルームと、今そこにいる人、マイクがオンの人が並び、マイクとカメラはオフのままワンクリックで入れます。誰がどこにいるかはNext.jsのサーバーがpurpleUMeのREST APIから読むので、アプリ自身のデータベースは要りません。",
     "build": [
-      "すべてのチームのルームと、今いる人のアバターを並べた見取り図のページ。",
-      "マイクはミュート、カメラはオフのまま入れるワンクリックの入室と、見取り図に戻る退室。",
-      "チームの表から名前を付けるルーム。新しいチームができても、誰かが手で作る必要はありません。",
-      "ノック。ルームの外の人が、入る前に中の1人へ短いメモを送れます。",
-      "人ごとの状態（集中、会議中、離席）。ルームのメッセージで送り、見取り図に出します。",
-      "操作のない時間が続いたら自動で退室。閉じ忘れたタブで一晩中在席にならないようにします。"
+      "各チームのルームと今いる人、マイクがオンの印を並べた見取り図のページ。",
+      "マイクとカメラをオフのまま入るワンクリックの入室と、見取り図に戻る退出。",
+      "チームの一覧から名前を付けたルーム。新しいチームのルームを誰かが作る必要はありません。",
+      "ノック。見取り図にいる人が、入る前に中の1人へ短いメモを送ります。",
+      "操作が無いまま一定時間たつと自動で退出し、閉じ忘れたタブが一晩中在席にしないようにします。"
     ],
     "flow": [
-      {
-        "from": "ブラウザー（Next.jsのページ）",
-        "to": "Next.jsのサーバー",
-        "label": "見取り図を読み、チームのルームへ"
-      },
-      {
-        "from": "Next.jsのサーバー",
-        "to": "ブラウザー（Next.jsのページ）",
-        "label": "在席の一覧と接続トークン"
-      },
-      {
-        "from": "ブラウザー（Next.jsのページ）",
-        "to": "purpleUMe",
-        "label": "ミュートで入り、状態をメッセージで送る"
-      },
-      {
-        "from": "purpleUMe",
-        "to": "Next.jsのサーバー",
-        "label": "participant.joined・participant.left のWebhook"
-      }
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのサーバー", "label": "見取り図を読み、チームのトークンを求める" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "ルームと参加者の一覧" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "チームのルームに入る" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "ノック：1人のidentityへのメッセージ" }
     ],
     "apis": [
-      {
-        "name": "AccessToken.mint",
-        "doc": "/docs/server-sdks/",
-        "use": "選んだチームのルームに入るトークンを作ります。状態とノックのためにmessageの権限も付けます。"
-      },
-      {
-        "name": "participant.joined / participant.left",
-        "doc": "/docs/webhooks/",
-        "use": "すべてのルームに入らなくても、見取り図が読む在席の表を保てます。"
-      },
-      {
-        "name": "participants list",
-        "doc": "/docs/api/",
-        "use": "配備のあとやWebhookを取りこぼしたときに、在席の表を作り直します。"
-      },
-      {
-        "name": "room.sendMessage",
-        "doc": "/docs/messages/",
-        "use": "状態の変化をルームに送り、ノックはtoで1人にだけ送ります。"
-      },
-      {
-        "name": "Server messages",
-        "doc": "/docs/messages/",
-        "use": "ルームにいない見取り図の人からのノックを、サーバーのメッセージのエンドポイントで届けます。宛先のidentityをpayloadに入れ、その人のページだけが表示します。"
-      },
-      {
-        "name": "trackMuted",
-        "doc": "/docs/web-sdk/",
-        "use": "各ルームで誰のマイクがオンかを示し、会話が始まっているかが分かるようにします。"
-      }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "選んだチームのルームの接続トークンを、サインインしたidをidentity、名前を表示名にして作ります。" },
+      { "name": "rooms listAll", "doc": "/docs/api/", "use": "プロジェクトの開いているルームを1回で調べ、人がいるチームのルームだけ詳しく問い合わせます。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "開いているチームのルームごとに、いる人とそのトラックを取り、見取り図とマイクの印を描きます。" },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "ルームの外にいる人からのノックを、toで中の1人に届けます。" },
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "ルームの中の画面にノックを出します。送り主の無いメッセージ、つまりサーバーからのものだけを受け付けます。" },
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "ミュート解除を押したときに初めてマイクを始め、その後はsetMutedでミュートを切り替えます。" }
     ],
     "steps": [
-      "チームとルームをデータベースに持ち、チームごとに変わらないルーム名を付けます。アプリは社内のログインで守ります。",
-      "WebhookのRoute Handlerを書きます。生の本文で署名を確かめ、イベントIDで重複を除き、participant.joinedとparticipant.leftで在席の行を足したり消したりします。",
-      "見取り図を在席の表を読むServer Componentで作り、数秒ごとの再読み込みか、Route Handlerからのserver-sent eventsで更新します。",
-      "入室の流れを足します。トークンのルートのあとRoom.connectし、マイクはミュートで送り、カメラは本人がオンにするまで出しません。",
-      "ルームの中の状態とノックはroom.sendMessageで送り、外からのノックはメッセージのエンドポイントを呼ぶサーバーのルートで送ります。",
-      "クライアントに、決めた時間だけ操作がなければ切断するタイマーを入れ、数分ごとに在席の表と参加者の一覧を突き合わせるジョブを置きます。"
+      "チームを設定かデータベースに並べ、共通の接頭辞で固定のルーム名を付けます。アプリは社内のサインインで守ります。",
+      "トークンのルートを書きます。セッションとチームの存在を確かめてから、そのチームのルームのトークンを作ります。",
+      "見取り図のルートを書きます。rooms.listAllを1回呼び、開いているチームのルームにだけparticipants.listを呼び、結果を数秒のあいだ使い回します。",
+      "見取り図をクライアントコンポーネントで作り、数秒ごとにルートを問い合わせて、チームごとに入室ボタンを置きます。",
+      "チーム名をkeyにしたRoomProviderで入り、最初は何も送信せず、ミュート解除とカメラのボタンを付けます。",
+      "1人のidentityにサーバーからメッセージを送るノックのルートを足し、ルームの中では送り主の無いメッセージからノックを表示します。",
+      "操作が無いまま決めた時間がたったら切断する、クライアントのタイマーを足します。"
     ],
     "notes": [
-      "常設のルームには自然な終わりがないので、費用は人がつながっている時間で決まります。ミュートとカメラのオフで入ればルームは静かなままで、自動の退室で閉じ忘れたタブが分数を増やしません。",
-      "Webhookが届くのはブラウザーではなくサーバーなので、見取り図の新しさは在席の表しだいです。届いてから表に入るまでを短くし（ルームで引ける表を1つ）、取りこぼしたら参加者の一覧で補います。プランのルームの人数より大きいチームは、いくつかのルームに分けます。"
+      "常設のルームには自然な終わりが無いため、費用は人がつないでいる時間で決まり、カメラのオンとオフは関係しません。マイクとカメラをオフで入ればルームは静かなままで、操作の無い時間での退出が閉じ忘れたタブの分を止めます。",
+      "在席をREST APIから読むと、アプリは状態を持たずに済み、いつもルームの実際と一致します。多数のサーバーで多数の見取り図が開くなら、participant.joinedとparticipant.leftのWebhookで在席の表を持ち、デプロイの後はparticipants.listで作り直します。プランのルームの人数（Free 10人、Pro 25人、Business 100人）を超えるチームは、複数のルームに分けます。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "recipe-invite-links",
+  "file": "app/api/join/route.ts",
+  "lang": "typescript",
+  "start": 21,
+  "end": 45,
+  "code": "const invite = typeof body?.code === 'string' ? await byCode(kv(), body.code) : null;\nif (!invite) return json({ error: 'This link is not valid.' }, 404);\nconst closed = closedReason(invite);\nif (closed) return json({ error: closed === 'revoked' ? 'This link was revoked.' : 'This link has expired.' }, 410);\n\nlet identity: string | null;\nif (body?.seat !== undefined) {\n  // A reconnect: the same guest, counted once already.\n  identity = identityOfSeat(invite, body.seat);\n  if (!identity) return json({ error: 'seat: not for this link' }, 400);\n} else {\n  // A new guest. The counter goes up in one step, so two guests at once\n  // cannot both take the last place.\n  if ((await kv().incr(`guests:${invite.id}`)) > invite.maxGuests) return json({ error: 'This link has been used by as many guests as it allows.' }, 403);\n  identity = `${guestPrefix(invite)}${randomUUID().slice(0, 8)}`;\n}\n\nconst token = accessToken().mint({\n  room: invite.room,\n  identity,\n  name,\n  ttl: 300, // seconds to join; reconnects ask again\n  grants: GRANTS[invite.kind], // a watch-only link mints publish: false\n});\nreturn json({ token, seat: seatFor(invite.room, identity), kind: invite.kind });\n"
+}

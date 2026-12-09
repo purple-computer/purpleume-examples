@@ -1,0 +1,8 @@
+{
+  "name": "room-relay",
+  "file": "relay.go",
+  "lang": "go",
+  "start": 95,
+  "end": 128,
+  "code": "stage, err := rtc.Connect(ctx, token, &rtc.Options{\n\tGetToken: r.stageToken,\n\tOnEvent: func(room *rtc.Room, ev rtc.Event) {\n\t\tswitch ev := ev.(type) {\n\t\tcase rtc.TrackSubscribed:\n\t\t\tif !r.cfg.relays(ev.Publication.Source()) {\n\t\t\t\troom.Unsubscribe(ev.Publication)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tif ev.Track.Kind() == rtc.KindVideo {\n\t\t\t\t// The largest layer of a simulcast camera: the audience\n\t\t\t\t// rooms receive it as one layer.\n\t\t\t\t_ = ev.Publication.SetQuality(rtc.QualityHigh)\n\t\t\t}\n\t\t\tforwarding.Add(1)\n\t\t\tgo func() {\n\t\t\t\tdefer forwarding.Done()\n\t\t\t\tsp, err := r.speaker(ctx, ev.Participant)\n\t\t\t\tif err != nil {\n\t\t\t\t\tlog.Printf(\"%s: cannot enter the audience rooms: %v\", ev.Participant.Identity(), err)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tforward(ctx, ev.Publication.Source(), ev.Track, sp.rooms)\n\t\t\t}()\n\t\tcase rtc.ParticipantJoined:\n\t\t\tlog.Printf(\"stage: %s joined\", ev.Participant.Identity())\n\t\tcase rtc.ParticipantLeft:\n\t\t\tlog.Printf(\"stage: %s left (%s)\", ev.Participant.Identity(), ev.Reason)\n\t\t\tr.drop(ev.Participant.Identity())\n\t\tcase rtc.Disconnected:\n\t\t\tlog.Printf(\"left the stage: %s\", ev.Reason)\n\t\t}\n\t},\n})\n"
+}

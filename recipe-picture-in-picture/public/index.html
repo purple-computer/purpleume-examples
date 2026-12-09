@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keep the call visible in picture-in-picture</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <!-- The floating window copies this style element, so the stage looks the same there. -->
+  <style id="call-style">
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #stage { position: relative; display: flex; flex-direction: column; max-width: 48rem; margin-bottom: 1rem; background: #000; border-radius: 8px; overflow: hidden; }
+    #stage video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; }
+    #stage-name { position: absolute; left: .5rem; top: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    #stage .bar { display: flex; gap: .4rem; justify-content: center; padding: .4rem; background: #1d1b2e; }
+    #stage .bar button { padding: .3rem .8rem; font-size: .85rem; }
+    #stage-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #c9c6da; }
+    /* In the floating window, the stage fills it. */
+    body.pip { padding: 0; background: #000; }
+    body.pip #stage { max-width: none; height: 100vh; margin: 0; border-radius: 0; }
+    body.pip #stage video { flex: 1; aspect-ratio: auto; min-height: 0; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: .5rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; cursor: pointer; }
+    .tile.featured { outline: 3px solid #3f3a8f; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Keep the call visible in picture-in-picture</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button id="pop">Pop out</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+
+  <!-- The stage: the featured person, and the call's buttons. Pop out moves it into the floating window. -->
+  <div id="stage-slot">
+    <section id="stage" hidden>
+      <video id="stage-video" autoplay playsinline muted></video>
+      <span id="stage-name"></span>
+      <div id="stage-empty">Waiting for someone with a camera...</div>
+      <div class="bar">
+        <button class="secondary" id="mute">Mute</button>
+        <button class="secondary" id="camera">Camera off</button>
+        <button id="leave">Leave</button>
+      </div>
+    </section>
+  </div>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { pickFeatured, pipKind, popOutLabel, windowSize } from './pip.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const kind = pipKind(window);
+    // The stage moves into the floating window, where document.getElementById
+    // no longer finds it: keep the elements themselves.
+    const stage = { root: $('stage'), video: $('stage-video'), name: $('stage-name'), empty: $('stage-empty'), mute: $('mute'), camera: $('camera') };
+    const state = { room: undefined, seat: undefined, featured: null, pinned: null, pipWindow: null };
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat: state.seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      state.seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.title = 'Click to float this person';
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        tile.onclick = () => { state.pinned = identity; feature(); };
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    /** The remote participants in join order, and whether their camera is subscribed. */
+    function people() {
+      return [...(state.room?.remoteParticipants.values() ?? [])].map((p) => ({
+        identity: p.identity,
+        hasVideo: Boolean(p.getPublication('camera')?.track),
+      }));
+    }
+
+    /**
+     * Show the featured person on the stage. A track can be attached to more
+     * than one element, so it plays in its tile and on the stage at once. The
+     * stage element stays the same, so a floating window stays open when
+     * the featured person changes.
+     */
+    function feature() {
+      const next = pickFeatured(people(), state.pinned);
+      if (next !== state.featured) {
+        const old = state.room?.remoteParticipants.get(state.featured)?.getPublication('camera')?.track;
+        old?.detach(stage.video);
+        const p = next && state.room.remoteParticipants.get(next);
+        p?.getPublication('camera')?.track?.attach(stage.video);
+        state.featured = next;
+        stage.name.textContent = p ? (p.name ?? p.identity) : '';
+      }
+      stage.empty.hidden = Boolean(state.featured);
+      for (const tile of document.querySelectorAll('.tile')) tile.classList.toggle('featured', tile.dataset.identity === state.featured);
+    }
+
+    // purpleume:excerpt start
+    /** Float the stage: the whole stage with its buttons where the browser can, else the video alone. */
+    async function popOut() {
+      if (state.pipWindow) return state.pipWindow.close();
+      if (document.pictureInPictureElement) return document.exitPictureInPicture();
+      if (kind === 'document') {
+        const pip = await documentPictureInPicture.requestWindow(windowSize(stage.video.videoWidth, stage.video.videoHeight));
+        pip.document.head.append($('call-style').cloneNode(true));
+        pip.document.body.className = 'pip';
+        // Moving the elements keeps them playing: the tracks stay attached.
+        pip.document.body.append(stage.root);
+        state.pipWindow = pip;
+        pip.addEventListener('pagehide', () => {
+          $('stage-slot').append(stage.root);
+          state.pipWindow = null;
+          $('pop').textContent = popOutLabel(kind, false);
+        });
+      } else if (kind === 'video') {
+        await stage.video.requestPictureInPicture();
+      }
+      $('pop').textContent = popOutLabel(kind, true);
+    }
+    // purpleume:excerpt end
+
+    stage.video.addEventListener('leavepictureinpicture', () => { $('pop').textContent = popOutLabel(kind, false); });
+
+    /**
+     * The browser's own buttons for a call in a video picture-in-picture
+     * window, and floating by itself when the tab is hidden, where the
+     * browser offers them. Unknown actions throw; each is tried on its own.
+     */
+    function mediaSession() {
+      if (!('mediaSession' in navigator)) return;
+      const actions = {
+        togglemicrophone: () => toggle('microphone'),
+        togglecamera: () => toggle('camera'),
+        hangup: () => state.room?.disconnect(),
+        enterpictureinpicture: () => popOut().catch(() => {}),
+      };
+      for (const [action, handler] of Object.entries(actions)) {
+        try { navigator.mediaSession.setActionHandler(action, state.room ? handler : null); } catch { /* not offered here */ }
+      }
+    }
+
+    async function toggle(source) {
+      const lp = state.room?.localParticipant;
+      const pub = lp?.getPublication(source);
+      if (!pub) return;
+      await lp.setMuted(source, !pub.muted).catch((err) => show(`${source}: ${err.code ?? err.message}`));
+      const muted = lp.getPublication(source)?.muted ?? true;
+      if (source === 'microphone') {
+        stage.mute.textContent = muted ? 'Unmute' : 'Mute';
+        navigator.mediaSession?.setMicrophoneActive?.(!muted);
+      } else {
+        stage.camera.textContent = muted ? 'Camera on' : 'Camera off';
+        navigator.mediaSession?.setCameraActive?.(!muted);
+      }
+    }
+
+    function reset(text) {
+      state.pipWindow?.close();
+      if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+      stage.video.srcObject = null;
+      Object.assign(state, { room: undefined, seat: undefined, featured: null, pinned: null });
+      mediaSession();
+      $('grid').replaceChildren();
+      stage.root.hidden = true;
+      $('controls').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      stage.mute.textContent = 'Mute';
+      stage.camera.textContent = 'Camera off';
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        const room = await Room.connect(await getToken(), { getToken });
+        state.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') {
+            tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+            feature();
+          } else { el.hidden = true; document.body.append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => {
+          track.detach().forEach((el) => { if (el !== stage.video) el.remove(); });
+          feature();
+        });
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+          if (state.pinned === participant.identity) state.pinned = null;
+          feature();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        stage.root.hidden = false;
+        $('pop').textContent = popOutLabel(kind, false);
+        $('pop').disabled = kind === 'none';
+        show(`In room ${$('room').value}. Click a tile to float that person.`);
+        mediaSession();
+        const cam = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(cam.track.attach());
+        await room.localParticipant.publishMicrophone();
+        navigator.mediaSession?.setCameraActive?.(true);
+        navigator.mediaSession?.setMicrophoneActive?.(true);
+        feature();
+      } catch (err) {
+        await state.room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('pop').onclick = () => popOut().catch((err) => show(`Picture-in-picture: ${err.message}`));
+    stage.mute.onclick = () => toggle('microphone');
+    stage.camera.onclick = () => toggle('camera');
+    $('leave').onclick = () => state.room?.disconnect();
+    $('play').onclick = async () => {
+      await state.room.resumePlayback();
+      $('play').hidden = state.room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

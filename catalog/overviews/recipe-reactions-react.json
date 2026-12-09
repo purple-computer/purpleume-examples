@@ -2,80 +2,78 @@
   "name": "recipe-reactions-react",
   "en": {
     "title": "How to add emoji reactions to a React video call",
-    "description": "Floating emoji reactions in a React video call: a hook that wraps purpleUMe room messages, short-lived state for each emoji, and a picker component.",
+    "description": "Floating emoji reactions in a React video call: a hook that wraps purpleUMe room messages, short-lived state for each emoji, and a row of buttons.",
     "keywords": ["react video call reactions", "emoji reactions react webrtc", "useReactions hook video chat", "react floating emoji"],
-    "lede": "Reactions let a large audience respond without unmuting. In React the work splits into a custom hook that sends and receives reactions over purpleUMe room messages, a list of short-lived reaction objects in state, and an overlay component that animates each one over the right tile and then lets it go.",
+    "lede": "Reactions let a large audience respond without unmuting. In React the work splits into a custom hook that sends and receives reactions over purpleUMe room messages, a capped list of short-lived reaction objects in state, and a float layer that animates each one over the sender's tile and then lets it go.",
     "build": [
-      "A reaction picker component that any part of the call UI can render.",
-      "A useReactions hook that returns the live reactions and a send function.",
-      "Emoji that float over the sender's tile and vanish after a timeout, on every screen.",
-      "A running count per emoji for the last minute, shown to the host as a quick read of the room.",
-      "Receiving-side limits per sender so the overlay never holds more than a few dozen items."
+      "Six reaction buttons that any part of the call UI can render.",
+      "A useReactions hook that returns the floating reactions, the counts of the last minute and a send function.",
+      "Emoji that float over the sender's tile and vanish after the animation, on every screen.",
+      "A running count per emoji for the last minute, as a quick read of the room.",
+      "A cooldown on both ends and a cap of 40 on screen, so a modified page cannot flood anyone."
     ],
     "flow": [
+      { "from": "React app", "to": "Your server", "label": "POST /api/token" },
       { "from": "Your server", "to": "React app", "label": "token with the message grant" },
-      { "from": "React app", "to": "purpleUMe", "label": "connect through @purpleume/react" },
-      { "from": "React app", "to": "purpleUMe", "label": "sendMessage on the reactions topic" },
+      { "from": "React app", "to": "purpleUMe", "label": "send on the reactions topic" },
       { "from": "purpleUMe", "to": "React app", "label": "message event into the hook's state" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Give the hook access to the connected room through the SDK's provider instead of passing the room down by props." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the emoji code and nothing else on the reactions topic." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Append incoming reactions to state with an id and an expiry time." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message in the token; a view-only audience can have publish set to false and still react." },
-      { "name": "rateLimited", "doc": "/docs/web-sdk/", "use": "Expose a cooling-down flag from the hook so the picker can disable itself." }
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "Send the emoji code on the reactions topic and read `canSend` to enable the buttons." },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Take each `message` on the topic into short-lived state, and grey the buttons out on `rateLimited` for `retryAfterMs`." },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Join with the `messages: true` option so the message connection opens with the room." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message in the token; a view-only audience can have publish set to false and still react." }
     ],
     "steps": [
       "Start from a React call that uses @purpleume/react, and confirm the token route grants message, including for viewers who do not publish.",
-      "Write useReactions: get the room from the SDK's context, subscribe to the message event in a useEffect, and return the cleanup that removes the listener.",
-      "Store reactions as objects with an id, the sender, the emoji and an expiry; a single interval or the animation's end event removes expired items, rather than one timer per emoji.",
-      "Return a send function from the hook, wrapped in useCallback, that sends on the reactions topic and adds the same item to local state at once.",
-      "Build the overlay component: it reads the hook's list and positions each emoji over the tile whose identity matches, with a CSS animation.",
-      "Add the host's per-minute counts as a derived value with useMemo, so no second store is needed.",
-      "Cap the list length and drop reactions from a sender who exceeds your rate, and handle rateLimited by disabling the picker."
+      "Fix the six reactions in a table and send only their code as JSON; on receipt, look the emoji up in the table and drop anything else.",
+      "Write useReactions: `useRoomEvent('message')` adds incoming reactions to state with an id, the sender's identity from `from`, and the time.",
+      "Return a send function, wrapped in useCallback, that sends with `useMessages('reactions')` and adds the same item to local state at once, since your own messages do not come back.",
+      "Keep the list capped at 40 and let one interval drop expired items, rather than one timer per emoji; the CSS animation's end removes an item earlier.",
+      "Render a float layer per tile next to a memoized video component, positioned over the tile whose identity matches.",
+      "Count the last minute with useMemo over a small log, and handle `rateLimited` by disabling the buttons for a while."
     ],
     "notes": [
-      "React re-renders the overlay on every new reaction, so keep the overlay separate from the video tiles; otherwise a burst of claps can re-render video elements. Keying each emoji by its own id lets React add and remove them without touching the rest.",
-      "Viewers in a webinar can react even with publish set to false, as long as the token grants message. Reactions are not kept anywhere; if you want totals after the session, send them to your own server as well."
+      "React re-renders the float layer on every new reaction, so keep it separate from the video; otherwise a burst of claps redraws video elements. Keying each emoji by its own id lets React add and remove them without touching the rest.",
+      "Each participant may send 20 messages a second and a room 100, together with your server's messages. The cooldown of 600 ms per sender keeps a crowded room under that; reactions are not kept anywhere, so send totals to your own server if you want them after the call."
     ]
   },
   "ja": {
     "title": "Reactのビデオ通話に絵文字のリアクションを付ける方法",
-    "description": "Reactの通話に浮かぶ絵文字のリアクションを付けます。purpleUMeのルームのメッセージを包むフック、短命の状態、選ぶための部品で作ります。",
+    "description": "Reactの通話に浮かぶ絵文字のリアクションを付けます。purpleUMeのルームのメッセージを包むフック、短命の状態、ボタンの列で作ります。",
     "keywords": ["React ビデオ通話 リアクション", "絵文字 リアクション React", "useReactions フック", "React WebRTC 絵文字"],
-    "lede": "リアクションがあれば、大勢の視聴者がミュートを外さずに反応できます。Reactでは、purpleUMeのルームのメッセージでリアクションを送受信する自作のフック、短い間だけ生きるリアクションの一覧の状態、それを正しいタイルの上でアニメーションさせる重ね表示の部品、の3つに分けて作ります。",
+    "lede": "リアクションがあれば、大勢の視聴者がミュートを外さずに反応できます。Reactでは、purpleUMeのルームのメッセージでリアクションを送受信する自作のフック、短い間だけ生きるリアクションの上限付きの一覧、送った人のタイルの上でアニメーションさせる重ね表示の部品、の3つに分けて作ります。",
     "build": [
-      "通話の画面のどこからでも置ける、リアクションを選ぶ部品。",
-      "今出ているリアクションと送る関数を返すuseReactionsフック。",
-      "送った人のタイルの上に浮かび、時間がたつと消える絵文字。全員の画面に出ます。",
-      "直近1分間の絵文字ごとの数。ホストが場の反応をつかむのに使います。",
-      "受け取る側で送る人ごとに上限を設け、重ね表示に数十個以上たまらないようにします。"
+      "通話の画面のどこにでも置ける、6つのリアクションのボタン。",
+      "浮かんでいるリアクション、直近1分間の数、送る関数を返すuseReactionsフック。",
+      "送った人のタイルの上に浮かび、アニメーションが終わると消える絵文字。全員の画面に出ます。",
+      "直近1分間の絵文字ごとの数。場の反応をつかむのに使います。",
+      "送る側と受け取る側の両方の待ち時間と、画面に40個までの上限。手を加えたページがあふれさせることはできません。"
     ],
     "flow": [
+      { "from": "Reactアプリ", "to": "自分のサーバー", "label": "POST /api/token" },
       { "from": "自分のサーバー", "to": "Reactアプリ", "label": "messageの権限付きのトークン" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "@purpleume/reactで接続" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "reactionsのトピックでsendMessage" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "reactionsのトピックで送信" },
       { "from": "purpleUMe", "to": "Reactアプリ", "label": "messageイベントをフックの状態へ" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "SDKのプロバイダーを通してフックから接続中のルームを使い、propsで受け渡さずに済ませます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "reactionsのトピックで絵文字のコードだけを送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "届いたリアクションにIDと消える時刻を付けて状態に足します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンにmessageの権限を付けます。視聴だけの人はpublishをfalseにしてもリアクションを送れます。" },
-      { "name": "rateLimited", "doc": "/docs/web-sdk/", "use": "フックから「冷却中」の値を返し、選ぶ部品が自分で無効になれるようにします。" }
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "reactionsのトピックで絵文字のコードを送り、`canSend`でボタンを有効にします。" },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "トピックの`message`を短命の状態に入れ、`rateLimited`では`retryAfterMs`の間ボタンを無効にします。" },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "`options`に`messages: true`を渡し、ルームと一緒にメッセージの接続を開きます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンにmessageの権限を付けます。視聴だけの人はpublishをfalseにしてもリアクションを送れます。" }
     ],
     "steps": [
       "@purpleume/reactを使ったReactの通話から始めます。トークンを返すルートが、送信（publish）しない視聴者にもmessageの権限（grant）を付けているか確かめます。",
-      "useReactionsを書きます。SDKのコンテキストからルームを取り、useEffectでmessageイベントを購読し、リスナーを外す後片付けを返します。",
-      "リアクションはID・送った人・絵文字・消える時刻を持つオブジェクトとして持ちます。期限切れの削除は、絵文字1つごとのタイマーではなく、1本のintervalかアニメーションの終わりのイベントで行います。",
-      "フックからuseCallbackで包んだ送信の関数を返します。reactionsのトピックで送り、同じものをすぐ手元の状態にも足します。",
-      "重ね表示の部品を作ります。フックの一覧を読み、IDが一致するタイルの上に絵文字を置いてCSSアニメーションで動かします。",
-      "ホスト向けの1分間の数はuseMemoで一覧から計算し、別の保存場所は作りません。",
-      "一覧の長さに上限を付け、決めた頻度を超えた人のリアクションは捨てます。rateLimitedでは選ぶ部品を無効にします。"
+      "6つのリアクションを表で決め、送るのはそのコードだけのJSONにします。受け取ったら表から絵文字を引き、表に無いものは捨てます。",
+      "useReactionsを書きます。`useRoomEvent('message')`で届いたリアクションを、ID・`from`にある送った人のidentity・時刻を付けて状態に足します。",
+      "useCallbackで包んだ送信の関数を返します。`useMessages('reactions')`で送り、自分のメッセージは返ってこないので、同じものをすぐ手元の状態にも足します。",
+      "一覧は40個までにし、期限切れの削除は絵文字1つごとのタイマーではなく1本のintervalで行います。CSSアニメーションの終わりでも先に消します。",
+      "タイルごとに重ね表示の部品を置き、メモ化した映像の部品とは分けます。identityが一致するタイルの上に絵文字を出します。",
+      "直近1分間の数は小さな記録からuseMemoで数え、`rateLimited`ではしばらくボタンを無効にします。"
     ],
     "notes": [
-      "新しいリアクションが届くたびに重ね表示が再描画されるので、映像のタイルとは別の部品にしておきます。そうしないと、拍手が続いたときにvideo要素まで描き直されます。絵文字ごとのIDをkeyにすれば、Reactは他に触れずに足し引きできます。",
-      "ウェビナーの視聴者は、publishがfalseでもトークンにmessageの権限があればリアクションを送れます。リアクションはどこにも残らないので、終わった後に集計したいなら自分のサーバーにも送っておきます。"
+      "新しいリアクションが届くたびに重ね表示が再描画されるので、映像とは別の部品にしておきます。そうしないと、拍手が続いたときにvideo要素まで描き直されます。絵文字ごとのIDをkeyにすれば、Reactは他に触れずに足し引きできます。",
+      "1人が送れるのは1秒に20件、ルーム全体ではサーバーからの分と合わせて100件です。送る人ごとの600ミリ秒の待ち時間で、混んだルームでもその内側に収めます。リアクションはどこにも残らないので、終わった後に集計したいなら自分のサーバーにも送っておきます。"
     ]
   }
 }
