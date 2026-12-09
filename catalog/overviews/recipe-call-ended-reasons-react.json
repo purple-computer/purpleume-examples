@@ -2,76 +2,164 @@
   "name": "recipe-call-ended-reasons-react",
   "en": {
     "title": "How to show why a video call ended in React",
-    "description": "Use useRoom's state and disconnectReason from @purpleume/react to route to an end screen that explains the reason and offers a rejoin only when it can work.",
-    "keywords": ["react call ended screen", "useRoom disconnectReason", "react video call kicked", "react webrtc reconnect ui"],
-    "lede": "In React the end of a call is a state change: useRoom moves to disconnected and tells you why. This recipe renders that as an end screen with React Router or the Next.js router, keeps the reconnecting state visible inside the call, and remounts RoomProvider cleanly when the user rejoins.",
+    "description": "Use RoomProvider's onDisconnected reason from @purpleume/react to route to an end screen that explains it and offers a rejoin only when it can work.",
+    "keywords": [
+      "react call ended screen",
+      "useRoom disconnectReason",
+      "react video call kicked",
+      "react webrtc reconnect ui"
+    ],
+    "lede": "In React the end of a call is a state change: RoomProvider calls onDisconnected with a reason. This recipe renders that as an end screen at its own address with the History API, keeps the reconnecting state visible inside the call, remounts RoomProvider cleanly when the user rejoins, and lets a host remove someone with a sentence your server sends first.",
     "build": [
-      "A CallStatus component that shows connecting, reconnecting and connected states from useRoom.",
-      "An EndScreen component with a message and an action for each disconnect reason.",
-      "Navigation to an /ended route with the reason in the URL, so a refresh still shows the right message.",
+      "An end screen at /ended with the reason in the URL, so a refresh still shows the right message.",
+      "A title, one sentence and an action for each disconnect reason, with error.reason telling moderation and bans apart.",
       "A Rejoin button that remounts RoomProvider with a new key, only for reasons where joining again can work.",
-      "A toast in the call when another participant leaves, with their reason, via useRoomEvent."
+      "A reconnecting overlay over the video tiles that does not unmount them.",
+      "A notice in the call when another participant leaves, with their reason, via useRoomEvent.",
+      "Host buttons to remove someone or end the call for everyone, with your own sentence on the removed person's end screen."
     ],
     "flow": [
-      { "from": "React app", "to": "Your token endpoint", "label": "getToken from RoomProvider" },
-      { "from": "Your token endpoint", "to": "React app", "label": "connection token" },
-      { "from": "React app", "to": "purpleUMe", "label": "joins the room" },
-      { "from": "purpleUMe", "to": "React app", "label": "state disconnected with disconnectReason" }
+      {
+        "from": "React app",
+        "to": "Your server",
+        "label": "getToken from RoomProvider"
+      },
+      {
+        "from": "Your server",
+        "to": "React app",
+        "label": "connection token and seat"
+      },
+      {
+        "from": "Your server",
+        "to": "purpleUMe",
+        "label": "sentence, then remove or close"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "React app",
+        "label": "onDisconnected with the reason"
+      }
     ],
     "apis": [
-      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "Read state and disconnectReason, and call disconnect() from the Leave button." },
-      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Give it a key that changes on Rejoin, so a fresh connection replaces the ended one." },
-      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Listen to participantLeft for in-call notices about others leaving." },
-      { "name": "Disconnect reasons", "doc": "/docs/reconnection/", "use": "The list of final reasons and which of them the SDK never retries." }
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "Read the final reason in onDisconnected, and give it a key that changes on Rejoin so a fresh connection replaces the ended one."
+      },
+      {
+        "name": "useRoom",
+        "doc": "/docs/react-sdk/",
+        "use": "Show the reconnecting overlay from state, and call disconnect() from the Leave button."
+      },
+      {
+        "name": "useRoomEvent",
+        "doc": "/docs/react-sdk/",
+        "use": "Listen to participantLeft for notices about others leaving, and to message for your server's sentence."
+      },
+      {
+        "name": "participants.remove and rooms.close",
+        "doc": "/docs/api/",
+        "use": "What the host's buttons call on your server, after rooms.sendMessage has sent the sentence."
+      },
+      {
+        "name": "Disconnect reasons",
+        "doc": "/docs/reconnection/",
+        "use": "The list of final reasons and which of them the SDK never retries."
+      }
     ],
     "steps": [
-      "Wrap the call route in RoomProvider with getToken and a key built from the room name and an attempt counter.",
-      "Write useCallEnd(): it reads useRoom() and, when state becomes disconnected, navigates to /ended?reason= with the reason, or to the home page if the user pressed Leave.",
-      "Build EndScreen from a reason table: kicked and forbidden explain and stop, replaced says the call continues on another device, room_closed thanks the user, reconnect_failed and unauthorized offer Rejoin.",
-      "Rejoin navigates back to the call route and increments the attempt counter, which changes the RoomProvider key and remounts it.",
-      "Show a reconnecting overlay in the call while state is reconnecting, without unmounting the video tiles.",
-      "Add useRoomEvent('participantLeft') to show a short toast with the identity and reason."
+      "Mint tokens on your server with a seat (an HMAC of the identity and the room), so getToken can bring back the same identity on reconnects and on Rejoin.",
+      "Wrap the call route in RoomProvider with getToken, `messages: true` in its options and a key built from the room name and an attempt counter.",
+      "In onDisconnected, navigate with history.replaceState to /ended?reason=, adding why= when error.reason says more than the reason.",
+      "Build the end screen from a reason table: kicked and forbidden explain and stop, replaced says the call continues on another device, room_closed thanks the user, reconnect_failed, unauthorized and client_initiated offer Rejoin.",
+      "Rejoin increments the attempt counter, which changes the RoomProvider key and remounts it; after a refresh, offer Join again instead.",
+      "Show an overlay while state is reconnecting, and a short notice from useRoomEvent('participantLeft') with the name and reason.",
+      "For hosts, send the sentence with rooms.sendMessage on an end-reason topic, wait half a second, then call participants.remove or rooms.close; accept that sentence only from messages without `from`."
     ],
     "notes": [
       "Unmounting RoomProvider ends the connection, so keep it above any component that may unmount during the call, such as layouts that switch between grid and spotlight. Navigating to the end route should be the only thing that unmounts it.",
-      "The reason kicked covers removal by a host, by your server and by moderation with the disconnect action. If the end screen should tell them apart, have your server send the person a message with the reason before removing them, and pass it along with the navigation."
+      "The reason kicked covers removal by a host, by your server and by moderation with the disconnect action. To tell them apart in your own words, have your server send the person a message just before removing them; messages and media travel on separate connections, so a short pause lets the message arrive first."
     ]
   },
   "ja": {
     "title": "Reactでビデオ通話が終わった理由を表示する方法",
-    "description": "@purpleume/reactのuseRoomのstateとdisconnectReasonから終了画面へ移り、理由を説明し、入り直せる場合だけRejoinを出します。",
-    "keywords": ["React 通話 終了画面", "useRoom disconnectReason", "React ビデオ通話 退出", "React 再接続 表示"],
-    "lede": "Reactでは、通話の終わりは状態の変化です。useRoomがdisconnectedに移り、理由も教えてくれます。このレシピではそれをReact RouterかNext.jsのルーターで終了画面として描き、通話の中では再接続中の状態を見せ、入り直すときにはRoomProviderをきれいにマウントし直します。",
+    "description": "@purpleume/reactのRoomProviderのonDisconnectedで理由を受け、終了画面で説明し、入り直せる場合だけRejoinを出します。",
+    "keywords": [
+      "React 通話 終了画面",
+      "RoomProvider onDisconnected",
+      "React ビデオ通話 退出",
+      "React 再接続 表示"
+    ],
+    "lede": "Reactでは、通話の終わりは状態の変化です。RoomProviderがonDisconnectedに理由を渡します。このレシピでは、それをHistory APIで専用のアドレスを持つ終了画面にし、通話の中では再接続中の状態を見せ、入り直すときはRoomProviderをきれいにマウントし直します。ホストが参加者を退出させるときは、先にサーバーから一文を送ります。",
     "build": [
-      "useRoomから接続中・再接続中・通話中の状態を出すCallStatusコンポーネント。",
-      "切断の理由ごとにメッセージと操作を出すEndScreenコンポーネント。",
-      "理由をURLに入れた/endedのルートへの移動。再読み込みしても正しいメッセージが出ます。",
-      "入り直せる理由のときだけ出すRejoinボタン。新しいkeyでRoomProviderをマウントし直します。",
-      "他の参加者が抜けたときに、useRoomEventで理由付きの小さなお知らせを出します。"
+      "理由をURLに入れた/endedの終了画面。再読み込みしても同じ文が出ます。",
+      "切断の理由ごとの見出し・一文・操作。error.reasonでモデレーションとBANを見分けます。",
+      "入り直せる理由のときだけ出るRejoinボタン。新しいkeyでRoomProviderをマウントし直します。",
+      "映像のタイルをアンマウントせずに重ねる、再接続中の表示。",
+      "ほかの参加者が抜けたときに、useRoomEventで理由付きの小さなお知らせを出します。",
+      "ホストが退出させる・全員の通話を終えるボタン。退出させられた人の終了画面には、こちらで決めた一文が出ます。"
     ],
     "flow": [
-      { "from": "Reactのアプリ", "to": "トークンのエンドポイント", "label": "RoomProviderのgetToken" },
-      { "from": "トークンのエンドポイント", "to": "Reactのアプリ", "label": "接続トークン" },
-      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "ルームに入る" },
-      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "stateがdisconnected、disconnectReason付き" }
+      {
+        "from": "Reactのアプリ",
+        "to": "自分のサーバー",
+        "label": "RoomProviderのgetToken"
+      },
+      {
+        "from": "自分のサーバー",
+        "to": "Reactのアプリ",
+        "label": "接続トークンとseat"
+      },
+      {
+        "from": "自分のサーバー",
+        "to": "purpleUMe",
+        "label": "一文を送ってから退出または閉じる"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Reactのアプリ",
+        "label": "理由付きのonDisconnected"
+      }
     ],
     "apis": [
-      { "name": "useRoom", "doc": "/docs/react-sdk/", "use": "stateとdisconnectReasonを読み、Leaveボタンからdisconnect()を呼びます。" },
-      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Rejoinのたびに変わるkeyを渡し、終わった接続を新しい接続に置き換えます。" },
-      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "participantLeftを受け、他の人が抜けたことを通話の中で知らせます。" },
-      { "name": "Disconnect reasons", "doc": "/docs/reconnection/", "use": "最終的な理由の一覧と、SDKが再試行しない理由を確かめます。" }
+      {
+        "name": "RoomProvider",
+        "doc": "/docs/react-sdk/",
+        "use": "onDisconnectedで最終的な理由を受け、Rejoinのたびに変わるkeyを渡して、終わった接続を新しい接続に置き換えます。"
+      },
+      {
+        "name": "useRoom",
+        "doc": "/docs/react-sdk/",
+        "use": "stateから再接続中の表示を出し、Leaveボタンからdisconnect()を呼びます。"
+      },
+      {
+        "name": "useRoomEvent",
+        "doc": "/docs/react-sdk/",
+        "use": "participantLeftでほかの人が抜けたことを知らせ、messageでサーバーからの一文を受けます。"
+      },
+      {
+        "name": "participants.remove and rooms.close",
+        "doc": "/docs/api/",
+        "use": "ホストのボタンがサーバーで呼ぶものです。その前にrooms.sendMessageで一文を送ります。"
+      },
+      {
+        "name": "Disconnect reasons",
+        "doc": "/docs/reconnection/",
+        "use": "最終的な理由の一覧と、SDKが再試行しない理由を確かめます。"
+      }
     ],
     "steps": [
-      "通話のルートを、getTokenと、ルーム名と試行回数から作ったkeyを持つRoomProviderで包みます。",
-      "useCallEnd()を書きます。useRoom()を読み、stateがdisconnectedになったら理由を付けて/ended?reason=へ移ります。利用者がLeaveを押したときはトップページへ移ります。",
-      "理由の表からEndScreenを作ります。kickedとforbiddenは説明して終わり、replacedは別の端末で通話が続いていると伝え、room_closedはお礼を出し、reconnect_failedとunauthorizedではRejoinを出します。",
-      "Rejoinは通話のルートへ戻って試行回数を1つ増やします。これでRoomProviderのkeyが変わり、マウントし直されます。",
-      "stateがreconnectingの間は、映像のタイルをアンマウントせずに、通話の上に再接続中の覆いを出します。",
-      "useRoomEvent('participantLeft')を足し、identityと理由を小さなお知らせで出します。"
+      "サーバーでトークンを発行するときにseat（identityとルームのHMAC）も返し、再接続とRejoinのときにgetTokenが同じidentityで戻れるようにします。",
+      "通話のルートを、getToken・optionsの`messages: true`・ルーム名と試行回数から作るkeyを持つRoomProviderで包みます。",
+      "onDisconnectedでhistory.replaceStateを使って/ended?reason=へ移り、error.reasonが理由より詳しいときはwhy=も付けます。",
+      "理由の表から終了画面を作ります。kickedとforbiddenは説明して終え、replacedは別の端末で通話が続いていると伝え、room_closedはお礼を出し、reconnect_failed・unauthorized・client_initiatedではRejoinを出します。",
+      "Rejoinは試行回数を1増やし、RoomProviderのkeyを変えてマウントし直します。再読み込みの後は、代わりにもう一度参加する入口を出します。",
+      "stateがreconnectingの間は表示を重ね、useRoomEvent('participantLeft')で名前と理由の短いお知らせを出します。",
+      "ホスト向けには、end-reasonのトピックでrooms.sendMessageから一文を送り、0.5秒待ってからparticipants.removeかrooms.closeを呼びます。その一文は`from`のないメッセージからだけ受け取ります。"
     ],
     "notes": [
-      "RoomProviderをアンマウントすると接続が終わります。グリッドとスポットライトを切り替えるレイアウトのように、通話中にアンマウントされうるコンポーネントより上に置きます。アンマウントするのは終了のルートへの移動だけにします。",
-      "kickedという理由には、ホストによる退出、サーバーによる退出、disconnectの動作のモデレーションが含まれます。終了画面で見分けたいなら、外す前にサーバーから本人へ理由のメッセージを送り、移動のときに一緒に渡します。"
+      "RoomProviderをアンマウントすると接続が終わります。グリッドとスポットライトを切り替えるレイアウトのように、通話中にアンマウントされうるコンポーネントより上に置きます。アンマウントするのは終了画面への移動だけにします。",
+      "kickedという理由には、ホストによる退出、サーバーによる退出、disconnectの動作のモデレーションが含まれます。自分の言葉で言い分けたいなら、退出させる直前にサーバーから本人へメッセージを送ります。メッセージと映像は別の接続を通るので、少し待つとメッセージが先に届きます。"
     ]
   }
 }

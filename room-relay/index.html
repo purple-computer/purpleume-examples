@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage and audience rooms</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    h2 { margin: 1rem 0 .5rem; font-size: 1.05rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    .grid { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
+    #stage { grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); }
+    .tile { position: relative; background: #1d1b2e; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    .tile span { position: absolute; left: .4rem; bottom: .3rem; color: #fff; font-size: .85rem; text-shadow: 0 0 3px #000; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Stage and audience rooms</h1>
+
+  <form id="join">
+    <label>Room <select id="room"></select></label>
+    <label>Your name <input id="name" required maxlength="40"></label>
+    <label>Passcode <input id="passcode" type="password" required></label>
+    <button>Join</button>
+  </form>
+
+  <section id="call" hidden>
+    <h2 id="stage-title">From the stage</h2>
+    <div id="stage" class="grid"></div>
+    <h2>In this room</h2>
+    <div id="local" class="grid"></div>
+  </section>
+
+  <p id="status" role="status"></p>
+
+  <!-- The browser SDK, that exact version, from a CDN; the integrity hash
+       makes the browser refuse any other file. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const { stage, audience, stagePrefix } = await (await fetch('/api/rooms')).json();
+    $('room').append(new Option(`${stage} (stage, speakers)`, stage), ...audience.map((r) => new Option(`${r} (audience)`, r)));
+
+    // One tile per participant, with their video; audio plays from a hidden element.
+    function tile(participant) {
+      const id = `tile-${participant.identity}`;
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.className = 'tile';
+        const label = document.createElement('span');
+        label.textContent = participant.name || participant.identity;
+        el.append(label);
+        // Relayed speakers have identities that start with "stage:".
+        $(participant.identity.startsWith(stagePrefix) ? 'stage' : 'local').append(el);
+      }
+      return el;
+    }
+
+    $('join').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { room: $('room').value, name: $('name').value, passcode: $('passcode').value };
+      const getToken = async () => {
+        const res = await fetch('/api/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        return data.token;
+      };
+      try {
+        const room = await Room.connect(await getToken(), { getToken });
+        room.on('trackSubscribed', ({ track, participant }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tile(participant).prepend(el);
+          else document.body.append(el);
+        });
+        room.on('participantLeft', ({ participant }) => document.getElementById(`tile-${participant.identity}`)?.remove());
+        room.on('disconnected', ({ reason }) => show(`Left (${reason}).`));
+        const camera = await room.localParticipant.publishCamera();
+        await room.localParticipant.publishMicrophone();
+        tile(room.localParticipant).prepend(camera.track.attach());
+        $('stage-title').hidden = $('stage').hidden = body.room === stage;
+        $('join').hidden = true;
+        $('call').hidden = false;
+        show(body.room === stage ? 'You are on the stage: the audience rooms see you.' : 'The stage appears at the top as soon as a speaker is on.');
+      } catch (err) {
+        show(`Could not join: ${err.message}`);
+      }
+    };
+  </script>
+</body>
+</html>

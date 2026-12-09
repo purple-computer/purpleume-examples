@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rooms: schedule, list, close</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }
+    button, input { font: inherit; padding: 0.3rem 0.6rem; }
+    form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #ddd; padding: 0.4rem; text-align: left; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Rooms</h1>
+  <form id="signin">
+    <label>Staff passcode <input name="passcode" type="password" required autocomplete="off"></label>
+    <button>Sign in</button>
+  </form>
+  <div id="main" hidden>
+    <h2>Schedule a session</h2>
+    <form id="schedule">
+      <label>Room name <input name="room" required pattern="[a-z0-9][a-z0-9\-]{2,63}" placeholder="maths-101"></label>
+      <label>Starts in (minutes) <input name="startsIn" type="number" min="0" max="10080" value="0"></label>
+      <label>Lasts (minutes) <input name="minutes" type="number" min="1" max="720" value="30"></label>
+      <button>Schedule</button>
+    </form>
+    <h2>Sessions <button id="refresh">Refresh</button></h2>
+    <table>
+      <thead><tr><th>Room</th><th>Starts</th><th>Ends</th><th>State</th><th>People</th><th></th></tr></thead>
+      <tbody id="sessions"></tbody>
+    </table>
+    <p id="other"></p>
+    <p>People join on <a href="/join">the join page</a> while a session is open (from 5 minutes before it starts).</p>
+  </div>
+  <p id="status" role="status"></p>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let passcode = sessionStorage.getItem('passcode') || '';
+
+    // The passcode goes in a header, never in the URL or a cookie.
+    async function call(method, path, body) {
+      const res = await fetch(path, {
+        method,
+        headers: { authorization: `Bearer ${passcode}`, 'content-type': 'application/json' },
+        body: body && JSON.stringify(body),
+      });
+      if (res.status === 204) return null;
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.message ? `${out.error}: ${out.message}` : out.error);
+      return out;
+    }
+
+    function cell(text) { const td = document.createElement('td'); td.textContent = text; return td; }
+    const time = (s) => new Date(s).toLocaleString();
+
+    async function refresh() {
+      try {
+        const { sessions, unscheduled } = await call('GET', '/api/sessions');
+        $('signin').hidden = true;
+        $('main').hidden = false;
+        $('sessions').replaceChildren(...sessions.map((s) => {
+          const tr = document.createElement('tr');
+          tr.append(cell(s.room), cell(time(s.startsAt)), cell(time(s.endsAt)), cell(s.state), cell(s.state === 'live' ? s.participantCount : ''));
+          const td = document.createElement('td');
+          if (s.state === 'live' || s.state === 'open') {
+            const b = document.createElement('button');
+            b.textContent = 'Close';
+            b.onclick = () => close(s.room);
+            td.append(b);
+          }
+          tr.append(td);
+          return tr;
+        }));
+        $('other').textContent = unscheduled.length
+          ? `Live, not on the schedule: ${unscheduled.map((r) => `${r.name} (${r.participantCount})`).join(', ')}`
+          : '';
+      } catch (err) {
+        show(err.message);
+      }
+    }
+
+    async function close(room) {
+      if (!confirm(`Close ${room}? Everyone in it is disconnected.`)) return;
+      try {
+        await call('DELETE', `/api/rooms/${encodeURIComponent(room)}`);
+        show(`${room} was closed.`);
+      } catch (err) {
+        show(err.message);
+      }
+      refresh();
+    }
+
+    $('signin').onsubmit = (e) => {
+      e.preventDefault();
+      passcode = e.target.passcode.value;
+      sessionStorage.setItem('passcode', passcode);
+      show('');
+      refresh();
+    };
+    $('schedule').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const startsAt = new Date(Date.now() + Number(f.startsIn.value) * 60000);
+      const endsAt = new Date(startsAt.getTime() + Number(f.minutes.value) * 60000);
+      try {
+        await call('POST', '/api/sessions', { room: f.room.value, startsAt, endsAt });
+        show(`${f.room.value} is scheduled.`);
+        f.room.value = '';
+      } catch (err) {
+        show(err.message);
+      }
+      refresh();
+    };
+    $('refresh').onclick = refresh;
+    if (passcode) refresh();
+    setInterval(() => { if (!$('main').hidden) refresh(); }, 10000);
+  </script>
+</body>
+</html>

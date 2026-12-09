@@ -1,0 +1,8 @@
+{
+  "name": "recipe-kick-participant-php",
+  "file": "src/App.php",
+  "lang": "php",
+  "start": 83,
+  "end": 116,
+  "code": "/**\n * Takes a participant out of the room, and keeps them out of it for\n * `minutes` (0 to remove only): token() refuses them until then.\n *\n * @param array<string, mixed> $in {\"identity\": \"...\", \"minutes\": 10}\n */\nprivate function remove(string $room, array $in): array\n{\n    $identity = \\is_string($in['identity'] ?? null) ? $in['identity'] : '';\n    $minutes = $in['minutes'] ?? 10;\n    if (!Token::isValidRoom($room) || !Token::isValidIdentity($identity)) {\n        return self::json(400, ['error' => 'Choose a room and a participant']);\n    }\n    if (!\\is_int($minutes) || $minutes < 0 || $minutes > self::MAX_MINUTES) {\n        return self::json(400, ['error' => 'minutes: 0 to ' . self::MAX_MINUTES]);\n    }\n    // The row first, so that a token request that arrives a moment later is refused.\n    if ($minutes > 0) {\n        $this->removals->add($room, $identity, time() + 60 * $minutes);\n    }\n    try {\n        // DELETE /v1/rooms/{room}/participants/{identity}\n        $this->client()->participants->remove($room, $identity);\n    } catch (ApiException $e) {\n        $this->removals->delete($room, $identity);\n        if ($e->errorCode === 'not_found') {\n            return self::json(404, ['error' => 'Not in the room any more']);\n        }\n        throw $e;\n    }\n    $this->audit('remove', ['room' => $room, 'identity' => $identity, 'minutes' => $minutes]);\n\n    return [204, ['Cache-Control' => 'no-store'], ''];\n}\n"
+}

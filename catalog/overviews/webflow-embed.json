@@ -2,80 +2,166 @@
   "name": "webflow-embed",
   "en": {
     "title": "How to embed a video room in Webflow, Framer or STUDIO",
-    "description": "Put a purpleUMe video room on a Webflow, Framer or STUDIO page with an embed code block and a small token function hosted outside the site builder.",
-    "keywords": ["webflow video call embed", "framer video chat", "studio embed video call", "site builder webrtc", "embed video room website"],
-    "lede": "Marketing and community sites built in Webflow, Framer or STUDIO have no server code of their own, but they can hold an embed block with HTML and a script. The script loads the purpleUMe Web SDK, asks a small token function you host elsewhere for a token, and draws the video room inside the block.",
+    "description": "Put a purpleUMe video room on a Webflow, Framer or STUDIO page with one embed snippet and a small token function you deploy on Vercel or Render.",
+    "keywords": [
+      "webflow video call embed",
+      "framer video chat",
+      "studio embed video call",
+      "site builder webrtc",
+      "embed video room website"
+    ],
+    "lede": "Marketing and community sites built in Webflow, Framer or STUDIO have no server code of their own, but they can hold an embed block with HTML and a script tag. The script, served by a small token host you deploy once, draws a name and passcode form, asks the token function for a connection token, and joins the purpleUMe room with the Web SDK inside the block.",
     "build": [
-      "An embed snippet that the site editor pastes into a Webflow Embed element, a Framer embed or a STUDIO embed box, with the room name in a data attribute.",
-      "A bundled script, hosted on your own domain or a CDN, that loads the Web SDK and renders the room into the snippet's container.",
-      "A token function on a serverless host that checks a simple access rule (a passcode, a signed link or a member token) and calls the token API.",
-      "CORS on the token function that allows only the site's published domains and the builder's preview domain.",
-      "A join button and a name field so the camera starts only after the visitor clicks.",
-      "An iframe version of the same page for builders whose embeds strip scripts, with camera and microphone allowed on the frame."
+      "An embed snippet of three lines that the site editor pastes into a Webflow Embed element, a Framer embed or a STUDIO embed box, with the room name in a data attribute.",
+      "embed.js, an ES module served by the token host, that finds the snippet's element, draws the form and the video grid inside a shadow root so the site's CSS cannot break it, and loads the Web SDK from a CDN pinned by version and hash.",
+      "A token function on Vercel (or the same code in a small Node server on Render) that checks a passcode, the room and the name, limits requests per IP address and signs a camera-and-microphone token.",
+      "CORS on the token function that answers only the site's published domains and the builder's staging domain, and refuses other origins.",
+      "A Join button so the camera starts only after the visitor clicks, and a Play sound button for pages where the browser blocks audio.",
+      "An iframe version of the same room page for builders whose embeds strip scripts, with camera and microphone allowed on the frame."
     ],
     "flow": [
-      { "from": "Visitor's browser (site page)", "to": "Token function", "label": "room, name and passcode" },
-      { "from": "Token function", "to": "purpleUMe", "label": "POST /v1/tokens or AccessToken.mint" },
-      { "from": "Token function", "to": "Visitor's browser (site page)", "label": "token for the embedded room" },
-      { "from": "Visitor's browser (site page)", "to": "purpleUMe", "label": "Room.connect and publish" }
+      {
+        "from": "Visitor's browser (site page)",
+        "to": "Token host",
+        "label": "loads embed.js, then POST /api/token with room, name and passcode"
+      },
+      {
+        "from": "Token host",
+        "to": "Visitor's browser (site page)",
+        "label": "token signed with AccessToken.mint, and a seat for reconnects"
+      },
+      {
+        "from": "Visitor's browser (site page)",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "Visitor's browser (site page)",
+        "to": "Token host",
+        "label": "getToken with the seat when the SDK reconnects"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint in the token function when it runs on Node; on other runtimes call POST /v1/tokens instead." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Get a token with the API key as Bearer from a function runtime without a server SDK." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the embedded script after the visitor presses Join." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a tap-to-play button when the browser blocks sound in the embedded page." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Send the site owner a notice when someone enters the room, since the builder site has no backend." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token in the function after the passcode and origin checks, with a server-made identity and camera and microphone only."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from embed.js after the visitor presses Join, with getToken posting the seat back when the SDK reconnects."
+      },
+      {
+        "name": "trackSubscribed / participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "Add and remove the video tiles inside the embed's shadow root."
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "Show a Play sound button when the browser blocks sound in the embedded page, and call resumePlayback on click."
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "On a function runtime without a server SDK, get the token from the REST API instead of signing it locally."
+      }
     ],
     "steps": [
-      "Write the token function first on a serverless host, keep the API key secret in its environment, and return a token only when the passcode or signed link checks out.",
-      "Set CORS on the function to the site's custom domain and the builder's staging or preview domain, and reject other origins.",
-      "Build the front-end script with the Web SDK into one file: find the container, read the room from its data attribute, and render a name field and Join button.",
-      "On Join, call the token function, connect, publish camera and microphone, and attach remote tracks into a grid inside the container.",
-      "Host the script and give the site editor the embed snippet; in Webflow use an Embed element, in Framer an embed component, in STUDIO the embed box.",
-      "Publish the site and test on the live domain, since builder previews may run in frames that do not allow camera access."
+      "Write the token function first: keep the API key secret in the host's environment, compare the passcode in constant time, check the room name, and sign a token with grants for camera and microphone only.",
+      "Add CORS to the function: answer the preflight OPTIONS and the POST with Access-Control-Allow-Origin only for the origins in a list (the custom domain and the builder's staging domain), and refuse the rest with 403.",
+      "Write embed.js as a module: find elements with data-purpleume-room, attach a shadow root, render a name field, a passcode field and a Join button.",
+      "On Join, post to the token function, call Room.connect with getToken, publish camera and microphone, and attach subscribed tracks into the grid; clear the passcode and use the returned seat for reconnects.",
+      "Serve embed.js with Access-Control-Allow-Origin set, because a module script from another origin is fetched with CORS, and give the site editor the snippet with a modulepreload link carrying the SDK file's integrity hash.",
+      "Paste the snippet into a Webflow Embed element, a Framer embed component or a STUDIO embed box, add the published domains to the allowed origins, and test on the live site.",
+      "For builders that strip scripts, embed the token host's room page in an iframe with allow set to camera and microphone."
     ],
     "notes": [
-      "Site builders often place custom code inside a frame on preview and in the editor canvas, where the browser refuses the camera. Test only on the published site, and if a plan or builder does not run scripts in embeds, use the iframe version with allow set for camera and microphone.",
-      "The token function is the only gate. A passcode in the page source is visible to anyone, so for anything private use a signed link from your member system or the builder's membership feature, checked on the function."
+      "Site builders usually run custom code only on the published site, and the editor canvas or preview may place it in a frame where the browser refuses the camera. Test on the live domain, and keep the builder's staging domain in the allowed origins only while you need it. The iframe version runs on the token host's own origin, so it needs no CORS entry, but the iframe must carry allow for camera and microphone.",
+      "CORS keeps other web pages from reading the token answer, but it is not access control: a script outside a browser can send any Origin header. The passcode is a stand-in; for members-only rooms, have the membership tool issue a signed link or member token and check it in the function, and take the identity from the member id."
     ]
   },
   "ja": {
     "title": "Webflow・Framer・STUDIOにビデオのルームを埋め込む方法",
-    "description": "埋め込みコードと、サイトビルダーの外に置く小さなトークンの関数で、Webflow・Framer・STUDIOのページにpurpleUMeのルームを置きます。",
-    "keywords": ["Webflow ビデオ通話 埋め込み", "Framer ビデオチャット", "STUDIO 埋め込み ビデオ", "サイトビルダー WebRTC", "ホームページ ビデオ通話"],
-    "lede": "Webflow、Framer、STUDIOで作ったサイトには自分のサーバーのコードがありませんが、HTMLとスクリプトを入れる埋め込みの枠は置けます。スクリプトがpurpleUMeのWeb SDKを読み込み、別の場所に置いた小さなトークンの関数から接続トークンを受け取り、枠の中にビデオのルームを描きます。",
+    "description": "1つの埋め込みコードと、VercelかRenderに置く小さなトークンの関数で、Webflow・Framer・STUDIOのページにpurpleUMeのビデオのルームを置きます。",
+    "keywords": [
+      "Webflow ビデオ通話 埋め込み",
+      "Framer ビデオチャット",
+      "STUDIO 埋め込み ビデオ",
+      "サイトビルダー WebRTC",
+      "ホームページ ビデオ通話"
+    ],
+    "lede": "Webflow、Framer、STUDIOで作ったサイトには自分のサーバーのコードがありませんが、HTMLとscriptタグを入れる埋め込みの枠は置けます。一度だけデプロイする小さなトークンのホストがスクリプトを配り、そのスクリプトが名前と合言葉の欄を描き、トークンの関数から接続トークンを受け取って、枠の中でWeb SDKによりpurpleUMeのルームに入ります。",
     "build": [
-      "サイトの編集者がWebflowのEmbed、Framerの埋め込み、STUDIOの埋め込みの枠に貼るコード。ルーム名はdata属性に書きます。",
-      "自社のドメインかCDNに置き、Web SDKを読み込んで埋め込みの枠にルームを描く1つにまとめたスクリプト。",
-      "合言葉・署名付きのリンク・会員のトークンといった簡単な入場の決まりを確かめてトークンのAPIを呼ぶ、サーバーレスのトークンの関数。",
-      "サイトの公開ドメインとビルダーのプレビューのドメインだけを許す、トークンの関数のCORS。",
-      "名前の欄とJoinボタン。訪問者が押すまでカメラは始めません。",
-      "埋め込みでスクリプトが消されるビルダー向けの、同じページのiframe版。枠でカメラとマイクを許可します。"
+      "サイトの編集者がWebflowのEmbed、Framerの埋め込み、STUDIOの埋め込みの枠に貼る3行のコード。ルーム名はdata属性に書きます。",
+      "トークンのホストが配るESモジュールのembed.js。埋め込みの要素を見つけ、Shadow DOMの中にフォームと映像の並びを描くので、サイトのCSSに崩されません。Web SDKは版とハッシュを固定してCDNから読み込みます。",
+      "Vercelの関数（Renderでは同じコードを小さなNodeのサーバーで動かします）。合言葉・ルーム・名前を確かめ、IPアドレスごとに回数を制限し、カメラとマイクだけの接続トークンに署名します。",
+      "サイトの公開ドメインとビルダーのステージングのドメインだけに答え、ほかの送り元を断る、トークンの関数のCORS。",
+      "訪問者が押すまでカメラを始めないJoinボタンと、ブラウザーが音を止めたページで出すPlay soundのボタン。",
+      "埋め込みでスクリプトが消されるビルダー向けの、同じルームのページのiframe版。枠でカメラとマイクを許可します。"
     ],
     "flow": [
-      { "from": "訪問者のブラウザー（サイトのページ）", "to": "トークンの関数", "label": "ルーム・名前・合言葉" },
-      { "from": "トークンの関数", "to": "purpleUMe", "label": "POST /v1/tokensかAccessToken.mint" },
-      { "from": "トークンの関数", "to": "訪問者のブラウザー（サイトのページ）", "label": "埋め込んだルームのトークン" },
-      { "from": "訪問者のブラウザー（サイトのページ）", "to": "purpleUMe", "label": "Room.connectして送信" }
+      {
+        "from": "訪問者のブラウザー（サイトのページ）",
+        "to": "トークンのホスト",
+        "label": "embed.jsを読み込み、ルーム・名前・合言葉でPOST /api/token"
+      },
+      {
+        "from": "トークンのホスト",
+        "to": "訪問者のブラウザー（サイトのページ）",
+        "label": "AccessToken.mintで署名したトークンと、再接続用の席"
+      },
+      {
+        "from": "訪問者のブラウザー（サイトのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connectし、カメラとマイクを送信"
+      },
+      {
+        "from": "訪問者のブラウザー（サイトのページ）",
+        "to": "トークンのホスト",
+        "label": "SDKが再接続するときに席を付けてgetToken"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンの関数がNode.jsで動くならこちらで作り、ほかの実行環境ではPOST /v1/tokensを呼びます。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "サーバーSDKの無い関数の実行環境から、APIキーをBearerにしてトークンを受け取ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "訪問者がJoinを押したあと、埋め込んだスクリプトから入ります。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "埋め込んだページでブラウザーが音を止めたときに、タップで再生するボタンを出します。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ビルダーのサイトにはバックエンドが無いので、誰かがルームに入ったらサイトの持ち主に知らせます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "送り元と合言葉を確かめたあと、サーバーが決めたidentityで、カメラとマイクだけを許すトークンに関数の中で署名します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "訪問者がJoinを押したらembed.jsから入ります。SDKが再接続するときはgetTokenが席を送り返します。"
+      },
+      {
+        "name": "trackSubscribed / participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "埋め込みのShadow DOMの中で、映像のタイルを足したり外したりします。"
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "埋め込んだページでブラウザーが音を止めたらPlay soundのボタンを出し、押されたらresumePlaybackを呼びます。"
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "サーバーSDKの無い関数の実行環境では、手元で署名する代わりにREST APIからトークンを受け取ります。"
+      }
     ],
     "steps": [
-      "先にサーバーレスの環境でトークンの関数を書き、APIキーのシークレットはその環境変数に置き、合言葉か署名付きのリンクが正しいときだけトークンを返します。",
-      "関数のCORSを、サイトの独自ドメインとビルダーのステージングやプレビューのドメインに絞り、ほかの送り元は断ります。",
-      "Web SDKを含めてフロントのスクリプトを1つのファイルにまとめます。枠を見つけ、data属性からルームを読み、名前の欄とJoinボタンを出します。",
-      "Joinでトークンの関数を呼び、接続し、カメラとマイクを送信（publish）し、相手のトラックを枠の中に並べます。",
-      "スクリプトを公開して、サイトの編集者に埋め込みのコードを渡します。WebflowではEmbed、Framerでは埋め込みのコンポーネント、STUDIOでは埋め込みの枠に入れます。",
-      "ビルダーのプレビューはカメラを許さない枠の中で動くことがあるので、サイトを公開して本番のドメインで試します。"
+      "先にトークンの関数を書きます。APIキーのシークレットはホストの環境変数に置き、合言葉は一定時間で比べ、ルーム名を確かめ、カメラとマイクだけの権限（grant）を付けたトークンに署名します。",
+      "関数にCORSを付けます。プリフライトのOPTIONSとPOSTには、一覧にある送り元（独自ドメインとビルダーのステージングのドメイン）にだけAccess-Control-Allow-Originを返し、ほかは403で断ります。",
+      "embed.jsをモジュールとして書きます。data-purpleume-roomの付いた要素を見つけてShadow DOMを付け、名前の欄・合言葉の欄・Joinボタンを描きます。",
+      "Joinでトークンの関数にPOSTし、getToken付きでRoom.connectを呼び、カメラとマイクを送信（publish）し、受信（subscribe）したトラックを並べます。合言葉は消し、再接続には返ってきた席を使います。",
+      "別の送り元から読むモジュールのスクリプトはCORSで取りに来るので、embed.jsにAccess-Control-Allow-Originを付けて配ります。サイトの編集者には、SDKのファイルのintegrityのハッシュを持つmodulepreloadの行を含むコードを渡します。",
+      "WebflowのEmbed、Framerの埋め込みのコンポーネント、STUDIOの埋め込みの枠にコードを貼り、公開ドメインを許す送り元に足して、公開したサイトで試します。",
+      "スクリプトを消すビルダーでは、トークンのホストのルームのページを、カメラとマイクを許したiframeで埋め込みます。"
     ],
     "notes": [
-      "サイトビルダーは、プレビューや編集の画面で独自のコードを枠の中に入れることが多く、そこではブラウザーがカメラを断ります。試すのは公開したサイトだけにし、プランやビルダーが埋め込みのスクリプトを動かさないなら、カメラとマイクを許可したiframe版を使います。",
-      "入場を決めるのはトークンの関数だけです。ページのソースに書いた合言葉は誰にでも見えるので、非公開にしたいものは会員の仕組みやビルダーの会員機能が出す署名付きのリンクを関数で確かめます。"
+      "サイトビルダーは独自のコードを公開したサイトでしか動かさないことが多く、編集の画面やプレビューではカメラを許さない枠の中に置かれることがあります。公開ドメインで試し、ビルダーのステージングのドメインは要る間だけ許す送り元に入れておきます。iframe版はトークンのホスト自身の送り元で動くのでCORSの設定は要りませんが、iframeにはカメラとマイクのallowが要ります。",
+      "CORSはほかのWebページがトークンの答えを読むのを止めますが、入場の制御ではありません。ブラウザーの外のスクリプトはどんなOriginヘッダーでも送れます。合言葉は仮の仕組みなので、会員だけのルームには会員の仕組みに署名付きのリンクや会員のトークンを出させて関数で確かめ、identityは会員のIDから決めます。"
     ]
   }
 }

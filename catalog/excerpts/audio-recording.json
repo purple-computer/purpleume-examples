@@ -1,0 +1,8 @@
+{
+  "name": "audio-recording",
+  "file": "recorder.go",
+  "lang": "go",
+  "start": 71,
+  "end": 108,
+  "code": "// onEvent keeps the microphones and drops everything else. The room already\n// carries Opus, so each packet goes into the speaker's Ogg file as it is.\nfunc (r *recording) onEvent(room *rtc.Room, ev rtc.Event) {\n\tswitch ev := ev.(type) {\n\tcase rtc.TrackSubscribed:\n\t\tif ev.Track.Kind() != rtc.KindAudio || ev.Publication.Source() != rtc.SourceMicrophone {\n\t\t\troom.Unsubscribe(ev.Publication) // a screen share's sound, for example\n\t\t\treturn\n\t\t}\n\t\tsp, err := r.speakerFor(ev.Participant.Identity(), ev.Participant.Name())\n\t\tif err != nil {\n\t\t\tlog.Printf(\"cannot open the file of %s: %v\", ev.Participant.Identity(), err)\n\t\t\treturn\n\t\t}\n\t\tlog.Printf(\"%s: recording %s into %s\", r.ID, ev.Participant.Identity(), sp.File)\n\t\tr.readers.Add(1)\n\t\tgo func() {\n\t\t\tdefer r.readers.Done()\n\t\t\tfor {\n\t\t\t\t// One Opus packet at a time, in order; io.EOF when the\n\t\t\t\t// track ends (muted for good, left, or the room closed).\n\t\t\t\ts, err := ev.Track.ReadSample(context.Background())\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tif err := sp.write(s.Data, time.Now()); err != nil {\n\t\t\t\t\tlog.Printf(\"%s: writing %s: %v\", r.ID, sp.File, err)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t}\n\t\t}()\n\tcase rtc.TrackMuted:\n\t\t// Nothing arrives while muted; the next packet fills the gap with silence.\n\t\tlog.Printf(\"%s: %s muted=%t\", r.ID, ev.Participant.Identity(), ev.Muted)\n\tcase rtc.Disconnected:\n\t\tlog.Printf(\"%s: the recorder left the room: %s\", r.ID, ev.Reason)\n\t}\n}\n"
+}

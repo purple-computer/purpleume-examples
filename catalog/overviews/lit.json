@@ -2,16 +2,16 @@
   "name": "lit",
   "en": {
     "title": "How to build a video-room web component with Lit",
-    "description": "A reusable video-room custom element built with Lit: drop it into any page or CMS, point it at your token endpoint, and it joins a purpleUMe room.",
+    "description": "A video-room custom element built with Lit that any page can embed with one tag: it gets a purpleUMe token from your endpoint and sends events to the page.",
     "keywords": ["lit video call web component", "video-room custom element", "lit webrtc", "web component video chat", "embed video call cms"],
-    "lede": "A custom element, video-room, that any site can use with one tag: a CMS page, a server-rendered app or another framework. Lit handles the reactive properties and the shadow DOM, the Web SDK handles the call, and the element asks your own endpoint for a purpleUMe token.",
+    "lede": "A custom element, video-room, that any site can use with one tag: a CMS page, a server-rendered app or another framework. Lit handles the reactive properties and the shadow DOM, the Web SDK handles the call, and the element asks your own endpoint for a purpleUMe token, so the host page never touches the SDK or the API key secret.",
     "build": [
-      "A video-room element with attributes for the room name, the display name and the URL of the token endpoint.",
+      "A video-room element with attributes for the room name, the display name and the URL of the token endpoint; setting room joins and changing it moves to another room.",
       "A shadow DOM layout with a video grid and a toolbar, styled through CSS custom properties and parts so host pages can restyle it.",
       "Custom events (joined, left, participant-count, error) dispatched from the element so the host page can react without knowing the SDK.",
-      "The element joins when it is added to the page and leaves in disconnectedCallback when it is removed.",
+      "A leave that waits one tick in disconnectedCallback, so a host page that moves the element keeps the call and one that removes it ends the call.",
       "A muted attribute and a no-camera attribute for audio-only embeds.",
-      "A token endpoint in Node that the element calls; any language with a server SDK or the REST API can stand in."
+      "A token endpoint in Node that the element calls, and a demo host page that drives the element with a plain form."
     ],
     "flow": [
       { "from": "Host page with <video-room>", "to": "Your token endpoint", "label": "POST to the token-url attribute" },
@@ -20,38 +20,38 @@
       { "from": "purpleUMe", "to": "Host page with <video-room>", "label": "track events rendered into the shadow DOM" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the endpoint; for the audio-only variant, set sources to microphone only." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join when the element is connected and has a room attribute, with getToken calling token-url." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Attach remote tracks to video elements inside the shadow root." },
-      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "Map the error code to an error event the host page can show in its own UI." },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave in disconnectedCallback so removing the tag ends the call." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the endpoint for a prefixed room and a server-made identity, with the camera and microphone only." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join when the element is in the document with a room and a token-url, with getToken calling token-url again." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Attach tracks to the video and audio elements inside the shadow root in updated, after Lit has rendered them." },
+      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "Turn the error code into an error event with a message the host page can show in its own UI." },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave when the element is removed for good, when the room changes, or when leave() is called." }
     ],
     "steps": [
-      "Create a package with Lit and @purpleume/rtc, and declare VideoRoom extends LitElement with reactive properties room, name, tokenUrl (attribute token-url) and muted.",
-      "In updated, connect when room and tokenUrl are both set and the element is in the document; if room changes, disconnect and connect again.",
-      "Keep remote tracks in a state property and render one video element per track in the template; attach tracks in updated, after Lit has created the elements.",
+      "Create a package with Lit and @purpleume/rtc, and declare VideoRoom extends LitElement with static properties room, name, tokenUrl (attribute token-url), muted and noCamera (attribute no-camera).",
+      "In willUpdate, when room, name or tokenUrl change, disconnect and connect again; count sessions so a slow connect that is no longer wanted disconnects as soon as it resolves.",
+      "Keep the tiles in a state property and render them with repeat keyed by identity; attach the tracks in updated, after Lit has created the elements.",
       "Dispatch CustomEvents with bubbles and composed set to true, so listeners on the host page receive them across the shadow boundary.",
-      "Expose styling with ::part on the grid and toolbar and CSS custom properties for colours and tile radius.",
-      "Write the token endpoint: check the caller's session or an embed key, then mint and return a token for that room.",
-      "Publish the element as an ES module, or build a single file the CMS can load with a script tag."
+      "In disconnectedCallback, schedule the leave with setTimeout and cancel it in connectedCallback, so moving the element in the page keeps the call.",
+      "Expose styling with ::part on the grid, tiles and toolbar and CSS custom properties for the accent colour, the gap and the tile radius.",
+      "Write the token endpoint: check the caller's session or an embed key, then mint and return a token for that room; publish the element as an ES module the host page loads with a script tag."
     ],
     "notes": [
-      "A web component cannot know how the host page authenticates, so the token endpoint is the contract: the element sends the room and name and expects a token back. Send credentials with the fetch if the endpoint is on the same site, and allow the host origins with CORS if it is not. Never let the element accept the API key secret as an attribute.",
-      "Host pages may move the element in the DOM, which fires disconnectedCallback and connectedCallback in a row. Delay the disconnect by a tick and cancel it if the element is reconnected, or a CMS layout change will drop the call."
+      "A web component cannot know how the host page authenticates, so the token endpoint is the contract: the element sends the room and name with the page's cookies and expects a token back. Allow other host origins with CORS only if the element is embedded across sites, and never let the element accept the API key secret as an attribute.",
+      "Host pages may move the element in the DOM, which fires disconnectedCallback and connectedCallback in a row. Delaying the disconnect by a tick and cancelling it on reconnection keeps a CMS layout change from dropping the call; events fired after a removal reach listeners on the element itself, not on document."
     ]
   },
   "ja": {
-    "title": "Litでビデオ通話のWebコンポーネントを作る方法",
-    "description": "Litでvideo-roomというカスタム要素を作ります。どのページやCMSにも置け、トークンのエンドポイントを指定するとpurpleUMeのルームに入ります。",
+    "title": "LitでビデオルームのWebコンポーネントを作る方法",
+    "description": "どのページにもタグ1つで埋め込める、Litで作るvideo-roomのカスタム要素です。自分のエンドポイントからpurpleUMeのトークンを取り、ホストのページへイベントを送ります。",
     "keywords": ["Lit Webコンポーネント ビデオ通話", "カスタム要素 ビデオチャット", "Lit WebRTC", "CMS ビデオ通話 埋め込み"],
-    "lede": "video-roomというカスタム要素を作り、CMSのページでも、サーバー描画のアプリでも、ほかのフレームワークでも、タグ1つで使えるようにします。リアクティブなプロパティとシャドウDOMはLitが、通話はWeb SDKが受け持ち、要素はあなたのエンドポイントにpurpleUMeの接続トークンを取りに行きます。",
+    "lede": "タグ1つでどのサイトでも使えるカスタム要素video-roomです。CMSのページ、サーバーで描くアプリ、ほかのフレームワークのページに置けます。リアクティブなプロパティとShadow DOMはLitが、通話はWeb SDKが受け持ち、要素は自分のエンドポイントにpurpleUMeのトークンを求めます。ホストのページはSDKにもAPIキーのシークレットにも触れません。",
     "build": [
-      "ルーム名、表示名、トークンのエンドポイントのURLを属性で受け取るvideo-room要素。",
-      "映像のグリッドとツールバーを持つシャドウDOMのレイアウト。CSSカスタムプロパティとpartで、置く側のページが見た目を変えられます。",
-      "要素から出すカスタムイベント（joined、left、participant-count、error）。置く側のページはSDKを知らなくても反応できます。",
-      "要素がページに入ったら接続し、外されたらdisconnectedCallbackできちんと切断するライフサイクル。",
+      "ルーム名、表示名、トークンのエンドポイントのURLを属性に持つvideo-room要素。roomを設定すると参加し、変えると別のルームに移ります。",
+      "映像のグリッドと操作のバーを持つShadow DOMの配置。CSSのカスタムプロパティとpartで、ホストのページから見た目を変えられます。",
+      "要素から送るカスタムイベント（joined、left、participant-count、error）。ホストのページはSDKを知らなくても反応できます。",
+      "disconnectedCallbackで1拍待ってから退出する作り。要素を移動するページでは通話が続き、取り除くページでは通話が終わります。",
       "音声だけで埋め込むためのmuted属性とno-camera属性。",
-      "要素が呼ぶNodeのトークンのエンドポイント。サーバーSDKかREST APIが使える言語なら置き換えられます。"
+      "要素が呼ぶNodeのトークンのエンドポイントと、普通のフォームで要素を動かすデモのホストページ。"
     ],
     "flow": [
       { "from": "<video-room>を置いたページ", "to": "トークンのエンドポイント", "label": "token-url属性の宛先にPOST" },
@@ -60,24 +60,24 @@
       { "from": "purpleUMe", "to": "<video-room>を置いたページ", "label": "トラックのイベントをシャドウDOMに描画" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エンドポイントでトークンを作ります。音声だけの埋め込みでは、sourcesをマイクだけにします。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "要素がページに入り、room属性があるときにルームへ入ります。getTokenはtoken-urlを呼びます。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "相手のトラックを、シャドウルートの中のvideo要素につなぎます。" },
-      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "エラーのcodeをerrorイベントに変え、置く側のページが自分の画面で表示できるようにします。" },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "disconnectedCallbackでルームを出て、タグを外せば通話も終わるようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "エンドポイントで、接頭辞付きのルームとサーバーが決めたidentityのトークンを、カメラとマイクだけで作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "要素がdocumentにあり、roomとtoken-urlがそろったら参加します。getTokenはtoken-urlをもう一度呼びます。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Litが描いた後のupdatedで、Shadow DOMの中のvideoとaudioの要素にトラックを付けます。" },
+      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "エラーのコードを、ホストのページが自分の画面に出せるメッセージ付きのerrorイベントに変えます。" },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "要素が本当に取り除かれたとき、ルームが変わったとき、leave()が呼ばれたときに退出します。" }
     ],
     "steps": [
-      "Litと@purpleume/rtcでパッケージを作り、VideoRoomをLitElementから派生させます。リアクティブなプロパティはroom、name、tokenUrl（属性名token-url）、mutedです。",
-      "updatedの中で、roomとtokenUrlがそろい要素がドキュメントにあれば接続します。roomが変わったら切断してつなぎ直します。",
-      "相手のトラックはstateのプロパティに持ち、テンプレートでトラックごとにvideo要素を描画します。Litが要素を作り終えたupdatedでattachします。",
-      "CustomEventはbubblesとcomposedをtrueにして出し、シャドウの境界を越えて置く側のページのリスナーに届くようにします。",
-      "グリッドとツールバーに::partを付け、色やタイルの角の丸みはCSSカスタムプロパティで変えられるようにします。",
-      "トークンのエンドポイントを書きます。呼び出し元のセッションか埋め込み用のキーを確かめてから、そのルームのトークンを作って返します。",
-      "要素をESモジュールとして公開するか、CMSがscriptタグで読み込める1つのファイルにビルドします。"
+      "Litと@purpleume/rtcでパッケージを作り、VideoRoom extends LitElementにstatic propertiesでroom、name、tokenUrl（属性token-url）、muted、noCamera（属性no-camera）を宣言します。",
+      "willUpdateで、room、name、tokenUrlが変わったら切断して接続し直します。接続の回数を数えておき、もう要らなくなった遅い接続は終わった時点で切断します。",
+      "タイルは状態のプロパティに持ち、identityをキーにしたrepeatで描きます。トラックは、Litが要素を作った後のupdatedで付けます。",
+      "bubblesとcomposedをtrueにしたCustomEventを送り、ホストのページのリスナーがShadow DOMの境界を越えて受け取れるようにします。",
+      "disconnectedCallbackでは退出をsetTimeoutで予約し、connectedCallbackで取り消します。ページの中で要素を移動しても通話が続きます。",
+      "グリッド、タイル、操作のバーには::partを、強調の色、間隔、タイルの角の丸みにはCSSのカスタムプロパティを用意します。",
+      "トークンのエンドポイントを書きます。呼び出し元のセッションか埋め込み用のキーを確かめてから、そのルームのトークンを作って返します。要素はホストのページがscriptタグで読み込めるESモジュールとして出します。"
     ],
     "notes": [
-      "Webコンポーネントは置かれたページがどう認証しているかを知らないので、トークンのエンドポイントが取り決めになります。要素はルーム名と名前を送り、トークンを受け取ります。エンドポイントが同じサイトにあるならfetchで資格情報を送り、別のサイトならCORSで置く側のオリジンを許可します。APIキーのシークレットを属性で受け取る作りには決してしません。",
-      "置く側のページが要素をDOMの中で移動すると、disconnectedCallbackとconnectedCallbackが続けて呼ばれます。切断を少し遅らせ、すぐにまたつながれたら取り消すようにしないと、CMSでレイアウトを変えただけで通話が切れます。"
+      "Webコンポーネントはホストのページのログインの仕組みを知ることができないので、トークンのエンドポイントが約束ごとになります。要素はページのCookieと一緒にルーム名と名前を送り、トークンを受け取ります。別のサイトに埋め込むときだけ、その送信元をCORSで許します。APIキーのシークレットを属性で受け取る作りにはしません。",
+      "ホストのページはDOMの中で要素を動かすことがあり、そのときdisconnectedCallbackとconnectedCallbackが続けて呼ばれます。切断を1拍遅らせ、つなぎ直されたら取り消すことで、CMSの配置の変更で通話が切れなくなります。取り除いた後に送ったイベントは、documentではなく要素そのもののリスナーに届きます。"
     ]
   }
 }

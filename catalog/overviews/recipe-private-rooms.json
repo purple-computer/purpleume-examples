@@ -3,7 +3,12 @@
   "en": {
     "title": "How to build members-only video rooms with Next.js",
     "description": "Members-only purpleUMe rooms in Next.js: a route handler checks the session and membership before minting, and removed members are put out with the REST API.",
-    "keywords": ["private video rooms nextjs", "members only video call", "nextjs token route membership", "restrict webrtc room access"],
+    "keywords": [
+      "private video rooms nextjs",
+      "members only video call",
+      "nextjs token route membership",
+      "restrict webrtc room access"
+    ],
     "lede": "Entry to a purpleUMe room is decided by the token: whoever holds a valid token for it can join, so the member list lives in your database. Privacy therefore lives in the code that mints tokens. This recipe builds that code in Next.js, checking the session and the membership in your database before a token is minted, and removing people from a live call when they lose access.",
     "build": [
       "Workspaces or groups in your database, each with members and a video room tied to its id.",
@@ -13,25 +18,61 @@
       "An attendance log from webhooks, to see who joined each private room."
     ],
     "flow": [
-      { "from": "Browser (Next.js page)", "to": "Next.js route handler", "label": "POST /api/rooms/[id]/token" },
-      { "from": "Next.js route handler", "to": "Browser (Next.js page)", "label": "token after the membership check, or 403" },
-      { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "joins the room with the token" },
-      { "from": "Next.js route handler", "to": "purpleUMe", "label": "remove with ban when membership ends" }
+      {
+        "from": "Browser (Next.js page)",
+        "to": "Next.js route handler",
+        "label": "POST /api/rooms/[id]/token"
+      },
+      {
+        "from": "Next.js route handler",
+        "to": "Browser (Next.js page)",
+        "label": "token after the membership check, or 403"
+      },
+      {
+        "from": "Browser (Next.js page)",
+        "to": "purpleUMe",
+        "label": "joins the room with the token"
+      },
+      {
+        "from": "Next.js route handler",
+        "to": "purpleUMe",
+        "label": "remove with ban when membership ends"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint only after the membership check, for one room, with a ttl of minutes so revoked members cannot reuse old tokens for long." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with getToken pointing at the route handler, so every reconnect repeats the membership check." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Put a removed member out of a call in progress and stop them rejoining with tokens they still hold." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Record who joined each private room in a route handler that verifies the signature." },
-      { "name": "Rooms and tokens", "doc": "/docs/concepts/", "use": "Room names are yours, so derive them from your group id and never from user input." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint only after the membership check, for one room, with a ttl of minutes so revoked members cannot reuse old tokens for long."
+      },
+      {
+        "name": "RoomProvider getToken",
+        "doc": "/docs/react-sdk/",
+        "use": "Join with getToken pointing at the route handler, so every reconnect repeats the membership check."
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "Put a removed member out of a call in progress and stop them rejoining with tokens they still hold."
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "Record who joined each private room in a route handler that verifies the signature."
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "Room names are yours, so derive them from your group id and never from user input."
+      }
     ],
     "steps": [
-      "Add @purpleume/server and @purpleume/rtc to a Next.js App Router project with your auth library, and keep the API key secret in a server-only environment variable.",
-      "Name each room from your own id, such as group_ followed by the group id, and store nothing else on the purpleUMe side.",
-      "Write app/api/rooms/[id]/token/route.ts: read the session, look up the membership, return 403 if there is none, otherwise mint a token for that room with the member's user id as identity and a short ttl.",
-      "Make app/rooms/[id]/page.tsx a server component that runs the same membership check and calls notFound() for outsiders, then renders a client component that joins with getToken.",
-      "When an admin removes a member, delete the membership row and call the REST API to remove that identity from the room with ban.",
-      "Add app/api/webhooks/route.ts that reads the raw body with request.text(), verifies the signature and records participant.joined and participant.left."
+      "Add @purpleume/server and @purpleume/react to a Next.js App Router project with your auth library, and keep the API key secret in a server-only environment variable.",
+      "Name each room from your own id, such as group- followed by the group id, use user- followed by the user id as the identity, and store nothing else on the purpleUMe side.",
+      "Write app/api/rooms/[id]/token/route.ts: read the session, look up the membership, return 401 or 403 if there is none, otherwise mint a token for that room with a ttl of five minutes.",
+      "Make app/rooms/[id]/page.tsx a server component that runs the same membership check and calls notFound() for outsiders, then renders a client component that joins with RoomProvider and getToken.",
+      "When the owner removes a member, delete the membership first, then call participants.remove for that identity with ban, treating not_found as not in the call.",
+      "Add app/api/webhooks/purpleume/route.ts that reads the raw body with request.text(), verifies the signature, de-duplicates on the event id and records participant.joined and participant.left."
     ],
     "notes": [
       "The check that matters is the one in the route handler; the server component only keeps outsiders from seeing an empty page. Anything that mints tokens, including a second API or a script, must run the same check.",
@@ -41,7 +82,12 @@
   "ja": {
     "title": "Next.jsでメンバーだけが入れるビデオルームを作る方法",
     "description": "Next.jsで、メンバーだけが入れるpurpleUMeのルームにします。ルートハンドラーがセッションと所属を確かめてからトークンを作り、外れた人はREST APIで退出させます。",
-    "keywords": ["Next.js 非公開 ビデオルーム", "メンバー限定 ビデオ通話", "Next.js トークン 認可", "ルーム 入室制限"],
+    "keywords": [
+      "Next.js 非公開 ビデオルーム",
+      "メンバー限定 ビデオ通話",
+      "Next.js トークン 認可",
+      "ルーム 入室制限"
+    ],
     "lede": "purpleUMeのルームに入れるかどうかはトークンで決まり、そのルームの有効なトークンを持つ人なら誰でも入れます。メンバーの名簿は自社のデータベースに置きます。つまり、非公開かどうかはトークンを作るコードで決まります。このレシピではそのコードをNext.jsで作り、トークンを作る前にセッションとデータベースの所属を確かめ、権限を失った人を進行中の通話から外します。",
     "build": [
       "データベースのワークスペースやグループ。それぞれにメンバーと、IDに結び付いたビデオルームがあります。",
@@ -51,25 +97,61 @@
       "Webhookから作る出席の記録。非公開のルームごとに誰が入ったかが分かります。"
     ],
     "flow": [
-      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのルートハンドラー", "label": "POST /api/rooms/[id]/token" },
-      { "from": "Next.jsのルートハンドラー", "to": "ブラウザー（Next.jsのページ）", "label": "所属を確かめてトークン、または403" },
-      { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "トークンでルームに入る" },
-      { "from": "Next.jsのルートハンドラー", "to": "purpleUMe", "label": "所属が切れたらban付きで外す" }
+      {
+        "from": "ブラウザー（Next.jsのページ）",
+        "to": "Next.jsのルートハンドラー",
+        "label": "POST /api/rooms/[id]/token"
+      },
+      {
+        "from": "Next.jsのルートハンドラー",
+        "to": "ブラウザー（Next.jsのページ）",
+        "label": "所属を確かめてトークン、または403"
+      },
+      {
+        "from": "ブラウザー（Next.jsのページ）",
+        "to": "purpleUMe",
+        "label": "トークンでルームに入る"
+      },
+      {
+        "from": "Next.jsのルートハンドラー",
+        "to": "purpleUMe",
+        "label": "所属が切れたらban付きで外す"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "所属を確かめた後だけ、1つのルームに、分単位の期限で作ります。外れた人が古いトークンを長く使えないようにするためです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "getTokenの取りに行く先をルートハンドラーにして入り、再接続のたびに所属の確認を通します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "外れたメンバーを進行中の通話から出し、手元に残ったトークンで戻れないようにします。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "署名を確かめるルートハンドラーで、非公開のルームごとに入った人を記録します。" },
-      { "name": "Rooms and tokens", "doc": "/docs/concepts/", "use": "ルーム名は自分で決めるものなので、利用者の入力ではなくグループのIDから作ります。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "所属を確かめた後だけ、1つのルームに、分単位の期限で作ります。外れた人が古いトークンを長く使えないようにするためです。"
+      },
+      {
+        "name": "RoomProvider getToken",
+        "doc": "/docs/react-sdk/",
+        "use": "ルートハンドラーを指すgetTokenで入ります。再接続のたびにメンバーかどうかの確認が繰り返されます。"
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "外れたメンバーを進行中の通話から出し、手元に残ったトークンで戻れないようにします。"
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "署名を確かめるルートハンドラーで、非公開のルームごとに入った人を記録します。"
+      },
+      {
+        "name": "Rooms and tokens",
+        "doc": "/docs/concepts/",
+        "use": "ルーム名は自分で決めるものなので、利用者の入力ではなくグループのIDから作ります。"
+      }
     ],
     "steps": [
-      "Next.jsのApp Routerのプロジェクトに、認証のライブラリーと一緒に@purpleume/serverと@purpleume/rtcを入れます。APIキーのシークレットはサーバー専用の環境変数に置きます。",
-      "ルームの名前はgroup_にグループのIDを続けるなど、自分のIDから作ります。purpleUMe側にはそれ以外のものを置きません。",
-      "app/api/rooms/[id]/token/route.tsを書きます。セッションを読み、所属を引き、無ければ403を返し、あればメンバーの利用者IDをidentityにして、そのルームの短い期限のトークンを作ります。",
-      "app/rooms/[id]/page.tsxはサーバーコンポーネントにし、同じ所属の確認をして、メンバー以外にはnotFound()を返します。その後、getTokenで入るクライアントコンポーネントを描きます。",
-      "管理者がメンバーを外したら、所属の行を消し、REST APIでそのidentityをban付きでルームから外します。",
-      "app/api/webhooks/route.tsを足し、request.text()で生の本文を読んで署名を確かめ、participant.joinedとparticipant.leftを記録します。"
+      "App RouterのNext.jsプロジェクトに、自分の認証ライブラリと@purpleume/server・@purpleume/reactを入れます。APIキーのsecretはサーバーだけの環境変数に置きます。",
+      "ルーム名はgroup-に続けてグループのidのように自分のidから作り、identityはuser-に続けて利用者のidにします。purpleUMe側にはほかに何も保存しません。",
+      "app/api/rooms/[id]/token/route.tsを書きます。セッションを読み、メンバーかどうかを引き、そうでなければ401か403を返し、メンバーならそのルームのトークンを有効期間5分で発行します。",
+      "app/rooms/[id]/page.tsxを、同じ確認をして部外者にはnotFound()を呼ぶサーバーコンポーネントにし、RoomProviderとgetTokenで入るクライアントコンポーネントを描きます。",
+      "オーナーがメンバーを外すときは、先にメンバーの登録を消し、それからそのidentityをbanを付けてparticipants.removeします。not_foundは通話にいなかったものとして扱います。",
+      "app/api/webhooks/purpleume/route.tsを足します。request.text()で生のbodyを読んで署名を確かめ、イベントのidで重複を除き、participant.joinedとparticipant.leftを記録します。"
     ],
     "notes": [
       "大事なのはルートハンドラーでの確認です。サーバーコンポーネントの確認は、部外者に空の画面を見せないためのものに過ぎません。別のAPIやスクリプトを含め、トークンを作るものはすべて同じ確認を通す必要があります。",

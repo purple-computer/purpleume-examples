@@ -1,0 +1,8 @@
+{
+  "name": "recipe-call-stats-go-rtc",
+  "file": "stats.go",
+  "lang": "go",
+  "start": 151,
+  "end": 185,
+  "code": "// watch reads room.Stats() every interval until the room ends. The report is\n// pion's webrtc.StatsReport, the same entries a browser's getStats() has; the\n// counters in it grow from the start of the connection, so each interval is\n// the difference between two reports.\nfunc (p *probe) watch(room *rtc.Room, every time.Duration) {\n\ttick := time.NewTicker(every)\n\tdefer tick.Stop()\n\tfor {\n\t\tselect {\n\t\tcase <-room.Done():\n\t\t\treturn\n\t\tcase now := <-tick.C:\n\t\t\treport := room.Stats() // nil while there is no connection\n\t\t\tif report == nil {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tcur := summarize(report, now)\n\t\t\tp.mu.Lock()\n\t\t\ts := diff(p.prev, cur)\n\t\t\tp.prev, p.participants = &cur, len(room.Participants())\n\t\t\tif !s.FirstAfter {\n\t\t\t\tp.last = &s\n\t\t\t}\n\t\t\tp.mu.Unlock()\n\t\t\tif s.FirstAfter {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tlog.Printf(\"rtt=%.0fms loss=%.1f%% recv=%.0fkbps send=%.0fkbps jitter=%.0fms relayed=%t\",\n\t\t\t\ts.RTTMs, s.Loss*100, s.RecvKbps, s.SendKbps, s.JitterMs, s.Relayed)\n\t\t\tif s.RTTMs > p.rttWarnMs || s.Loss > p.lossWarn {\n\t\t\t\tlog.Printf(\"WARN %s: rtt %.0fms, loss %.1f%%\", p.room, s.RTTMs, s.Loss*100)\n\t\t\t}\n\t\t}\n\t}\n}\n"
+}

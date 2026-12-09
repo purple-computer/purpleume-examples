@@ -3,81 +3,173 @@
   "en": {
     "title": "How to build a remote podcast recorder with a Go participant",
     "description": "Record each podcast guest to a separate audio file with a Go program that joins the purpleUMe room as a participant, ready for editing.",
-    "keywords": ["remote podcast recording go", "record each speaker separate track", "webrtc audio recorder golang", "podcast multitrack recording"],
-    "lede": "A host invites guests to a browser call and presses Record. A Go program joins the same room as a silent participant, subscribes to every microphone, and writes one audio file per speaker, so the editor gets separate tracks instead of one mixed file. purpleUMe carries the call; the recording, the files and the upload are yours.",
+    "keywords": [
+      "remote podcast recording go",
+      "record each speaker separate track",
+      "webrtc audio recorder golang",
+      "podcast multitrack recording"
+    ],
+    "lede": "A host invites guests to a browser call and presses Record. A Go program joins the same room as a participant, receives every microphone, and writes one Ogg Opus file per speaker with a manifest of offsets, so the editor gets separate tracks instead of one mixed file. purpleUMe carries the call; the recording and the files stay on your server.",
     "build": [
-      "A call page for the host and guests with microphone, optional camera and a level meter per speaker.",
-      "A Record button on the host's page that asks your service to start the Go recorder for that room.",
-      "A recorder that writes one Ogg Opus file per identity, starting a new file when a speaker rejoins after a drop.",
-      "A recording indicator for everyone, driven by a message the recorder sends when it starts and stops.",
-      "An upload of the finished files to object storage, with a download page listing each speaker's file and its length."
+      "A studio page for the host and guests with a microphone, mute and a level meter per speaker, in a room limited to audio.",
+      "Invite links for guests, signed by your server for one room, and a host passcode that stands in for your sign-in.",
+      "A Record button that asks the Go service to start the recorder for that room, and a Stop that closes every file.",
+      "One Ogg Opus file per speaker per join, written without re-encoding, with pauses filled by silence so each file keeps the call's timeline.",
+      "A manifest per recording with each file's identity, name, offset and length, rewritten whenever a file starts or ends.",
+      "A recording badge on every page, driven by a message the recorder sends when it starts and stops, and again to anyone who joins meanwhile."
     ],
     "flow": [
-      { "from": "Host browser", "to": "Recorder service (Go)", "label": "Record for this room" },
-      { "from": "Recorder service (Go)", "to": "purpleUMe", "label": "join with a subscribe-only token" },
-      { "from": "purpleUMe", "to": "Recorder service (Go)", "label": "each speaker's audio track" },
-      { "from": "Recorder service (Go)", "to": "purpleUMe", "label": "recording state message" },
-      { "from": "purpleUMe", "to": "Host browser", "label": "recording indicator" }
+      {
+        "from": "Host browser",
+        "to": "Recorder service (Go)",
+        "label": "Record for this room"
+      },
+      {
+        "from": "Recorder service (Go)",
+        "to": "purpleUMe",
+        "label": "join with a receive-only token"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Recorder service (Go)",
+        "label": "each speaker's Opus audio"
+      },
+      {
+        "from": "Recorder service (Go)",
+        "to": "purpleUMe",
+        "label": "recording state message"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Host browser",
+        "label": "recording badge"
+      }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the room from Go as a participant and receive every speaker's audio track as Opus packets." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token with publish false and the message grant, and the speakers' tokens with maxResolution audio for an audio-only show." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send recording started and stopped on a status topic so every page shows the indicator." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Draw each guest's level meter in the browser from the subscribed audio tracks." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Know when a guest dropped, so the edit can line up the file that starts after they rejoin." }
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "Joins the room from Go with SubscribeAudio and reads every speaker's microphone as Opus samples with ReadSample."
+      },
+      {
+        "name": "TokenMinter.Mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mints the recorder's token with publish false and the message grant, and the speakers' tokens for the microphone only with maxResolution audio."
+      },
+      {
+        "name": "Room.SendMessage",
+        "doc": "/docs/messages/",
+        "use": "Sends the recording state on the recording topic, to everyone and to each late joiner until it reaches them."
+      },
+      {
+        "name": "trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "Plays each speaker in the browser and feeds their level meter from the subscribed audio track."
+      },
+      {
+        "name": "message",
+        "doc": "/docs/web-sdk/",
+        "use": "Shows the badge when a recording message arrives from the recorder's identity, and ignores the same topic from anyone else."
+      }
     ],
     "steps": [
-      "Write the call page with @purpleume/rtc: guests publishMicrophone, and the host page has a Record button that calls your Go service.",
-      "Create the Go service with the Go server SDK for tokens and the rtc package for joining; expose start and stop endpoints protected by your own auth.",
-      "On start, mint a subscribe-only token for the room and join; for each subscribed audio track, open a file named after the identity and a start timestamp.",
-      "Write the incoming Opus packets into an Ogg container without re-encoding, recording the wall-clock offset of the first packet so files can be aligned later.",
-      "Send a recording-state message when the recorder starts and stops; the pages show the indicator from it.",
-      "On stop or when the room ends, close the files, upload them to object storage, and list them on a download page.",
-      "Run the service as a systemd unit or a container on a host with steady bandwidth, and keep a record of which rooms it is recording so a restart can resume them."
+      "Write the studio page with @purpleume/rtc: everyone calls publishMicrophone and connects with messages on; the host's page has Record and shows the invite link.",
+      "Create the Go service with the server SDK: a token endpoint that accepts the host passcode or an HMAC invite code for the room, and mints microphone-only tokens in an audio room.",
+      "On Record, mint a receive-only token for the recorder and join with the rtc package; for each subscribed microphone, open a file named after the offset and the identity.",
+      "Write the incoming Opus packets into an Ogg container without re-encoding, filling timestamp gaps with silence frames, and keep a manifest with each file's offset.",
+      "Send a recording-state message when the recorder joins and before it leaves, and address it again to anyone who joins during the recording.",
+      "On Stop, when the room stays empty, or on SIGTERM, leave the room, close every file and list the files for the host to download.",
+      "Run one container with the secret and the passcode, and upload each finished recording to object storage before the container's disk is replaced."
     ],
     "notes": [
       "Writing Opus as received keeps the original quality and costs almost no CPU; decode to WAV only if your editor needs it. Because each speaker arrives as a separate track, there is no mixing step on the server, and level differences between guests are fixed in the edit, not in the call.",
-      "A network drop on the guest's side creates a gap in that file. Keep the start offset of every file and write it into the file name or a small manifest, so the editor can place each segment on the timeline. The recorder is a participant and counts toward the room size."
+      "A guest who drops and rejoins gets a second file with a later offset, and the manifest says where each file goes on the timeline. The recorder is a participant: it counts toward the room size and keeps the room open, so it leaves once nobody else is there. Tell guests they are recorded before they join."
     ]
   },
   "ja": {
     "title": "Goの参加者プログラムでリモートのポッドキャストを録る方法",
     "description": "purpleUMeのルームに参加者として入るGoのプログラムで、ポッドキャストの出演者を1人ずつ別の音声ファイルに録り、編集に渡せる形にします。",
-    "keywords": ["リモート ポッドキャスト 収録", "話者ごと 別トラック 録音", "Go WebRTC 録音", "マルチトラック 収録 作り方"],
-    "lede": "ホストはゲストをブラウザーの通話に招き、録音を押します。Goのプログラムが黙った参加者として同じルームに入り、すべてのマイクを受信して話者ごとに1つの音声ファイルを書きます。編集する人は混ざった1本ではなく、別々のトラックを受け取れます。通話はpurpleUMeが運び、録音、ファイル、アップロードは自分の側で行います。",
+    "keywords": [
+      "リモート ポッドキャスト 収録",
+      "話者ごと 別トラック 録音",
+      "Go WebRTC 録音",
+      "マルチトラック 収録 作り方"
+    ],
+    "lede": "ホストはゲストをブラウザーの通話に招き、録音を押します。Goのプログラムが参加者として同じルームに入り、すべてのマイクを受信して、話者ごとに1つのOgg Opusのファイルと、開始位置の一覧を書きます。編集する人は混ざった1本ではなく、別々のトラックを受け取れます。通話はpurpleUMeが運び、録音とファイルは自分のサーバーに残ります。",
     "build": [
-      "ホストとゲストの通話ページ。マイク、任意のカメラ、話者ごとの音量メーターがあります。",
-      "ホストのページの録音ボタン。そのルームのGoの録音プログラムを起動するよう自分のサービスに頼みます。",
-      "identityごとに1つのOgg Opusファイルを書く録音プログラム。切断の後に入り直した話者は新しいファイルになります。",
-      "録音プログラムが開始と停止のときに送るメッセージで、全員の画面に出す録音中の表示。",
-      "できたファイルをオブジェクトストレージにアップロードし、話者ごとのファイルと長さを並べたダウンロードのページ。"
+      "ホストとゲストのスタジオの画面。音声だけのルームで、マイク、ミュート、話者ごとの音量メーターを出します。",
+      "自分のサーバーが1つのルームに限って署名するゲストの招待リンクと、サインインの代わりのホスト用の合言葉。",
+      "そのルームの録音プログラムを始めるようGoのサービスに頼む録音ボタンと、すべてのファイルを閉じる停止。",
+      "話者ごと、入室ごとに1つのOgg Opusのファイル。再エンコードせずに書き、途切れた所は無音で埋めて、通話の時間の流れを保ちます。",
+      "録音ごとの一覧（manifest）。ファイルごとにidentity・名前・開始位置・長さを書き、ファイルが始まるか終わるたびに書き直します。",
+      "すべての画面の録音中の表示。録音プログラムが始めと終わりに送るメッセージで切り替え、途中で入った人にも送ります。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "録音サービス（Go）", "label": "このルームを録音する" },
-      { "from": "録音サービス（Go）", "to": "purpleUMe", "label": "受信だけのトークンで参加" },
-      { "from": "purpleUMe", "to": "録音サービス（Go）", "label": "話者ごとの音声トラック" },
-      { "from": "録音サービス（Go）", "to": "purpleUMe", "label": "録音状態のメッセージ" },
-      { "from": "purpleUMe", "to": "ホストのブラウザー", "label": "録音中の表示" }
+      {
+        "from": "ホストのブラウザー",
+        "to": "録音サービス（Go）",
+        "label": "このルームを録音"
+      },
+      {
+        "from": "録音サービス（Go）",
+        "to": "purpleUMe",
+        "label": "受信だけのトークンで参加"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "録音サービス（Go）",
+        "label": "話者ごとのOpusの音声"
+      },
+      {
+        "from": "録音サービス（Go）",
+        "to": "purpleUMe",
+        "label": "録音の状態のメッセージ"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ホストのブラウザー",
+        "label": "録音中の表示"
+      }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Goから参加者としてルームに入り、話者ごとの音声トラックをOpusのパケットで受け取ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録音プログラムのトークンはpublish falseとmessageの権限で、話者のトークンは音声だけの番組ならmaxResolution audioで作ります。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "statusのトピックで録音の開始と停止を送り、どのページにも録音中の表示を出します。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "ブラウザーで、受信した音声トラックからゲストごとの音量メーターを描きます。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "ゲストが切れたことを知り、入り直した後から始まるファイルを編集で並べられるようにします。" }
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "GoからSubscribeAudioでルームに入り、話者ごとのマイクをReadSampleでOpusのサンプルとして読みます。"
+      },
+      {
+        "name": "TokenMinter.Mint",
+        "doc": "/docs/server-sdks/",
+        "use": "録音プログラムのトークンはpublishをfalseにしてmessageの権限（grant）を付け、話者のトークンはマイクだけ、maxResolutionをaudioにして発行します。"
+      },
+      {
+        "name": "Room.SendMessage",
+        "doc": "/docs/messages/",
+        "use": "録音の状態をrecordingのトピックで全員に送り、途中で入った人には届くまで送り直します。"
+      },
+      {
+        "name": "trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーで話者ごとの音声を鳴らし、受信（subscribe）した音声のトラックから音量メーターを動かします。"
+      },
+      {
+        "name": "message",
+        "doc": "/docs/web-sdk/",
+        "use": "録音プログラムのidentityから届いたメッセージのときだけ録音中の表示を出し、ほかの人からの同じトピックは無視します。"
+      }
     ],
     "steps": [
-      "@purpleume/rtcで通話ページを書きます。ゲストはpublishMicrophoneを呼び、ホストのページにはGoのサービスを呼ぶ録音ボタンを置きます。",
-      "トークンにはGoのサーバーSDK、参加にはrtcパッケージを使ってGoのサービスを作ります。開始と停止のエンドポイントは自分の認証で守ります。",
-      "開始したら、そのルームの受信だけのトークンを作って参加します。受信した音声トラックごとに、identityと開始時刻を名前にしたファイルを開きます。",
-      "届いたOpusのパケットを再エンコードせずにOggの入れ物に書き、最初のパケットの時刻を記録して、後でファイル同士を合わせられるようにします。",
-      "録音プログラムは開始と停止のときに録音状態のメッセージを送り、ページはそれで表示を切り替えます。",
-      "停止したときかルームが終わったときにファイルを閉じ、オブジェクトストレージにアップロードして、ダウンロードのページに並べます。",
-      "サービスはsystemdのユニットかコンテナーにし、帯域が安定したホストで動かします。録音中のルームを記録しておき、再起動しても続きから録れるようにします。"
+      "@purpleume/rtcでスタジオの画面を作ります。全員がpublishMicrophoneで送信（publish）し、メッセージを有効にして接続します。ホストの画面には録音ボタンと招待リンクを出します。",
+      "サーバーSDKでGoのサービスを作ります。トークンの受け口は、ホストの合言葉か、ルームに対するHMACの招待コードを受け付け、音声だけのルームでマイクだけのトークンを発行します。",
+      "録音を押されたら、録音プログラム用の受信だけのトークンを発行してrtcパッケージで参加し、受信したマイクごとに、開始位置とidentityを名前にしたファイルを開きます。",
+      "届いたOpusのパケットを再エンコードせずにOggに書き、タイムスタンプの飛びは無音のフレームで埋め、ファイルごとの開始位置を一覧に残します。",
+      "録音プログラムが入ったときと出る前に録音の状態のメッセージを送り、録音中に入った人には宛先を指定して送り直します。",
+      "停止のとき、ルームに誰もいなくなったとき、SIGTERMのときはルームを出て、すべてのファイルを閉じ、ホストがダウンロードできるように一覧に出します。",
+      "シークレットと合言葉を設定したコンテナを1つ動かし、コンテナのディスクが入れ替わる前に、終わった録音をオブジェクトストレージに上げます。"
     ],
     "notes": [
       "Opusを届いたまま書くと元の音質が保たれ、CPUもほとんど使いません。編集ソフトが必要とするときだけWAVに変えます。話者ごとに別のトラックで届くので、サーバーで混ぜる工程はなく、ゲストの間の音量の差は通話ではなく編集で直します。",
-      "ゲスト側の回線が切れると、そのファイルに空白ができます。ファイルごとの開始時刻をファイル名か小さな一覧のファイルに書いておけば、編集する人がそれぞれの区切りをタイムラインに置けます。録音プログラムも参加者なので、ルームの人数に数えられます。"
+      "回線が切れて入り直したゲストには、開始位置の遅い2つ目のファイルができ、一覧を見ればタイムラインのどこに置くかが分かります。録音プログラムも参加者なので、ルームの人数に数えられ、いる間はルームが開いたままになります。そのためほかに誰もいなくなったら出ます。ゲストには参加の前に録音することを伝えます。"
     ]
   }
 }

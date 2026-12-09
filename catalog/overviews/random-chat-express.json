@@ -2,16 +2,16 @@
   "name": "random-chat-express",
   "en": {
     "title": "How to build a random video chat app with Express",
-    "description": "A one-to-one random video chat on an Express server: a long-polling match route, cookie sessions for bans, Next, Report and video moderation.",
+    "description": "A one-to-one random video chat on an Express server: a long-polling match route, a visitor cookie for bans, Next, Report, text chat and video moderation.",
     "keywords": ["random video chat express", "omegle clone node express", "express webrtc video chat", "node random chat server"],
-    "lede": "Two strangers press Start and end up face to face in a private video call. An Express server holds the waiting line in memory, answers each match request when a partner turns up, and mints a token for that pair's room; a plain JavaScript page joins with the Web SDK, and purpleUMe checks each camera for flagged video.",
+    "lede": "Two strangers press Start and end up face to face in a private video call. An Express server holds the waiting line in memory, answers each held match request when a partner turns up, and mints a token for that pair's room; a plain JavaScript page loads the Web SDK straight from the server, with no bundler, and purpleUMe checks each camera for flagged video.",
     "build": [
-      "A static start page served by express.static, with the rules, an 18+ confirmation and a camera preview before any matching starts.",
-      "A match route that holds the request open until a second visitor arrives (long polling) and then answers both with the same room name and their own tokens.",
-      "A signed session cookie that gives each visitor a stable id, used to keep a reported person out of the queue even after they reload.",
-      "Next, which disconnects and calls the match route again, skipping the partner just left.",
+      "A static start page served by express.static, with the rules, an 18+ confirmation and a camera check before any matching starts.",
+      "A match route that holds the request open until a second visitor arrives (long polling) and then answers both with the same room and their own tokens.",
+      "An HttpOnly visitor cookie that gives each visitor a stable identity, used to keep a reported person out of the queue even after they reload.",
+      "Next, which disconnects and calls the match route again; two people who just talked are not paired again for five minutes.",
       "Chat lines next to the video, carried as room messages on a chat topic.",
-      "Report and moderation handling on the server: both end with the other person removed with a ban."
+      "Report and moderation handling on the server: both end with the other person removed with a ban and kept out of matching for a day."
     ],
     "flow": [
       { "from": "Browser (static page)", "to": "Express server", "label": "POST /api/match, held until a partner arrives" },
@@ -21,21 +21,22 @@
       { "from": "Express server", "to": "purpleUMe", "label": "remove participant with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per side of the pair inside the match handler, limited to camera and microphone plus the message grant." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with getToken pointing at a small refresh route that only returns a token for the room the session is already in." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per side of the pair inside the match handler, with camera and microphone, the message grant and moderation turned on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with getToken pointing at a small route that only signs for the call the visitor is in, and messages turned on for the chat." },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Show 'stranger left' and offer Next when the other side closes the tab or presses Next." },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on a chat topic and append incoming message events to the chat list." },
       { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Called from the report route and the webhook route to take the other person out and keep them out." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Handled in a route mounted with express.raw so the signature can be checked against the exact bytes." }
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Handled in a route mounted with express.raw before express.json, so the signature is checked against the exact bytes and repeated event ids are skipped." }
     ],
     "steps": [
-      "Start an Express app with express-session (or cookie-session) and @purpleume/server; read the API key secret from process.env and never send it to the page.",
-      "Write POST /api/match: if someone compatible is waiting, pair them and resolve both pending responses with a room name and a token each; otherwise keep the response open for up to about 25 seconds and let the page retry.",
-      "Bundle the call page with esbuild or Vite so @purpleume/rtc ends up in one file, and serve it with express.static next to the rules page.",
-      "On the page, preview the camera, call Room.connect with the token, attach subscribed tracks to video elements, and react to participantLeft and disconnected.",
-      "Add POST /api/report: look up the other identity in the room, remove it with ban through the REST API, and store the reporter's complaint and the banned session id.",
-      "Mount the webhook route with express.raw({ type: 'application/json' }) before express.json(), verify the signature, skip event ids already seen, and remove flagged senders.",
-      "Turn on moderation in the dashboard, choosing blur or block per category, then deploy as one long-running Node process and register the webhook URL."
+      "Start an Express app with @purpleume/server, @purpleume/rtc and express-rate-limit; read the API key secret from process.env and never send it to the page.",
+      "Give each visitor a random id in an HttpOnly cookie, and use an HMAC of it as the identity in the room, so the other person cannot act as them.",
+      "Write POST /api/match: if someone not recently met is waiting, pair them and answer both pending responses with a room name and a token each; otherwise keep the response open for up to 25 seconds and let the page ask again.",
+      "Serve the SDK's ES module file from node_modules at /rtc.js next to the page; it has no imports of its own, so the page imports it without a bundler.",
+      "On the page, call Room.connect with the token, getToken and messages on, attach subscribed tracks to video elements, and search again on participantLeft.",
+      "Add POST /api/report: look up the partner from the server's own record of the match, ban their visitor id from matching, and remove them with ban through the REST API.",
+      "Mount the webhook route with express.raw before express.json, verify the signature, skip event ids already seen, and remove flagged senders the same way.",
+      "Deploy as one long-running Node process from the Dockerfile on Render or Railway, and register the webhook URL in the dashboard."
     ],
     "notes": [
       "Express is a long-running process, which is what makes the in-memory queue and the held match requests work: both live in one Node process's memory. Run a single instance, or move the queue and the pending pairs to Redis before you scale out with a cluster or several machines, because two processes would each hold half the waiting line.",
@@ -44,16 +45,16 @@
   },
   "ja": {
     "title": "Expressでランダムビデオチャットを作る方法",
-    "description": "Expressのサーバーで1対1のランダムビデオチャットを作ります。ロングポーリングのマッチング、Cookieのセッションによるban、Next、通報、映像のモデレーション付きです。",
+    "description": "Expressのサーバーで1対1のランダムビデオチャットを作ります。ロングポーリングのマッチング、banに使う訪問者のCookie、Next、通報、チャット、映像のモデレーション付きです。",
     "keywords": ["ランダムビデオチャット Express", "Node.js ランダムチャット", "Express WebRTC", "オメグル 作り方 Node"],
-    "lede": "Startを押した知らない人同士が、2人だけのビデオ通話でつながります。Expressのサーバーが待ち行列をメモリーに持ち、相手が来た時点でマッチングのリクエストに答えて、その組のルームの接続トークンを発行します。ページは素のJavaScriptでWeb SDKを使ってルームに入り、カメラの映像はpurpleUMeがチェックします。",
+    "lede": "Startを押した知らない人同士が、2人だけのビデオ通話でつながります。Expressのサーバーが待ち行列をメモリーに持ち、保留しておいたマッチングのリクエストに相手が来た時点で答えて、その組のルームの接続トークンを発行します。ページは素のJavaScriptで、Web SDKをバンドラーなしでサーバーから読み込んでルームに入り、カメラの映像はpurpleUMeがチェックします。",
     "build": [
-      "express.staticで配る最初のページ。ルール、18歳以上の確認、マッチング前のカメラのプレビューを置きます。",
-      "2人目が来るまでリクエストを開いたままにするマッチングのルート（ロングポーリング）。そろったら同じルーム名と、それぞれのトークンを返します。",
-      "署名付きのセッションCookie。訪問者ごとに変わらないIDを持たせ、再読み込みしても通報された人を待ち行列に戻さないために使います。",
-      "Next。切断してもう一度マッチングのルートを呼び、直前の相手は飛ばします。",
+      "express.staticで配る最初のページ。ルール、18歳以上の確認、マッチング前のカメラの確認を置きます。",
+      "2人目が来るまでリクエストを開いたままにするマッチングのルート（ロングポーリング）。そろったら同じルームと、それぞれのトークンを返します。",
+      "HttpOnlyの訪問者Cookie。訪問者ごとに変わらないidentityを持たせ、再読み込みしても通報された人を待ち行列に戻さないために使います。",
+      "Next。切断してもう一度マッチングのルートを呼びます。話したばかりの2人は5分間は組みません。",
       "映像の横のチャット。ルームのメッセージとしてchatのトピックで運びます。",
-      "通報とモデレーションの処理はサーバー側に置き、どちらも相手をban付きでルームから外して終わります。"
+      "通報とモデレーションの処理はサーバー側に置き、どちらも相手をban付きでルームから外し、1日マッチングから外します。"
     ],
     "flow": [
       { "from": "ブラウザー（静的なページ）", "to": "Expressのサーバー", "label": "POST /api/match、相手が来るまで保留" },
@@ -63,21 +64,22 @@
       { "from": "Expressのサーバー", "to": "purpleUMe", "label": "ban付きで参加者を外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチングのハンドラーの中で、組の2人に1つずつトークンを作ります。送れるのはカメラとマイクだけにし、messageの権限（grant）を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーから入ります。getTokenは、セッションがすでにいるルームのトークンだけを返す小さなルートに向けます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチングのハンドラーの中で、組の2人に1つずつトークンを作ります。カメラとマイク、messageの権限（grant）、モデレーションの有効化を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーから入ります。getTokenは、訪問者が今いる通話のトークンだけを返す小さなルートに向け、チャットのためにメッセージも有効にします。" },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "相手がタブを閉じたりNextを押したりしたら「相手が退出しました」と出し、Nextを勧めます。" },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送り、届いたmessageイベントを一覧に足します。" },
       { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報のルートとWebhookのルートから呼び、相手を外して戻れないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "express.rawを付けたルートで受け、届いたバイト列そのもので署名を確かめます。" }
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "express.json()より前にexpress.rawを付けたルートで受け、届いたバイト列そのもので署名を確かめ、同じイベントIDは飛ばします。" }
     ],
     "steps": [
-      "express-session（かcookie-session）と@purpleume/serverを入れてExpressのアプリを作ります。APIキーのシークレットはprocess.envから読み、ページには渡しません。",
-      "POST /api/matchを書きます。組める人が待っていれば組にして、保留中の2つのレスポンスにルーム名とトークンを返します。いなければ25秒ほどレスポンスを開いたままにし、時間切れならページにやり直してもらいます。",
-      "通話のページはesbuildかViteで1つのファイルにまとめ、@purpleume/rtcを含めます。ルールのページと並べてexpress.staticで配ります。",
-      "ページではカメラをプレビューし、トークンでRoom.connectし、受信（subscribe）したトラックをvideo要素につなぎ、participantLeftとdisconnectedに反応します。",
-      "POST /api/reportを足します。ルームの相手のidentityを調べ、REST APIでban付きで外し、通報の内容とbanしたセッションIDを保存します。",
-      "Webhookのルートはexpress.json()より前にexpress.raw({ type: 'application/json' })で登録し、署名を確かめ、処理済みのイベントIDは飛ばして、引っかかった送り手を外します。",
-      "ダッシュボードでモデレーションを有効にしてカテゴリーごとにぼかしかブロックを選び、Nodeの常駐プロセス1つとして公開して、WebhookのURLを登録します。"
+      "@purpleume/server、@purpleume/rtc、express-rate-limitを入れてExpressのアプリを作ります。APIキーのシークレットはprocess.envから読み、ページには渡しません。",
+      "訪問者ごとにランダムなIDをHttpOnlyのCookieに入れ、そのHMACをルームでのidentityにします。相手に見えるのはHMACなので、相手が本人になりすますことはできません。",
+      "POST /api/matchを書きます。最近話していない人が待っていれば組にして、保留中の2つのレスポンスにルーム名とトークンを返します。いなければ25秒までレスポンスを開いたままにし、時間切れならページにもう一度聞いてもらいます。",
+      "SDKのESモジュールのファイルを、node_modulesから/rtc.jsとしてページの横で配ります。中にimportが無い1ファイルなので、ページはバンドラーなしでimportできます。",
+      "ページではトークン、getToken、メッセージの有効化を付けてRoom.connectし、受信（subscribe）したトラックをvideo要素につなぎ、participantLeftで次の相手を探します。",
+      "POST /api/reportを足します。サーバーが持っているマッチングの記録から相手を調べ、その訪問者をマッチングからbanし、REST APIでban付きでルームから外します。",
+      "Webhookのルートはexpress.json()より前にexpress.rawで登録し、署名を確かめ、処理済みのイベントIDは飛ばして、引っかかった送り手を同じように外します。",
+      "DockerfileからRenderかRailwayにNodeの常駐プロセス1つとして公開し、ダッシュボードでWebhookのURLを登録します。"
     ],
     "notes": [
       "Expressは常駐するプロセスなので、メモリーの待ち行列も、保留中のマッチングのリクエストも、同じNodeのプロセスの中に置けます。インスタンスは1つで動かすか、clusterや複数台に広げる前に待ち行列と保留中の組をRedisに移します。プロセスが2つあると、待っている人がそれぞれに半分ずつ分かれてしまいます。",

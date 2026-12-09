@@ -2,80 +2,170 @@
   "name": "from-daily",
   "en": {
     "title": "How to move a React app from Daily to purpleUMe",
-    "description": "Map Daily rooms, meeting tokens, the call object, daily-react hooks and app messages to purpleUMe rooms, tokens, React hooks and room messages.",
-    "keywords": ["daily.co alternative", "migrate from daily react", "daily-react replacement", "daily call object to webrtc sfu"],
-    "lede": "A Daily app usually creates rooms through Daily's REST API, gives people meeting tokens, and either embeds the Prebuilt iframe or builds a custom UI on the call object with daily-react hooks. With purpleUMe you build the call page yourself, so the move is closest for custom-UI apps: the hooks map to @purpleume/react, app messages map to room messages, and room creation shrinks to minting a token.",
+    "description": "Translate Daily meeting token properties into purpleUMe tokens, replace daily-react hooks, keep useAppMessage on room messages, and eject from your server.",
+    "keywords": [
+      "daily.co alternative",
+      "migrate from daily react",
+      "daily-react replacement",
+      "daily call object to webrtc sfu"
+    ],
+    "lede": "A Daily app creates rooms through Daily's REST API, gives people meeting tokens with properties such as is_owner and start_video_off, and builds the call on the call object with daily-react. In this React sample the server keeps those properties and translates them into a purpleUMe token with no room to create, the hooks map to @purpleume/react, useAppMessage keeps its signature on room messages, and the owner's eject goes through your server.",
     "build": [
-      "A React call UI on @purpleume/react hooks and components, replacing DailyProvider and hooks such as participant ids and video tracks.",
-      "A token endpoint that mints a purpleUMe token per person, replacing the create-room call followed by a meeting token.",
-      "Owner privileges from meeting tokens expressed as server-side REST actions your host buttons call.",
-      "App messages moved to room.sendMessage, including messages to one session id that become messages to one identity.",
-      "Webhooks pointed at purpleUMe's signed events instead of Daily's."
+      "fromMeetingTokenProperties: room_name, user_id, user_name, exp, enable_screenshare and permissions.canSend in, the options of AccessToken.mint out, with the owner flag, the join preferences, nbf and a list of what was dropped.",
+      "A call screen on RoomProvider, useParticipants, useTracks, VideoTrack and RoomAudio in place of DailyProvider, useParticipantIds, DailyVideo and DailyAudio.",
+      "A useAppMessage hook with daily-react's signature: sendAppMessage(data, '*') to everyone or to one identity, and onAppMessage with fromId, used here for raised hands.",
+      "An owner who gets a proof from the token endpoint and an Eject button that calls your server, which checks the proof and removes the participant with the REST API.",
+      "start_video_off honoured by the page, and an invite link to your own page in place of the Daily room URL."
     ],
     "flow": [
-      { "from": "Browser (React app)", "to": "Your server", "label": "asks to join (was: room URL and meeting token)" },
-      { "from": "Your server", "to": "Browser (React app)", "label": "purpleUMe token for the room" },
-      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect via the React SDK" },
-      { "from": "purpleUMe", "to": "Your server", "label": "participant.joined, room.finished webhooks" }
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "asks to join (was: create room + meeting token)"
+      },
+      {
+        "from": "Your server",
+        "to": "Browser (React app)",
+        "label": "token from the meeting token properties; owner proof"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "RoomProvider joins; app messages on a topic"
+      },
+      {
+        "from": "Your server",
+        "to": "purpleUMe",
+        "label": "participants.remove (was: updateParticipant eject)"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces creating a room and a meeting token; expiry becomes ttl and permissions become grants." },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Hooks and components in place of the daily-react provider and hooks." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Replaces join on the call object; the room comes from the token, not a URL." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Replaces sendAppMessage, with a topic for each kind of message." },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "Close rooms, list and remove participants, and mute tracks from your server." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive room and participant events, verify signatures and de-duplicate by event id." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Replaces creating a room and a meeting token; exp becomes ttl and the screen share settings become sources."
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider and its hooks and components in place of DailyProvider and the daily-react hooks."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "Carries the app messages: one topic, payloads as JSON, to everyone or to identities with to."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/server-sdks/",
+        "use": "Called by your server for the owner, in place of eject from the owner's page; with ban it keeps them out."
+      },
+      {
+        "name": "participants.mute",
+        "doc": "/docs/api/",
+        "use": "The server-side replacement of setAudio false on another participant; it holds until the room closes."
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "meeting.started and meeting.ended become room.started and room.finished, verified on the raw body."
+      }
     ],
     "steps": [
-      "If you use Prebuilt, plan a custom UI first: list the screens (prejoin, grid, controls, chat) and build them with @purpleume/react before switching anything.",
-      "Change the server: instead of creating a Daily room and a meeting token, mint a purpleUMe token with the room name from your own record, a ttl, and grants for that person.",
-      "Map meeting token options: owner privileges become server routes that check the host and call the REST API; start-with-video-off becomes a client choice before publishing.",
-      "Replace DailyProvider and the call object with the React SDK's room provider; replace participant and track hooks with the SDK's equivalents and attach tracks to video elements.",
-      "Move sendAppMessage and the app-message listener to room.sendMessage and the message event, adding the message grant.",
-      "Rewrite webhook handlers for purpleUMe events, and replace Daily's recording or transcription with your own Go or Python participant."
+      "If you use Prebuilt, list its screens (prejoin, grid, controls, chat) and build them with @purpleume/react first.",
+      "Keep the code that decides each person's meeting token properties, drop the room creation call, and pass the properties through fromMeetingTokenProperties to AccessToken.mint.",
+      "Turn is_owner into server routes: return a proof only to the owner, and let the routes check it before they call the REST API.",
+      "Replace DailyProvider and the call object with RoomProvider, the participant and track hooks with useParticipants, useTracks and VideoTrack, and publish according to start_video_off.",
+      "Swap the import of useAppMessage for the version on room messages; session ids in to become identities.",
+      "Share links to your own page instead of Daily room URLs, rewrite webhook handlers, and replace recording or transcription with Go or Python participants."
     ],
     "notes": [
-      "Daily offers features inside its service such as Prebuilt UI, recording and transcription. In purpleUMe these are parts you build: your own UI, a recorder participant, and a Python participant that transcribes and sends captions with send_transcript. Decide which of them you need on day one.",
-      "Daily room URLs are shareable links; purpleUMe rooms are names inside tokens, so the link you share points to your own page, which checks the person and mints the token. That gives you one place to add login, waiting approval or payment before anyone joins."
+      "A Daily room URL let anyone with the link reach the room, with privacy settings on Daily's side. Here the link opens your page, and your server decides who gets a token, so sign-in, lobbies and payment checks sit in one place before anyone joins.",
+      "Owner privileges no longer travel in the token. The token of an owner allows the same as a guest's; what makes the owner is a proof your server checks on its own routes, which keeps the REST API and the API key on the server."
     ]
   },
   "ja": {
     "title": "ReactアプリをDailyからpurpleUMeへ移す方法",
-    "description": "Dailyのルーム、ミーティングトークン、コールオブジェクト、daily-reactのフック、アプリのメッセージを、purpleUMeのルーム・トークン・Reactのフック・メッセージに置き換えます。",
-    "keywords": ["Daily 代替", "Daily 移行 React", "daily-react 置き換え", "Daily コールオブジェクト SFU"],
-    "lede": "Dailyのアプリは多くの場合、DailyのREST APIでルームを作り、ミーティングトークンを渡し、Prebuiltのiframeを埋め込むか、コールオブジェクトとdaily-reactのフックで独自の画面を作ります。purpleUMeでは通話の画面を自分で作るので、独自の画面を作っているアプリほど移しやすくなります。フックは@purpleume/reactに、アプリのメッセージはルームのメッセージに対応し、ルームの作成はトークンの発行だけになります。",
+    "description": "Dailyのミーティングトークンの設定をpurpleUMeのトークンに変換し、daily-reactのフックを置き換え、useAppMessageをメッセージで残し、退出はサーバーから行います。",
+    "keywords": [
+      "Daily 代替",
+      "Daily 移行 React",
+      "daily-react 置き換え",
+      "Daily コールオブジェクト SFU"
+    ],
+    "lede": "DailyのアプリはDailyのREST APIでルームを作り、is_ownerやstart_video_offなどの設定付きのミーティングトークンを渡し、コールオブジェクトとdaily-reactで通話を作ります。このReactのサンプルでは、サーバーはその設定を残したままpurpleUMeのトークンに変換し、ルームを作る手順はなくなります。フックは@purpleume/reactに替わり、useAppMessageは同じ呼び方のままルームのメッセージで動き、オーナーの退出操作は自社のサーバーを通ります。",
     "build": [
-      "@purpleume/reactのフックとコンポーネントで作るReactの通話画面。DailyProviderや参加者IDと映像トラックのフックを置き換えます。",
-      "ルームの作成とミーティングトークンの発行の代わりに、1人ずつpurpleUMeのトークンを作る受け口。",
-      "ミーティングトークンのオーナー権限は、ホストのボタンが呼ぶサーバー側のREST操作で表します。",
-      "アプリのメッセージはroom.sendMessageへ移します。1つのセッションIDに送っていたものは、1人のidentityへのメッセージになります。",
-      "WebhookはDailyのものから、署名付きのpurpleUMeのイベントに向け直します。"
+      "fromMeetingTokenProperties。room_name、user_id、user_name、exp、enable_screenshare、permissions.canSendを受け取り、AccessToken.mintのオプションと、オーナーかどうか、参加時の設定、nbf、落とした項目の一覧を返します。",
+      "DailyProvider、useParticipantIds、DailyVideo、DailyAudioの代わりに、RoomProvider、useParticipants、useTracks、VideoTrack、RoomAudioで作る通話画面。",
+      "daily-reactと同じ呼び方のuseAppMessage。sendAppMessage(data, '*')で全員へ、identityを渡せば1人へ送り、onAppMessageはfromIdを受け取ります。ここでは挙手に使います。",
+      "トークンの受け口から証明を受け取るオーナーと、Ejectボタン。自社のサーバーが証明を確かめ、REST APIで参加者を退出させます。",
+      "ページがstart_video_offに従うこと、そしてDailyのルームURLの代わりに自社のページへの招待リンク。"
     ],
     "flow": [
-      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー", "label": "参加を求める（旧：ルームURLとミーティングトークン）" },
-      { "from": "自社のサーバー", "to": "ブラウザー（Reactアプリ）", "label": "ルームのpurpleUMeのトークン" },
-      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "React SDKでRoom.connect" },
-      { "from": "purpleUMe", "to": "自社のサーバー", "label": "participant.joined、room.finishedのWebhook" }
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "参加を求める（以前はルーム作成＋ミーティングトークン）"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "ブラウザー（Reactアプリ）",
+        "label": "設定から作ったトークンとオーナーの証明"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "RoomProviderで参加し、アプリのメッセージをトピックで送る"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "purpleUMe",
+        "label": "participants.remove（以前はupdateParticipantのeject）"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルームとミーティングトークンの作成の代わりです。有効期限はttlに、許可は権限（grant）になります。" },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "daily-reactのプロバイダーとフックの代わりになるフックとコンポーネントです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "コールオブジェクトのjoinの代わりです。ルームはURLではなくトークンで決まります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "sendAppMessageの代わりです。メッセージの種類ごとにトピックを分けます。" },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "サーバーからルームを閉じ、参加者を一覧・削除し、トラックをミュートします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "ルームと参加者のイベントを受け、署名を確かめ、イベントIDで重複を除きます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ルームとミーティングトークンを作る処理の代わりです。expはttlに、画面共有の設定はsourcesになります。"
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "DailyProviderとdaily-reactのフックの代わりに、RoomProviderとそのフック・部品を使います。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "アプリのメッセージを運びます。トピックは1つ、中身はJSONで、全員か、toで指定したidentityに送ります。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/server-sdks/",
+        "use": "オーナーのページからのejectの代わりに、自社のサーバーが呼びます。banを付ければ戻れなくなります。"
+      },
+      {
+        "name": "participants.mute",
+        "doc": "/docs/api/",
+        "use": "ほかの参加者へのsetAudio falseをサーバー側で置き換えるものです。ルームが閉じるまで続きます。"
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "meeting.startedとmeeting.endedはroom.startedとroom.finishedになり、生の本文で署名を確かめます。"
+      }
     ],
     "steps": [
-      "Prebuiltを使っているなら、先に独自の画面を計画します。参加前、グリッド、操作、チャットの画面を書き出し、何かを切り替える前に@purpleume/reactで作ります。",
-      "サーバーを変えます。Dailyのルームとミーティングトークンを作る代わりに、自社の記録から決めたルーム名、ttl、その人の権限でpurpleUMeのトークンを作ります。",
-      "ミーティングトークンの設定を対応させます。オーナー権限はホストを確かめてREST APIを呼ぶサーバーのルートに、カメラオフで始める設定は送信の前のクライアントの選択になります。",
-      "DailyProviderとコールオブジェクトをReact SDKのルームのプロバイダーに替え、参加者とトラックのフックをSDKのものに替えて、トラックをvideo要素につなぎます。",
-      "sendAppMessageとapp-messageの受け取りをroom.sendMessageとmessageイベントへ移し、messageの権限を足します。",
-      "Webhookの処理をpurpleUMeのイベントに合わせて書き直し、Dailyの録画や文字起こしは自分で動かすGoかPythonの参加者に置き換えます。"
+      "Prebuiltを使っているなら、参加前の画面、グリッド、操作、チャットなどの画面を書き出し、先に@purpleume/reactで作ります。",
+      "人ごとのミーティングトークンの設定を決めるコードは残し、ルームを作る呼び出しを外して、設定をfromMeetingTokenPropertiesからAccessToken.mintへ渡します。",
+      "is_ownerはサーバーの処理に替えます。オーナーにだけ証明を返し、その処理はREST APIを呼ぶ前に証明を確かめます。",
+      "DailyProviderとコールオブジェクトをRoomProviderに、参加者とトラックのフックをuseParticipants、useTracks、VideoTrackに替え、start_video_offに従って送信します。",
+      "useAppMessageのimportを、ルームのメッセージで動く版に替えます。toに渡していたセッションIDはidentityになります。",
+      "DailyのルームURLの代わりに自社のページへのリンクを共有し、Webhookの処理を書き直し、録画や文字起こしはGoかPythonの参加者に置き換えます。"
     ],
     "notes": [
-      "Dailyにはでき合いの画面、録画、文字起こしなどがサービスの中にあります。purpleUMeではそれらは自分で作る部品です。自分の画面、録画の参加者、文字起こしをしてsend_transcriptで字幕を送るPythonの参加者です。初日にどれが要るかを決めておきます。",
-      "Dailyのルームはそのまま共有できるURLです。purpleUMeのルームはトークンの中の名前なので、共有するリンクは自社のページを指し、そのページが本人を確かめてトークンを作ります。ログイン、入室の承認、支払いを参加の前に置く場所が1か所にまとまります。"
+      "DailyのルームURLは、リンクを知っていればルームに届き、公開範囲の設定はDaily側にありました。ここではリンクで開くのは自社のページで、誰にトークンを出すかは自社のサーバーが決めます。ログイン、待合の承認、支払いの確認を、参加の前の1か所にまとめられます。",
+      "オーナーの権限はトークンに入りません。オーナーのトークンでできることはゲストと同じで、オーナーであることは自社のサーバーが自分の処理で確かめる証明で決まります。REST APIとAPIキーはサーバーに残ります。"
     ]
   }
 }

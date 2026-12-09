@@ -2,78 +2,80 @@
   "name": "recipe-server-messages-python",
   "en": {
     "title": "How to send messages to a video room from Python",
-    "description": "Push notices, quiz questions and results into a live purpleUMe room from a Python backend with send_message, from a FastAPI route or a background worker.",
+    "description": "Post notices into a live purpleUMe room from a Python backend with send_message: to everyone or to one person, from a FastAPI route or a script.",
     "keywords": ["send message video room python", "purpleume send_message", "fastapi webrtc room message", "python push message to call"],
-    "lede": "Your Python backend often knows things the people in a call should see right away: a quiz question going live, the result of a payment, a document that finished processing. With the Python server SDK it calls send_message to post them into the room, and every client receives them on its message event, next to the chat.",
+    "lede": "Your Python backend often knows things the people in a call should see right away: a quiz starting, the result of a payment, a document that finished processing. With the Python server SDK it calls send_message to post them into the room without joining the call, and every client receives them on its message event. This recipe is a FastAPI host page that sends notices to everyone or to one person, plus a command-line script that sends the same message from a worker.",
     "build": [
-      "A FastAPI endpoint the host's dashboard calls to push the next quiz question into a room.",
-      "A worker job (Celery, RQ or arq) that posts the result when a long task tied to the room finishes.",
-      "Messages addressed to a single participant, such as their own score.",
-      "A clear topic layout: quiz for questions and answers, system for notices, chat left to the participants.",
-      "A small audit table of what the server sent to which room and when."
+      "A FastAPI route, behind a host check, that posts a notice into a room on the notice topic.",
+      "A Send to list filled from the participants of the room, so a notice can go to one person only, such as their own score.",
+      "A script that sends the same message from cron or a queue worker when a long task tied to the room finishes.",
+      "Participant tokens with the message grant turned off, so people receive notices but cannot send any.",
+      "A join page that shows only messages without a sender, which only your server can send, as plain text.",
+      "One audit line per message: room, recipients, text and who sent it."
     ],
     "flow": [
-      { "from": "Host dashboard", "to": "Your Python server", "label": "POST next question" },
-      { "from": "Your Python server", "to": "purpleUMe", "label": "send_message on the quiz topic" },
-      { "from": "purpleUMe", "to": "Participants' apps", "label": "message event with the question" },
-      { "from": "Your Python server", "to": "purpleUMe", "label": "send_message to one identity: score" }
+      { "from": "Host page", "to": "Your Python server", "label": "POST a notice, optionally for one identity" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "send_message on the notice topic" },
+      { "from": "purpleUMe", "to": "Participants' pages", "label": "message event without from" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "a worker: send_message to one identity" }
     ],
     "apis": [
-      { "name": "send_message", "doc": "/docs/server-sdks/", "use": "Post a topic and payload into a room from Python, to everyone or to chosen identities." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "The REST call send_message makes, for scripts that use httpx directly." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Clients render questions and notices by topic; answers come back on the same topic from the participants." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint participant tokens with the message grant so clients can receive questions and send answers." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Stop any scheduled messages for a room once it ends." }
+      { "name": "send_message", "doc": "/docs/server-sdks/", "use": "Post a topic and payload into an open room from Python, to everyone or to up to 16 identities." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "The REST call behind send_message; it answers not_found when the room is empty or none of the recipients is in it." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "The join page connects with messages on and shows notices that arrive without a sender." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint participant tokens with message set to false, so only the server speaks on the notice topic." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Fill the host's Send to list with the identities in the room." }
     ],
     "steps": [
-      "Install the purpleume package in your Python service and read the API key secret from the environment when the app starts.",
-      "Decide the topics and payloads (quiz with a question id, choices and a deadline; system with a text) and document them for whoever builds the clients.",
-      "Add a FastAPI endpoint, guarded by your host check, that loads the next question and calls send_message for the room; record the send in your audit table.",
-      "For work that finishes later, enqueue a job with the room name; when it completes, the worker calls send_message, so the request that started it does not wait.",
-      "Collect answers from the clients: they send them on the quiz topic, and your own Go or Python participant, or a form your server receives, does the scoring; send each score to its participant with the to option.",
-      "Handle the room.finished webhook: verify the signature on the raw body, de-duplicate on the event id, and cancel pending jobs for that room."
+      "Install the purpleume package, read the API key secret from the environment, and build one Client and one AccessToken for the process.",
+      "Decide the topic and the payload: here the topic notice and a JSON string with the text and whether it was sent to one person only.",
+      "Write the send function: it calls rooms.send_message with the topic and the recipients, turns not_found into a clear answer for the host, and writes an audit line.",
+      "Add the FastAPI route behind your host check, with limits on the text length and on the number of recipients, and a route that lists the participants for the Send to list.",
+      "In the token route, mint tokens with the message grant set to false; on the page, connect with messages on and keep only messages on your topic that have no sender.",
+      "Call the same SDK method from a script or a queue job, so work that ends later can post its result into the room without holding a web request open."
     ],
     "notes": [
-      "send_message only delivers to people in the room right now. Keep the current question in your database too, so a participant who reconnects can fetch it from your API instead of waiting for the next one.",
-      "Answers sent as room messages go to the room, not to your server. If the server must see them, either have participants call your HTTP API, or run a Python program with purpleume[rtc] that joins as a participant and reads the message events."
+      "A message reaches only the people in the room at that moment and is not stored. Keep the current notice or question in your database as well, so a participant who joins late or reconnects can fetch it from your API.",
+      "FastAPI runs plain def routes in its thread pool, so the blocking SDK call does not hold up the event loop. After a 503 or a network error the message may have been delivered and the SDK does not repeat it; put an id in the payload if a duplicate would matter."
     ]
   },
   "ja": {
     "title": "Pythonからビデオのルームにメッセージを送る方法",
-    "description": "Pythonのバックエンドからsend_messageで、進行中のpurpleUMeのルームにお知らせやクイズの問題、結果を送ります。FastAPIのルートでもワーカーでも使えます。",
-    "keywords": ["Python ルーム メッセージ送信", "purpleUMe send_message", "FastAPI ビデオ通話 通知", "Python 通話中 クイズ 配信"],
-    "lede": "Pythonのバックエンドは、通話中の人にすぐ見せたい情報を持っていることがよくあります。クイズの問題の出題、支払いの結果、処理が終わった資料などです。PythonのサーバーSDKのsend_messageでルームに送れば、クライアントはチャットと並んでmessageイベントで受け取ります。",
+    "description": "Pythonのバックエンドからsend_messageで、進行中のpurpleUMeのルームにお知らせを送ります。全員にも1人だけにも、FastAPIのルートからもスクリプトからも送れます。",
+    "keywords": ["Python ルーム メッセージ送信", "purpleUMe send_message", "FastAPI ビデオ通話 通知", "Python 通話中 お知らせ 配信"],
+    "lede": "Pythonのバックエンドは、通話中の人にすぐ見せたい情報を持っていることがよくあります。クイズの開始、支払いの結果、処理が終わった資料などです。PythonのサーバーSDKのsend_messageを使えば、サーバーは通話に入らずにルームへ送れて、クライアントはmessageイベントで受け取ります。このレシピは、全員か1人だけにお知らせを送るFastAPIのホスト用ページと、同じメッセージをワーカーから送るコマンドラインのスクリプトです。",
     "build": [
-      "ホストの管理画面から呼ばれ、次のクイズの問題をルームに送るFastAPIのエンドポイント。",
-      "ルームにひも付いた重い処理が終わったら結果を送る、Celery・RQ・arqのワーカー。",
-      "自分の得点のように、1人だけに送るメッセージ。",
-      "トピックの分け方。quizは問題と回答、systemはお知らせ、chatは参加者どうしに任せます。",
-      "どのルームにいつ何を送ったかを残す、小さな記録のテーブル。"
+      "ホストの確認を通ったときだけ、noticeのトピックでルームにお知らせを送るFastAPIのルート。",
+      "ルームの参加者から作る送り先の一覧。自分の得点のように、1人だけに送れます。",
+      "ルームにひも付いた重い処理が終わったとき、cronやキューのワーカーから同じメッセージを送るスクリプト。",
+      "メッセージの権限（grant）を切った参加者の接続トークン。お知らせは受け取れますが、自分からは送れません。",
+      "送り主のないメッセージ、つまりサーバーからのものだけを、ただの文字として表示する参加用のページ。",
+      "1通ごとに、ルーム・送り先・本文・送った人を1行の記録に残します。"
     ],
     "flow": [
-      { "from": "ホストの管理画面", "to": "自分のPythonサーバー", "label": "次の問題を出す" },
-      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "quizのトピックでsend_message" },
-      { "from": "purpleUMe", "to": "参加者のアプリ", "label": "問題の入ったmessageイベント" },
-      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "1人あてにsend_message（得点）" }
+      { "from": "ホスト用ページ", "to": "自分のPythonサーバー", "label": "お知らせを送る（1人あても可）" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "noticeのトピックでsend_message" },
+      { "from": "purpleUMe", "to": "参加者のページ", "label": "fromのないmessageイベント" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "ワーカーから1人あてにsend_message" }
     ],
     "apis": [
-      { "name": "send_message", "doc": "/docs/server-sdks/", "use": "Pythonから、トピックと中身をルームの全員か、選んだ参加者に送ります。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "send_messageが呼ぶREST APIです。httpxで直接呼ぶスクリプトにも使えます。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "クライアントはトピックで問題とお知らせを表示し分けます。回答は参加者から同じトピックで返ってきます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "参加者のトークンにmessageの権限を付け、問題を受け取り回答を送れるようにします。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わったら、そのルームあての予定のメッセージを止めます。" }
+      { "name": "send_message", "doc": "/docs/server-sdks/", "use": "Pythonから、開いているルームの全員か、16人までの参加者にトピックと中身を送ります。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "send_messageが呼ぶREST APIです。ルームに誰もいないときや、送り先が誰もいないときはnot_foundを返します。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "参加用のページはメッセージを有効にして接続し、送り主のないお知らせを表示します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "messageをfalseにしたトークンを作り、noticeのトピックで話すのはサーバーだけにします。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "ホストの送り先の一覧に、ルームにいる参加者を並べます。" }
     ],
     "steps": [
-      "Pythonのサービスにpurpleumeのパッケージを入れ、起動時に環境変数からAPIキーのシークレットを読みます。",
-      "トピックと中身を決めます（quizは問題のID・選択肢・締め切り、systemは本文）。クライアントを作る人に向けて書き残しておきます。",
-      "ホストの確認を通ったときだけ動くFastAPIのエンドポイントを作ります。次の問題を読み込み、そのルームにsend_messageを送り、記録のテーブルに残します。",
-      "後で終わる処理は、ルーム名を付けてジョブに積みます。終わったらワーカーがsend_messageを呼ぶので、きっかけのリクエストは待たずに済みます。",
-      "回答はクライアントがquizのトピックで送ります。採点は参加者として入る自分のGoかPythonのプログラム、またはサーバーで受けるフォームで行い、得点はtoで本人だけに送ります。",
-      "room.finishedのWebhookを受けます。生の本文で署名を確かめ、イベントIDで重複を除き、そのルームの残りのジョブを取り消します。"
+      "purpleumeのパッケージを入れ、環境変数からAPIキーのシークレットを読み、プロセスに1つずつClientとAccessTokenを作ります。",
+      "トピックと中身を決めます。ここではトピックをnoticeにし、本文と1人あてかどうかを入れたJSONの文字列を送ります。",
+      "送る関数を書きます。トピックと送り先を付けてrooms.send_messageを呼び、not_foundはホストに分かる答えに直し、記録を1行残します。",
+      "ホストの確認の後ろにFastAPIのルートを置き、本文の長さと送り先の数に上限を付けます。送り先の一覧のために参加者を返すルートも足します。",
+      "トークンのルートではメッセージの権限をfalseにします。ページではメッセージを有効にして接続し、自分のトピックで送り主のないものだけを残します。",
+      "同じSDKのメソッドをスクリプトやキューのジョブからも呼びます。後で終わる処理も、Webのリクエストを開いたままにせずに結果をルームへ送れます。"
     ],
     "notes": [
-      "send_messageが届くのは、今ルームにいる人だけです。今の問題はデータベースにも持っておき、再接続した参加者が次の出題を待たずに自分のAPIから取得できるようにします。",
-      "ルームのメッセージとして送られた回答はルームに届くもので、サーバーには届きません。サーバーで受け取りたいなら、参加者に自分のHTTP APIを呼んでもらうか、purpleume[rtc]を使って参加者としてルームに入るPythonのプログラムでmessageイベントを読みます。"
+      "メッセージが届くのは、その時点でルームにいる人だけで、保存はされません。今のお知らせや問題はデータベースにも持っておき、後から入った人や再接続した人が自分のAPIから取得できるようにします。",
+      "FastAPIはdefのルートをスレッドプールで動かすので、SDKの呼び出しが止まってもイベントループはふさがりません。503やネットワークのエラーの後は届いている場合があり、SDKは送り直しません。二重に届くと困るなら、中身にIDを入れておきます。"
     ]
   }
 }

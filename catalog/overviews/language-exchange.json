@@ -2,82 +2,84 @@
   "name": "language-exchange",
   "en": {
     "title": "How to build a language exchange video app with Next.js",
-    "description": "Match people by language pair for timed video calls with Next.js and purpleUMe: a server-side matcher, a shared timer and a switch of language halfway.",
+    "description": "Match people by language pair for timed video calls with Next.js and purpleUMe: a server-side matcher, one clock on both screens and a language switch at half time.",
     "keywords": ["language exchange app nextjs", "tandem video call app", "language partner matching", "timed video chat webrtc"],
-    "lede": "A Japanese speaker learning English is matched with an English speaker learning Japanese for a fifteen-minute call. Halfway through, the app tells both to switch languages, and at the end it offers another partner. Next.js keeps the matching queue and the session clock; purpleUMe carries the call.",
+    "lede": "A Japanese speaker learning English is matched with an English speaker learning Japanese for a fifteen-minute call. At half time the server tells both to switch languages, and at the end it closes the room and offers another partner. Next.js keeps the matching queue and the session clock; purpleUMe carries the call, the cues and the shared notes.",
     "build": [
-      "A profile with native languages, languages being learned and level, used to build compatible pairs.",
-      "A matcher that pairs A-teaches-B with B-teaches-A, waiting a little longer for a reciprocal match before offering a one-way one.",
-      "A session timer that both sides see, counted from the server's start time so it matches on both screens.",
-      "A Switch language moment at half time, shown on both screens and announced with a room message.",
+      "A profile with the language you speak and the one you are learning, kept in a signed cookie.",
+      "A matcher that pairs A-teaches-B with B-teaches-A, and after both have waited 20 seconds accepts a one-way partner.",
+      "A session clock that both sides see, counted from the server's start, half time and end so it matches on both screens.",
+      "A Switch language moment at half time, sent by the server as a room message and shown on both screens.",
       "A shared notes panel where either person can type a word or correction for the other.",
-      "An end-of-session screen with Again with this partner, Next partner, and Report."
+      "The room closed by the server when time is up, with Next partner and Report on the screen."
     ],
     "flow": [
       { "from": "Learner browser", "to": "Next.js app", "label": "find a partner for ja-en" },
-      { "from": "Next.js app", "to": "Learner browser", "label": "room, token and session end time" },
+      { "from": "Next.js app", "to": "Learner browser", "label": "room, token and the session's times" },
       { "from": "Learner browser", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
-      { "from": "Next.js app", "to": "purpleUMe", "label": "switch-language and time-up messages" }
+      { "from": "Learner browser", "to": "Next.js app", "label": "half time reached on the clock" },
+      { "from": "Next.js app", "to": "purpleUMe", "label": "switch cue, then time up and close" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint each partner's token for the session room, with a ttl slightly longer than the session." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Send switch-language and time-up from the server at the right moment, so the cue does not depend on either browser." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Share words and corrections between the two partners on a notes topic." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the room when the session time is up and both have not chosen to continue." },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported partner and keep them out of the matcher." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint each partner's token for the session room, with a ttl slightly longer than the session and the languages in metadata." },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "Send the switch and time-up cues from the server once, after checking its own clock, so the cue does not depend on either browser." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Share words and corrections between the two partners on the topic notes." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the room when the session time is up; both pages get disconnected with room_closed." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported partner and keep them out of the matcher for a day." }
     ],
     "steps": [
-      "Create a Next.js App Router project with @purpleume/rtc and @purpleume/server; store profiles with native and target languages and levels.",
-      "Write the match route handler with a queue keyed by language pair in Redis: look first for the reverse pair, and after a short wait offer the closest one-way match.",
-      "When a pair is made, create the session row with a start and end time, a room name and two tokens, and return the end time with each token.",
-      "Build the call page as a client component: Room.connect, camera and microphone, a countdown from the server's end time, and a notes panel on message events.",
-      "Schedule the half-time and time-up cues: a small worker or a cron route sends them with the server messages API for sessions that reach those moments.",
-      "At time up, show the end screen; Again extends the session row and sends new tokens, Next returns to the match route, and Report removes the partner with ban.",
-      "Deploy, set the secrets, and run the worker where it can run every few seconds."
+      "Create a Next.js App Router project with @purpleume/rtc and @purpleume/server, and a store for the queue and the sessions (memory locally, Redis on Vercel).",
+      "Write a profile route that keeps the name and the two languages in a signed, HttpOnly cookie.",
+      "Write the match route: under a short lock, look first for the reverse pair, after 20 seconds of waiting for a one-way match, and on a match store the session with its start, half time and end.",
+      "Return the token, the partner and the session's times with the server's own time, so each page counts the same remaining time.",
+      "Build the call page as a client component: Room.connect with messages true, camera and microphone, the clock, and a notes panel on message events.",
+      "Add a cue route the pages call at half time and at the end: it checks the server clock, sends the cue with rooms.sendMessage once per session, and at the end calls rooms.close.",
+      "Add Next partner, which leaves and searches again, and Report, which bans the partner from the matcher and removes them with ban."
     ],
     "notes": [
-      "Keep time on the server. The countdown in each browser is drawn from the session's end time, and the cues come from the server, so a tab put to sleep or a slow phone does not change when the switch happens. On Vercel a timer inside a request does not last, which is why the cues are sent by a worker or a scheduled route.",
-      "Matching by language pair means the queue is thin for rarer pairs. Show how many people are waiting for each pair and let learners choose a one-way session rather than leaving them on a spinner. Moderation looks at video only; spoken content and notes are handled through your Report flow."
+      "Keep time on the server. Each page draws its countdown from the session's times and the server's clock, and the server sends each cue once, after checking that the moment has come, so a fast or slow computer clock does not change when the switch happens. On Vercel a timer inside a request does not last, which is why the pages ask and the server decides.",
+      "Matching by language pair means the queue is thin for rarer pairs, which is why a one-way partner is offered after a short wait. Moderation looks at video only; spoken content and notes are handled through your Report flow."
     ]
   },
   "ja": {
     "title": "Next.jsで言語交換のビデオ通話アプリを作る方法",
-    "description": "Next.jsとpurpleUMeで、言語の組み合わせで相手を選ぶ時間制のビデオ通話を作ります。マッチングはサーバー側で行い、タイマーと途中の言語交代を付けます。",
+    "description": "Next.jsとpurpleUMeで、言語の組み合わせで相手を選ぶ時間制のビデオ通話を作ります。サーバーの組み合わせ、両画面で同じ時計、半分での言語の切り替え付き。",
     "keywords": ["言語交換 アプリ 作り方", "タンデム学習 ビデオ通話", "語学パートナー マッチング", "Next.js 時間制 ビデオチャット"],
-    "lede": "英語を学ぶ日本語話者と、日本語を学ぶ英語話者を15分の通話でつなぎます。半分たつと2人に言語を替えるよう知らせ、最後に次の相手を勧めます。マッチングの待ち行列とセッションの時計はNext.jsが持ち、通話はpurpleUMeが運びます。",
+    "lede": "英語を学ぶ日本語話者と、日本語を学ぶ英語話者を15分の通話で組み合わせます。半分の時間でサーバーが2人に言語の切り替えを伝え、終わりにルームを閉じて次の相手を勧めます。待ち行列とセッションの時計はNext.jsが持ち、通話、合図、共有メモはpurpleUMeが運びます。",
     "build": [
-      "母語、学んでいる言語、レベルを持つプロフィール。合う組を作るのに使います。",
-      "AがBを教えBがAを教える組を作るマッチング。お互いに教え合える相手を少し長く待ち、見つからなければ片方向の相手を出します。",
-      "両方に見えるセッションのタイマー。サーバーの開始時刻から数えるので、2つの画面で同じになります。",
-      "半分の時点の言語交代。両方の画面に出し、ルームのメッセージで知らせます。",
-      "どちらも単語や直しを書き込める共有のメモ。",
-      "終了の画面。同じ相手ともう一度、次の相手、通報を選べます。"
+      "話せる言語と学んでいる言語のプロフィール。署名付きのCookieに保ちます。",
+      "AがBに教え、BがAに教える組み合わせを先に探し、2人とも20秒待ったら一方向の相手も受け入れる組み合わせ。",
+      "2人とも同じ残り時間を見るセッションの時計。サーバーが決めた開始、半分、終わりの時刻から数えます。",
+      "半分の時間での言語の切り替え。サーバーがルームのメッセージで送り、両方の画面に出します。",
+      "単語や直しをどちらからでも書ける共有メモ。",
+      "時間になったらサーバーがルームを閉じ、画面に「次の相手」と「通報」を出します。"
     ],
     "flow": [
-      { "from": "学習者のブラウザー", "to": "Next.jsのアプリ", "label": "日英の相手を探す" },
-      { "from": "Next.jsのアプリ", "to": "学習者のブラウザー", "label": "ルーム、トークン、終了時刻" },
+      { "from": "学習者のブラウザー", "to": "Next.jsのアプリ", "label": "ja-enの相手を探す" },
+      { "from": "Next.jsのアプリ", "to": "学習者のブラウザー", "label": "ルーム、トークン、セッションの時刻" },
       { "from": "学習者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "言語交代と時間切れのメッセージ" }
+      { "from": "学習者のブラウザー", "to": "Next.jsのアプリ", "label": "時計が半分に達した" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "切り替えの合図、終了とクローズ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "セッションのルームに入る2人のトークンを、ttlをセッションより少し長くして作ります。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "言語交代と時間切れの合図をサーバーから決まった時刻に送り、どちらのブラウザーにも頼らないようにします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "notesのトピックで、2人の間の単語や直しを共有します。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "時間になって2人とも続けることを選ばなければ、ルームを閉じます。" },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "通報された相手を外し、マッチングにも入れないようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "2人それぞれのトークンをセッションのルーム用に作ります。ttlはセッションより少し長くし、言語はmetadataに入れます。" },
+      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/messages/", "use": "切り替えと終了の合図を、サーバーの時計を確かめてから1回だけ送ります。どちらのブラウザーにも左右されません。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "notesのトピックで、2人の間で単語や直しを共有します。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "時間になったらルームを閉じます。両方のページにroom_closedのdisconnectedが届きます。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "通報された相手をルームから外し、1日のあいだ組み合わせから外します。" }
     ],
     "steps": [
-      "App RouterのNext.jsプロジェクトに@purpleume/rtcと@purpleume/serverを入れ、母語、学ぶ言語、レベルを持つプロフィールを保存します。",
-      "マッチングのルートハンドラーを書きます。Redisに言語の組ごとの待ち行列を持ち、まず逆の組を探し、少し待っても見つからなければ近い片方向の相手を出します。",
-      "組ができたら、開始と終了の時刻、ルーム名を持つセッションの行と2つのトークンを作り、トークンと一緒に終了時刻を返します。",
-      "通話の画面をクライアントコンポーネントで作ります。Room.connect、カメラとマイク、サーバーの終了時刻からのカウントダウン、messageイベントで動くメモを置きます。",
-      "半分の時点と時間切れの合図を予約します。小さなワーカーかcronのルートが、その時刻に来たセッションへサーバーのメッセージAPIで送ります。",
-      "時間切れで終了の画面を出します。もう一度はセッションの行を延ばして新しいトークンを渡し、次の相手はマッチングのルートに戻り、通報は相手をban付きで外します。",
-      "公開してシークレットを設定し、数秒ごとに動ける場所でワーカーを動かします。"
+      "App RouterのNext.jsプロジェクトに@purpleume/rtcと@purpleume/serverを入れ、待ち行列とセッションのストア（手元はメモリー、VercelではRedis）を用意します。",
+      "名前と2つの言語を署名付きのHttpOnlyのCookieに入れるプロフィールのルートを書きます。",
+      "組み合わせのルートを書きます。短いロックの中で逆の組み合わせを先に探し、20秒待ったら一方向の相手を探し、決まったら開始、半分、終わりの時刻とともにセッションを保存します。",
+      "トークン、相手、セッションの時刻を、サーバーの今の時刻と一緒に返します。どちらのページも同じ残り時間を数えられます。",
+      "通話のページをクライアントコンポーネントで作ります。messagesをtrueにしてRoom.connectし、カメラとマイク、時計、messageイベントで更新するメモを置きます。",
+      "ページが半分と終わりに呼ぶ合図のルートを足します。サーバーの時計を確かめ、セッションごとに1回だけrooms.sendMessageで送り、終わりにはrooms.closeを呼びます。",
+      "抜けて探し直す「次の相手」と、相手を組み合わせから外してban付きでルームから外す「通報」を足します。"
     ],
     "notes": [
-      "時間はサーバーで管理します。各ブラウザーのカウントダウンはセッションの終了時刻から描き、合図はサーバーから送るので、タブが眠っても遅いスマートフォンでも交代の時刻は変わりません。Vercelではリクエストの中のタイマーは長く続かないため、合図はワーカーか予約したルートから送ります。",
-      "言語の組でマッチングすると、珍しい組では待ち行列が薄くなります。組ごとに待っている人数を見せ、ぐるぐる回る表示のまま待たせず、片方向のセッションも選べるようにします。モデレーションが見るのは映像だけなので、話の内容やメモは通報の仕組みで扱います。"
+      "時間はサーバーで持ちます。どちらのページもセッションの時刻とサーバーの時計から残り時間を描き、サーバーはその時刻が来たことを確かめてから合図を1回だけ送ります。パソコンの時計が進んでいても遅れていても、切り替えの瞬間は変わりません。Vercelではリクエストの中のタイマーが続かないので、ページが尋ねてサーバーが決める作りにしています。",
+      "言語の組み合わせで選ぶと、珍しい組み合わせの待ち行列は短くなります。そのため少し待つと一方向の相手を勧めます。モデレーションは映像だけを見るので、話の内容やメモは通報の流れで扱います。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "interpreter-on-demand",
+  "file": "lib/calls.ts",
+  "lang": "typescript",
+  "start": 122,
+  "end": 146,
+  "code": "/**\n * The interpreter accepts: they are marked busy, the callers are told, and\n * they get a token for the room that is already running.\n */\nexport async function accept(store: Kv, call: Call, who: Interpreter): Promise<string | null> {\n  const r = call.request;\n  if (r?.status !== 'offered' || r.interpreterId !== who.id) return null;\n  r.status = 'joining';\n  await saveCall(store, call);\n  await saveInterpreter(store, { ...who, busy: call.id });\n  await tellCallers(call, 'joining', { name: who.name, pair: r.pair });\n  return interpreterToken(call, who);\n}\n\n/** Only for the interpreter of the call. The identity marks the role, so the callers' pages can place the tile. */\nexport function interpreterToken(call: Call, who: Interpreter): string | null {\n  if (call.request?.status !== 'joining' || call.request.interpreterId !== who.id) return null;\n  return accessToken().mint({\n    room: call.room,\n    identity: interpreterIdentity(who.id),\n    name: `${who.name} (interpreter, ${call.request.pair})`,\n    ttl: 300, // seconds to join; reconnects ask the token route again\n    grants: { publish: true, subscribe: true, sources: ['camera', 'microphone'], message: false },\n  });\n}\n"
+}

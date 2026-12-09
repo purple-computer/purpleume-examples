@@ -2,78 +2,82 @@
   "name": "recipe-kick-participant-php",
   "en": {
     "title": "How to remove a participant from a video room with PHP",
-    "description": "Remove someone from a purpleUMe room in a PHP app: a Laravel route with a policy check calls the REST API, and the token route keeps the person out afterwards.",
-    "keywords": ["php remove participant video call", "laravel kick user webrtc", "purpleume php remove participant", "php video room moderation"],
-    "lede": "PHP apps that add video calls usually already have users, roles and policies. This recipe reuses them: a Laravel route, guarded by a policy that says who may manage a room, calls the purpleUMe REST API to remove a participant, and the same app's token route stops handing that person a new token for the room. The same pattern works in Symfony or plain PHP.",
+    "description": "Remove someone from a purpleUMe room from a plain PHP server: a host route calls the REST API, and the token route keeps the person out for a while.",
+    "keywords": ["php remove participant video call", "php kick user webrtc", "purpleume php remove participant", "php video room moderation"],
+    "lede": "PHP apps that add video calls usually already decide who may manage what. This recipe shows the removal itself without a framework: a host route calls the purpleUMe REST API through the PHP server SDK to take a participant out of the room, and writes a removal row so that the same app's token route stops handing that person a new token for the room for as long as the host chose. The same pattern fits a Laravel controller or a Symfony action.",
     "build": [
-      "A Remove button in the host's participant menu, posting to your PHP app with the CSRF token.",
-      "A RoomPolicy method that decides who may remove participants from a room.",
-      "A controller action that calls the REST API with the API key as Bearer and records the removal.",
-      "A token route that refuses a new token to someone removed from that room recently.",
-      "A notice in the other participants' screens, based on the reason kicked."
+      "A host page that lists who is in the room and has a Remove button next to each person.",
+      "A choice of how long to keep the person out after removing them: not at all, ten minutes, an hour or a day.",
+      "A route that checks the host, writes the removal row, calls participants remove and logs it.",
+      "A token route that refuses a new token while a removal row for that room and identity is live, and says until when.",
+      "A notice in the other participants' screens, based on the reason kicked.",
+      "A front controller that turns the request into plain values, so the routes are tested without a web server."
     ],
     "flow": [
-      { "from": "Host's browser", "to": "Your PHP app", "label": "POST /rooms/{room}/participants/{identity}/remove" },
-      { "from": "Your PHP app", "to": "purpleUMe", "label": "participants remove (REST, Bearer API key)" },
-      { "from": "purpleUMe", "to": "Host's browser", "label": "participantLeft with reason kicked" },
-      { "from": "Removed person's browser", "to": "Your PHP app", "label": "asks for a new token: refused" }
+      { "from": "Host page", "to": "Your PHP server", "label": "POST /api/rooms/{room}/remove" },
+      { "from": "Your PHP server", "to": "purpleUMe", "label": "participants remove (REST, Bearer API key)" },
+      { "from": "purpleUMe", "to": "Participants' pages", "label": "participantLeft with reason kicked" },
+      { "from": "Participants' pages", "to": "Your PHP server", "label": "the removed person asks for a token: 403" }
     ],
     "apis": [
-      { "name": "participants remove", "doc": "/docs/api/", "use": "The REST call the controller makes, with the API key secret as a Bearer token from your server." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The PHP SDK mints tokens; the token route checks the removal list before minting." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "The REST call the host route makes through the PHP SDK, with the API key secret as a Bearer token." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Show the host who is in the room, with names and join times." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The PHP SDK mints tokens; the token route checks the removal rows before minting." },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Clients read the reason kicked and show that the host removed someone." },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "The removed person's page stops and shows a message instead of rejoining." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Close the attendance record in your database when the removal takes effect." }
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "The removed person's page stops with the reason kicked instead of rejoining." }
     ],
     "steps": [
-      "Install the purpleUMe PHP SDK with Composer for token minting, and put the API key secret in .env, read through config so it is cached in production.",
-      "Add a manage method to a RoomPolicy that returns true for the room's host and for your staff role.",
-      "Write the controller action: authorize with the policy, call the REST API's participant remove with Laravel's Http client (or Guzzle) and the Bearer key, and store a removal row with an expiry.",
-      "In the token route, look up the removal table for the user and room before calling mint; return 403 while the removal is active.",
-      "In the client, show Remove to hosts, post to the route, and let participantLeft update everyone's list.",
-      "Add a webhook route excluded from CSRF, read the raw body with file_get_contents('php://input') or $request->getContent(), verify the signature, de-duplicate on the event id, and close attendance on participant.left."
+      "Install the purpleUMe PHP SDK with Composer and read the API key secret from the environment; build one PurpleumeClient and one AccessToken in the front controller.",
+      "Put the routes in a class whose handle method takes the method, path, Authorization header and body, and returns status, headers and body; the front controller does the I/O.",
+      "Check the host before any REST call: here a passcode compared in constant time, in your app the signed-in user and the room they host.",
+      "Write the removal: validate the room and identity, store a row with its end time, call participants remove, and delete the row again if the API answers not_found.",
+      "In the token route, look up the row for the room and the identity before calling mint, and answer 403 with the end time while it is live.",
+      "In the page, show Remove to hosts, and let participantLeft and disconnected tell everyone what happened.",
+      "Run it with PHP's built-in server on your computer and with FrankenPHP in a container on Render or Railway."
     ],
     "notes": [
-      "PHP runs one request at a time per worker, so the REST call blocks that worker for the length of the call. That is fine for a host clicking Remove; if staff remove many people at once, push the calls onto a Laravel queue job instead.",
-      "Remove ends the session, and your removal table keeps the person out because tokens come only from your route. If you want purpleUMe itself to refuse them as well, use remove with ban."
+      "A plain remove ends the session, and your removal rows keep the person out because tokens come only from your route. A token they already hold still works until it expires, so keep token lifetimes short, or remove with ban when purpleUMe itself should refuse them in that room.",
+      "PHP keeps a worker busy for the length of the REST call. That is fine for a host clicking Remove; if staff remove many people at once, push the calls onto a queue. One locked JSON file holds the rows here; with several instances, use your database."
     ]
   },
   "ja": {
     "title": "PHPでビデオのルームから参加者を外す方法",
-    "description": "PHPのアプリでpurpleUMeのルームから人を外します。ポリシーで確かめたLaravelのルートがREST APIを呼び、トークンのルートがその後も入れないようにします。",
-    "keywords": ["PHP 参加者 退出させる", "Laravel ビデオ通話 キック", "purpleUMe PHP 参加者を外す", "PHP 通話 モデレーション"],
-    "lede": "ビデオ通話を足すPHPのアプリには、たいてい利用者・役割・ポリシーがすでにあります。このレシピではそれを使い回します。ルームを管理できる人を決めるポリシーで守ったLaravelのルートが、purpleUMeのREST APIで参加者を外し、同じアプリのトークンのルートはその人にそのルームの新しいトークンを渡さなくなります。SymfonyやフレームワークなしのPHPでも同じ形で作れます。",
+    "description": "フレームワークなしのPHPのサーバーから、purpleUMeのルームの人を外します。ホストのルートがREST APIを呼び、トークンのルートがしばらく入れないようにします。",
+    "keywords": ["PHP 参加者 退出させる", "PHP ビデオ通話 キック", "purpleUMe PHP 参加者を外す", "PHP 通話 モデレーション"],
+    "lede": "ビデオ通話を足すPHPのアプリは、誰が何を管理できるかをたいてい自分で決めています。このレシピは、外す処理そのものをフレームワークなしで見せます。ホストのルートがPHPのサーバーSDKでpurpleUMeのREST APIを呼んで参加者をルームから外し、外した記録を書きます。同じアプリのトークンのルートは、ホストが選んだ間、その人にそのルームの新しいトークンを渡しません。LaravelのコントローラーやSymfonyのアクションにも同じ形で収まります。",
     "build": [
-      "ホストの参加者メニューの「外す」ボタン。CSRFトークン付きでPHPのアプリに送ります。",
-      "ルームの参加者を外せる人を決めるRoomPolicyのメソッド。",
-      "APIキーをBearerにしてREST APIを呼び、外した記録を残すコントローラーのアクション。",
-      "最近そのルームから外された人には新しいトークンを出さない、トークンのルート。",
-      "理由kickedをもとに、他の参加者の画面に出すお知らせ。"
+      "ルームにいる人を一覧し、1人ずつ「外す」ボタンを並べたホスト用ページ。",
+      "外した後に入れない時間の選択。なし・10分・1時間・1日から選びます。",
+      "ホストを確かめ、外した記録を書き、participants removeを呼び、ログに残すルート。",
+      "そのルームとその参加者の記録が有効な間は新しいトークンを断り、いつまでかを返すトークンのルート。",
+      "理由kickedをもとに、他の参加者の画面に出すお知らせ。",
+      "リクエストをただの値に直すフロントコントローラー。ルートはWebサーバーなしでテストできます。"
     ],
     "flow": [
-      { "from": "ホストのブラウザー", "to": "自分のPHPアプリ", "label": "POST /rooms/{room}/participants/{identity}/remove" },
-      { "from": "自分のPHPアプリ", "to": "purpleUMe", "label": "participants remove（REST、APIキーをBearerで）" },
-      { "from": "purpleUMe", "to": "ホストのブラウザー", "label": "理由kickedのparticipantLeft" },
-      { "from": "外された人のブラウザー", "to": "自分のPHPアプリ", "label": "新しいトークンを求める：断られる" }
+      { "from": "ホスト用ページ", "to": "自分のPHPサーバー", "label": "POST /api/rooms/{room}/remove" },
+      { "from": "自分のPHPサーバー", "to": "purpleUMe", "label": "participants remove（REST、APIキーをBearerで）" },
+      { "from": "purpleUMe", "to": "参加者のページ", "label": "理由kickedのparticipantLeft" },
+      { "from": "参加者のページ", "to": "自分のPHPサーバー", "label": "外された人のトークンの要求：403" }
     ],
     "apis": [
-      { "name": "participants remove", "doc": "/docs/api/", "use": "コントローラーが呼ぶREST APIです。サーバーからAPIキーのシークレットをBearerで渡します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHP SDKでトークンを作ります。トークンのルートは作る前に外した人の一覧を見ます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ホストのルートがPHPのSDKで呼ぶREST APIです。APIキーのシークレットをBearerで渡します。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "ルームにいる人を、名前と入った時刻付きでホストに見せます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "PHPのSDKでトークンを作ります。トークンのルートは作る前に外した記録を見ます。" },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "クライアントは理由kickedを読み、ホストが誰かを外したことを表示します。" },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "外された人のページは入り直さず、お知らせを出して止まります。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "外したことが反映されたら、データベースの出席の記録を閉じます。" }
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "外された人のページは理由kickedで止まり、入り直しません。" }
     ],
     "steps": [
-      "トークンを作るためにComposerでpurpleUMeのPHP SDKを入れます。APIキーのシークレットは.envに置き、本番でキャッシュされるようconfig経由で読みます。",
-      "RoomPolicyにmanageメソッドを足し、ルームのホストとスタッフの役割にtrueを返します。",
-      "コントローラーのアクションを書きます。ポリシーで認可し、LaravelのHttpクライアント（またはGuzzle）でBearerのキーを付けてREST APIの参加者を外す呼び出しを行い、期限付きで外した記録を保存します。",
-      "トークンのルートでは、mintを呼ぶ前にその利用者とルームの記録を探し、有効な間は403を返します。",
-      "クライアントではホストに「外す」を出してルートに送り、全員の一覧の更新はparticipantLeftに任せます。",
-      "CSRFの対象から外したWebhookのルートを足します。file_get_contents('php://input')か$request->getContent()で生の本文を読んで署名を確かめ、イベントIDで重複を除き、participant.leftで出席を閉じます。"
+      "ComposerでpurpleUMeのPHP SDKを入れ、環境変数からAPIキーのシークレットを読みます。フロントコントローラーでPurpleumeClientとAccessTokenを1つずつ作ります。",
+      "ルートは1つのクラスにまとめ、handleメソッドがメソッド・パス・Authorizationヘッダー・本文を受け取り、ステータス・ヘッダー・本文を返すようにします。入出力はフロントコントローラーが受け持ちます。",
+      "REST APIを呼ぶ前にホストを確かめます。ここでは合言葉を一定時間で比べ、自分のアプリではログイン中の利用者と、その人が受け持つルームを見ます。",
+      "外す処理を書きます。ルームと参加者IDを確かめ、終わりの時刻付きの記録を保存し、participants removeを呼びます。APIがnot_foundを返したら記録を消します。",
+      "トークンのルートでは、mintを呼ぶ前にそのルームと参加者IDの記録を探し、有効な間は終わりの時刻を付けて403を返します。",
+      "ページではホストに「外す」を出し、何が起きたかはparticipantLeftとdisconnectedで全員に伝えます。",
+      "手元ではPHPの組み込みサーバーで、RenderやRailwayではコンテナーのFrankenPHPで動かします。"
     ],
     "notes": [
-      "PHPはワーカー1つにつき一度に1つのリクエストを処理するので、REST APIを呼んでいる間はそのワーカーがふさがります。ホストが「外す」を押す程度なら問題ありません。スタッフが大勢をまとめて外すなら、Laravelのキューのジョブに回します。",
-      "外すと今の接続が終わり、トークンは自分のルートからしか出ないので、記録のテーブルがその人を締め出します。purpleUMeの側でも断ってほしいなら、ban付きで外します。"
+      "外すだけでも今の接続は終わり、トークンは自分のルートからしか出ないので、外した記録がその人を締め出します。ただし本人がすでに持っているトークンは期限まで使えます。トークンの期限を短くするか、purpleUMeの側でもそのルームで断ってほしいならban付きで外します。",
+      "PHPはREST APIを呼んでいる間、ワーカーを1つふさぎます。ホストが「外す」を押す程度なら問題ありません。スタッフが大勢をまとめて外すならキューに回します。ここでは記録を鍵をかけたJSONファイル1つに置いています。インスタンスが複数ならデータベースに置きます。"
     ]
   }
 }

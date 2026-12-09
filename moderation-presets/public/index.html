@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moderation presets</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #presets { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); max-width: 64rem; }
+    .preset { padding: 1rem; border: 1px solid #c9c6da; border-radius: 8px; background: #fff; }
+    .preset.current { border-color: #3f3a8f; }
+    table { width: 100%; border-collapse: collapse; margin: .5rem 0; font-size: .85rem; }
+    td { padding: .2rem .3rem; border-top: 1px solid #ecebf3; }
+    .hint { margin: 0; color: #6b6880; font-size: .85rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Moderation presets</h1>
+
+  <form id="sign-in">
+    <label>Admin passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Compare with the project</button>
+  </form>
+
+  <p id="status" role="status"></p>
+  <div id="presets"></div>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    // Kept in this tab only and sent with each request; never stored.
+    let passcode;
+    // The live settings the page shows: sent with Apply so the server can
+    // tell whether someone changed them in the meantime.
+    let live;
+
+    async function api(init = {}) {
+      const res = await fetch('/api/presets', { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${passcode}` } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(body.message ?? body.error ?? `HTTP ${res.status}`), { status: res.status, body });
+      return body;
+    }
+
+    function render(data) {
+      live = data.live;
+      $('presets').replaceChildren(...data.presets.map((p) => {
+        const card = document.createElement('section');
+        card.className = 'preset';
+        card.dataset.preset = p.name;
+        const title = document.createElement('h2');
+        title.textContent = p.label;
+        const note = document.createElement('p');
+        note.className = 'hint';
+        if (p.changes.length === 0) {
+          card.classList.add('current');
+          note.textContent = 'The project has these settings now.';
+        } else {
+          note.textContent = `Applying it changes ${p.changes.length} field(s):`;
+        }
+        const table = document.createElement('table');
+        for (const c of p.changes) {
+          const row = table.insertRow();
+          for (const v of [c.field, String(c.before), '→', String(c.after)]) row.insertCell().textContent = v;
+        }
+        const apply = document.createElement('button');
+        apply.textContent = `Apply ${p.name}`;
+        apply.disabled = p.changes.length === 0;
+        apply.onclick = () => applyPreset(p.name, apply);
+        card.append(title, note, table, apply);
+        return card;
+      }));
+    }
+
+    async function load() {
+      render(await api());
+    }
+
+    async function applyPreset(name, button) {
+      if (!confirm(`Apply ${name} to every room of the project?`)) return;
+      button.disabled = true;
+      try {
+        const { changes } = await api({ method: 'POST', body: JSON.stringify({ preset: name, base: live }) });
+        await load();
+        show(changes.length ? `Applied ${name} at ${new Date().toLocaleTimeString()}: ${changes.map((c) => c.field).join(', ')}.` : 'Nothing changed.');
+      } catch (err) {
+        if (err.status === 409) {
+          await load();
+          show(`Not applied: ${err.message}. The page now compares with the live values.`);
+        } else {
+          show(`Not applied: ${err.message}`);
+          button.disabled = false;
+        }
+      }
+    }
+
+    $('sign-in').onsubmit = async (event) => {
+      event.preventDefault();
+      passcode = $('passcode').value;
+      try {
+        await load();
+        $('sign-in').hidden = true;
+        show('Each preset shows what applying it would change in the project now.');
+      } catch (err) {
+        show(`Could not load the settings: ${err.message}`);
+      }
+    };
+  </script>
+</body>
+</html>
