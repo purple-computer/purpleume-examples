@@ -53,7 +53,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 7. **The status line.** `localParticipant.videoModerated` says whether your video is analysed right now, `unmoderatedReason` why not when it was asked for, and `room.moderationStatus` whether moderation is available in the room.
 8. **The token.** `/api/token` makes a new identity (`guest-<uuid>`) and signs a token for the room `modui-<room>` with the camera and the microphone. It sets `moderation: true`, which moderates this participant's video even when the project's default is off, so the tiles have a state to show.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

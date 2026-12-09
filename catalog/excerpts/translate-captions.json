@@ -1,0 +1,8 @@
+{
+  "name": "translate-captions",
+  "file": "captioner.py",
+  "lang": "python",
+  "start": 152,
+  "end": 174,
+  "code": "async def _caption(self, sound: bytes, speaker: str) -> None:\n    text, spoken = await self.llm.transcribe(sound, RATE)\n    if not text:\n        return\n    self._lines += 1\n    segment = \"%s-%d\" % (speaker, self._lines)\n    # The line as it was said, for everybody.\n    await self._send(rtc.send_transcript(self.room, text[:1000], segment=segment, final=True,\n                                         speaker=speaker, language=spoken))\n    # One translation per language somebody reads, each sent only to its readers.\n    targets = {lang: who for lang, who in self.readers().items() if lang != spoken}\n    await asyncio.gather(*(self._translate(text, segment, speaker, lang, who) for lang, who in targets.items()))\n\nasync def _translate(self, text: str, segment: str, speaker: str, language: str, readers: List[str]) -> None:\n    try:\n        translated = await self.llm.translate(text, language)\n    except Exception as e:  # the original line is on the page already\n        log.error(\"no %s translation: %s\", language, e)\n        return\n    payload = json.dumps({\"segment\": segment, \"text\": translated[:1000], \"language\": language,\n                          \"speaker\": speaker}, ensure_ascii=False)\n    for i in range(0, len(readers), MAX_TO):  # at most 16 identities per message\n        await self._send(self.room.send_message(payload, topic=TRANSLATION_TOPIC, to=readers[i : i + MAX_TO]))\n"
+}

@@ -2,88 +2,88 @@
   "name": "job-interview-express",
   "en": {
     "title": "How to build a video job interview app with Express",
-    "description": "An Express server for video interviews: session login for interviewers, invite tokens for candidates, private notes and a Go recorder started per interview.",
+    "description": "An Express server for video interviews: interviewer sign-in, a candidate link with a key, private scorecards, panel chat and a Go recorder you run.",
     "keywords": ["express video interview", "node.js video interview app", "express webrtc", "interview platform node", "express video call api"],
-    "lede": "Interviewers sign in to an Express app, open the day's interviews and start a video call that the candidate joins from an invite link. Express routes mint tokens with the Node server SDK and keep private notes; because Node has no server-side participant, the recording comes from a Go program the app starts for each interview.",
+    "lede": "Interviewers sign in to an Express app, schedule an interview and send the candidate a link. Both sides join the call from plain JavaScript pages; the interviewers score the candidate and pass notes the candidate never receives. Express routes mint tokens with the Node server SDK, and because Node has no server-side participant, the recording comes from a Go program the app asks to join.",
     "build": [
-      "Session-based sign-in for interviewers with express-session; candidates never sign in and only carry a one-time invite code.",
-      "A /api/interviews/:id/token route that returns a token for that interview's room, with a short ttl for candidates.",
-      "A single-page call view bundled with Vite: video tiles, mute, screen share and a timer for the slot.",
-      "Private notes typed during the call, posted to an Express route and stored in Postgres; interviewers can also send each other quick notes as room messages addressed with to.",
-      "A Go recorder launched per interview as a child process or a job on another machine, joining the room and writing the media files.",
-      "A webhook route that marks the interview as started and finished from room.started and room.finished."
+      "A stand-in sign-in for interviewers (name and shared passcode, a signed HTTP-only cookie); candidates never sign in and carry only the key in their link.",
+      "A POST /api/interviews/:id/token route that gives interviewers camera, microphone and panel chat, and the candidate camera and microphone without messages.",
+      "Plain HTML and JavaScript pages served by express.static, with the browser SDK served as one ES module from node_modules, so no bundler is needed.",
+      "A scorecard per interviewer, saved as they type to a PUT route that accepts only known criteria and whole scores, and a summary page that averages them.",
+      "A consent tick stored with its time, and a Start recording button that asks the Go recorder to join only after consent.",
+      "A webhook route mounted with express.raw that marks the recorder as joined and the interview as finished."
     ],
     "flow": [
-      { "from": "Browser (Vite page)", "to": "Express server", "label": "POST /api/interviews/:id/token" },
-      { "from": "Express server", "to": "Browser (Vite page)", "label": "token from AccessToken.mint" },
-      { "from": "Browser (Vite page)", "to": "purpleUMe", "label": "Room.connect and publish" },
-      { "from": "Express server", "to": "Go recorder", "label": "start with room name and its own token" },
-      { "from": "Go recorder", "to": "purpleUMe", "label": "joins and records the tracks" },
-      { "from": "purpleUMe", "to": "Express server", "label": "room.started / room.finished" }
+      { "from": "Browser page", "to": "Express server", "label": "POST /api/interviews/:id/token" },
+      { "from": "Express server", "to": "Browser page", "label": "token from AccessToken.mint" },
+      { "from": "Browser page", "to": "purpleUMe", "label": "Room.connect and publish" },
+      { "from": "Express server", "to": "Go recorder", "label": "POST /record with the room name" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "joins and writes each track to a file" },
+      { "from": "purpleUMe", "to": "Express server", "label": "participant.joined / room.finished" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "@purpleume/server mints tokens in the Express route; interviewers get the message grant, candidates do not." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The page joins with the token and a getToken callback that posts to the same Express route." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Interviewers pass short notes to each other with to set to the other interviewers, so the candidate never receives them." },
-      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "The Go recorder joins as a participant and saves what the panel and the candidate publish." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Mark the interview in progress and done, and stop the recorder job when the room finishes." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Remove someone who joined with a forwarded invite from the panel's participant list." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "@purpleume/server mints tokens in the Express route; interviewers get the message grant, the candidate does not." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Both pages join with a getToken callback that posts to the same Express route, also on reconnects." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Interviewers pass notes with to set to the other interviewers, so the candidate never receives them." },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "The Go recorder joins with a subscribe-only token and writes what the panel and the candidate publish." },
+      { "name": "participant.joined / room.finished", "doc": "/docs/webhooks/", "use": "Show the recording as running when the recorder joins, and stop giving tokens once the room has finished." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Remove someone who joined the wrong interview, without a ban, from the interviewer page." }
     ],
     "steps": [
-      "Start an Express app with express-session and a session store in Postgres or Redis, and load the API key secret from the environment with dotenv.",
-      "Add the token router: check the session or the invite code, look up the interview, and call new AccessToken({ apiSecret }).mint with the room, identity, ttl and grants.",
-      "Build the call page with Vite and @purpleume/rtc, and serve the built files with express.static in production.",
-      "Add the notes routes and a notes panel in the page; keep notes in the database, and use room messages only for live hints between interviewers.",
-      "Write or reuse a Go recorder that takes a room name and a token on the command line; start it with child_process.spawn or queue it to a worker host when the interviewer clicks Start.",
-      "Mount the webhook route with express.raw({ type: 'application/json' }) before express.json, verify the signature on the raw buffer, then handle room.started and room.finished.",
-      "Deploy the Express app on Render or Railway, and run the Go recorder where it can write large files and upload them to object storage."
+      "Create an Express app with @purpleume/server and @purpleume/rtc, and keep interviews in memory for one instance, or in your database.",
+      "Add the sign-in route: check the passcode, make an interviewer identity on the server, and keep it in a signed HTTP-only cookie.",
+      "Add the scheduling route: give each interview a room name and a candidate link whose key is an HMAC of the interview id, after # so it stays out of server logs.",
+      "Add the token route: check the session or the key, then call new AccessToken({ apiSecret }).mint with the room from the record and the grants for that role.",
+      "Write the pages in plain JavaScript: connect, publish the camera and microphone, attach tracks, hide the recorder's tile and show Recording while it is in the room.",
+      "Add panel chat with messages: true and room.sendMessage with to, and the scorecard routes that only interviewers can call.",
+      "Mount the webhook route with express.raw before express.json, verify the signature, apply each event id once, and run the Go recorder as its own service."
     ],
     "notes": [
-      "The order of middleware matters in Express: if express.json runs before the webhook route, the raw body is gone and the signature check fails. Mount the webhook router first, or give that route express.raw on its own.",
-      "Node.js cannot join a room as a participant, which is why the recorder is a Go program. Treat it as a separate service with its own logs and restarts; if the Express process restarts mid-interview, the recorder keeps going. Tell candidates the interview is recorded, and decide who can open the recordings and notes."
+      "The order of middleware matters in Express: if express.json runs before the webhook route, the raw body is gone and the signature check fails. Here the webhook route is declared first with express.raw, and JSON is parsed only after the check.",
+      "Node.js cannot join a room as a participant, which is why the recorder is a Go program with its own Dockerfile, logs and restarts. It counts toward the room size of your plan. Tell candidates the interview is recorded, upload the files to your storage, and decide who can open the recordings and scorecards."
     ]
   },
   "ja": {
     "title": "Expressでビデオ面接アプリを作る方法",
-    "description": "Expressでビデオ面接のサーバーを作ります。面接官はセッションでログインし、候補者は招待で入り、メモは非公開、録画は面接ごとに起動するGoのプログラムが行います。",
+    "description": "Expressでビデオ面接のサーバーを作ります。面接官のログイン、鍵付きの候補者リンク、非公開の評価表、面接官同士のチャット、自分で動かすGoの録画で構成します。",
     "keywords": ["ビデオ面接 Express", "Node.js オンライン面接", "Express WebRTC", "面接システム Node", "Express ビデオ通話"],
-    "lede": "面接官はExpressのアプリにログインしてその日の面接を開き、ビデオ通話を始めます。候補者は招待リンクから入ります。トークンの発行と非公開のメモはExpressのルートが受け持ちます。Node.jsはサーバー側の参加者になれないので、録画は面接ごとにアプリが起動するGoのプログラムが行います。",
+    "lede": "面接官はExpressのアプリにログインして面接を予定し、候補者にリンクを送ります。双方は素のJavaScriptのページから通話に入り、面接官は候補者を採点しながら、候補者には届かないメモを送り合います。トークンの発行はExpressのルートがNodeのサーバーSDKで行います。Node.jsはサーバー側の参加者になれないので、録画はアプリが参加を頼むGoのプログラムが行います。",
     "build": [
-      "express-sessionを使った面接官のログイン。候補者はログインせず、1回だけ使える招待コードを持つだけです。",
-      "/api/interviews/:id/tokenのルート。その面接のルームのトークンを返し、候補者のttlは短くします。",
-      "Viteでまとめた通話のページ。ビデオのタイル、ミュート、画面共有、面接枠のタイマーがあります。",
-      "通話中に書く非公開のメモ。ExpressのルートへPOSTしてPostgresに保存します。面接官同士の短い連絡は、toで宛先を絞ったルームのメッセージでも送れます。",
-      "面接ごとに起動するGoの録画プログラム。子プロセスか別のマシンのジョブとして動き、ルームに入ってファイルに書き出します。",
-      "room.startedとroom.finishedから面接の開始と終了を記録するWebhookのルート。"
+      "面接官の仮のログイン（名前と共有の合言葉、署名付きのHTTP-onlyのCookie）。候補者はログインせず、リンクに入った鍵だけを持ちます。",
+      "POST /api/interviews/:id/tokenのルート。面接官にはカメラ・マイク・面接官チャットを、候補者にはメッセージなしのカメラとマイクを許します。",
+      "express.staticで配る素のHTMLとJavaScriptのページ。ブラウザーのSDKはnode_modulesから1つのESモジュールとして配るので、バンドラーは要りません。",
+      "面接官ごとの評価表。入力のたびにPUTのルートへ保存し、決まった項目と整数の点数だけを受け付けます。まとめのページで平均を出します。",
+      "日時付きで保存する録画の同意と、同意があるときだけGoの録画プログラムに参加を頼む「録画開始」のボタン。",
+      "express.rawで受けるWebhookのルート。録画プログラムの参加と面接の終了を記録します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Viteのページ）", "to": "Expressサーバー", "label": "POST /api/interviews/:id/token" },
-      { "from": "Expressサーバー", "to": "ブラウザー（Viteのページ）", "label": "AccessToken.mintのトークン" },
-      { "from": "ブラウザー（Viteのページ）", "to": "purpleUMe", "label": "Room.connectして送信" },
-      { "from": "Expressサーバー", "to": "Goの録画プログラム", "label": "ルーム名と専用のトークンで起動" },
-      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "ルームに入ってトラックを録画" },
-      { "from": "purpleUMe", "to": "Expressサーバー", "label": "room.started / room.finished" }
+      { "from": "ブラウザーのページ", "to": "Expressサーバー", "label": "POST /api/interviews/:id/token" },
+      { "from": "Expressサーバー", "to": "ブラウザーのページ", "label": "AccessToken.mintのトークン" },
+      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "Room.connectして送信" },
+      { "from": "Expressサーバー", "to": "Goの録画プログラム", "label": "ルーム名を付けてPOST /record" },
+      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "ルームに入り、トラックごとにファイルへ書く" },
+      { "from": "purpleUMe", "to": "Expressサーバー", "label": "participant.joined / room.finished" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Expressのルートで@purpleume/serverを使ってトークンを作ります。面接官にはmessageの権限を付け、候補者には付けません。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページがトークンでルームに入ります。getTokenは同じExpressのルートにPOSTします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "面接官同士の短いメモを、toをほかの面接官にして送ります。候補者には届きません。" },
-      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "Goの録画プログラムが参加者として入り、面接官と候補者が送るものを保存します。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "面接を進行中・終了にし、ルームが終わったら録画のジョブも止めます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "転送された招待で入ってきた人を、面接官の参加者一覧から外します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Expressのルートで@purpleume/serverを使ってトークンを作ります。面接官にはmessageの権限（grant）を付け、候補者には付けません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "どちらのページも、同じExpressのルートにPOSTするgetTokenで参加します。再接続のときも同じです。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "面接官同士のメモを、toをほかの面接官にして送ります。候補者には届きません。" },
+      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "Goの録画プログラムが受信（subscribe）だけのトークンで入り、面接官と候補者が送信（publish）するものを書き出します。" },
+      { "name": "participant.joined / room.finished", "doc": "/docs/webhooks/", "use": "録画プログラムが入ったら録画中と表示し、ルームが終わったらその面接のトークンを出さなくします。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "違う面接に入ってきた人を、面接官のページから禁止なしで外します。" }
     ],
     "steps": [
-      "Expressのアプリを作り、express-sessionとPostgresかRedisのセッションストアを入れます。APIキーのシークレットはdotenvで環境変数から読みます。",
-      "トークンのルーターを足します。セッションか招待コードを確かめて面接を引き、new AccessToken({ apiSecret }).mintにルーム、identity、ttl、権限（grant）を渡します。",
-      "Viteと@purpleume/rtcで通話のページを作り、本番ではビルドしたファイルをexpress.staticで配ります。",
-      "メモのルートとページのメモ欄を足します。メモはデータベースに残し、ルームのメッセージは面接官同士のその場の合図だけに使います。",
-      "ルーム名とトークンをコマンドラインで受け取るGoの録画プログラムを用意し、面接官がStartを押したらchild_process.spawnで起動するか、ワーカーのマシンにジョブとして送ります。",
-      "Webhookのルートはexpress.jsonより前にexpress.raw({ type: 'application/json' })で付け、生のバッファで署名を確かめてからroom.startedとroom.finishedを処理します。",
-      "ExpressのアプリはRenderかRailwayで公開し、Goの録画プログラムは大きなファイルを書いてオブジェクトストレージに上げられる場所で動かします。"
+      "@purpleume/serverと@purpleume/rtcを使うExpressのアプリを作ります。面接は1つのインスタンスならメモリーに、そうでなければデータベースに置きます。",
+      "ログインのルートを足します。合言葉を確かめ、面接官のidentityをサーバーで作り、署名付きのHTTP-onlyのCookieに入れます。",
+      "面接を予定するルートを足します。面接ごとにルーム名を決め、候補者のリンクには面接IDのHMACを鍵として#の後ろに付けます。こうするとサーバーのログに残りません。",
+      "トークンのルートを足します。セッションか鍵を確かめ、記録にあるルーム名とその役割の権限でnew AccessToken({ apiSecret }).mintを呼びます。",
+      "素のJavaScriptでページを書きます。接続してカメラとマイクを送信し、トラックをつなぎ、録画プログラムのタイルは出さずに、ルームにいる間は「録画中」を出します。",
+      "messages: trueとtoを付けたroom.sendMessageで面接官チャットを足し、面接官だけが呼べる評価表のルートを足します。",
+      "Webhookのルートはexpress.jsonより前にexpress.rawで付け、署名を確かめ、同じイベントIDは1回だけ処理します。Goの録画プログラムは別のサービスとして動かします。"
     ],
     "notes": [
-      "Expressではミドルウェアの順番が効きます。express.jsonがWebhookのルートより先に動くと生の本文が失われ、署名の確認に失敗します。Webhookのルーターを先に付けるか、そのルートだけにexpress.rawを付けます。",
-      "Node.jsはルームに参加者として入れないので、録画はGoのプログラムにしています。ログも再起動も別のサービスとして扱います。面接の途中でExpressが再起動しても録画は続きます。録画していることは候補者に伝え、録画とメモを誰が開けるかを決めておきます。"
+      "Expressではミドルウェアの順番が効きます。express.jsonがWebhookのルートより先に動くと生の本文が失われ、署名の確認に失敗します。このサンプルではWebhookのルートをexpress.rawで先に宣言し、確かめた後でJSONを解析します。",
+      "Node.jsはルームに参加者として入れないので、録画は専用のDockerfile・ログ・再起動を持つGoのプログラムにしています。録画プログラムもプランの1ルームの人数に数えます。録画していることは候補者に伝え、ファイルは自分のストレージに上げ、録画と評価表を誰が開けるかを決めておきます。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "ai-notetaker-go",
+  "file": "notes.go",
+  "lang": "go",
+  "start": 181,
+  "end": 216,
+  "code": "// writeNotes turns a finished recording into transcript.txt and notes.md:\n// each speaker's file goes to speech-to-text, the lines are merged in the\n// order they were said, a language model writes the notes, and the notes\n// are sent into the room with the REST API, for whoever is still there.\nfunc (rc *recorder) writeNotes(ctx context.Context, rec *recording) error {\n\tvar lines []line\n\tfor _, sp := range rec.Speakers {\n\t\tsegs, err := rc.ai.transcribe(ctx, filepath.Join(rec.dir, sp.File), sp.FirstAudio)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"%s: %w\", sp.File, err)\n\t\t}\n\t\twho := sp.Name\n\t\tif who == \"\" {\n\t\t\twho = sp.Identity\n\t\t}\n\t\tfor _, s := range segs {\n\t\t\tlines = append(lines, line{At: s.Start, Speaker: who, Text: s.Text})\n\t\t}\n\t}\n\ttranscript := mergeTranscript(lines)\n\tif err := os.WriteFile(filepath.Join(rec.dir, \"transcript.txt\"), []byte(transcript), 0o644); err != nil {\n\t\treturn err\n\t}\n\tif transcript == \"\" {\n\t\treturn errors.New(\"nothing was said\")\n\t}\n\tnotes, err := rc.ai.chat(ctx, rc.prompt, \"Transcript of the meeting in the room \"+rec.Room+\":\\n\\n\"+transcript)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif err := os.WriteFile(filepath.Join(rec.dir, \"notes.md\"), []byte(notes+\"\\n\"), 0o644); err != nil {\n\t\treturn err\n\t}\n\trc.sendNotes(rec.Room, rec.ID, notes)\n\treturn nil\n}\n"
+}

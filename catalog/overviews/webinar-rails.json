@@ -2,82 +2,186 @@
   "name": "webinar-rails",
   "en": {
     "title": "How to build a webinar app with Ruby on Rails",
-    "description": "A Rails webinar: has_secure_token join links, tokens from POST /v1/tokens, a Stimulus controller for the Web SDK, Q&A through the REST messages endpoint.",
-    "keywords": ["webinar app rails", "ruby on rails live video", "rails webinar platform", "rails webrtc stimulus", "rails q&a webinar"],
-    "lede": "A Rails app takes registrations, emails each person a join link, and on the day serves the event page. There is no Ruby server SDK, so Rails asks purpleUMe's REST API for each token; a Stimulus controller connects the Web SDK, and approved questions are posted into the room from a background job.",
+    "description": "A Rails webinar: roles in the session, tokens signed in Ruby without an SDK, questions to presenters only, approved ones sent through the REST messages endpoint.",
+    "keywords": [
+      "webinar app rails",
+      "ruby on rails live video",
+      "rails webinar platform",
+      "rails webrtc importmap",
+      "rails q&a webinar"
+    ],
+    "lede": "Presenters share their cameras and slides; attendees watch, send questions to the presenters only, and upvote the ones a presenter approves. Rails keeps who is who in its session cookie, signs each token with Ruby's openssl because there is no Ruby SDK, and posts approved questions and vote counts into the room through purpleUMe's REST API.",
     "build": [
-      "A Registration model with has_secure_token :join_token, and an Action Mailer email with the personal link.",
-      "An events#show action that finds the registration by token, decides the role and fetches a purpleUMe token.",
-      "A Stimulus controller that connects to the room, publishes for presenters and attaches the stage for attendees.",
-      "A Turbo-rendered moderator page listing questions submitted through a normal Rails form.",
-      "An Approve button that enqueues a job posting the question to the room.",
-      "An attendance table filled from webhooks, viewable by the organiser."
+      "A join form for attendees and a passcode sign-in for presenters, both kept in Rails' signed and encrypted session cookie, with the role in the identity (presenter-..., attendee-...).",
+      "A token route that reads the role from the session, never from the body: presenters publish camera, microphone and screen, attendees get publish: false with the message grant.",
+      "A webinar page that connects with messages on, shows the presenters' cameras and slides, and sends attendees' questions to the presenters' identities only.",
+      "An Approve button that saves the question under one lock in Rails.cache and sends it to everyone with POST /v1/rooms/{room}/messages on the topic stage.",
+      "Upvotes counted once per identity under the same lock, with the new count sent on the topic votes.",
+      "An optional attendance page filled from participant.joined and participant.left webhooks."
     ],
     "flow": [
-      { "from": "Browser (Rails view)", "to": "Rails app", "label": "GET /e/:join_token" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for the role" },
-      { "from": "Browser (Rails view)", "to": "purpleUMe", "label": "Stimulus connects: present or watch" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages: approved question" }
+      {
+        "from": "Attendee browser",
+        "to": "Rails app",
+        "label": "POST /api/attendee, then /api/token"
+      },
+      {
+        "from": "Presenter browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and slides"
+      },
+      {
+        "from": "Attendee browser",
+        "to": "Presenter browser",
+        "label": "sendMessage on the topic question, to presenters only"
+      },
+      {
+        "from": "Presenter browser",
+        "to": "Rails app",
+        "label": "Approve: POST /api/stage"
+      },
+      {
+        "from": "Rails app",
+        "to": "purpleUMe",
+        "label": "POST /v1/rooms/{room}/messages: approved question"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Fetch the token from Rails with the API key as Bearer, passing publish: false for attendees." },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "Understand the claims and grants, or sign the JWT in Ruby instead of calling the API." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a Stimulus controller's connect callback and disconnect in its disconnect callback." },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "Post approved questions into the event room from an Active Job." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record attendance in a webhooks controller after verifying the signature on request.raw_post." }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "Sign each person's JWT in Ruby with OpenSSL and a key derived from the API key secret, checked against the SDKs' test vectors."
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "Grants by role: presenters publish camera, microphone and screen; attendees publish nothing and keep the message grant for questions."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join with messages: true and getToken, so a reconnect asks the server again."
+      },
+      {
+        "name": "sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Attendees send questions with to set to the presenters' identities, so other attendees never see unapproved ones."
+      },
+      {
+        "name": "POST /v1/rooms/{room}/messages",
+        "doc": "/docs/api/",
+        "use": "Post approved questions and vote counts from Rails; they arrive without from, which is how pages tell them from attendees' messages."
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Record attendance in a webhooks controller after verifying the signature over request.raw_post."
+      }
     ],
     "steps": [
-      "Add a PurpleumeClient service object in app/services that wraps POST /v1/tokens and POST /v1/rooms/{room}/messages with Net::HTTP or Faraday, reading the API key from Rails credentials.",
-      "Generate Event, Registration (with has_secure_token :join_token and a role column), Question and Attendance models.",
-      "In RegistrationsController#create, save the registration and deliver_later a mail with the join URL.",
-      "In EventsController#show, find the registration by join_token, request a token for its role, and render it into a data attribute for the Stimulus controller.",
-      "Install @purpleume/rtc with importmap or jsbundling and write event_controller.js: connect on connect(), publish or subscribe by role, render stage messages, and disconnect on disconnect().",
-      "Questions post through a form to QuestionsController and appear on the moderator page via Turbo Streams; QuestionsController#approve enqueues ApproveQuestionJob, which calls the messages endpoint.",
-      "Add WebhooksController with skip_forgery_protection, verify request.raw_post, store attendance keyed on event id, and deploy with Kamal or your usual host."
+      "Keep the API key secret in the environment and write lib/purpleume_token.rb for local signing, with tests against the SDKs' token vectors, and lib/purpleume_api.rb for the messages endpoint.",
+      "Add SessionsController for joining and the presenters' sign-in: start a new session, store the role, a random id and the name, and return the new CSRF token.",
+      "Add StageController behind the session: the token by role, GET and POST /api/stage for the questions on stage, and POST /api/vote.",
+      "Write the Stage model on Rails.cache with one lock written with unless_exist, so a question goes on stage once and each identity votes once.",
+      "Pin the vendored @purpleume/rtc with importmap-rails and write the page's script: connect, show the presenters, send questions to presenters, accept stage and votes only without from.",
+      "Add a webhooks controller with skip_forgery_protection that verifies the signature over request.raw_post and records joins and leaves once per event id.",
+      "Deploy the Docker image with Redis for REDIS_URL, set SECRET_KEY_BASE and TRUST_PROXY=1, and choose a plan whose room size fits the audience."
     ],
     "notes": [
-      "The Stimulus lifecycle maps cleanly onto a room: connect when the element appears, disconnect when Turbo navigates away. Without that cleanup a Turbo visit can leave a room connected in the background with the camera on.",
-      "Turbo Streams update the moderator's queue from the database, and purpleUMe messages carry only approved questions to the audience. Attendees count as participants, so the room size of your plan is the audience limit."
+      "Every attendee is a participant in the room, so the plan's room size is the audience size. Attendees' tokens carry publish: false, which keeps the room to the presenters' tracks, and simulcast lets each attendee receive the camera layer their connection can take.",
+      "Questions travel twice: first from the attendee to the presenters through the room, then, once approved, from the server to everyone through the REST API. Pages accept the stage and votes topics only without from, so an attendee cannot put a question on stage by sending those topics."
     ]
   },
   "ja": {
     "title": "Ruby on Railsでウェビナーのアプリを作る方法",
-    "description": "Railsで、has_secure_tokenの参加リンク、POST /v1/tokensで取るトークン、Web SDK用のStimulusのコントローラー、RESTのメッセージで流すQ&Aを作ります。",
-    "keywords": ["ウェビナー Rails", "Ruby on Rails ライブ配信", "Rails ウェビナー 作り方", "Rails Stimulus WebRTC"],
-    "lede": "Railsのアプリが登録を受け、1人ずつ参加リンクをメールで送り、当日はイベントの画面を出します。RubyのサーバーSDKはないので、トークンはそのつどRailsがpurpleUMeのREST APIに求めます。Web SDKへの接続はStimulusのコントローラーが受け持ち、承認した質問はバックグラウンドのジョブがルームに流します。",
+    "description": "Railsのウェビナーです。役割はRailsのセッションに持ち、トークンはSDKなしのRubyで署名し、質問は発表者だけに届け、承認した質問はRESTのメッセージのエンドポイントで送ります。",
+    "keywords": [
+      "ウェビナー Rails",
+      "Ruby on Rails ライブ映像",
+      "Rails ウェビナー 作り方",
+      "Rails WebRTC importmap",
+      "Rails 質疑応答 ウェビナー"
+    ],
+    "lede": "発表者はカメラとスライドを共有し、参加者は見て聞き、質問を発表者だけに送り、発表者が承認した質問に投票します。Railsは誰が誰かをセッションのクッキーに持ち、RubyのSDKはないので各トークンをRubyのopensslで署名し、承認した質問と投票数をpurpleUMeのREST APIでルームに送ります。",
     "build": [
-      "has_secure_token :join_tokenを持つRegistrationのモデルと、個人用のリンクを載せたAction Mailerのメール。",
-      "トークンで登録を探し、役割を決めて、purpleUMeのトークンを取りに行くevents#showのアクション。",
-      "ルームに接続し、登壇者なら送信し、視聴者なら登壇の映像をつなぐStimulusのコントローラー。",
-      "普通のRailsのフォームで送られた質問を並べる、Turboで描く司会の画面。",
-      "質問をルームに流すジョブをキューに入れるApproveボタン。",
-      "Webhookから埋める出席の表。主催者が見られます。"
+      "参加者の参加フォームと、発表者の合言葉でのサインインです。どちらもRailsの署名・暗号化されたセッションのクッキーに持ち、役割はidentityに入れます（presenter-...、attendee-...）。",
+      "役割をリクエストの本文からでなくセッションから読むトークンのルートです。発表者はカメラ、マイク、画面を送信でき、参加者はpublish: falseでmessageの権限を持ちます。",
+      "メッセージを開いて接続し、発表者のカメラとスライドを出し、参加者の質問を発表者のidentityだけに送るウェビナーのページです。",
+      "承認のボタンです。質問をRails.cacheに一つのロックの中で保存し、POST /v1/rooms/{room}/messagesでトピックstageとして全員に送ります。",
+      "同じロックの中でidentityごとに1回だけ数える投票です。新しい数はトピックvotesで送ります。",
+      "participant.joinedとparticipant.leftのWebhookから作る、任意の出席のページです。"
     ],
     "flow": [
-      { "from": "ブラウザー（Railsのビュー）", "to": "Railsアプリ", "label": "GET /e/:join_token" },
-      { "from": "Railsアプリ", "to": "purpleUMe", "label": "役割に合わせてPOST /v1/tokens" },
-      { "from": "ブラウザー（Railsのビュー）", "to": "purpleUMe", "label": "Stimulusが接続：登壇か視聴" },
-      { "from": "Railsアプリ", "to": "purpleUMe", "label": "POST /v1/rooms/{room}/messages：承認した質問" }
+      {
+        "from": "参加者のブラウザー",
+        "to": "Railsのアプリ",
+        "label": "POST /api/attendee、その後 /api/token"
+      },
+      {
+        "from": "発表者のブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとスライドを送信"
+      },
+      {
+        "from": "参加者のブラウザー",
+        "to": "発表者のブラウザー",
+        "label": "トピックquestionのsendMessage、発表者だけに"
+      },
+      {
+        "from": "発表者のブラウザー",
+        "to": "Railsのアプリ",
+        "label": "承認：POST /api/stage"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "purpleUMe",
+        "label": "POST /v1/rooms/{room}/messages：承認した質問"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにしてRailsからトークンを受け取ります。視聴者にはpublish: falseを渡します。" },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "クレームと権限（grant）を理解し、APIを呼ぶ代わりにRubyでJWTを署名することもできます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーのconnectで参加し、disconnectで切断します。" },
-      { "name": "POST /v1/rooms/{room}/messages", "doc": "/docs/api/", "use": "承認した質問をActive Jobからイベントのルームに流します。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "request.raw_postで署名を確かめてから、Webhookのコントローラーで出席を記録します。" }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "APIキーのシークレットから導いた鍵とOpenSSLで、各人のJWTにRubyで署名します。SDKのテストベクターと照合します。"
+      },
+      {
+        "name": "Connection tokens",
+        "doc": "/docs/concepts/",
+        "use": "役割ごとの権限（grant）です。発表者はカメラ、マイク、画面を送信し、参加者は何も送信せず、質問のためのmessageの権限だけを持ちます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "messages: trueとgetTokenで参加します。再接続のときはサーバーに聞き直します。"
+      },
+      {
+        "name": "sendMessage",
+        "doc": "/docs/messages/",
+        "use": "参加者はtoに発表者のidentityを入れて質問を送るので、承認前の質問はほかの参加者に見えません。"
+      },
+      {
+        "name": "POST /v1/rooms/{room}/messages",
+        "doc": "/docs/api/",
+        "use": "承認した質問と投票数をRailsから送ります。fromなしで届くので、ページは参加者のメッセージと見分けられます。"
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Webhookのコントローラーでrequest.raw_postの署名を確かめてから、出席を記録します。"
+      }
     ],
     "steps": [
-      "app/servicesにPurpleumeClientというサービスオブジェクトを作り、POST /v1/tokensとPOST /v1/rooms/{room}/messagesをNet::HTTPかFaradayで包みます。APIキーはRailsのcredentialsから読みます。",
-      "Event、Registration（has_secure_token :join_tokenとroleの列）、Question、Attendanceのモデルを生成します。",
-      "RegistrationsController#createで登録を保存し、参加URL入りのメールをdeliver_laterで送ります。",
-      "EventsController#showでjoin_tokenから登録を探し、その役割のトークンを求めて、Stimulusのコントローラーが読むdata属性に描き込みます。",
-      "importmapかjsbundlingで@purpleume/rtcを入れ、event_controller.jsを書きます。connect()で接続し、役割に応じて送信か受信をし、stageのメッセージを出し、disconnect()で切断します。",
-      "質問はフォームからQuestionsControllerに送り、Turbo Streamsで司会の画面に出します。QuestionsController#approveはApproveQuestionJobをキューに入れ、ジョブがメッセージのエンドポイントを呼びます。",
-      "skip_forgery_protectionを付けたWebhooksControllerを足し、request.raw_postで確かめて、イベントIDをキーに出席を保存します。そのうえでKamalかいつもの環境にデプロイします。"
+      "APIキーのシークレットは環境変数に置き、ローカル署名のlib/purpleume_token.rb（SDKのトークンのテストベクターとのテスト付き）と、メッセージのエンドポイントを呼ぶlib/purpleume_api.rbを書きます。",
+      "参加と発表者のサインインのSessionsControllerを足します。新しいセッションを始め、役割、ランダムなID、名前を入れ、新しいCSRFトークンを返します。",
+      "セッションの後ろにStageControllerを置きます。役割に応じたトークン、壇上の質問のGETとPOST /api/stage、POST /api/voteです。",
+      "Rails.cacheの上にStageモデルを書き、unless_existで書く一つのロックで、質問は1回だけ壇上に上がり、identityごとに1回だけ投票できるようにします。",
+      "同梱した@purpleume/rtcをimportmap-railsで読み込み、ページのスクリプトを書きます。接続、発表者の表示、発表者への質問、fromのないstageとvotesだけを受け付けることです。",
+      "skip_forgery_protectionを付けたWebhookのコントローラーを足し、request.raw_postで署名を確かめ、入退室をイベントIDごとに1回だけ記録します。",
+      "REDIS_URLにRedisを付けてDockerのイメージを配備し、SECRET_KEY_BASEとTRUST_PROXY=1を設定し、聴衆の数に合うルームの大きさのプランを選びます。"
     ],
     "notes": [
-      "Stimulusのライフサイクルはルームにそのまま重なります。要素が現れたら接続し、Turboで別の画面へ移ったら切断します。この後片付けがないと、Turboの画面遷移のあとも裏でルームにつながったまま、カメラが点き続けることがあります。",
-      "司会の質問の列はTurbo Streamsがデータベースから更新し、聴衆に届くのはpurpleUMeのメッセージで流した承認済みの質問だけです。視聴者も参加者として数えるので、プランのルームの大きさが聴衆の上限です。"
+      "参加者は全員ルームの参加者なので、プランのルームの大きさがそのまま聴衆の数です。参加者のトークンはpublish: falseなので、ルームには発表者のトラックだけが流れ、サイマルキャストで各参加者は自分の回線に合うカメラの層を受け取ります。",
+      "質問は2回運ばれます。まず参加者からルームを通って発表者へ、承認されるとサーバーからREST APIで全員へです。ページはfromのないstageとvotesのトピックだけを受け付けるので、参加者がそのトピックを送っても質問を壇上に上げることはできません。"
     ]
   }
 }

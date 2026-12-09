@@ -3,85 +3,173 @@
   "en": {
     "title": "How to build an AI quiz host for a live show",
     "description": "A Python voice agent hosts a live quiz in a purpleUMe room: it reads questions, opens and closes answers by message and announces the scores.",
-    "keywords": ["ai quiz host live", "live trivia show voice agent", "online quiz show webrtc", "ai game show host python"],
-    "lede": "A quiz night runs in a room: a few contestants on camera, an audience watching, and a host that is a voice. A Python participant reads each question, opens answering with a message, closes it after the countdown, reads the right answer, and announces the scoreboard. Scoring is done by your server from the answers, so the host only talks about results it was given.",
+    "keywords": [
+      "ai quiz host live",
+      "live trivia show voice agent",
+      "online quiz show webrtc",
+      "ai game show host python"
+    ],
+    "lede": "A quiz night runs in one room: contestants on camera, an audience, a producer, and a host that is a voice. A Python participant sends each question card, reads it aloud, opens answering, closes it at the deadline and announces the result. Scores are counted in code, and the language model only writes a line about the numbers it is given.",
     "build": [
-      "A show page with contestants on video, the question card, a countdown and a live scoreboard, for both contestants and audience.",
-      "Contestant tokens that publish camera and microphone, and audience tokens with `publish: false` that still receive messages.",
-      "A Python host participant that speaks questions and results with a lively voice and sends the question card and countdown as messages.",
-      "Answers sent from contestants' pages as messages on an `answer` topic with the question id, received by the host and passed to your scoring code.",
-      "A scoreboard computed in code, never by the language model, and announced with a few lines of banter the model writes from the numbers.",
-      "A producer panel to pause, skip a question or add bonus time."
+      "A show page for three roles: contestants on camera with answer buttons, an audience that only watches, and a producer with start, pause, skip and add-time buttons.",
+      "Tokens per role: contestants publish camera and microphone and send messages, the audience has `publish: false`, the producer only sends messages.",
+      "A Python host that joins without subscribing to anything, speaks through an audio track and sends the card, the countdown and the scoreboard as messages.",
+      "Answers on a `quiz.answer` topic, taken only from contestant identities, once per question, while the question is open by the host's own clock.",
+      "A scoreboard computed in code and a line of banter the model writes from the numbers, so the host never invents a right answer.",
+      "Captions of everything the host says, for viewers watching without sound, and the results of each show written at the end."
     ],
     "flow": [
-      { "from": "Python quiz host", "to": "purpleUMe", "label": "question audio, card and countdown" },
-      { "from": "purpleUMe", "to": "Show pages", "label": "question card and the host's voice" },
-      { "from": "Show pages", "to": "purpleUMe", "label": "contestant answers as messages" },
-      { "from": "Python quiz host", "to": "Scoring server", "label": "answers for question n" },
-      { "from": "Scoring server", "to": "Python quiz host", "label": "scores to announce" }
+      {
+        "from": "Show pages",
+        "to": "Your server",
+        "label": "role and passcode; the producer's Start"
+      },
+      {
+        "from": "Your server",
+        "to": "Python quiz host",
+        "label": "starts the host in the show's room"
+      },
+      {
+        "from": "Python quiz host",
+        "to": "purpleUMe",
+        "label": "question audio, card, open and close"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Show pages",
+        "label": "the host's voice, card, scores"
+      },
+      {
+        "from": "Show pages",
+        "to": "purpleUMe",
+        "label": "answers and producer controls to the host"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the host, speak questions and results, and receive answer messages from contestants." },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Send question cards, countdown and scoreboard; receive answers on their own topic." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint contestants with camera and microphone, the audience with publish false, and the host with microphone only." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let a large audience receive contestant video at the layer each connection can carry." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Let the producer remove a contestant who disrupts the show." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption every question and result for viewers watching without sound." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint contestants with camera, microphone and message, the audience with publish false, the producer with message only, and the host with microphone and message."
+      },
+      {
+        "name": "rtc.connect (subscribe none)",
+        "doc": "/docs/join-from-server/",
+        "use": "Join as the host without receiving any track, publish its voice and receive the answers."
+      },
+      {
+        "name": "room.send_message / message event",
+        "doc": "/docs/messages/",
+        "use": "Send the card, the open and close and the scoreboard; receive answers and controls addressed to the host."
+      },
+      {
+        "name": "transcript topic",
+        "doc": "/docs/join-from-server/",
+        "use": "Caption every question and result for viewers watching without sound."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "Let the producer remove a contestant who disrupts the show."
+      }
     ],
     "steps": [
-      "Load the question set for the show from your database, pick the show's room name, and map the contestant, audience and host roles to token grants.",
-      "Build the show page: contestant tiles, the question card, a countdown driven by messages, answer buttons only for contestants, and the scoreboard.",
-      "Start the Python host when the producer presses Start; for each question, send the card on a `question` topic, speak it, and send `open` with the deadline.",
-      "Collect `answer` messages until the deadline, ignore answers that arrive late or twice, then send `close`.",
-      "Pass the answers to your scoring code, get the new scores, and have the language model write two lines about them before the host speaks them.",
-      "Send the scoreboard on a `scores` topic after every question, and honour pause and skip messages from the producer's identity only.",
-      "At the end, announce the winner and store the results with the show."
+      "Load the questions of the show, pick the show's room name, and map the contestant, audience and producer roles to token grants on your server.",
+      "Build the show page: contestant tiles, the question card, a countdown driven by messages, answer buttons only for contestants, the scoreboard and the producer's buttons.",
+      "Start the Python host when the producer presses Start; it joins with `subscribe` set to none and publishes an audio source.",
+      "For each question, send the card without the answer, read the question and the choices aloud, and send `quiz.open` with the seconds to answer.",
+      "Take `quiz.answer` messages from contestant identities only, the first one each, and judge lateness with the host's clock; then send `quiz.close` with the right choice.",
+      "Count the points in code, give the model only the numbers and names for one line of banter, say the right answer from your data followed by that line, and send the scoreboard.",
+      "Honour pause, skip and add time only from the producer's identity, and at the end name the winner and store the results."
     ],
     "notes": [
-      "Use your server time for the deadline and check answers against it on the server side; clocks on contestants' devices drift, and messages from a slow connection arrive late. Announce the answer window in seconds rather than relying on everyone seeing the countdown at once.",
-      "The language model writes banter, not facts: questions, correct answers and scores come from your data. That keeps a host from inventing a wrong answer in front of a live audience."
+      "Use the host's clock for the deadline. Clocks on contestants' devices drift, and messages from a slow connection arrive late; announce the seconds to answer aloud rather than relying on everyone seeing the countdown at the same moment.",
+      "The language model writes banter, not facts: questions, right answers and scores come from your data. That keeps the host from inventing a wrong answer in front of a live audience, and a failing model only costs a fixed line."
     ]
   },
   "ja": {
     "title": "ライブ番組のAIクイズ司会者を作る方法",
     "description": "Pythonの音声エージェントがルームでライブのクイズを司会します。問題を読み、回答の受付をメッセージで開け閉めし、得点を発表します。",
-    "keywords": ["AI クイズ 司会", "ライブ クイズ番組 配信", "オンライン クイズ大会", "AI 司会 Python"],
-    "lede": "クイズの夜はルームで行われます。カメラに映る何人かの出場者、それを見る観客、そして声だけの司会者です。Pythonの参加者が問題を読み、メッセージで回答を受け付け、カウントダウンの後に締め切り、正解を読み、得点表を発表します。採点は回答をもとにサーバーが行い、司会者は渡された結果だけを話します。",
+    "keywords": [
+      "AI クイズ 司会",
+      "ライブ クイズ番組 配信",
+      "オンライン クイズ大会",
+      "AI 司会 Python"
+    ],
+    "lede": "クイズの夜は1つのルームで進みます。カメラに映る出場者、見ている観客、プロデューサー、そして声だけの司会者です。Pythonの参加者が問題のカードを送って読み上げ、回答を受け付け、締め切りで閉じて結果を発表します。得点はコードで数え、言語モデルは渡された数字について一言書くだけです。",
     "build": [
-      "出場者の映像、問題のカード、カウントダウン、得点表がある番組の画面。出場者にも観客にも同じものを出します。",
-      "カメラとマイクを送信（publish）できる出場者のトークンと、`publish: false`でもメッセージは受け取れる観客のトークン。",
-      "問題と結果を張りのある声で話し、問題のカードとカウントダウンをメッセージで送るPythonの司会者。",
-      "出場者の画面から`answer`トピックで問題ID付きで送る回答。司会者が受け取り、採点のコードに渡します。",
-      "言語モデルでなくコードで計算する得点表。モデルは数字をもとに盛り上げの一言を数行書きます。",
-      "一時停止、問題の飛ばし、追加の時間を出せるプロデューサーの画面。"
+      "3つの役割の番組の画面。回答ボタンのあるカメラ付きの出場者、見るだけの観客、開始・一時停止・飛ばし・時間追加のボタンを持つプロデューサーです。",
+      "役割ごとの接続トークン。出場者はカメラとマイクを送信（publish）してメッセージを送れ、観客は`publish: false`、プロデューサーはメッセージだけを送れます。",
+      "何も受信（subscribe）せずに入り、音声トラックで話し、カード・カウントダウン・得点表をメッセージで送るPythonの司会者。",
+      "`quiz.answer`トピックの回答。出場者のidentityからのものだけを、問題ごとに1回、司会者の時計で受付中のあいだだけ受け取ります。",
+      "コードで計算する得点表と、モデルが数字から書く盛り上げの一言。司会者が正解をでっち上げることはありません。",
+      "音を出さずに見ている観客のための、司会者の発言すべての字幕と、番組ごとに最後に書く結果。"
     ],
     "flow": [
-      { "from": "Pythonのクイズ司会者", "to": "purpleUMe", "label": "問題の音声・カード・カウントダウン" },
-      { "from": "purpleUMe", "to": "番組の画面", "label": "問題のカードと司会者の声" },
-      { "from": "番組の画面", "to": "purpleUMe", "label": "出場者の回答をメッセージで" },
-      { "from": "Pythonのクイズ司会者", "to": "採点のサーバー", "label": "n問目の回答" },
-      { "from": "採点のサーバー", "to": "Pythonのクイズ司会者", "label": "発表する得点" }
+      {
+        "from": "番組の画面",
+        "to": "あなたのサーバー",
+        "label": "役割と合言葉、プロデューサーの開始"
+      },
+      {
+        "from": "あなたのサーバー",
+        "to": "Pythonのクイズ司会者",
+        "label": "番組のルームで司会者を起動"
+      },
+      {
+        "from": "Pythonのクイズ司会者",
+        "to": "purpleUMe",
+        "label": "問題の音声、カード、受付の開始と締め切り"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "番組の画面",
+        "label": "司会者の声、カード、得点"
+      },
+      {
+        "from": "番組の画面",
+        "to": "purpleUMe",
+        "label": "司会者あての回答とプロデューサーの操作"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "司会者として入り、問題と結果を話し、出場者からの回答のメッセージを受け取ります。" },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "問題のカード、カウントダウン、得点表を送り、回答は専用のトピックで受けます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "出場者はカメラとマイク、観客はpublish false、司会者はマイクだけの接続トークンを作ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "観客が多くても、それぞれの回線が運べる層で出場者の映像を受け取れるようにします。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "番組を乱す出場者をプロデューサーが外せるようにします。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "音を出さずに見ている観客のために、問題と結果に字幕を付けます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "出場者はカメラ・マイク・message、観客はpublish false、プロデューサーはmessageだけ、司会者はマイクとmessageの権限（grant）で接続トークンを作ります。"
+      },
+      {
+        "name": "rtc.connect (subscribe none)",
+        "doc": "/docs/join-from-server/",
+        "use": "司会者としてトラックを何も受信せずに入り、声を送信し、回答を受け取ります。"
+      },
+      {
+        "name": "room.send_message / message event",
+        "doc": "/docs/messages/",
+        "use": "カード、受付の開始と締め切り、得点表を送り、司会者あての回答と操作を受け取ります。"
+      },
+      {
+        "name": "transcript topic",
+        "doc": "/docs/join-from-server/",
+        "use": "音を出さずに見ている観客のために、問題と結果に字幕を付けます。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "番組を乱す出場者をプロデューサーが外せるようにします。"
+      }
     ],
     "steps": [
-      "番組の問題の組をデータベースから読み込み、番組のルーム名を決め、出場者・観客・司会者の役割をトークンの権限（grant）に対応させます。",
-      "番組の画面を作ります。出場者の映像、問題のカード、メッセージで動くカウントダウン、出場者にだけ出す回答ボタン、得点表です。",
-      "プロデューサーが開始を押したらPythonの司会者を起動します。問題ごとに`question`トピックでカードを送り、読み上げ、締め切り時刻付きの`open`を送ります。",
-      "締め切りまで`answer`のメッセージを集め、遅れて届いた回答と2回目の回答は無視し、`close`を送ります。",
-      "回答を採点のコードに渡して新しい得点を受け取り、言語モデルにそれについての2行を書かせてから司会者が話します。",
-      "問題ごとに`scores`トピックで得点表を送ります。一時停止と飛ばしのメッセージは、プロデューサーのidentityからのものだけを受け付けます。",
-      "最後に優勝者を発表し、結果を番組と一緒に保存します。"
+      "番組の問題を読み込み、番組のルーム名を決め、出場者・観客・プロデューサーの役割をサーバーでトークンの権限に対応させます。",
+      "番組の画面を作ります。出場者の映像、問題のカード、メッセージで動くカウントダウン、出場者にだけ出す回答ボタン、得点表、プロデューサーのボタンです。",
+      "プロデューサーが開始を押したらPythonの司会者を起動します。`subscribe`をnoneにして入り、音声のソースを送信します。",
+      "問題ごとに正解を含まないカードを送り、問題と選択肢を読み上げ、回答の秒数を付けた`quiz.open`を送ります。",
+      "`quiz.answer`は出場者のidentityからの最初の1つだけを受け、遅れたかどうかは司会者の時計で決めます。締め切ったら正解を付けた`quiz.close`を送ります。",
+      "得点はコードで数え、モデルには数字と名前だけを渡して一言書かせます。データにある正解を言ってからその一言を話し、得点表を送ります。",
+      "一時停止・飛ばし・時間追加はプロデューサーのidentityからのものだけを受け付け、最後に優勝者を発表して結果を保存します。"
     ],
     "notes": [
-      "締め切りはサーバーの時刻で決め、回答もサーバー側でその時刻と照らします。出場者の端末の時計はずれますし、遅い回線からのメッセージは遅れて届きます。全員が同時にカウントダウンを見ている前提にせず、受付時間を秒数で伝えます。",
-      "言語モデルが書くのは盛り上げの言葉で、事実ではありません。問題、正解、得点は自分のデータから出します。こうすれば、観客の前で司会者が間違った正解をでっち上げることはありません。"
+      "締め切りは司会者の時計で決めます。出場者の端末の時計はずれますし、遅い回線からのメッセージは遅れて届きます。全員が同時にカウントダウンを見ている前提にせず、回答の秒数を声でも伝えます。",
+      "言語モデルが書くのは盛り上げの言葉で、事実ではありません。問題、正解、得点は自分のデータから出します。こうすれば観客の前で司会者が間違った正解をでっち上げることはなく、モデルが答えないときも決まった一言で済みます。"
     ]
   }
 }

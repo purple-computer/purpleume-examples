@@ -1,186 +1,166 @@
 {
   "name": "ai-support-handoff",
   "en": {
-    "title": "How to build AI-first video support with a human handoff",
-    "description": "An AI agent answers support calls first and brings a human into the same purpleUMe room when needed, passing along the transcript so far.",
+    "title": "How to build AI-first voice support with a human handoff",
+    "description": "A Python AI agent answers support calls first and brings a person into the same purpleUMe room when needed, with the transcript so far.",
     "keywords": [
       "ai support agent handoff",
-      "ai to human handoff video call",
+      "ai to human handoff call",
       "customer support voice agent python",
-      "ai receptionist escalate to human",
+      "ai escalate to human agent",
       "support call webrtc ai"
     ],
-    "lede": "A customer starts a support call from your site and an AI agent answers right away, asks what is wrong and handles common questions. When the AI cannot help or the customer asks for a person, a human agent joins the same purpleUMe room with the conversation so far on screen, and the AI steps back without the customer being moved anywhere.",
+    "lede": "A customer starts a support call from your site and a Python AI agent answers right away from your help articles. When the model calls its escalate tool, the customer asks for a person, the topic is one for a person, or the AI fails twice, the call goes to a staff queue with the transcript. A staff member joins the same purpleUMe room, the AI goes quiet and keeps captioning, and the customer is not moved anywhere.",
     "build": [
-      "A support button on your site that starts a voice or video call and connects the customer to an AI agent within seconds.",
-      "An AI agent in Python that answers from your help articles and account data, and keeps a running transcript.",
-      "A handoff rule: the AI escalates when the customer asks for a person, when it fails twice, or when the topic is on a list (billing disputes, cancellations).",
-      "An agent console for staff: a queue of escalated calls with the transcript and the AI's summary; taking a call mints a token for that room.",
-      "A visible change on the customer's screen when the human joins, and the AI going silent while staying in the room to take notes.",
-      "After the call, the transcript and the human's notes saved to your ticket or CRM."
+      "A support button on your site that starts a voice call and connects the customer to an AI agent within seconds.",
+      "An AI agent in Python that answers from your help articles and sends both sides as captions.",
+      "Handoff rules: an `escalate` tool the model calls, words checked in code (asking for a person, refunds, cancellations), two failures, and a Talk to a person button.",
+      "A staff console with the queue of escalated calls, the reason, the model's summary and the transcript, where Take the call mints a token for that room.",
+      "A visible change on the customer's page when the person joins, and the AI going silent while staying to caption.",
+      "A ticket with the transcript, the reason and the staff member, written when the customer leaves."
     ],
     "flow": [
       {
-        "from": "Customer's browser",
-        "to": "Support server",
-        "label": "start a support call"
-      },
-      {
-        "from": "Support server",
-        "to": "Python AI agent",
-        "label": "room and agent token; the AI answers in the purpleUMe room"
+        "from": "Customer page",
+        "to": "Your server",
+        "label": "start a call; the AI agent joins the room"
       },
       {
         "from": "Python AI agent",
-        "to": "Support server",
-        "label": "escalate: transcript and summary"
-      },
-      {
-        "from": "Support server",
-        "to": "Staff console",
-        "label": "queued call; Take mints a staff token"
+        "to": "Your server",
+        "label": "escalate: reason, summary, transcript"
       },
       {
         "from": "Staff console",
-        "to": "Customer's browser",
-        "label": "joins the same purpleUMe room"
+        "to": "Your server",
+        "label": "Take the call: a staff token for that room"
+      },
+      {
+        "from": "Staff console",
+        "to": "Customer page",
+        "label": "joins the same purpleUMe room; the AI goes quiet"
       }
     ],
     "apis": [
       {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Run the AI agent in the room, hear the customer and speak the answers."
+      },
+      {
+        "name": "ParticipantJoined event",
+        "doc": "/docs/join-from-server/",
+        "use": "Notice the staff member's participant in the room and stop the AI from speaking at once."
+      },
+      {
+        "name": "room.send_message / send_transcript",
+        "doc": "/docs/messages/",
+        "use": "Send the call's state (AI, waiting, a person) to the customer's page, receive the Talk to a person button, and caption both sides for the staff console."
+      },
+      {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "Mint the customer's token, the AI's token, and later a staff token for the same room when someone takes the escalation."
+        "use": "Mint the customer's and the AI's tokens, and a staff token for the same room only when someone takes the call."
       },
       {
-        "name": "Python participant (purpleume[rtc])",
-        "doc": "/docs/join-from-server/",
-        "use": "Run the AI agent in the room, hearing the customer and speaking replies."
-      },
-      {
-        "name": "Messages",
-        "doc": "/docs/messages/",
-        "use": "Send agent state (ai, waiting for human, human) to the customer's page, and tell the AI to stop speaking once staff arrive."
-      },
-      {
-        "name": "send_transcript",
-        "doc": "/docs/join-from-server/",
-        "use": "Keep captions running so the staff console can show the whole conversation."
-      },
-      {
-        "name": "participant.joined",
+        "name": "participant.joined / room.finished",
         "doc": "/docs/webhooks/",
-        "use": "Confirm that the human agent is in the room before telling the AI to go quiet."
-      },
-      {
-        "name": "room.finished",
-        "doc": "/docs/webhooks/",
-        "use": "Close the ticket record and save the transcript when the call ends."
+        "use": "Before going live: record on your server that the staff member is in the room, and close the ticket when the call ends."
       }
     ],
     "steps": [
-      "Write the AI agent in Python: join with purpleume[rtc], listen to the customer, answer with your speech and language services, and give the model access to your help articles and the customer's account.",
-      "Define escalation as a tool the model can call (or a rule your code checks); when it fires, the agent tells the customer someone is coming and posts the room to your support server.",
-      "Put the escalated room in a staff queue with the transcript so far and a short summary written by the model.",
-      "When staff press Take, mint a token for that room with their identity and open the call in the staff console with the Web SDK.",
-      "On participant.joined for the staff identity, send a message that switches the AI to listen-only, and update the customer's page to show who joined.",
-      "Keep the AI in the room to write captions and a final summary, or disconnect it if you do not need notes.",
-      "On room.finished, save the transcript, the summary and the staff notes to the ticket."
+      "When the customer presses Call, pick a room, mint a voice-only token for the customer and start the AI agent in that room.",
+      "Write the agent: join with purpleume[rtc], listen to the customer's microphone, transcribe each turn, and answer with a chat model that has your help articles in the prompt and an `escalate` tool.",
+      "Check the rules for a person in code before asking the model, and count failed answers, so the customer reaches a person whatever the model says.",
+      "On escalation, put the room in the staff queue with the reason, the summary and the transcript, and tell the customer's page that a person is on the way.",
+      "When staff press Take the call, mark it as taken once and mint a token for the same room with a `staff-` identity that only your server hands out.",
+      "When a `staff-` participant joins, cancel the AI's speech, tell the customer's page who joined, and keep captioning the customer for the staff member.",
+      "When the customer leaves, write the ticket with the transcript and let the AI leave the room."
     ],
     "notes": [
-      "The handoff is a change of who speaks, not a transfer: the customer stays in one room the whole time, so there is no second dial-in and no lost audio. Your server decides who may enter; a staff member only gets a token after taking the call from the queue.",
-      "Decide what happens when no one is free: the AI can keep the customer company, offer a callback, or create a ticket and end the call. Say clearly on screen when the customer is talking to an AI."
+      "The handoff is a change of who speaks, not a transfer: the customer stays in one room the whole time, so there is no second dial-in. Your server decides who may enter; a staff member only gets a token after taking the call from the queue.",
+      "Decide what happens when no one is free: offer a callback or create a ticket after a few minutes. Say clearly on screen when the customer is talking to an AI."
     ]
   },
   "ja": {
-    "title": "AIが先に応対し人に引き継ぐビデオサポートを作る方法",
-    "description": "サポートの通話にまずAIが答え、必要になったら同じルームに人の担当者を呼びます。そこまでの文字起こしも一緒に渡します。",
+    "title": "AIが先に応対し人に引き継ぐ音声サポートを作る方法",
+    "description": "サポートの通話にまずPythonのAIが答え、必要になったら同じpurpleUMeのルームに人の担当者を呼びます。そこまでの文字起こしも一緒に渡します。",
     "keywords": [
       "AI サポート 引き継ぎ",
       "AIから有人対応 切り替え",
       "カスタマーサポート 音声エージェント",
-      "AI 一次対応 ビデオ通話"
+      "AI 一次対応 音声通話"
     ],
-    "lede": "お客様がサイトからサポートの通話を始めると、AIのエージェントがすぐに出て、困りごとを聞き、よくある質問に答えます。AIで解決できないときやお客様が人を希望したときは、人の担当者がそこまでの会話を画面で見ながら同じpurpleUMeのルームに入り、AIは一歩下がります。お客様はどこにも移動しません。",
+    "lede": "お客様がサイトからサポートの通話を始めると、PythonのAIエージェントがすぐに出て、ヘルプ記事をもとに答えます。モデルが引き継ぎのツールを呼んだとき、お客様が人を希望したとき、人が扱う話題のとき、AIが2回答えられなかったときは、通話が文字起こし付きでスタッフの順番待ちに入ります。担当者が同じpurpleUMeのルームに入るとAIは話すのをやめて字幕だけを続け、お客様はどこにも移動しません。",
     "build": [
-      "サイトのサポートボタン。音声かビデオの通話を始め、数秒でAIのエージェントにつながります。",
-      "ヘルプ記事とアカウントの情報をもとに答え、会話の文字起こしを続けるPythonのAIエージェント。",
-      "引き継ぎのルール。お客様が人を希望したとき、2回答えられなかったとき、決めた話題（請求の争い、解約など）のときにAIが人を呼びます。",
-      "スタッフ用の画面。引き継ぎ待ちの通話が文字起こしとAIの要約付きで並び、受けるとそのルームのトークンが作られます。",
-      "人が入るとお客様の画面の表示が変わり、AIは話すのをやめてルームに残り、メモを取ります。",
-      "通話の後、文字起こしと担当者のメモをチケットやCRMに保存します。"
+      "サイトのサポートボタン。音声の通話を始め、数秒でAIのエージェントにつながります。",
+      "ヘルプ記事をもとに答え、双方の発言を字幕で送るPythonのAIエージェント。",
+      "引き継ぎのルール。モデルが呼ぶ`escalate`ツール、コードで確かめる言葉（人を希望、返金、解約）、2回の失敗、「人と話す」ボタン。",
+      "スタッフ用の画面。引き継ぎ待ちの通話が理由・モデルの要約・文字起こし付きで並び、「受ける」でそのルームのトークンを作ります。",
+      "担当者が入るとお客様の画面の表示が変わり、AIは話すのをやめてルームに残り、字幕を続けます。",
+      "お客様が抜けたときに書き出す、文字起こし・理由・担当者付きのチケット。"
     ],
     "flow": [
       {
-        "from": "お客様のブラウザー",
-        "to": "サポートのサーバー",
-        "label": "サポートの通話を始める"
-      },
-      {
-        "from": "サポートのサーバー",
-        "to": "PythonのAIエージェント",
-        "label": "ルームとトークン（AIがpurpleUMeのルームで応対）"
+        "from": "お客様のページ",
+        "to": "あなたのサーバー",
+        "label": "通話を始める（AIがルームに入る）"
       },
       {
         "from": "PythonのAIエージェント",
-        "to": "サポートのサーバー",
-        "label": "引き継ぎ依頼（文字起こしと要約）"
-      },
-      {
-        "from": "サポートのサーバー",
-        "to": "スタッフの画面",
-        "label": "順番待ちに表示、受けるとトークンを発行"
+        "to": "あなたのサーバー",
+        "label": "引き継ぎ（理由・要約・文字起こし）"
       },
       {
         "from": "スタッフの画面",
-        "to": "お客様のブラウザー",
-        "label": "同じpurpleUMeのルームに入る"
+        "to": "あなたのサーバー",
+        "label": "「受ける」でそのルームのトークン"
+      },
+      {
+        "from": "スタッフの画面",
+        "to": "お客様のページ",
+        "label": "同じpurpleUMeのルームに入る（AIは静かになる）"
       }
     ],
     "apis": [
       {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "AIのエージェントをルームに置き、お客様の声を聞いて答えを話します。"
+      },
+      {
+        "name": "ParticipantJoined event",
+        "doc": "/docs/join-from-server/",
+        "use": "スタッフの参加者がルームに入ったことに気づき、AIの発話をすぐに止めます。"
+      },
+      {
+        "name": "room.send_message / send_transcript",
+        "doc": "/docs/messages/",
+        "use": "通話の状態（AI・担当者待ち・担当者）をお客様のページに送り、「人と話す」ボタンを受け取り、双方の字幕をスタッフの画面に流します。"
+      },
+      {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "お客様とAIのトークンを作り、誰かが引き継ぎを受けたら同じルームにスタッフのトークンを作ります。"
+        "use": "お客様とAIのトークンを作り、誰かが通話を受けたときにだけ同じルームのスタッフのトークンを作ります。"
       },
       {
-        "name": "Python participant (purpleume[rtc])",
-        "doc": "/docs/join-from-server/",
-        "use": "AIのエージェントをルームに置き、お客様の声を聞いて返事を話します。"
-      },
-      {
-        "name": "Messages",
-        "doc": "/docs/messages/",
-        "use": "お客様の画面に状態（AI・担当者待ち・担当者）を送り、スタッフが来たらAIに話すのをやめさせます。"
-      },
-      {
-        "name": "send_transcript",
-        "doc": "/docs/join-from-server/",
-        "use": "字幕を流し続け、スタッフの画面で会話の全体を見られるようにします。"
-      },
-      {
-        "name": "participant.joined",
+        "name": "participant.joined / room.finished",
         "doc": "/docs/webhooks/",
-        "use": "担当者が本当にルームに入ったことを確かめてから、AIを静かにさせます。"
-      },
-      {
-        "name": "room.finished",
-        "doc": "/docs/webhooks/",
-        "use": "通話が終わったら記録を閉じ、文字起こしを保存します。"
+        "use": "本番の前に。担当者がルームに入ったことをサーバーに記録し、通話が終わったらチケットを閉じます。"
       }
     ],
     "steps": [
-      "PythonでAIエージェントを書きます。purpleume[rtc]で入り、お客様の声を聞き、選んだ音声と言語のサービスで答えます。モデルにはヘルプ記事とお客様のアカウントを引けるようにします。",
-      "引き継ぎを、モデルが呼べるツール（またはコードで確かめるルール）として定義します。発動したら、エージェントがお客様に担当者が来ることを伝え、ルームをサポートのサーバーに知らせます。",
-      "引き継ぐルームを、そこまでの文字起こしとモデルが書いた短い要約と一緒にスタッフの順番待ちに入れます。",
-      "スタッフが「受ける」を押したら、そのルームにスタッフのidentityでトークンを作り、スタッフの画面でWeb SDKを使って通話を開きます。",
-      "スタッフのparticipant.joinedが届いたら、AIを聞くだけの状態にするメッセージを送り、お客様の画面に誰が入ったかを表示します。",
-      "AIは字幕と最後の要約のためにルームに残すか、メモが要らなければ切断します。",
-      "room.finishedで、文字起こし、要約、スタッフのメモをチケットに保存します。"
+      "お客様が「発信」を押したらルームを決め、お客様の音声だけのトークンを作り、そのルームでAIのエージェントを起動します。",
+      "エージェントを書きます。purpleume[rtc]で入り、お客様のマイクを聞き、発話ごとに文字にし、ヘルプ記事をプロンプトに入れ`escalate`ツールを持たせたチャットモデルで答えます。",
+      "人が扱うべきかのルールはモデルに聞く前にコードで確かめ、答えられなかった回数も数えます。モデルが何と答えても、お客様が人にたどり着けるようにします。",
+      "引き継ぐときは、ルームを理由・要約・文字起こしと一緒にスタッフの順番待ちに入れ、お客様のページに担当者が向かっていることを伝えます。",
+      "スタッフが「受ける」を押したら一度だけ受けたことにし、サーバーだけが渡す`staff-`のidentityで同じルームのトークンを作ります。",
+      "`staff-`の参加者が入ったらAIの発話を止め、誰が入ったかをお客様のページに伝え、お客様の字幕はスタッフのために続けます。",
+      "お客様が抜けたら文字起こし付きのチケットを書き出し、AIもルームを出ます。"
     ],
     "notes": [
-      "引き継ぎは転送ではなく、話す人が替わるだけです。お客様はずっと同じルームにいるので、かけ直しも音声の途切れもありません。誰を入れるかはサーバーが決め、スタッフがトークンを受け取れるのは順番待ちから通話を受けたときだけです。",
-      "手の空いた人がいないときの動きを決めておきます。AIが応対を続ける、折り返しを提案する、チケットを作って通話を終える、などです。お客様がAIと話している間は、そのことを画面にはっきり示します。"
+      "引き継ぎは転送ではなく、話す人が替わるだけです。お客様はずっと同じルームにいるので、かけ直しはありません。誰を入れるかはサーバーが決め、スタッフがトークンを受け取れるのは順番待ちから通話を受けたときだけです。",
+      "手の空いた人がいないときの動きを決めておきます。数分たったら折り返しを提案する、チケットを作る、などです。お客様がAIと話している間は、そのことを画面にはっきり示します。"
     ]
   }
 }

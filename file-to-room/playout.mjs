@@ -13,10 +13,8 @@ export const TOPIC = 'playout';
 export const TEST_PATTERN = 'test-pattern';
 
 // purpleume:excerpt start
-/**
- * What the playout participant may do: publish one video and one audio track.
- * subscribe: false, because a WHIP publisher receives nothing.
- */
+// What the playout participant may do: publish one video and one audio track.
+// subscribe: false, because a WHIP publisher receives nothing.
 export const PLAYOUT_GRANTS = { publish: true, subscribe: false, sources: ['camera', 'microphone'], message: false };
 
 /**
@@ -49,8 +47,9 @@ export function ffmpegArgs({ input, loop, token, whipUrl = WHIP_URL }) {
     '-bf', '0', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0',
     '-b:v', '1500k', '-maxrate', '1500k', '-bufsize', '1500k',
     '-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '96k',
-    // RTP payloads of at most 1200 bytes, as the WHIP docs ask.
-    '-f', 'whip', '-pkt_size', '1200', '-authorization', token, whipUrl,
+    // A larger UDP send buffer (FFmpeg 8.1's whip can stop after a few seconds
+    // without it) and RTP payloads of at most 1200 bytes, as the WHIP docs ask.
+    '-f', 'whip', '-ts_buffer_size', '1048576', '-pkt_size', '1200', '-authorization', token, whipUrl,
   ];
 }
 // purpleume:excerpt end

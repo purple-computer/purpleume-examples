@@ -2,82 +2,154 @@
   "name": "bun-server",
   "en": {
     "title": "How to serve a video call page and token server with Bun",
-    "description": "One Bun.serve process serves the call page, bundles it from HTML imports, gets purpleUMe tokens from the REST API, and receives webhooks.",
-    "keywords": ["bun video call", "bun.serve webrtc", "bun token server", "bun html import video chat"],
-    "lede": "A video call app that runs as a single Bun process: Bun.serve routes return the page, bundle its TypeScript on the fly, and answer token requests. There is no purpleUMe server SDK for Bun, so the token route calls the REST API with the API key, and the browser joins with the Web SDK.",
+    "description": "One Bun.serve process serves the call page bundled from an HTML import, signs purpleUMe tokens with the Node.js SDK and receives webhooks.",
+    "keywords": [
+      "bun video call",
+      "bun.serve webrtc",
+      "bun token server",
+      "bun html import video chat"
+    ],
+    "lede": "A video call app that runs as a single Bun process: Bun.serve routes return the page, bundle its TypeScript on the fly, sign tokens and take webhooks. The purpleUMe Node.js server SDK is loaded from npm and runs on Bun's node:crypto, and the browser joins with the Web SDK.",
     "build": [
-      "A Bun.serve server with a routes object: / for the call page, POST /api/token, and POST /api/webhooks.",
-      "An index.html imported into the server, so Bun bundles the page's TypeScript and CSS without a separate build tool.",
-      "A token route that calls POST /v1/tokens with the API key as Bearer and returns the token to the page.",
-      "A call page with a join form, video tiles and a leave button, using @purpleume/rtc.",
-      "A webhook route that verifies the signature, ignores repeated event ids, and logs room.started and room.finished.",
-      "A single executable built with bun build --compile for deployment."
+      "A Bun.serve server with a routes object: / for the call page, POST /api/session, POST /api/token, POST /api/webhooks and GET /healthz.",
+      "An index.html imported into the server, so Bun bundles call.ts and @purpleume/rtc without a separate build tool.",
+      "A passcode sign-in that sets an HMAC-signed cookie with req.cookies, and a token route that mints with AccessToken from that cookie only.",
+      "A call page with a join form, video tiles, a leave button and a play-sound button for blocked autoplay.",
+      "A webhook route that verifies the raw body with verifyWebhookRequest, skips event ids seen in the last day, and logs room.started and room.finished.",
+      "A single executable built with bun build --compile, run on the distroless Bun image."
     ],
     "flow": [
-      { "from": "Browser", "to": "Bun server", "label": "POST /api/token" },
-      { "from": "Bun server", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
-      { "from": "Bun server", "to": "Browser", "label": "connection token" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Bun server", "label": "room.started and room.finished webhooks" }
+      {
+        "from": "Browser",
+        "to": "Bun server",
+        "label": "POST /api/token with the session cookie"
+      },
+      {
+        "from": "Bun server",
+        "to": "Browser",
+        "label": "token signed with AccessToken.mint"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Bun server",
+        "label": "room.started and room.finished webhooks"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Create the token from the Bun route with fetch, since server SDKs cover Node, Python, Go and PHP." },
-      { "name": "Token format", "doc": "/docs/concepts/", "use": "Alternatively sign the Ed25519 JWT locally in Bun to avoid the extra request, following the token rules." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page with getToken calling /api/token." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Record how long each room ran, verifying the signature on the raw body first." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token in the Bun route with the room, identity and name from the session and written-out grants."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the page with getToken calling /api/token, so reconnects get a fresh token."
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "Check Purpleume-Signature on the bytes from req.arrayBuffer before reading the event."
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Log when each room opens and how long it ran, with its participant minutes."
+      }
     ],
     "steps": [
-      "Run bun init, add @purpleume/rtc, and put PURPLEUME_API_KEY and the webhook secret in .env, which Bun loads by itself.",
+      "Run bun init, add @purpleume/rtc and @purpleume/server with exact versions, and put the API key secret, a passcode and the webhook secret in .env, which Bun loads by itself.",
       "Write index.html and call.ts for the page: a form, Room.connect with the fetched token, publish, and attach tracks; import the HTML in server.ts.",
       "Write server.ts with Bun.serve and a routes object mapping / to the imported HTML, so Bun serves a bundled page with hot reload in development.",
-      "Add the POST /api/token route: validate the room and name, call POST /v1/tokens with fetch and the API key, and return only the token.",
-      "Add the POST /api/webhooks route: read await req.text() before parsing, verify the signature with node:crypto or Web Crypto, check the event id, then handle the event.",
-      "Run bun --hot server.ts while developing, and test with two browser tabs.",
-      "Build with bun build --compile into one binary, or run bun server.ts in a container on Railway, Fly.io or your own host."
+      "Add the sign-in route that checks the passcode and sets the cookie, and the token route that opens it and calls AccessToken.mint with a ten-minute ttl.",
+      "Add the webhook route: read await req.arrayBuffer(), pass the bytes and headers to verifyWebhookRequest, check the event id, then handle the event and answer 200.",
+      "Run bun --hot server.ts while developing, test the routes with bun test on port 0, and try two browser windows.",
+      "Build with bun build --compile into one binary and run it in a container on Render, Railway or your own host."
     ],
     "notes": [
-      "Bun runs most Node packages, but the purpleUMe server SDKs are supported for Node, Python, Go and PHP only, so this sample does not rely on the Node SDK under Bun. The REST endpoint is one fetch call; if your traffic makes that extra hop matter, sign the token locally as described in the concepts docs.",
-      "With HTML imports, Bun bundles the page at runtime in development and at build time with --compile, so there is no separate front-end build. Keep the API key out of call.ts: anything the page imports is sent to the browser, so only the server module should read the environment."
+      "The purpleUMe server SDK is published for Node.js; it relies on node:crypto for Ed25519 and HMAC, which Bun implements, and this sample runs it unchanged. If a future Bun release behaved differently, the token format is documented, so the signing can move to Web Crypto as the token-bun sample does.",
+      "With HTML imports, Bun bundles the page at runtime in development and at build time with --compile. Keep the API key out of call.ts: anything the page imports is sent to the browser, so only the server module reads the environment. The list of webhook ids lives in the process, so run one instance or move it to a database."
     ]
   },
   "ja": {
-    "title": "Bunで通話のページとトークンサーバーを動かす方法",
-    "description": "1つのBun.serveのプロセスで、HTMLのimportから通話のページを配信し、REST APIで接続トークンを受け取り、Webhookも受けます。",
-    "keywords": ["Bun ビデオ通話", "Bun.serve WebRTC", "Bun トークンサーバー", "Bun HTML import"],
-    "lede": "Bunの1つのプロセスで動くビデオ通話アプリです。Bun.serveのルートがページを返し、そのTypeScriptをその場でバンドルし、トークンの求めに応えます。Bun向けのpurpleUMeのサーバーSDKは無いので、トークンのルートはAPIキーでREST APIを呼び、ブラウザーはWeb SDKでルームに入ります。",
+    "title": "Bunで通話ページとトークンのサーバーを配る方法",
+    "description": "1つのBun.serveのプロセスが、HTMLのインポートでまとめた通話ページを配り、Node.jsのSDKで接続トークンに署名し、Webhookを受けます。",
+    "keywords": [
+      "Bun ビデオ通話",
+      "Bun.serve WebRTC",
+      "Bun トークンサーバー",
+      "Bun HTMLインポート"
+    ],
+    "lede": "1つのBunのプロセスで動くビデオ通話のアプリです。Bun.serveのルートがページを返し、そのTypeScriptをその場でまとめ、トークンに署名し、Webhookを受けます。purpleUMeのNode.jsのサーバーSDKはnpmから読み込み、Bunのnode:cryptoの上で動きます。ブラウザーはWeb SDKでルームに入ります。",
     "build": [
-      "routesオブジェクトを持つBun.serveのサーバー。/が通話のページ、POST /api/token、POST /api/webhooksです。",
-      "サーバーにimportするindex.html。別のビルドツールなしで、Bunがページのtsとcssをバンドルします。",
-      "APIキーをBearerにしてPOST /v1/tokensを呼び、ページにトークンを返すルート。",
-      "@purpleume/rtcを使う、参加フォーム・映像のタイル・退出ボタンのある通話のページ。",
-      "署名を確かめ、同じイベントIDは無視して、room.startedとroom.finishedを記録するWebhookのルート。",
-      "配布用にbun build --compileで作る1つの実行ファイル。"
+      "routesのオブジェクトを持つBun.serveのサーバー。/ が通話ページで、ほかにPOST /api/session、POST /api/token、POST /api/webhooks、GET /healthzがあります。",
+      "サーバーにインポートしたindex.html。別のビルドの道具なしで、Bunがcall.tsと@purpleume/rtcをまとめます。",
+      "合言葉でサインインするとreq.cookiesでHMAC付きのCookieを付け、トークンのルートはそのCookieだけを元にAccessTokenで発行します。",
+      "参加のフォーム、映像のタイル、退出のボタン、自動再生が止められたときの音を出すボタンを持つ通話ページ。",
+      "Webhookのルートは生の本文をverifyWebhookRequestで確かめ、この1日に見たイベントIDは飛ばし、room.startedとroom.finishedをログに出します。",
+      "bun build --compileで作った実行ファイル1つを、distrolessのBunのイメージで動かします。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Bunのサーバー", "label": "POST /api/token" },
-      { "from": "Bunのサーバー", "to": "purpleUMe", "label": "APIキーで POST /v1/tokens" },
-      { "from": "Bunのサーバー", "to": "ブラウザー", "label": "接続トークン" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Bunのサーバー", "label": "room.started と room.finished のWebhook" }
+      {
+        "from": "ブラウザー",
+        "to": "Bunのサーバー",
+        "label": "セッションのCookie付きで POST /api/token"
+      },
+      {
+        "from": "Bunのサーバー",
+        "to": "ブラウザー",
+        "label": "AccessToken.mintで署名したトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Bunのサーバー",
+        "label": "room.startedとroom.finishedのWebhook"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "サーバーSDKはNode・Python・Go・PHP向けなので、Bunのルートからはfetchでトークンを作ってもらいます。" },
-      { "name": "Token format", "doc": "/docs/concepts/", "use": "余分な往復を省きたいなら、トークンの決まりに従ってEd25519のJWTをBunの中で署名します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページからルームに入ります。getTokenは/api/tokenを呼びます。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "生の本文で署名を確かめてから、ルームごとの開いていた時間を記録します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Bunのルートで、セッションのルーム、identity、名前と、書き出した権限（grant）でトークンに署名します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "getTokenが /api/token を呼ぶ形でページからルームに入り、再接続でも新しいトークンを受け取ります。"
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "req.arrayBufferで受けたバイト列でPurpleume-Signatureを確かめてから、イベントを読みます。"
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "ルームが開いたことと、どれだけ続いたかを参加者の分数と一緒にログに出します。"
+      }
     ],
     "steps": [
-      "bun initを実行して@purpleume/rtcを入れ、PURPLEUME_API_KEYとWebhookのシークレットを.envに書きます。.envはBunが自動で読みます。",
-      "ページのindex.htmlとcall.tsを書きます。フォーム、取得したトークンでのRoom.connect、送信、トラックのattachです。HTMLはserver.tsでimportします。",
-      "Bun.serveとroutesオブジェクトでserver.tsを書き、/にimportしたHTMLを割り当てます。開発中はバンドルしたページをホットリロード付きで配信します。",
-      "POST /api/tokenのルートを足します。ルーム名と名前を確かめ、APIキーを付けてfetchでPOST /v1/tokensを呼び、トークンだけを返します。",
-      "POST /api/webhooksのルートを足します。解析の前にawait req.text()で本文を読み、node:cryptoかWeb Cryptoで署名を確かめ、イベントIDを確かめてから処理します。",
-      "開発中はbun --hot server.tsで動かし、ブラウザーのタブを2つ開いて試します。",
-      "bun build --compileで1つのバイナリーにするか、Railway・Fly.io・自前のホストのコンテナでbun server.tsを動かします。"
+      "bun initを実行し、@purpleume/rtcと@purpleume/serverを正確な版で入れます。APIキーのシークレット、合言葉、Webhookのシークレットは.envに書けば、Bunが自分で読み込みます。",
+      "ページ用にindex.htmlとcall.tsを書きます。フォーム、受け取ったトークンでのRoom.connect、送信（publish）、トラックの表示を置き、server.tsでHTMLをインポートします。",
+      "server.tsにBun.serveを書き、routesで / をインポートしたHTMLにします。開発中は、Bunがまとめたページをホットリロード付きで配ります。",
+      "合言葉を確かめてCookieを付けるサインインのルートと、それを開いて10分のttlでAccessToken.mintを呼ぶトークンのルートを足します。",
+      "Webhookのルートを足します。await req.arrayBuffer()で読み、バイト列とヘッダーをverifyWebhookRequestに渡し、イベントIDを確かめてから処理して200を返します。",
+      "開発中はbun --hot server.tsで動かし、ポート0でbun testを流し、ブラウザーのウィンドウ2つで試します。",
+      "bun build --compileで1つのバイナリーにまとめ、Render、Railway、自分のホストのコンテナで動かします。"
     ],
     "notes": [
-      "BunはNodeのパッケージの多くを動かせますが、purpleUMeのサーバーSDKが対応しているのはNode・Python・Go・PHPだけです。そのためこのサンプルはBunの上でNodeのSDKに頼りません。RESTのエンドポイントならfetch1回で済みます。その往復が気になる量になったら、コンセプトのドキュメントに沿ってトークンを手元で署名します。",
-      "HTMLのimportを使うと、Bunは開発中は実行時に、--compileのときはビルド時にページをバンドルするので、フロントエンドの別のビルドが要りません。APIキーはcall.tsに入れません。ページがimportしたものはすべてブラウザーに送られるので、環境変数を読むのはサーバーのモジュールだけにします。"
+      "purpleUMeのサーバーSDKはNode.js向けに公開されています。Ed25519とHMACにnode:cryptoを使い、それをBunが実装しているので、このサンプルではそのまま動きます。今後のBunで動きが変わっても、トークンの形式は公開されているので、token-bunのサンプルのように署名をWeb Cryptoに移せます。",
+      "HTMLのインポートでは、開発中は動かしながら、--compileではビルドのときにページをまとめます。APIキーはcall.tsに入れないでください。ページがインポートしたものはブラウザーに届くので、環境変数を読むのはサーバーのモジュールだけにします。WebhookのIDの一覧はプロセスの中にあるので、インスタンスは1つにするか、データベースに移します。"
     ]
   }
 }

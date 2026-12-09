@@ -1,0 +1,8 @@
+{
+  "name": "tutoring-whiteboard-angular",
+  "file": "src/app/lesson-room.service.ts",
+  "lang": "typescript",
+  "start": 139,
+  "end": 172,
+  "code": "// Strokes, clears and page turns of the other side, a newcomer asking for\n// the board so far, and the other side's pointer.\n#onMessage(topic: string | undefined, payload: string, from: string | undefined): void {\n  if (topic === POINTER_TOPIC) {\n    const p = from ? decodePointer(payload) : null;\n    if (p) this.pointer.set({ ...p, n: (this.pointer()?.n ?? 0) + 1 });\n    return;\n  }\n  if (topic !== BOARD_TOPIC) return;\n  const m = decode(payload); // checked: it comes from another browser\n  if (!m) return;\n  if (m.t !== 'hello') return this.#apply(m);\n  if (!from) return;\n  // Everyone else answers, to the newcomer only; repeats are skipped by id.\n  const b = this.board();\n  void this.#send([...pack(b.strokes), JSON.stringify({ t: 'page', page: b.page })], from);\n}\n\n/** Board messages one after the other: the room allows 20 a second. */\nasync #send(payloads: string[], to?: string): Promise<void> {\n  for (const [i, payload] of payloads.entries()) {\n    if (i) await wait(80);\n    for (let attempt = 0; ; attempt++) {\n      try {\n        await this.#room?.sendMessage(payload, { topic: BOARD_TOPIC, to });\n        break;\n      } catch (err) {\n        // Right after messages open, a send can still be refused: try again shortly.\n        if (err instanceof PurpleumeError && err.code === 'not_connected' && attempt < 3) await wait(300);\n        else break;\n      }\n    }\n  }\n}\n"
+}

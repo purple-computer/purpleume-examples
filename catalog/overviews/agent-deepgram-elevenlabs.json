@@ -2,84 +2,84 @@
   "name": "agent-deepgram-elevenlabs",
   "en": {
     "title": "How to build a voice agent with Deepgram and ElevenLabs",
-    "description": "A Python voice agent in a purpleUMe room that hears through Deepgram streaming speech-to-text and speaks through ElevenLabs streaming text-to-speech.",
-    "keywords": ["deepgram elevenlabs voice agent", "deepgram streaming python agent", "elevenlabs realtime tts webrtc", "voice ai stt tts pipeline", "python voice bot webrtc"],
-    "lede": "This agent puts two specialist services around your language model: Deepgram turns the user's speech into text as it is spoken, and ElevenLabs turns the reply into a natural voice. A Python participant in the purpleUMe room connects the two, so a browser or phone user talks to the agent like any other caller.",
+    "description": "A Python voice agent in a purpleUMe room that hears through Deepgram speech-to-text and speaks through ElevenLabs streaming text-to-speech.",
+    "keywords": ["deepgram elevenlabs voice agent", "deepgram python agent", "elevenlabs streaming tts webrtc", "voice ai stt tts pipeline", "python voice bot webrtc"],
+    "lede": "This agent puts two specialist services around your language model: Deepgram turns the user's speech into text, and ElevenLabs turns the reply into a natural voice. A Python participant in the purpleUMe room connects them, sends each sentence to ElevenLabs as soon as the model has written it, and plays the voice while it is still being made.",
     "build": [
-      "A call page where users talk to the agent and see its state and captions.",
-      "A Python participant that streams the user's audio to Deepgram over a websocket and receives interim and final transcripts.",
-      "Turn detection from Deepgram's endpointing and utterance-end events instead of a local voice activity detector.",
-      "A reply from the language model you choose, streamed into ElevenLabs as text and played as audio while it is still being generated.",
-      "Barge-in: an interim transcript from the user while the agent talks stops playback and closes the ElevenLabs stream.",
-      "A choice of ElevenLabs voice per deployment or per user, passed to the agent with the room."
+      "A call page with a passcode where users talk to the agent and see its state and captions.",
+      "A Python participant that cuts the user's audio into utterances and sends each one to Deepgram's pre-recorded API as a WAV file.",
+      "A reply from the language model you choose, through any OpenAI-style chat completions endpoint, streamed and cut into sentences.",
+      "Each sentence sent to ElevenLabs' streaming endpoint as raw 24 kHz PCM, pushed into the agent's audio track piece by piece as it arrives.",
+      "Barge-in: when the user starts talking, the agent cancels the model and ElevenLabs requests and drops the audio not yet sent.",
+      "One ElevenLabs voice and model per deployment, set in the environment."
     ],
     "flow": [
       { "from": "User's browser", "to": "purpleUMe", "label": "publishes the microphone" },
       { "from": "purpleUMe", "to": "Python agent", "label": "user's audio track" },
-      { "from": "Python agent", "to": "Deepgram + ElevenLabs", "label": "audio to Deepgram, reply text to ElevenLabs" },
-      { "from": "Deepgram + ElevenLabs", "to": "Python agent", "label": "transcripts and synthesized audio" },
+      { "from": "Python agent", "to": "Deepgram + ElevenLabs", "label": "utterance to Deepgram, each sentence to ElevenLabs" },
+      { "from": "Deepgram + ElevenLabs", "to": "Python agent", "label": "transcript, then PCM in pieces" },
       { "from": "Python agent", "to": "purpleUMe", "label": "agent audio track and captions" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the user's and the agent's tokens for one conversation room." },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Receive the user's audio frames to forward to Deepgram, and publish the ElevenLabs audio as the agent's track." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Turn Deepgram's final transcripts and the reply text into captions." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the user's and the agent's tokens for one audio-only conversation room." },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Receive the user's audio to send to Deepgram, and publish the ElevenLabs audio as the agent's track." },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Turn Deepgram's transcripts and the reply text into captions." },
       { "name": "Messages", "doc": "/docs/messages/", "use": "Send agent state so the page shows listening, thinking or speaking." },
       { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page with getToken and play the agent's audio track." }
     ],
     "steps": [
-      "Create keys for Deepgram, ElevenLabs and your language model provider, and store them with your purpleUMe API key secret on the agent machine.",
-      "Write the agent with purpleume[rtc]: join the room, subscribe to the user's microphone, and convert frames to 16-bit PCM at the sample rate you tell Deepgram.",
-      "Open a Deepgram live transcription websocket with interim results and endpointing on; use the final result after an endpoint as the user's turn.",
-      "Send the turn to the language model with streaming; push text chunks into an ElevenLabs streaming request as they arrive.",
-      "Request PCM output from ElevenLabs at a rate you can resample to the agent track, and write the chunks to the published track as they come.",
-      "On an interim transcript while the agent is speaking, stop writing audio, close the ElevenLabs stream and drop the rest of the model's reply.",
-      "Send captions and agent state, and close both provider connections when the user leaves."
+      "Create keys for Deepgram and ElevenLabs, pick a voice ID, and choose a language model with an OpenAI-style endpoint; keep them with your purpleUMe API key secret on the server.",
+      "Write the server: check the passcode, pick a room name, sign a microphone-only token for the page and a token with the message grant for the agent, and start the agent.",
+      "Write the agent with purpleume[rtc]: join, subscribe to the user's microphone, and cut the 16-bit PCM into utterances by loudness.",
+      "Send each utterance to Deepgram's listen endpoint as a WAV file with the model and language, and use the transcript as the user's turn.",
+      "Stream the reply from the language model and cut it into sentences as the text arrives.",
+      "Send each sentence to ElevenLabs with output_format pcm_24000 and push each piece into the agent's audio track as it arrives, keeping a split sample for the next piece.",
+      "On new speech from the user, cancel both streams and clear the queued audio; send captions and agent state throughout."
     ],
     "notes": [
-      "Most of the delay a user hears comes from three places: Deepgram's endpointing wait, the model's first token, and ElevenLabs' first audio chunk. Tune the endpointing time first; a shorter wait feels faster but cuts people off mid-thought.",
-      "Both providers bill by usage on their own accounts. Keep the Deepgram websocket open only while the user is in the room, and do not synthesize text the user will not hear after an interruption."
+      "Most of the delay a user hears comes from three places: the quiet that ends an utterance, the model's first sentence, and ElevenLabs' first audio piece. This version sends one request per utterance and per sentence; Deepgram's live transcription and ElevenLabs' WebSocket input can give earlier text and audio once you have measured where the time goes.",
+      "Both providers bill by usage on their own accounts. The agent stops asking ElevenLabs for speech after an interruption, so text the user will not hear is not synthesized."
     ]
   },
   "ja": {
     "title": "DeepgramとElevenLabsで音声エージェントを作る方法",
-    "description": "Deepgramのストリーミング音声認識で聞き、ElevenLabsのストリーミング音声合成で話すPythonのエージェントを、purpleUMeのルームに置きます。",
-    "keywords": ["Deepgram ElevenLabs 音声エージェント", "Deepgram ストリーミング Python", "ElevenLabs リアルタイム 音声合成", "音声AI STT TTS"],
-    "lede": "このエージェントは、言語モデルの前後に2つの専門のサービスを置きます。Deepgramが話している最中の声を文字にし、ElevenLabsが返事を自然な声にします。purpleUMeのルームにいるPythonの参加者がこの2つをつなぐので、ブラウザーやスマートフォンの利用者は普通の相手と話すようにエージェントと話せます。",
+    "description": "Deepgramの音声認識で聞き、ElevenLabsのストリーミング音声合成で話すPythonの音声エージェントをpurpleUMeのルームに置きます。",
+    "keywords": ["Deepgram ElevenLabs 音声エージェント", "Deepgram Python", "ElevenLabs ストリーミング 音声合成", "音声AI パイプライン"],
+    "lede": "このエージェントは、言語モデルの前後に2つの専門のサービスを置きます。Deepgramがユーザーの声を文字にし、ElevenLabsが返事を自然な声にします。purpleUMeのルームにいるPythonの参加者が両者をつなぎ、モデルが書き終えた文から順にElevenLabsへ送り、声ができあがる途中から再生します。",
     "build": [
-      "利用者がエージェントと話し、その状態と字幕を見られる通話の画面。",
-      "利用者の音声をWebSocketでDeepgramに流し、途中と確定の文字起こしを受け取るPythonの参加者。",
-      "ターンの区切りは、手元の無音判定ではなくDeepgramのendpointingとutterance endのイベントで決めます。",
-      "選んだ言語モデルの返事を文字のままElevenLabsへ流し、生成の途中から音声として再生します。",
-      "割り込み。エージェントが話している間に利用者の途中の文字起こしが届いたら、再生を止めてElevenLabsのストリームを閉じます。",
-      "ElevenLabsの声は、配備ごとや利用者ごとに選んでルームと一緒にエージェントへ渡します。"
+      "合言葉付きの通話のページ。ユーザーがエージェントと話し、状態と字幕を見られます。",
+      "ユーザーの音声を発話に区切り、1つずつWAVファイルにしてDeepgramの録音済み音声のAPIに送るPythonの参加者。",
+      "選んだ言語モデルの返事。OpenAI形式のchat completionsならどこでも使え、ストリーミングで受け取って文に切ります。",
+      "各文をElevenLabsのストリーミングの口に送り、24kHzの生のPCMを届いた分からエージェントの音声トラックに流します。",
+      "割り込み。ユーザーが話し始めたら、モデルとElevenLabsのリクエストを取り消し、まだ送っていない音声を捨てます。",
+      "ElevenLabsの声とモデルは、配備ごとに環境変数で1つ決めます。"
     ],
     "flow": [
-      { "from": "利用者のブラウザー", "to": "purpleUMe", "label": "マイクを送信" },
-      { "from": "purpleUMe", "to": "Pythonのエージェント", "label": "利用者の音声トラック" },
-      { "from": "Pythonのエージェント", "to": "Deepgram + ElevenLabs", "label": "音声はDeepgramへ、返事の文字はElevenLabsへ" },
-      { "from": "Deepgram + ElevenLabs", "to": "Pythonのエージェント", "label": "文字起こしと合成した音声" },
+      { "from": "ユーザーのブラウザー", "to": "purpleUMe", "label": "マイクを送信" },
+      { "from": "purpleUMe", "to": "Pythonのエージェント", "label": "ユーザーの音声トラック" },
+      { "from": "Pythonのエージェント", "to": "Deepgram + ElevenLabs", "label": "発話をDeepgramへ、各文をElevenLabsへ" },
+      { "from": "Deepgram + ElevenLabs", "to": "Pythonのエージェント", "label": "文字起こし、続いて少しずつ届くPCM" },
       { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "エージェントの音声トラックと字幕" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "1回の会話のルームに、利用者とエージェントの接続トークンを作ります。" },
-      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Deepgramに送る利用者の音声フレームを受け取り、ElevenLabsの音声をエージェントのトラックとして送信します。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Deepgramの確定した文字起こしと返事の文字を字幕にします。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "エージェントの状態を送り、画面に聞いている・考えている・話しているを出します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "画面からgetToken付きで入り、エージェントの音声トラックを再生します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "音声だけの会話のルームに、ユーザーとエージェントの接続トークンを作ります。" },
+      { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "ユーザーの音声を受け取ってDeepgramに送り、ElevenLabsの音声をエージェントのトラックとして送信（publish）します。" },
+      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Deepgramの文字起こしと返事の文字を字幕にします。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "エージェントの状態を送り、聞いている、考えている、話しているをページに出します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページからgetToken付きで入り、エージェントの音声トラックを再生します。" }
     ],
     "steps": [
-      "Deepgram、ElevenLabs、言語モデルのサービスのキーを用意し、purpleUMeのAPIキーのシークレットと一緒にエージェントのマシンに置きます。",
-      "purpleume[rtc]でエージェントを書きます。ルームに入り、利用者のマイクを受信（subscribe）し、フレームをDeepgramに伝えたサンプルレートの16ビットPCMに変えます。",
-      "途中結果とendpointingを有効にしてDeepgramのライブ文字起こしのWebSocketを開き、区切りの後の確定結果を利用者のターンとして使います。",
-      "ターンを言語モデルにストリーミングで送り、届いた文字の塊を順にElevenLabsのストリーミングのリクエストへ流します。",
-      "ElevenLabsにはエージェントのトラックに合わせやすいPCMの出力を頼み、届いた塊から送信（publish）中のトラックに書き込みます。",
-      "エージェントが話している間に途中の文字起こしが届いたら、音声の書き込みを止め、ElevenLabsのストリームを閉じ、モデルの残りの返事を捨てます。",
-      "字幕とエージェントの状態を送り、利用者が退出したら両方のサービスの接続を閉じます。"
+      "DeepgramとElevenLabsのキーを作って声のIDを選び、OpenAI形式の口を持つ言語モデルを決めます。どれもpurpleUMeのAPIキーのシークレットと一緒にサーバーに置きます。",
+      "サーバーを書きます。合言葉を確かめ、ルーム名を決め、ページにはマイクだけの接続トークン、エージェントにはメッセージの権限（grant）付きのトークンに署名し、エージェントを起動します。",
+      "purpleume[rtc]でエージェントを書きます。入室してユーザーのマイクを受信（subscribe）し、16ビットのPCMを音の大きさで発話に区切ります。",
+      "発話ごとにモデルと言語を付けてWAVファイルをDeepgramのlistenの口に送り、文字起こしをユーザーのターンにします。",
+      "言語モデルの返事をストリーミングで受け取り、届いた文字を文に切ります。",
+      "各文をoutput_formatをpcm_24000にしてElevenLabsに送り、届いた分からエージェントの音声トラックに流します。途中で切れたサンプルは次の分に回します。",
+      "ユーザーが話し始めたら両方のストリームを取り消して待ちの音声を捨て、その間ずっと字幕とエージェントの状態を送ります。"
     ],
     "notes": [
-      "利用者が感じる待ち時間の多くは、Deepgramのendpointingの待ち、モデルの最初のトークン、ElevenLabsの最初の音声の3つから来ます。まずendpointingの時間を調整します。短くすると速く感じますが、考えている途中で話をさえぎることになります。",
-      "どちらのサービスも、それぞれのアカウントで使った分だけ料金がかかります。DeepgramのWebSocketは利用者がルームにいる間だけ開き、割り込まれた後に聞かれない文字は合成しないようにします。"
+      "ユーザーが感じる待ちの大半は、発話の終わりを決める無音、モデルの最初の1文、ElevenLabsの最初の音声の3つから来ます。この版は発話ごと、文ごとに1回リクエストします。どこで時間がかかっているかを測ったうえで、Deepgramのライブの文字起こしやElevenLabsのWebSocketの入力に移ると、文字と声がより早く得られます。",
+      "どちらのサービスも、それぞれのアカウントで使った分だけ請求されます。エージェントは割り込まれたらElevenLabsに声を頼むのをやめるので、ユーザーが聞かない文は合成しません。"
     ]
   }
 }

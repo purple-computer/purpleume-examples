@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 4. **Staying poor.** `poorWatch` counts how long your own quality has been `poor` or `lost`. After 20 seconds it shows the suggestion once; **Turn camera off** calls `unpublish('camera')` and the microphone stays on. **Camera on** publishes it again.
 5. **Reconnecting.** `Room.connect(token, { getToken })` lets the SDK fetch a fresh token when it reconnects. `reconnecting` puts the overlay on your own tile with the attempt number, `reconnected` removes it, and `disconnected` brings back the form with **Rejoin**.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

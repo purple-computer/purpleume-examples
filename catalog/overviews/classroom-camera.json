@@ -3,36 +3,82 @@
   "en": {
     "title": "How to stream a fixed classroom camera to remote students",
     "description": "Send a classroom's wall camera and room microphone into a purpleUMe room with FFmpeg over WHIP, with raised hands and questions from remote students.",
-    "keywords": ["classroom camera live stream", "hybrid class webrtc", "ffmpeg whip classroom", "remote students live lesson"],
+    "keywords": [
+      "classroom camera live stream",
+      "hybrid class webrtc",
+      "ffmpeg whip classroom",
+      "remote students live lesson"
+    ],
     "lede": "A camera on the back wall of a classroom and a ceiling microphone let students at home follow the lesson. A small PC under the desk runs FFmpeg and pushes both into the class room over WHIP; remote students join from a page, raise a hand with a message, and speak once the teacher lets them.",
     "build": [
-      "A wall camera and a ceiling or boundary microphone wired to a classroom PC that runs FFmpeg as a service and sends H.264 and Opus over WHIP.",
-      "A timetable in your database that maps each lesson to a room name, so the stream starts and stops with the class period.",
+      "A wall camera and a ceiling or boundary microphone wired to a classroom PC, where a small Node script asks the class server for a token and runs FFmpeg, which sends H.264 and Opus over WHIP.",
+      "A class server that gives the classroom PC its token in exchange for a camera key; the script on the PC asks for a fresh token every time FFmpeg starts again.",
       "A student page that plays the classroom feed, shows the teacher's slides if the teacher shares a screen from the desk laptop, and has a raise-hand button.",
       "A teacher panel on the desk laptop that lists raised hands and lets the teacher call on one student at a time.",
       "Student microphones that are published only after the teacher calls on them, and a server mute the teacher can use if a student stays live."
     ],
     "flow": [
-      { "from": "Classroom PC (FFmpeg)", "to": "purpleUMe", "label": "WHIP: wall camera and room microphone" },
-      { "from": "Student page", "to": "purpleUMe", "label": "watches the class, sends a raise-hand message" },
-      { "from": "purpleUMe", "to": "Teacher panel", "label": "raise-hand message" },
-      { "from": "Teacher panel", "to": "Student page", "label": "you may speak (message to that student)" }
+      {
+        "from": "Classroom PC (FFmpeg)",
+        "to": "Class server",
+        "label": "camera key: get a publish-only token"
+      },
+      {
+        "from": "Classroom PC (FFmpeg)",
+        "to": "purpleUMe",
+        "label": "WHIP: wall camera and room microphone"
+      },
+      {
+        "from": "Student page",
+        "to": "purpleUMe",
+        "label": "watches the class, sends a raise-hand message to the teacher"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Student page",
+        "label": "the teacher's call-on message, only to that student"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send the classroom camera as H.264 Constrained Baseline and the room microphone as Opus from FFmpeg." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint student tokens with sources microphone only and the message grant, and a teacher token that can share a screen." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raise-hand requests on a hands topic and send the call-on reply to one student with the to option." },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish the student's microphone only after the teacher's reply arrives." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Mute a student's microphone from the server when the teacher ends their turn and they have not stopped." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the slides from the teacher's laptop next to the wall camera." }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "Send the classroom camera as H.264 Constrained Baseline and the room microphone as Opus from FFmpeg."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the classroom camera's token with publish only, student tokens with sources microphone only and the message grant, and a teacher token that may share a screen and send messages."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send raise-hand requests on a hands topic and send the call-on reply to one student with the to option."
+      },
+      {
+        "name": "publishMicrophone",
+        "doc": "/docs/web-sdk/",
+        "use": "Publish the student's microphone only after the teacher's reply arrives."
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "Mute a student's microphone from the server when the teacher ends their turn and they have not stopped."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Share the slides from the teacher's laptop next to the wall camera."
+      }
     ],
     "steps": [
-      "Set up the classroom PC: test FFmpeg 8 capturing the camera and the microphone, encode H.264 Constrained Baseline and Opus, and push to a test room with a token minted for an identity like classroom-204.",
-      "Write a scheduler on your server that reads the timetable and tells the classroom PC to start FFmpeg a few minutes before each period and stop it after.",
-      "Write the token endpoint for students: check that the student is enrolled in the lesson, then mint a token for that lesson's room with sources microphone only and message allowed.",
-      "Build the student page with the Web SDK: play the classroom camera and any screen share, list raised hands, and send a hands message when the button is pressed.",
-      "Build the teacher panel: show hands in order, and send a speak message to the chosen student; the student page then calls publishMicrophone and unpublishes when the turn ends.",
-      "Add a server route that mutes a student's microphone through the REST API, for the teacher's Mute button."
+      "Set up the classroom PC: check that FFmpeg 8.1 or later lists the whip muxer, then capture the camera and the microphone (V4L2 and ALSA, DirectShow or AVFoundation) and encode H.264 Constrained Baseline at 720p with a keyframe every two seconds and Opus at 48 kHz.",
+      "Write the camera token route on the class server: check the classroom PC's key and mint a token for the class room with identity classroom-camera, publish only, and a lifetime of the lesson plus an hour.",
+      "Write the script that runs on the classroom PC: fetch the token, start FFmpeg with the whip muxer, and start it again with a new token when it exits, retrying after a second when the WHIP session did not come up.",
+      "Write the token route for students: check that the student belongs to the lesson, then mint a token for that room with sources microphone only and message allowed, and keep the identity stable across reconnects.",
+      "Build the student page with the Web SDK: play the classroom camera large and any screen share beside it, and send a raise-hand message on a hands topic to the teacher.",
+      "Build the teacher panel: list hands in order and send a speak message to the chosen student with the to option; the student page accepts it only from the teacher's identity, then calls publishMicrophone and unpublishes when the turn ends.",
+      "Add server routes for the teacher's Mute and Unmute buttons, which mute the student's microphone through the REST API, and for End the lesson, which closes the room."
     ],
     "notes": [
       "A server mute holds for that student and source until the room closes, even if they publish again or rejoin, and only the server can lift it. Give the teacher an Unmute button that calls the same server route, and close the room at the end of each period so the next lesson starts clean.",
@@ -42,36 +88,82 @@
   "ja": {
     "title": "教室の固定カメラを遠隔の生徒に配信する方法",
     "description": "教室の壁のカメラと天井のマイクをFFmpegでWHIPに乗せてpurpleUMeのルームに送り、遠隔の生徒が挙手や質問をできるようにします。",
-    "keywords": ["教室 カメラ ライブ配信", "ハイブリッド授業 WebRTC", "FFmpeg WHIP 授業", "遠隔授業 作り方"],
+    "keywords": [
+      "教室 カメラ ライブ配信",
+      "ハイブリッド授業 WebRTC",
+      "FFmpeg WHIP 授業",
+      "遠隔授業 作り方"
+    ],
     "lede": "教室の後ろの壁のカメラと天井のマイクがあれば、自宅の生徒も授業についていけます。机の下の小さなPCがFFmpegで両方をWHIPに乗せ、授業のルームに送ります。遠隔の生徒はページから参加し、メッセージで手を挙げ、先生が指したら話します。",
     "build": [
-      "壁のカメラと天井または机上の境界マイクを教室のPCにつなぎ、FFmpegをサービスとして動かしてH.264とOpusをWHIPで送ります。",
-      "授業とルーム名を対応させるデータベースの時間割。授業の時間に合わせて配信を始め、止めます。",
+      "壁のカメラと天井または机上の境界マイクを教室のPCにつなぎます。PCでは小さなNodeのスクリプトがクラスのサーバーからトークンをもらい、FFmpegを起動してH.264とOpusをWHIPで送ります。",
+      "教室のPCにカメラ用の鍵と引き換えにトークンを渡すクラスのサーバー。FFmpegが起動し直すたびに、PCのスクリプトが新しいトークンをもらい直します。",
       "生徒のページ。教室の映像を再生し、先生が教卓のノートPCで画面を共有すればスライドも出し、挙手ボタンを置きます。",
       "教卓のノートPCで開く先生の画面。手を挙げた生徒を並べ、1人ずつ指名できます。",
       "生徒のマイクは指名されてから送信（publish）します。話し続ける生徒には、先生がサーバーからミュートをかけられます。"
     ],
     "flow": [
-      { "from": "教室のPC（FFmpeg）", "to": "purpleUMe", "label": "WHIPで壁のカメラと教室のマイク" },
-      { "from": "生徒のページ", "to": "purpleUMe", "label": "授業を見て、挙手のメッセージを送る" },
-      { "from": "purpleUMe", "to": "先生の画面", "label": "挙手のメッセージ" },
-      { "from": "先生の画面", "to": "生徒のページ", "label": "指名（その生徒だけにメッセージ）" }
+      {
+        "from": "教室のPC（FFmpeg）",
+        "to": "クラスのサーバー",
+        "label": "カメラの鍵で送信専用のトークンをもらう"
+      },
+      {
+        "from": "教室のPC（FFmpeg）",
+        "to": "purpleUMe",
+        "label": "WHIPで壁のカメラと教室のマイク"
+      },
+      {
+        "from": "生徒のページ",
+        "to": "purpleUMe",
+        "label": "授業を見て、先生に挙手のメッセージを送る"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "生徒のページ",
+        "label": "先生からの指名（その生徒だけに届く）"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpegから教室のカメラをH.264 Constrained Baselineで、教室のマイクをOpusで送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "生徒にはsourcesをmicrophoneだけにしmessageの権限（grant）を付けたトークン、先生には画面共有ができるトークンを作ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手をhandsのトピックで送り、指名の返事はtoのオプションでその生徒だけに送ります。" },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "先生の返事が届いてから、生徒のマイクを送信します。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "先生が発言を終わらせたのに止めない生徒のマイクを、サーバーからミュートします。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "先生のノートPCからスライドを共有し、壁のカメラの横に出します。" }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "FFmpegから教室のカメラをH.264 Constrained Baselineで、教室のマイクをOpusで送ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "教室のカメラには送信だけのトークン、生徒にはsourcesをmicrophoneだけにしmessageの権限（grant）を付けたトークン、先生には画面共有とメッセージができるトークンを作ります。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "挙手をhandsのトピックで送り、指名の返事はtoのオプションでその生徒だけに送ります。"
+      },
+      {
+        "name": "publishMicrophone",
+        "doc": "/docs/web-sdk/",
+        "use": "先生の返事が届いてから、生徒のマイクを送信します。"
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "先生が発言を終わらせたのに止めない生徒のマイクを、サーバーからミュートします。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "先生のノートPCからスライドを共有し、壁のカメラの横に出します。"
+      }
     ],
     "steps": [
-      "教室のPCを準備します。FFmpeg 8でカメラとマイクを取り込み、H.264 Constrained BaselineとOpusにして、classroom-204のようなidentityで作ったトークンでテスト用のルームに送れるか確かめます。",
-      "サーバーに時間割を読むスケジューラーを書き、授業の数分前に教室のPCでFFmpegを起動させ、終わったら止めさせます。",
-      "生徒用のトークンの受け口を書きます。その授業の履修者かを確かめ、授業のルームに入れて、sourcesがmicrophoneだけ、messageが使えるトークンを作ります。",
-      "Web SDKで生徒のページを作ります。教室のカメラと画面共有を再生し、挙手の一覧を出し、ボタンでhandsのメッセージを送ります。",
-      "先生の画面を作ります。挙手を順に出し、選んだ生徒にspeakのメッセージを送ります。生徒のページはそれを受けてpublishMicrophoneを呼び、発言が終わったら送信をやめます。",
-      "REST APIで生徒のマイクをミュートするサーバーのルートを用意し、先生の画面のミュートボタンから呼びます。"
+      "教室のPCを準備します。FFmpeg 8.1以降でwhipのmuxerが出てくるかを確かめ、カメラとマイク（V4L2とALSA、DirectShow、AVFoundationのどれか）を取り込み、720pで2秒ごとにキーフレームを入れたH.264 Constrained Baselineと48kHzのOpusにします。",
+      "クラスのサーバーにカメラ用のトークンのルートを書きます。教室のPCの鍵を確かめ、授業のルームにclassroom-cameraというidentityで、送信だけ、授業の長さに1時間を足した有効期限のトークンを作ります。",
+      "教室のPCで動くスクリプトを書きます。トークンを取り、whipのmuxerでFFmpegを起動し、止まったら新しいトークンで起動し直します。WHIPのセッションが立ち上がらなかったときは1秒後にやり直します。",
+      "生徒用のトークンのルートを書きます。その授業の生徒かを確かめ、授業のルームに入れて、sourcesがmicrophoneだけ、messageが使えるトークンを作ります。再接続してもidentityが変わらないようにします。",
+      "Web SDKで生徒のページを作ります。教室のカメラを大きく、画面共有をその横に出し、handsのトピックで先生に挙手のメッセージを送ります。",
+      "先生の画面を作ります。挙手を順に出し、選んだ生徒にtoのオプションでspeakのメッセージを送ります。生徒のページは先生のidentityから届いたものだけを受け付けてpublishMicrophoneを呼び、発言が終わったら送信をやめます。",
+      "先生のミュートと解除のボタンのために、REST APIで生徒のマイクをミュートするサーバーのルートを用意します。授業の終わりのボタンではルームを閉じます。"
     ],
     "notes": [
       "サーバーからのミュートは、ルームが閉じるまでその生徒とソースに対して続きます。送信し直しても入り直しても外れず、解除できるのはサーバーだけです。先生の画面には同じサーバーのルートを呼ぶ解除ボタンも付け、授業の終わりにルームを閉じて次の授業をまっさらな状態で始めます。",

@@ -1,0 +1,8 @@
+{
+  "name": "online-class-rails",
+  "file": "app/controllers/api/classes_controller.rb",
+  "lang": "ruby",
+  "start": 49,
+  "end": 79,
+  "code": "# POST /api/token: a token for the visitor's class. The room and the\n# identity come from the session; whether a student may publish comes from\n# the class, where only the teacher can change it. The page asks again to\n# join after Allow to speak, and the SDK asks (getToken) when it reconnects.\ndef token\n  s = session_data\n  return render(json: { error: \"not in a class\" }, status: :not_found) unless s\n\n  klass = classes.get(s[\"code\"])\n  return render(json: { error: \"the class has ended\" }, status: :gone) unless klass\n\n  teacher = s[\"role\"] == \"teacher\"\n  allowed = teacher || classes.allowed?(s[\"code\"], s[\"identity\"])\n  render json: { token: Purpleume::Token.mint(\n    api_secret,\n    room: klass[\"room\"],\n    identity: s[\"identity\"],\n    name: teacher ? \"Teacher\" : s[\"name\"],\n    metadata: { role: s[\"role\"] }.to_json,\n    ttl: TOKEN_TTL,\n    # Written out: a token without grants allows everything. A student who\n    # is not allowed to speak watches, listens and chats; publishing is refused.\n    grants: if allowed\n              { publish: true, subscribe: true, sources: teacher ? %w[camera microphone screen] : %w[camera microphone], message: true }\n            else\n              { publish: false, subscribe: true, sources: [], message: true }\n            end,\n    # Moderate this participant's video, whatever the project's default is.\n    moderation: true\n  ) }\nend\n"
+}

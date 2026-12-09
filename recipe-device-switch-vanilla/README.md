@@ -51,7 +51,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 6. **The last choice.** The device ids go to `localStorage` and are tried first at the next join; when a saved device is gone, the default one is used.
 7. **The token.** `/api/token` makes a new identity (`guest-<uuid>`) and signs a token for the room `devices-<room>` that allows the camera and the microphone and nothing else, with a "seat" for reconnecting as the same identity.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

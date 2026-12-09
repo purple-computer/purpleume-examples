@@ -1,0 +1,8 @@
+{
+  "name": "random-chat-rails",
+  "file": "app/controllers/api/webhooks_controller.rb",
+  "lang": "ruby",
+  "start": 14,
+  "end": 40,
+  "code": "begin\n  # The signature covers the exact bytes, so verify request.raw_post,\n  # not params.\n  event = Purpleume::Webhook.verify(request.raw_post, request.headers[\"Purpleume-Signature\"], secret)\nrescue Purpleume::Webhook::SignatureError\n  return head :bad_request\nend\n\n# A delivery can arrive twice. Removing and banning twice does no harm,\n# so this handler does not keep track of event.id.\ndata = event.data\ncase event.type\nwhen \"moderation.flagged\"\n  room = data.dig(\"room\", \"name\")\n  identity = data.dig(\"participant\", \"identity\")\n  if room.is_a?(String) && room.present? && identity.is_a?(String) && identity.present?\n    # This example's rule: whoever is flagged leaves the call and is kept\n    # out of matching for a day. Change it to suit your service.\n    Removal.new(matchmaker, purpleume).remove_and_ban(room, identity, matchmaker.call(identity)&.fetch(\"ip\", \"\").to_s)\n    Rails.logger.info(\"#{event.type} room=#{room} identity=#{identity} category=#{data[\"category\"]} action=#{data[\"action\"]}\")\n  end\nwhen \"moderation.paused\", \"moderation.resumed\"\n  # The account's moderation stopped (the Free plan's monthly limit, or\n  # a sign-up under review) or runs again. Meanwhile video is not checked:\n  # see \"Before you go live\" in the README.\n  Rails.logger.info(\"#{event.type} room=#{data.dig(\"room\", \"name\")} reason=#{data[\"reason\"]}\")\nend\n"
+}

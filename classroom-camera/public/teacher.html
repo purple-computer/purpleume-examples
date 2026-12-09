@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teacher panel</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    h2 { font-size: 1rem; margin: 1rem 0 .5rem; }
+    form, .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .4rem .8rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.quiet { background: #e4e2f0; color: #1d1b2e; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #hands { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; max-width: 640px; }
+    #hands li { display: flex; gap: .5rem; align-items: center; padding: .4rem .6rem; background: #fff; border-radius: 6px; }
+    #hands li b { flex: 1; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; max-width: 480px; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Teacher panel</h1>
+
+  <form id="join-form">
+    <label>Teacher passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Open the class</button>
+  </form>
+
+  <div class="bar" id="controls" hidden>
+    <button id="share">Share slides</button>
+    <button id="end" class="quiet">End the lesson</button>
+  </div>
+  <p id="status" role="status">Not connected</p>
+
+  <h2>What remote students see</h2>
+  <div class="tile" id="classroom"></div>
+
+  <h2>Raised hands</h2>
+  <ul id="hands"></ul>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const CAMERA = 'classroom-camera';
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const err2text = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+    const passcode = () => $('passcode').value;
+    let room;
+    let sharing = false;
+
+    async function post(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${passcode()}` },
+        body: JSON.stringify(body ?? {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+      return data;
+    }
+    const getToken = async () => (await post('/api/teacher-token')).token;
+
+    async function send(payload, options) {
+      for (let i = 0; ; i++) {
+        try { return await room.sendMessage(payload, options); }
+        catch (err) {
+          if (err?.code !== 'not_connected' || i >= 5) throw err;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+    }
+
+    // One row per raised hand: Call on, End turn, and the server mute.
+    function handRow(identity, name) {
+      let li = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (li) return li;
+      li = document.createElement('li');
+      li.dataset.identity = identity;
+      const label = document.createElement('b');
+      label.textContent = name;
+      const button = (text, cls, onclick) => {
+        const b = document.createElement('button');
+        b.textContent = text;
+        if (cls) b.className = cls;
+        b.onclick = () => onclick().catch((err) => show(err2text(err)));
+        return b;
+      };
+      li.append(
+        label,
+        button('Call on', '', async () => { await send(JSON.stringify({ allowed: true }), { topic: 'speak', to: identity }); label.textContent = `${name} (speaking)`; }),
+        button('End turn', 'quiet', async () => { await send(JSON.stringify({ allowed: false }), { topic: 'speak', to: identity }); li.remove(); }),
+        button('Mute', 'quiet', async () => { await post('/api/mute', { identity, muted: true }); show(`${name} is muted until you unmute or the lesson ends`); }),
+        button('Unmute', 'quiet', async () => { await post('/api/mute', { identity, muted: false }); show(`${name} can be heard again`); }),
+      );
+      $('hands').append(li);
+      return li;
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'audio') {
+            // The room microphone would come back out of the laptop as an echo; students play.
+            if (participant.identity === CAMERA) { track.detach(); return; }
+            el.hidden = true; document.body.append(el); return;
+          }
+          if (participant.identity === CAMERA) $('classroom').replaceChildren(el);
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('message', ({ topic, payload, from, participant }) => {
+          if (topic !== 'hands' || !from) return;
+          try {
+            if (JSON.parse(payload).raised) handRow(from.identity, participant?.name ?? from.identity);
+            else document.querySelector(`[data-identity="${CSS.escape(from.identity)}"]`)?.remove();
+          } catch {}
+        });
+        room.on('participantLeft', ({ participant }) => document.querySelector(`#hands [data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+        room.on('disconnected', ({ reason }) => {
+          $('controls').hidden = true;
+          $('join').disabled = false;
+          $('hands').replaceChildren();
+          show(`Left the class: ${reason}`);
+        });
+        $('controls').hidden = false;
+        show(`Class ${room.name} is open`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err2text(err));
+      }
+    };
+
+    $('share').onclick = async () => {
+      try {
+        if (sharing) await room.localParticipant.unpublish('screen');
+        else await room.localParticipant.publishScreen({ contentHint: 'detail' });
+        sharing = !sharing;
+        $('share').textContent = sharing ? 'Stop sharing' : 'Share slides';
+      } catch (err) {
+        show(err2text(err));
+      }
+    };
+    $('end').onclick = async () => {
+      try { await post('/api/end'); } catch (err) { show(err2text(err)); }
+    };
+    $('join').disabled = false;
+  </script>
+</body>
+</html>

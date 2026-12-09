@@ -2,84 +2,84 @@
   "name": "audio-rooms-nuxt",
   "en": {
     "title": "How to build live audio rooms with Nuxt",
-    "description": "Browser audio rooms with Nuxt and purpleUMe: Nitro server routes mint speaker and listener tokens, a composable holds the room, and hosts promote listeners.",
+    "description": "Browser audio rooms with Nuxt and purpleUMe: Nitro routes mint host, speaker and listener tokens, and the host invites listeners to speak.",
     "keywords": ["audio rooms nuxt", "nuxt live audio", "vue clubhouse clone", "nuxt webrtc audio chat", "vue audio rooms"],
-    "lede": "A web app where a host opens a room, a few people speak and everyone else listens in the browser. Nuxt server routes decide each person's role and mint an audio-only token, and a Vue composable wraps the purpleUMe Web SDK so every component reads the same room state.",
+    "lede": "A web app where a host opens a room on a topic, a few people speak and everyone else listens in the browser. Nuxt server routes read each person's role from the app's store and mint an audio-only token, and a Vue composable wraps the purpleUMe Web SDK so the components read the same room state.",
     "build": [
-      "A rooms page rendered on the server, listing open rooms with their topic and speaker names.",
-      "A room page that starts muted for listeners and asks for the microphone only after a promotion.",
-      "Speaker tiles that highlight the person talking, a listener count, and the host's controls next to each speaker.",
-      "Raise hand for listeners, a queue for the host, and an Invite action that promotes a listener to speaker.",
-      "Host-only moderation: mute a speaker's microphone, move a speaker back to the audience, or remove someone.",
-      "A room that closes for everyone when the host ends it."
+      "A rooms list rendered on the server with useFetch, showing each open room's topic, its host and its speakers.",
+      "A room page where listeners join with a token that cannot publish, and the host and speakers send their microphone only.",
+      "Speaker tiles that light up for whoever is talking, measured in the page with Web Audio, and a listener count.",
+      "Raise hand for listeners as a message to the host only, a queue on the host's page, and Invite, which puts a listener on stage.",
+      "Host controls through server routes: mute or unmute a speaker's microphone, move a speaker back to the audience, or remove someone for good.",
+      "End room, which closes the room on purpleUMe and disconnects everyone."
     ],
     "flow": [
       { "from": "Browser (Nuxt page)", "to": "Nuxt server routes", "label": "POST /api/rooms/:id/token" },
-      { "from": "Nuxt server routes", "to": "Browser (Nuxt page)", "label": "listener or speaker token" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publishMicrophone on stage" },
-      { "from": "Browser (Nuxt page)", "to": "Nuxt server routes", "label": "host invites or removes someone" },
-      { "from": "Nuxt server routes", "to": "purpleUMe", "label": "message, mute, remove or close room" }
+      { "from": "Nuxt server routes", "to": "Browser (Nuxt page)", "label": "host, speaker or listener token" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, raised hand to the host" },
+      { "from": "Browser (Nuxt page)", "to": "Nuxt server routes", "label": "host invites, mutes or removes someone" },
+      { "from": "Nuxt server routes", "to": "purpleUMe", "label": "invite message, mute, remove or close" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in a Nitro event handler with maxResolution audio, and publish false for listeners." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client-only composable, passing getToken so reconnects call the same server route." },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "Start sending audio after the promoted listener has rejoined with a speaker token." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the invitation from the server route, so only the backend can tell someone they are on stage." },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "Mute a speaker's track, remove a participant, and close the room when the host ends it." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in a Nitro route with maxResolution audio, publish false for listeners, the microphone source for speakers, and the role in the metadata." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a composable in a client-only component, passing getToken so reconnects call the same server route." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a raised hand to the host's identity only, with one retry while the messages are still connecting." },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the invitation from the server route; the page accepts it only when it has no sender, so listeners cannot invite each other." },
+      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "Mute a speaker's microphone, remove a speaker without a ban so they rejoin as a listener, remove someone with a ban, and close the room." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret in runtimeConfig (not runtimeConfig.public) so it stays on the server.",
-      "Write server/api/rooms/[id]/token.post.ts: read the session, decide host, speaker or listener from your database, and mint a token for that room with maxResolution audio.",
-      "Write a useAudioRoom composable that connects with Room.connect inside onMounted, keeps speakers, listener count and raised hands in refs, and disconnects in onBeforeUnmount.",
-      "Build pages/rooms/[id].vue with speaker tiles and a bottom bar; wrap the room part in ClientOnly so the server render never touches WebRTC.",
-      "Add server/api/rooms/[id]/invite.post.ts: check the caller is the host, record the promotion, and send an invite message to that listener with the server messages API.",
-      "On the invite message, the listener's composable fetches a speaker token, disconnects, reconnects, and calls publishMicrophone.",
-      "Deploy with the Nitro preset for your host (Vercel, Netlify or a Node server) and set the API key secret as NUXT_ prefixed environment variables."
+      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret in runtimeConfig, not runtimeConfig.public, so it stays on the server.",
+      "Keep rooms in your store: opening one records the topic and the host, and the room name comes from the topic plus a random part. Nothing is created on purpleUMe until the host joins.",
+      "Write server/api/rooms/[id]/token.post.ts: read the session, look up host, speaker, listener or removed in the store, and mint a token for that room with maxResolution audio.",
+      "Write a useAudioRoom composable that connects in onMounted, keeps the Room in a shallowRef with a version counter, and disconnects in onBeforeUnmount; render it from a .client.vue component inside ClientOnly.",
+      "Add the invite route: check the caller is the host, record the promotion, and send an invite message to that listener with the server messages API. The listener's page fetches a speaker token, leaves, joins again and calls publishMicrophone.",
+      "Add mute, back to the audience, remove and end routes that call the REST API; on a kicked disconnect the page asks the token route again and rejoins with its new role unless it is refused.",
+      "Deploy to Vercel with Upstash Redis for the store, or run the Docker image on Render with one instance and the store in memory."
     ],
     "notes": [
-      "Nuxt renders pages on the server first, but WebRTC only exists in the browser. Keep the SDK import and Room.connect in client-only code, and fetch the room list with useFetch so the first paint still shows topics and speakers.",
-      "Promotion is decided on the server: the invite route both records the new role and sends the message, and the token route reads that record. A listener who edits the page still gets a listener token, because publish false is in the token and not in the UI."
+      "Nuxt renders pages on the server first, but WebRTC only exists in the browser. Keep the SDK in client-only code, and fetch the rooms list with useFetch so the first paint still shows topics and speakers. The Web SDK has no active speaker event; the page reads each track's mediaStreamTrack and measures its level with an AnalyserNode.",
+      "Roles are decided on the server. A promotion or a move back to the audience is a record in the store followed by a new token, so a listener who edits the page still cannot publish. A mute from the server holds until the room closes, and the speaker's own unmute is refused until the host lifts it. Every listener counts toward the room size: Free 10, Pro 25, Business 100 participants."
     ]
   },
   "ja": {
     "title": "Nuxtでライブの音声ルームを作る方法",
-    "description": "NuxtとpurpleUMeで、ブラウザーで聞いて話せる音声ルームを作ります。Nitroのサーバーのルートでトークンを出し分け、ホストが聞き手を登壇させます。",
+    "description": "NuxtとpurpleUMeで、ブラウザーで聞いて話せる音声ルームを作ります。Nitroのサーバーのルートがホスト・登壇者・聞き手のトークンを出し分け、ホストが聞き手を登壇させます。",
     "keywords": ["音声ルーム Nuxt", "Nuxt 音声配信", "Vue 音声チャット", "Nuxt WebRTC"],
-    "lede": "ホストがルームを開き、数人が話し、ほかの人はブラウザーで聞くWebアプリです。Nuxtのサーバーのルートが一人ひとりの役割を決めて音声だけの接続トークンを作り、VueのコンポーザブルがpurpleUMeのWeb SDKを包んで、どのコンポーネントからも同じルームの状態を読めるようにします。",
+    "lede": "ホストがテーマを決めてルームを開き、数人が話し、ほかの人はブラウザーで聞くWebアプリです。Nuxtのサーバーのルートがアプリの保存先から一人ひとりの役割を読んで音声だけの接続トークンを作り、VueのコンポーザブルがpurpleUMeのWeb SDKを包んで、コンポーネントが同じルームの状態を読めるようにします。",
     "build": [
-      "サーバーで描画するルームの一覧ページ。開催中のテーマと登壇者の名前を出します。",
-      "ルームのページ。聞き手はミュートのまま始まり、マイクは登壇してから求めます。",
-      "話している人が光る登壇者のタイル、聞き手の人数、各登壇者の横にホスト用の操作。",
-      "聞き手の挙手、ホストが見る挙手の順番、聞き手を登壇者にするInvite。",
-      "ホストだけのモデレーション：登壇者のマイクのミュート、聴衆に戻す、ルームから外す。",
-      "ホストが終えると全員のルームが閉じます。"
+      "useFetchでサーバーが描画するルームの一覧。開いているルームのテーマ、ホスト、登壇者を出します。",
+      "ルームのページ。聞き手は送信（publish）できないトークンで入り、ホストと登壇者はマイクだけを送ります。",
+      "話している人が光る登壇者のタイル（ページの中でWeb Audioで音量を測ります）と、聞き手の人数。",
+      "聞き手の挙手はホストだけに届くメッセージで送り、ホストのページに順番に並べ、Inviteで登壇させます。",
+      "サーバーのルートを通したホストの操作：登壇者のマイクのミュートと解除、聴衆に戻す、ルームから外す。",
+      "End roomでpurpleUMeのルームを閉じ、全員の接続を切ります。"
     ],
     "flow": [
       { "from": "ブラウザー（Nuxtのページ）", "to": "Nuxtのサーバーのルート", "label": "POST /api/rooms/:id/token" },
-      { "from": "Nuxtのサーバーのルート", "to": "ブラウザー（Nuxtのページ）", "label": "聞き手か登壇者のトークン" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、登壇したらpublishMicrophone" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nuxtのサーバーのルート", "label": "ホストが招待や退出を指示" },
-      { "from": "Nuxtのサーバーのルート", "to": "purpleUMe", "label": "メッセージ、ミュート、退出、ルームを閉じる" }
+      { "from": "Nuxtのサーバーのルート", "to": "ブラウザー（Nuxtのページ）", "label": "ホスト・登壇者・聞き手のトークン" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、ホストへ挙手" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nuxtのサーバーのルート", "label": "ホストが招待・ミュート・退出を指示" },
+      { "from": "Nuxtのサーバーのルート", "to": "purpleUMe", "label": "招待のメッセージ、ミュート、退出、ルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nitroのイベントハンドラーで、maxResolutionをaudioにしたトークンを作ります。聞き手はpublishをfalseにします。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントだけで動くコンポーザブルから入ります。getTokenを渡し、再接続でも同じサーバーのルートを呼びます。" },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "登壇者のトークンで入り直した後に音声の送信を始めます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "招待はサーバーのルートから送ります。壇上に上がれると伝えられるのはバックエンドだけになります。" },
-      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "登壇者のトラックのミュート、参加者の退出、ホストが終えたときのルームの終了に使います。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nitroのルートで、maxResolutionをaudioにしたトークンを作ります。聞き手はpublishをfalse、登壇者はマイクのソースだけにし、役割はmetadataに入れます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントだけのコンポーネントの中のコンポーザブルから入ります。getTokenを渡し、再接続でも同じサーバーのルートを呼びます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手をホストのidentityだけに送ります。メッセージがまだつながっていないときは一度だけ送り直します。" },
+      { "name": "Server messages", "doc": "/docs/messages/", "use": "招待はサーバーのルートから送ります。ページは送り主のないメッセージだけを招待として受け取るので、聞き手どうしで招待はできません。" },
+      { "name": "Rooms and participants", "doc": "/docs/api/", "use": "登壇者のマイクのミュート、聞き手として入り直させるためのbanなしの退出、ban付きの退出、ルームの終了に使います。" }
     ],
     "steps": [
-      "Nuxtのアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットはruntimeConfig（runtimeConfig.publicではない方）に置き、サーバーの外に出しません。",
-      "server/api/rooms/[id]/token.post.tsを書きます。セッションを読み、データベースからホスト・登壇者・聞き手を判断し、maxResolutionをaudioにしてそのルームのトークンを作ります。",
-      "useAudioRoomのコンポーザブルを書きます。onMountedでRoom.connectし、登壇者・聞き手の人数・挙手をrefに持ち、onBeforeUnmountで切断します。",
-      "pages/rooms/[id].vueに登壇者のタイルと下のバーを作ります。ルームの部分はClientOnlyで包み、サーバーの描画でWebRTCに触れないようにします。",
-      "server/api/rooms/[id]/invite.post.tsを足します。呼んだ人がホストかを確かめ、登壇を記録し、サーバーのメッセージAPIでその聞き手に招待を送ります。",
-      "招待が届いた聞き手のコンポーザブルは、登壇者のトークンを取り、切断して接続し直し、publishMicrophoneを呼びます。",
-      "公開先に合うNitroのプリセット（Vercel、Netlify、Nodeのサーバー）でデプロイし、APIキーのシークレットはNUXT_で始まる環境変数に入れます。"
+      "Nuxtのアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットはruntimeConfig.publicではなくruntimeConfigに置き、サーバーの外に出しません。",
+      "ルームは自社の保存先に持ちます。開くときにテーマとホストを記録し、ルーム名はテーマとランダムな部分から作ります。ホストが入るまでpurpleUMeの側には何も作られません。",
+      "server/api/rooms/[id]/token.post.tsを書きます。セッションを読み、保存先からホスト・登壇者・聞き手・外された人を調べ、maxResolutionをaudioにしてそのルームのトークンを作ります。",
+      "useAudioRoomのコンポーザブルを書きます。onMountedで接続し、RoomはshallowRefとversionのカウンターで持ち、onBeforeUnmountで切断します。表示は.client.vueのコンポーネントにしてClientOnlyで包みます。",
+      "招待のルートを足します。呼んだ人がホストかを確かめ、登壇を記録し、サーバーのメッセージAPIでその聞き手に招待を送ります。聞き手のページは登壇者のトークンを取り、いったん出て入り直し、publishMicrophoneを呼びます。",
+      "ミュート、聴衆に戻す、退出、終了のルートでREST APIを呼びます。kickedで切れたページはトークンのルートにもう一度頼み、断られなければ新しい役割で入り直します。",
+      "VercelならUpstash Redisを保存先にして公開し、RenderならDockerのイメージを1台で動かして保存先はメモリーにします。"
     ],
     "notes": [
-      "Nuxtはまずサーバーでページを描画しますが、WebRTCはブラウザーにしかありません。SDKの読み込みとRoom.connectはクライアントだけのコードに置き、ルームの一覧はuseFetchで取ります。最初の表示でもテーマと登壇者が出ます。",
-      "登壇はサーバーで決めます。inviteのルートが新しい役割の記録とメッセージの送信を両方行い、tokenのルートはその記録を読みます。聞き手がページを書き換えても、publishのfalseはUIではなくトークンに入っているので、聞き手のトークンしか受け取れません。"
+      "Nuxtはまずサーバーでページを描画しますが、WebRTCはブラウザーにしかありません。SDKはクライアントだけのコードに置き、ルームの一覧はuseFetchで取るので、最初の表示でもテーマと登壇者が出ます。Web SDKには話している人を知らせるイベントがないので、ページは各トラックのmediaStreamTrackを読み、AnalyserNodeで音量を測ります。",
+      "役割はサーバーで決めます。登壇も聴衆に戻すのも、保存先の記録と新しいトークンで行うので、聞き手がページを書き換えても送信はできません。サーバーからのミュートはルームが閉じるまで続き、ホストが解除するまで登壇者が自分で解除しようとしても断られます。聞き手もルームの人数に入ります（Freeは10人、Proは25人、Businessは100人）。"
     ]
   }
 }

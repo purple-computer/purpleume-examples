@@ -2,86 +2,84 @@
   "name": "paid-consultation-nuxt",
   "en": {
     "title": "How to build a paid video consultation app with Nuxt",
-    "description": "Sell 1:1 video consultations with Nuxt and purpleUMe: slot booking, Stripe Checkout in Nitro server routes, and a private room for each paid booking.",
+    "description": "Sell 1:1 video consultations with Nuxt and purpleUMe: slots, Stripe Checkout and its webhook in Nitro server routes, and a token tied to each paid booking.",
     "keywords": ["nuxt video consultation", "nuxt stripe booking", "paid video call app vue", "online consultation nuxt", "nuxt webrtc"],
-    "lede": "A client picks a time on an expert's calendar, pays with Stripe Checkout, and at the booked time opens a link that puts them in a private video call with the expert. Nuxt serves the pages and its Nitro server routes handle the slot list, the Checkout session, the Stripe webhook and the purpleUMe token, so the whole product is one Nuxt project.",
+    "lede": "A consultant publishes time slots, a client books one and pays with Stripe Checkout, and the two meet in a one-to-one video call that opens five minutes before the slot and closes when it ends. Nuxt serves the pages, and Nitro server routes handle the slots, the Checkout Session, the Stripe webhook, the purpleUMe token and closing the room, so the whole product is one Nuxt project.",
     "build": [
-      "An expert profile page with open slots, rendered on the server with useFetch so the times are in the page for search engines and slow phones.",
-      "A booking flow that holds the chosen slot for a few minutes and sends the client to Stripe Checkout.",
-      "A booking confirmed by Stripe's checkout.session.completed webhook, with a room name made from the booking id.",
-      "A call page that opens ten minutes before the slot and mints a token only for the paying client and the expert of that booking.",
-      "A token ttl that ends with the slot, plus a warning in the call two minutes before the end.",
-      "Session length from participant and room webhooks, kept on the booking for refunds and payouts."
+      "A client page listing the free slots, and a consultant page behind a passcode cookie for publishing slots of 15 to 120 minutes with a price.",
+      "A booking route that holds the slot, creates a Checkout Session with the booking id in its metadata, and sends the client to Stripe.",
+      "A Stripe webhook route that reads the body with readRawBody: the only code that marks a booking paid, once per event id.",
+      "A token route that mints only for a paid booking, from five minutes before the start, with a ttl that never passes the end of the slot.",
+      "A client-only booking component for both sides with a countdown, the call, and a reconnecting state.",
+      "Room closing at the end of the slot, from the requests the pages already make and from a Vercel Cron route."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "book slot, go to Checkout" },
-      { "from": "Nitro server routes", "to": "Stripe", "label": "create Checkout session; webhook back on payment" },
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "GET /api/bookings/:id/token at call time" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Nitro server routes", "label": "participant.left and room.finished" }
+      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/bookings, then Stripe Checkout" },
+      { "from": "Stripe", "to": "Nitro server routes", "label": "checkout.session.completed webhook" },
+      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "POST /api/bookings/:id/token" },
+      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect for the booking's room" },
+      { "from": "Nitro server routes", "to": "purpleUMe", "label": "close the room when the slot ends" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in a Nitro route for the booking's room, only for its client or expert, with a ttl that ends at the slot's end." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client-only component, with getToken calling the token route again on reconnect." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Share a link or a short note during the call on a notes topic, and show the end-of-slot warning." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Record when each side joined and left, and when the room finished, on the booking." },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the booking's room from the server when the slot is over and the client stays." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Link clients to a check of camera, microphone and connection before a call they have paid for." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint in a Nitro route with @purpleume/server: the booking's room, the identity consultant or client, a ttl ending no later than the slot, and moderation on." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a .client.vue component and pass getToken, so a reconnect posts to the token route and passes the same checks." },
+      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "Show Reconnecting during a drop so neither side leaves a paid session early." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Disconnect whoever is still in the room once the paid time is over." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Turn moderation on in both tokens, and tell the page when a video was hidden or when moderation is paused." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server and the Stripe library, and put the purpleUMe and Stripe secrets in runtimeConfig, outside the public section.",
-      "Write server/api/slots.get.ts and server/api/bookings.post.ts: list open slots, hold one for the client, create a Checkout session with the booking id in its metadata, and return the Checkout URL.",
-      "Write server/api/stripe-webhook.post.ts: read the raw body with readRawBody, verify Stripe's signature, mark the booking paid, and set its room name.",
-      "Write server/api/bookings/[id]/token.get.ts: check the signed-in user is the booking's client or expert and that the slot starts within ten minutes, then mint the token.",
-      "Build the call page with the call in a ClientOnly wrapper or a .client.vue component, keep the call state in a composable, and attach tracks on trackSubscribed.",
-      "Add server/api/purpleume-webhook.post.ts for participant and room events, verify the signature on the raw body, and store join and leave times on the booking.",
-      "Deploy to a Node host or a serverless preset, set the secrets as environment variables, and point both the Stripe and the purpleUMe webhooks at the deployed URLs."
+      "Create a Nuxt app, add @purpleume/rtc, @purpleume/server, stripe and @upstash/redis, and put the purpleUMe and Stripe secrets and the consultant passcode in the private runtimeConfig.",
+      "Write the slot and booking rules in server/lib as plain functions: no overlapping slots, a hold that outlasts the 30-minute Checkout Session, and the token's time window.",
+      "Write server/api/bookings/index.post.ts: hold the slot for a cookie-identified client, create the Checkout Session with an idempotency key, and release the hold if Stripe fails.",
+      "Write server/api/webhooks/stripe.post.ts: read the raw body with readRawBody, verify it with Stripe.webhooks.constructEvent, apply checkout.session.completed and expired, and skip repeated event ids.",
+      "Write server/api/bookings/[id]/token.post.ts: load the booking for the caller's role, apply the time window, and mint with the booking's room and a role identity.",
+      "Build Consultation.client.vue and a composable: poll the status, count down with the server's clock, connect, publish camera and microphone, attach the other side, and leave at the end.",
+      "Close ended rooms with event.waitUntil after requests and with a cron route, then deploy on Vercel with Upstash Redis or as a container on Render, and register the Stripe webhook."
     ],
     "notes": [
-      "Nuxt renders pages on the server first, but the Web SDK needs the browser's camera and WebRTC, so keep everything that touches Room in client-only components and composables called from onMounted. Server-rendering the expert page and the slot list still pays off for discovery.",
-      "Payment and access are tied by the booking id: the token route refuses anyone who is not on a paid booking, and the ttl ends the call when the paid time ends. Decide refunds for no-shows using the join times recorded from webhooks rather than what either side reports."
+      "Keep everything that touches Room in a .client.vue component: Nuxt renders pages on the server first, and the Web SDK needs the browser's camera and WebRTC. The slot lists are fetched with useFetch and server: false so that times are shown in the visitor's own time zone.",
+      "Payment and access meet at the booking id: the token route refuses anyone who is not on a paid booking, and the ttl ends at the paid time. On Vercel each request can run in a new instance, so slots and bookings live in Redis; Vercel's Hobby plan runs the cron once a day."
     ]
   },
   "ja": {
     "title": "Nuxtで有料ビデオ相談のアプリを作る方法",
-    "description": "NuxtとpurpleUMeで1対1の有料ビデオ相談を作ります。予約枠、NitroのサーバールートでのStripe Checkout、支払い済みの予約ごとの専用ルームです。",
+    "description": "NuxtとpurpleUMeで1対1の有料ビデオ相談を作ります。予約枠、NitroのルートでのStripe CheckoutとWebhook、支払い済みの予約に結び付いたトークンです。",
     "keywords": ["Nuxt ビデオ相談", "Nuxt Stripe 予約", "有料 オンライン相談 作り方", "Vue ビデオ通話"],
-    "lede": "相談者は専門家の予定から時間を選び、Stripe Checkoutで支払い、予約の時間にリンクを開くと、専門家との非公開のビデオ通話に入ります。ページはNuxtが配り、予約枠の一覧、Checkoutのセッション、StripeのWebhook、purpleUMeの接続トークンはNitroのサーバールートが受け持つので、1つのNuxtのプロジェクトに全部が収まります。",
+    "lede": "相談員が時間の枠を出し、相談者が1つを予約してStripe Checkoutで支払うと、2人は枠の5分前に開き枠の終わりに閉じる1対1のビデオ通話で会えます。ページはNuxtが配り、予約枠、Checkoutのセッション、StripeのWebhook、purpleUMeのトークン、ルームを閉じる処理はNitroのサーバールートが受け持つので、1つのNuxtのプロジェクトに全部が収まります。",
     "build": [
-      "空き枠を載せた専門家のプロフィールのページ。useFetchでサーバー側で描くので、検索エンジンにも遅い端末にも時間が見えます。",
-      "選んだ枠を数分押さえてからStripe Checkoutに送る予約の流れ。",
-      "Stripeのcheckout.session.completedのWebhookで確定する予約。ルーム名は予約のIDから作ります。",
-      "枠の10分前から開ける通話のページ。その予約の支払った相談者と専門家にだけトークンを作ります。",
-      "枠の終わりで切れるトークンの期限と、終わりの2分前に通話の中で出す予告。",
-      "参加者とルームのWebhookから得る相談の長さ。返金と専門家への支払いのために予約に残します。"
+      "空き枠を並べる相談者のページと、合言葉のクッキーで守った相談員のページ。相談員は15〜120分の枠を料金付きで出します。",
+      "枠を押さえ、metadataに予約のIDを入れたCheckout Sessionを作り、相談者をStripeに送る予約のルート。",
+      "readRawBodyで本文を読むStripeのWebhookのルート。予約を支払い済みにするのはここだけで、同じイベントIDは1回だけ反映します。",
+      "支払い済みの予約にだけ、開始の5分前から、枠の終わりを越えない期限でトークンを作るルート。",
+      "両方の側で使う、ブラウザーだけで動く予約のコンポーネント。残り時間、通話、再接続中の表示があります。",
+      "枠の終わりにルームを閉じる処理。ページが出すリクエストのついでと、Vercel Cronのルートから行います。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "枠を予約しCheckoutへ" },
-      { "from": "Nitroのサーバールート", "to": "Stripe", "label": "Checkoutのセッションを作成、支払い後にWebhook" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "相談の時間にGET /api/bookings/:id/token" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "participant.leftとroom.finished" }
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "POST /api/bookings、続いてStripe Checkout" },
+      { "from": "Stripe", "to": "Nitroのサーバールート", "label": "checkout.session.completedのWebhook" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "POST /api/bookings/:id/token" },
+      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "予約のルームにRoom.connect" },
+      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "枠が終わったらルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nitroのルートで予約のルームのトークンを作ります。相談者か専門家だけに、枠の終わりで切れる期限を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントだけで動くコンポーネントから入ります。getTokenで再接続のときにトークンのルートをもう一度呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "相談中にnotesのトピックでリンクや短いメモを渡し、枠の終わりの予告も出します。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "それぞれがいつ入っていつ出たか、ルームがいつ終わったかを予約に記録します。" },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "枠が終わっても残っているときは、サーバーから予約のルームを閉じます。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "支払い済みの相談の前に、カメラ、マイク、回線を確かめられるよう相談者に案内します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nitroのルートで@purpleume/serverを使って作ります。予約のルーム、consultantかclientのidentity、枠の終わりまでの期限、モデレーションの有効化を入れます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": ".client.vueのコンポーネントから入り、getTokenを渡します。再接続のときもトークンのルートに問い合わせ、同じ確認を通ります。" },
+      { "name": "reconnecting", "doc": "/docs/reconnection/", "use": "回線が切れている間は再接続中と出し、支払い済みの相談をどちらも途中で抜けないようにします。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "支払った時間が終わったら、残っている人を切断します。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "両方のトークンでモデレーションを有効にし、映像が隠されたときやモデレーションが止まっているときにページで知らせます。" }
     ],
     "steps": [
-      "Nuxtのアプリを作り、@purpleume/rtc、@purpleume/server、Stripeのライブラリを入れます。purpleUMeとStripeのシークレットはruntimeConfigのpublicではない側に置きます。",
-      "server/api/slots.get.tsとserver/api/bookings.post.tsを書きます。空き枠を返し、相談者のために1つ押さえ、metadataに予約のIDを入れたCheckoutのセッションを作って、そのURLを返します。",
-      "server/api/stripe-webhook.post.tsを書きます。readRawBodyで生の本文を読んでStripeの署名を確かめ、予約を支払い済みにしてルーム名を決めます。",
-      "server/api/bookings/[id]/token.get.tsを書きます。ログインしている人がその予約の相談者か専門家で、枠の開始まで10分を切っていることを確かめてからトークンを作ります。",
-      "通話のページを作ります。通話の部分はClientOnlyで包むか.client.vueのコンポーネントにし、状態はcomposableに置き、trackSubscribedで受信（subscribe）したトラックをつなぎます。",
-      "参加者とルームのイベント用にserver/api/purpleume-webhook.post.tsを足し、生の本文で署名を確かめ、入退室の時刻を予約に保存します。",
-      "NodeのホストかサーバーレスのプリセットでNuxtを公開し、シークレットを環境変数に入れ、StripeとpurpleUMeのWebhookの宛先を公開先のURLにします。"
+      "Nuxtのアプリを作り、@purpleume/rtc、@purpleume/server、stripe、@upstash/redisを入れ、purpleUMeとStripeのシークレットと相談員の合言葉は非公開のruntimeConfigに置きます。",
+      "枠と予約の決まりをserver/libにただの関数で書きます。枠は重ねない、押さえは30分のCheckout Sessionより長く、トークンを出せる時間帯を決めます。",
+      "server/api/bookings/index.post.tsを書きます。クッキーで見分けた相談者のために枠を押さえ、冪等キー付きでCheckout Sessionを作り、Stripeで失敗したら押さえを外します。",
+      "server/api/webhooks/stripe.post.tsを書きます。readRawBodyで生の本文を読み、Stripe.webhooks.constructEventで確かめ、checkout.session.completedとexpiredを反映し、繰り返されたイベントIDは飛ばします。",
+      "server/api/bookings/[id]/token.post.tsを書きます。呼び出した人の役割で予約を読み、時間帯を当てはめ、予約のルームと役割のidentityでトークンを作ります。",
+      "Consultation.client.vueとcomposableを作ります。状態を定期的に問い合わせ、サーバーの時計で残り時間を数え、接続してカメラとマイクを送信（publish）し、相手をつなぎ、終わったら抜けます。",
+      "リクエストの後のevent.waitUntilとcronのルートで終わったルームを閉じ、Upstash Redis付きでVercelに、またはコンテナでRenderに公開し、StripeのWebhookを登録します。"
     ],
     "notes": [
-      "Nuxtはまずサーバーでページを描きますが、Web SDKにはブラウザーのカメラとWebRTCが要ります。Roomに触る処理はクライアントだけのコンポーネントと、onMountedから呼ぶcomposableに閉じ込めます。専門家のページと空き枠をサーバーで描くのは、見つけてもらうために役立ちます。",
-      "支払いと入室は予約のIDで結び付けます。支払い済みの予約にいない人はトークンのルートで断り、トークンの期限で支払った時間の終わりに通話も終わります。すっぽかしの返金は、どちらかの申告ではなく、Webhookで記録した入室の時刻で決めます。"
+      "Roomに触る処理は.client.vueのコンポーネントに閉じ込めます。Nuxtはまずサーバーでページを描きますが、Web SDKにはブラウザーのカメラとWebRTCが要るからです。枠の一覧はuseFetchのserver: falseで取り、時間を見る人の時間帯で出します。",
+      "支払いと入室は予約のIDで結び付きます。支払い済みの予約にいない人はトークンのルートで断り、期限は支払った時間で切れます。Vercelでは1回ごとに別のインスタンスで動くことがあるので、枠と予約はRedisに置きます。VercelのHobbyプランではcronは1日1回です。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "ai-quiz-host",
+  "file": "host.py",
+  "lang": "python",
+  "start": 176,
+  "end": 197,
+  "code": "async def ask(self, question: Question, n: int, total: int) -> None:\n    \"\"\"One question: card, voice, answers until the deadline, result.\"\"\"\n    await send(self.room, json.dumps(question.card(n, total, self.config.seconds)), \"quiz.question\")\n    choices = \" \".join(\"%s: %s.\" % (LETTERS[i], c) for i, c in enumerate(question.choices))\n    await self.say(\"Question %d. %s %s\" % (n, question.text, choices))\n    self.answers, self.skip = {}, False\n    self.open, self.deadline = question, self.clock() + self.config.seconds\n    await send(self.room, json.dumps({\"id\": question.id, \"seconds\": self.config.seconds}), \"quiz.open\")\n    while self.clock() < self.deadline and not self.skip:\n        await asyncio.sleep(0.2)\n    self.open = None\n    await send(self.room, json.dumps({\"id\": question.id, \"answer\": question.answer}), \"quiz.close\")\n    if self.skip:\n        await self.say(\"Let's skip that one.\")\n        return\n    right = self.scores.score(question, self.answers)\n    answer = \"The answer is %s: %s.\" % (LETTERS[question.answer], question.choices[question.answer])\n    line = await self.banter(\"%d of %d contestants answered right: %s. Leader: %s.\" % (\n        len(right), len(self.answers), \", \".join(self.scores.names.get(w, w) for w in right) or \"nobody\",\n        self.leader() or \"nobody yet\"))\n    await self.say(answer + \" \" + line)\n    await send(self.room, json.dumps({\"scores\": self.scores.table()}), \"quiz.scores\")\n"
+}

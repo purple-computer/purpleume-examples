@@ -2,84 +2,88 @@
   "name": "group-video-call-sveltekit",
   "en": {
     "title": "How to build a group video meeting app with SvelteKit",
-    "description": "A group meeting with SvelteKit and purpleUMe: a form action mints the token, Svelte actions attach tracks, and speaking is shared as messages.",
+    "description": "A group meeting with SvelteKit and purpleUMe: form actions create links and names, a +server.ts endpoint mints tokens, runes hold the grid.",
     "keywords": ["group video call sveltekit", "sveltekit video conference", "svelte meeting app", "sveltekit webrtc grid", "svelte screen share"],
-    "lede": "A team shares one meeting link; each person enters a name, joins a grid of cameras and can share a screen. SvelteKit handles the join with a form action that mints the token on the server, Svelte 5 runes hold the meeting state, and purpleUMe carries every track.",
+    "lede": "A host creates a meeting link; people open it, pick a camera and microphone in a lobby and join a grid that changes its columns as people come and go, with the person talking outlined and any shared screen shown large. SvelteKit form actions create the link and record each name in a signed cookie, a +server.ts endpoint mints the connection token, and purpleUMe carries every track.",
     "build": [
-      "A join page at /meet/[room] with a name field submitted through a SvelteKit form action, so the token never needs a separate API route.",
-      "A camera grid that sizes itself to the number of people, with a pin button to keep one person large.",
-      "A speaking ring driven by speaking messages that each browser sends about its own microphone.",
-      "Screen share in a large panel beside the grid, with the sharer's name.",
-      "Mute and camera toggles that show a muted badge to everyone through trackMuted.",
-      "A reconnecting banner while the network recovers, using the reconnecting and reconnected events."
+      "A start page whose form action checks a host passcode and returns a meeting link at /m/[id]; the id carries a MAC, so the page's load answers 404 for a made-up link.",
+      "A lobby with a camera preview and device menus; its form action stores a server-made identity and the name in an HTTP-only cookie.",
+      "A grid of ceil(sqrt(n)) columns and nine tiles per page, with name, muted badge and a connection quality dot on each tile.",
+      "A speaking outline on whoever is talking, measured in the browser with a Web Audio AnalyserNode per microphone.",
+      "Screen share that switches every viewer to one large screen and a strip of cameras.",
+      "Mute, camera, device switching, leave, a reconnecting banner and a button that resumes blocked audio."
     ],
     "flow": [
-      { "from": "Browser (Svelte page)", "to": "SvelteKit form action", "label": "submit name for /meet/[room]" },
-      { "from": "SvelteKit form action", "to": "Browser (Svelte page)", "label": "token in the action result" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect, publish tracks" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "sendMessage on the speaking topic" },
-      { "from": "purpleUMe", "to": "Browser (Svelte page)", "label": "tracks, messages, mute events" }
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "lobby form action with the name" },
+      { "from": "SvelteKit server", "to": "Browser (Svelte page)", "label": "signed attendee cookie" },
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "POST /m/[id]/token" },
+      { "from": "SvelteKit server", "to": "Browser (Svelte page)", "label": "token for the meeting room" },
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
+      { "from": "purpleUMe", "to": "Browser (Svelte page)", "label": "participant and track events" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token inside the default action in +page.server.ts, with the message grant for the speaking topic." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect once the action returns, passing getToken that calls a small +server.ts route for reconnects." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Broadcast a short speaking on or off message when the local microphone level crosses a threshold." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Show the muted badge on a tile without waiting for a message." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show a banner on reconnecting and hide it on reconnected while the SDK restores the call." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a ten-minute token in the +server.ts endpoint for the meeting room, with camera, microphone and screen and no message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from onMount with getToken pointing at the same endpoint, and keep the Room in a plain class field outside Svelte's proxies." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the button's click; a screen track in the room switches everyone to the presenter layout." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Colour a dot on each tile so people see whose network is struggling." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show a banner between reconnecting and reconnected while the SDK restores the call." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let each viewer receive the camera layer its bandwidth allows when the grid is full." }
     ],
     "steps": [
-      "Create a SvelteKit app, add @purpleume/rtc and @purpleume/server, and import the API key secret from $env/static/private.",
-      "Write src/routes/meet/[room]/+page.server.ts with a default form action that validates the name and returns a token for params.room.",
-      "In +page.svelte, keep participants, tracks, pinned id and speaking ids in $state, and connect when the form result arrives.",
-      "Write a Svelte action, use:attach, that calls track.attach() on the element and detaches in its destroy function; use it on every video and audio element.",
-      "Measure the local microphone level with a Web Audio AnalyserNode and send speaking messages only when the state changes, so the topic stays quiet.",
-      "Add the toolbar with publishScreen, mute and leave, and switch layouts with a $derived value when a screen track is present.",
-      "Deploy with adapter-node on Render or adapter-vercel, set the secret in the environment, and test with several browsers on different networks."
+      "Create a SvelteKit app, add @purpleume/rtc and @purpleume/server, and declare the API key secret and the host passcode in src/env.ts so server files read them from $app/env/private.",
+      "Write the start page's form action: compare the passcode in constant time and return a meeting id made of a random part and an HMAC of it.",
+      "Write /m/[id]/+page.server.ts: a load that answers 404 for an id that fails the HMAC, and a default action that makes the identity and seals it with the name in an HTTP-only cookie.",
+      "Write /m/[id]/token/+server.ts: read the cookie, check it is for this meeting, and mint the token; keep that decision in a plain module so the tests call it directly.",
+      "Write a Meeting class in a .svelte.ts file: connect inside onMount, bump a $state counter on room events, and derive the participant tiles, the shared screen and your own state with $derived.",
+      "Render tiles with an {@attach} helper that calls track.attach() and detaches in its cleanup, passing each track through a $derived so it is not attached again on every event.",
+      "Deploy with adapter-vercel on Vercel or the adapter-node Docker image on Render, and set both values in the environment."
     ],
     "notes": [
-      "A form action fits the join step well: the name is posted, validated and turned into a token in one server function, and the page still works with progressive enhancement until JavaScript loads the call. Reconnects need a token without a form post, so keep one tiny +server.ts route for getToken.",
-      "Sending speaking state as messages keeps the work in each sender's browser and costs little; throttle it to changes, not frames. Room size follows the plan (Free 10, Pro 25, Business 100 participants per room), and simulcast lets each viewer receive the layer their bandwidth allows when the grid is full."
+      "Form actions fit the two steps that change server state, creating a link and recording a name, and use:enhance keeps the lobby on the page while the cookie is set. The token comes from a +server.ts endpoint instead, because the SDK calls getToken on its own when it reconnects, with no form to post.",
+      "Room size follows the plan: Free allows 10 participants per room, Pro 25 and Business 100. The active speaker is computed in each browser from audio levels, so it costs no messages; the shared screen is sent without its sound."
     ]
   },
   "ja": {
     "title": "SvelteKitでグループビデオ会議アプリを作る方法",
-    "description": "SvelteKitとpurpleUMeでグループ会議を作ります。フォームアクションでトークンを作り、Svelteのアクションでトラックをつなぎ、話し中はメッセージで共有します。",
+    "description": "SvelteKitとpurpleUMeでグループ会議を作ります。リンクと名前はフォームアクションで受け、接続トークンは+server.tsで作り、グリッドの状態はルーンで持ちます。",
     "keywords": ["グループビデオ通話 SvelteKit", "SvelteKit ビデオ会議", "Svelte 会議アプリ", "SvelteKit WebRTC", "Svelte 画面共有"],
-    "lede": "チームで1つの会議リンクを共有し、各自が名前を入れてカメラのグリッドに入り、画面も共有できます。SvelteKitでは入室をフォームアクションで受け、サーバー側で接続トークンを作ります。会議の状態はSvelte 5のルーンで持ち、トラックはすべてpurpleUMeが運びます。",
+    "lede": "ホストが会議のリンクを作り、参加者はそれを開いて入室前のパネルでカメラとマイクを選び、人数に合わせて列の数が変わるグリッドに入ります。話している人は枠で強調され、共有された画面は大きく出ます。SvelteKitのフォームアクションがリンクを作って名前を署名付きCookieに記録し、+server.tsのエンドポイントが接続トークンを作り、トラックはすべてpurpleUMeが運びます。",
     "build": [
-      "/meet/[room]の入室ページ。名前の欄をSvelteKitのフォームアクションで送るので、トークン用に別のAPIを用意しなくて済みます。",
-      "人数に合わせて大きさが変わるカメラのグリッド。ピン留めのボタンで1人を大きく出し続けられます。",
-      "話している人の輪。各ブラウザーが自分のマイクについて送るspeakingメッセージで動きます。",
-      "グリッドの横の大きな枠に出る画面共有と、共有している人の名前。",
-      "ミュートとカメラの切り替え。trackMutedで全員にミュートの印が出ます。",
-      "回線が戻るまでの「再接続中」の帯。reconnectingとreconnectedのイベントを使います。"
+      "ホストの合言葉を確かめて/m/[id]の会議リンクを返すフォームアクションの最初のページ。IDにはMACが付いているので、作り話のリンクはページのloadが404で返します。",
+      "カメラのプレビューとデバイスの選択がある入室前のパネル。フォームアクションが、サーバーで作ったidentityと名前をHTTP-onlyのCookieに入れます。",
+      "列の数がceil(sqrt(n))で、1ページ9枚のグリッド。各タイルに名前、ミュートの印、回線の状態の点を出します。",
+      "話している人の枠。マイクごとのWeb AudioのAnalyserNodeでブラウザーが測ります。",
+      "画面共有。共有が始まると全員の画面が、大きな共有画面とカメラの列のレイアウトに切り替わります。",
+      "ミュート、カメラ、デバイスの切り替え、退出、再接続中の帯、止められた音声を再生するボタン。"
     ],
     "flow": [
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのフォームアクション", "label": "/meet/[room]で名前を送る" },
-      { "from": "SvelteKitのフォームアクション", "to": "ブラウザー（Svelteのページ）", "label": "アクションの結果で接続トークン" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connect、トラックを送信" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "speakingのトピックでsendMessage" },
-      { "from": "purpleUMe", "to": "ブラウザー（Svelteのページ）", "label": "トラック、メッセージ、ミュートのイベント" }
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "名前を入室のフォームアクションへ" },
+      { "from": "SvelteKitのサーバー", "to": "ブラウザー（Svelteのページ）", "label": "署名付きの参加者Cookie" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "POST /m/[id]/token" },
+      { "from": "SvelteKitのサーバー", "to": "ブラウザー（Svelteのページ）", "label": "会議のルームの接続トークン" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
+      { "from": "purpleUMe", "to": "ブラウザー（Svelteのページ）", "label": "参加者とトラックのイベント" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+page.server.tsのdefaultアクションの中でトークンを作ります。speakingのトピックのためにmessageの権限（grant）を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "アクションの結果が返ったら接続します。再接続用のgetTokenは小さな+server.tsのルートを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "自分のマイクの音量がしきい値をまたいだときだけ、話し始め・話し終わりの短いメッセージを送ります。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "メッセージを待たずに、タイルにミュートの印を出します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKが通話を戻している間、reconnectingで帯を出し、reconnectedで消します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+server.tsのエンドポイントで、会議のルームの10分間のトークンを作ります。camera・microphone・screenを許可し、messageの権限（grant）は付けません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountから入り、getTokenには同じエンドポイントを渡します。RoomはSvelteのProxyの外の普通のクラスのフィールドに置きます。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ボタンのクリックから画面を共有します。ルームに画面のトラックがあると、全員が発表者のレイアウトになります。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "各タイルの点に色を付け、誰の回線が苦しいかわかるようにします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKが通話を戻している間、reconnectingからreconnectedまで帯を出します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "グリッドが埋まっても、各参加者は回線に合ったカメラの層を受け取ります。" }
     ],
     "steps": [
-      "SvelteKitのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットは$env/static/privateから読みます。",
-      "src/routes/meet/[room]/+page.server.tsに、名前を検証してparams.roomのトークンを返すdefaultのフォームアクションを書きます。",
-      "+page.svelteでは参加者、トラック、ピン留めのID、話している人のIDを$stateに持ち、フォームの結果が届いたら接続します。",
-      "要素にtrack.attach()し、destroyで外すSvelteのアクションuse:attachを書き、すべてのvideo要素とaudio要素に使います。",
-      "自分のマイクの音量をWeb AudioのAnalyserNodeで測り、状態が変わったときだけspeakingメッセージを送って、トピックを静かに保ちます。",
-      "ツールバーにpublishScreen、ミュート、退出を置き、画面のトラックがあるかどうかの$derivedでレイアウトを切り替えます。",
-      "adapter-nodeでRenderに、またはadapter-vercelで公開し、環境変数にシークレットを入れて、別々の回線の複数のブラウザーで試します。"
+      "SvelteKitのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットとホストの合言葉をsrc/env.tsで宣言し、サーバーのファイルからは$app/env/privateで読みます。",
+      "最初のページのフォームアクションを書きます。合言葉を一定時間で比べ、ランダムな部分とそのHMACからなる会議のIDを返します。",
+      "/m/[id]/+page.server.tsを書きます。HMACが合わないIDにはloadが404を返し、defaultのアクションがidentityを作って名前と一緒にHTTP-onlyのCookieに封じます。",
+      "/m/[id]/token/+server.tsを書きます。Cookieを読み、この会議のものか確かめてトークンを作ります。判断は普通のモジュールに置き、テストから直接呼べるようにします。",
+      ".svelte.tsのファイルにMeetingのクラスを書きます。onMountで接続し、ルームのイベントで$stateの数を増やし、参加者のタイル、共有画面、自分の状態を$derivedで求めます。",
+      "タイルは{@attach}の関数で描きます。track.attach()を呼び、後始末でdetachします。トラックは$derivedを通して渡し、イベントのたびに付け直さないようにします。",
+      "Vercelではadapter-vercel、Renderではadapter-nodeのDockerイメージで公開し、2つの値を環境変数に入れます。"
     ],
     "notes": [
-      "入室の手順はフォームアクションと相性がよいです。名前を送り、検証し、トークンに変えるまでを1つのサーバー関数で行え、JavaScriptが通話を読み込むまでもページはプログレッシブエンハンスメントで動きます。再接続ではフォームを送らずにトークンが要るので、getToken用の小さな+server.tsのルートを1つ残します。",
-      "話し中の状態をメッセージで送ると、計算は送る側のブラウザーで済み、負担も小さく済みます。送るのはフレームごとではなく変化のときだけにします。1ルームの人数はプランに従い（Freeは10人、Proは25人、Businessは100人）、グリッドが埋まってもサイマルキャストで各参加者は回線に合った層を受け取ります。"
+      "サーバーの状態を変える2つの手順、リンクを作ることと名前を記録することはフォームアクションに向いています。use:enhanceを使うと、Cookieを付ける間も入室前のパネルはそのページに残ります。トークンだけは+server.tsのエンドポイントから取ります。再接続のときはSDKが自分でgetTokenを呼び、送るフォームが無いからです。",
+      "1ルームの人数はプランで決まり、Freeは10人、Proは25人、Businessは100人です。話している人は各ブラウザーが音量から求めるので、メッセージは使いません。共有画面の音は送られません。"
     ]
   }
 }

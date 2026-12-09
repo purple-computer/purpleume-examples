@@ -1,0 +1,8 @@
+{
+  "name": "webhook-ruby",
+  "file": "app.rb",
+  "lang": "ruby",
+  "start": 44,
+  "end": 70,
+  "code": "post \"/webhooks/purpleume\" do\n  secret = settings.webhook_secret\n  halt 500, \"not configured\" if secret.to_s.empty?\n  halt 413, \"too large\" if request.content_length.to_i > MAX_BODY\n\n  # The bytes as they arrived: the signature covers them, not a parsed hash.\n  body = request.body.read(MAX_BODY + 1).to_s\n  halt 413, \"too large\" if body.bytesize > MAX_BODY\n  begin\n    Signature.verify!(body, request.env[\"HTTP_PURPLEUME_SIGNATURE\"], secret)\n  rescue Signature::Rejected => e\n    warn \"Rejected a delivery: #{e.message}\"\n    halt 400, \"invalid signature\"\n  end\n\n  # Only now does a JSON parser see the body.\n  event = JSON.parse(body) rescue nil\n  halt 400, \"not an event\" unless event.is_a?(Hash) && event[\"id\"] && event[\"type\"] && event[\"created\"]\n\n  # A retry or a resend: answer 2xx so the retries stop, and do nothing.\n  halt 200, \"duplicate\" unless settings.store.record(event, body)\n\n  puts \"accepted #{event[\"id\"]} #{event[\"type\"]}\"\n  # The worker thread does the work after this answer; purpleUMe waits at most 10 seconds.\n  settings.queue << event[\"id\"]\n  \"ok\"\nend\n"
+}

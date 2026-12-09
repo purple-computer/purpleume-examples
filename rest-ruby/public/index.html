@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rooms (operator console)</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 960px; padding: 0 1rem; color: #1d1b2e; }
+    h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+    table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #ddd; vertical-align: top; }
+    button { font: inherit; padding: .2rem .6rem; cursor: pointer; } button.danger { color: #a3122b; }
+    input { font: inherit; padding: .2rem .4rem; } form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+    #status { min-height: 1.5em; color: #4b3f99; } .muted { color: #777; } code { word-break: break-all; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Rooms</h1>
+  <form id="signin">
+    <label>Passcode <input id="passcode" type="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+  <p id="status" role="status"></p>
+
+  <section id="console" hidden>
+    <p><button id="refresh">Refresh</button> <button id="signout">Sign out</button></p>
+    <table>
+      <thead><tr><th>Room</th><th>People</th><th>Started</th><th>Moderated</th><th></th></tr></thead>
+      <tbody id="rooms"></tbody>
+    </table>
+    <p class="muted" id="norooms" hidden>No room is open. A room starts when its first participant joins.</p>
+
+    <section id="room" hidden>
+      <h2>Room <span id="roomname"></span> <button class="danger" id="close">Close room (disconnects everyone)</button></h2>
+      <table>
+        <thead><tr><th>Identity</th><th>Name</th><th>Joined</th><th>Tracks</th><th></th></tr></thead>
+        <tbody id="participants"></tbody>
+      </table>
+      <form id="message">
+        <input id="payload" placeholder="Announcement to everyone in the room" size="40" required maxlength="4096">
+        <button>Send</button>
+      </form>
+    </section>
+
+    <h2>Look into a room</h2>
+    <form id="token">
+      <input id="tokenroom" placeholder="room name" required>
+      <input id="tokenidentity" placeholder="your identity" value="operator" required>
+      <label><input type="checkbox" id="tokenpublish"> may send camera and microphone</label>
+      <button>Mint a token</button>
+    </form>
+    <p class="muted">The token comes from POST /v1/tokens and is valid for 10 minutes. Use it in your own client to join the room; without the box it can only watch and listen.</p>
+    <p><code id="tokenout"></code></p>
+
+    <h2>Events of the last hour <button id="loadevents">Load</button></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Type</th><th>Room</th><th>Identity</th><th>Reason</th></tr></thead>
+      <tbody id="events"></tbody>
+    </table>
+  </section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let current = null;
+
+function passcode() { return sessionStorage.getItem('passcode') || ''; }
+function say(text) { $('status').textContent = text; }
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { authorization: 'Bearer ' + passcode(), ...(body ? { 'content-type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { sessionStorage.removeItem('passcode'); show(); }
+  if (!res.ok) throw new Error(data.message ? `${data.error}: ${data.message}` : data.error || res.statusText);
+  return data;
+}
+
+function cell(row, text) { const td = row.insertCell(); td.textContent = text; return td; }
+function button(td, label, onClick, danger) {
+  const b = document.createElement('button');
+  b.textContent = label; if (danger) b.className = 'danger';
+  b.onclick = onClick; td.append(b, ' ');
+}
+
+async function loadRooms() {
+  const { rooms } = await api('GET', '/api/rooms');
+  const tbody = $('rooms'); tbody.replaceChildren();
+  $('norooms').hidden = rooms.length > 0;
+  for (const r of rooms) {
+    const row = tbody.insertRow();
+    cell(row, r.name); cell(row, r.participantCount);
+    cell(row, new Date(r.createdAt).toLocaleString()); cell(row, r.moderated ? 'yes' : 'no');
+    button(cell(row, ''), 'Open', () => openRoom(r.name).catch((e) => say(e.message)));
+  }
+  say(`${rooms.length} open room(s)`);
+}
+
+async function openRoom(name) {
+  const { participants } = await api('GET', '/api/rooms/' + encodeURIComponent(name));
+  current = name; $('room').hidden = false; $('roomname').textContent = name;
+  const tbody = $('participants'); tbody.replaceChildren();
+  for (const p of participants) {
+    const row = tbody.insertRow();
+    cell(row, p.identity); cell(row, p.name || '');
+    cell(row, new Date(p.joinedAt).toLocaleTimeString());
+    cell(row, (p.tracks || []).map((t) => t.source + (t.muted ? ' (muted)' : '')).join(', '));
+    const td = cell(row, '');
+    const target = `/api/rooms/${encodeURIComponent(name)}/participants/${encodeURIComponent(p.identity)}`;
+    button(td, 'Mute mic', () => act(() => api('POST', target + '/mute', { muted: true, sources: ['microphone'] }), `Muted ${p.identity}'s microphone until the room closes`));
+    button(td, 'Unmute mic', () => act(() => api('POST', target + '/mute', { muted: false, sources: ['microphone'] }), `Unmuted ${p.identity}`));
+    button(td, 'Remove', () => confirm(`Remove ${p.identity}?`) && act(() => api('DELETE', target), `Removed ${p.identity}`), true);
+    button(td, 'Remove and ban', () => confirm(`Remove ${p.identity} and keep them out of this room?`) && act(() => api('DELETE', target + '?ban=true'), `Removed and banned ${p.identity}`), true);
+  }
+}
+
+async function act(call, done) {
+  try { await call(); say(done); } catch (e) { say(e.message); }
+  await loadRooms().catch(() => {});
+  if (current) await openRoom(current).catch(() => { $('room').hidden = true; current = null; });
+}
+
+$('close').onclick = () => current && confirm(`Close ${current}? Everyone in it is disconnected.`) &&
+  act(() => api('DELETE', '/api/rooms/' + encodeURIComponent(current)), `Closed ${current}`);
+$('message').onsubmit = (e) => { e.preventDefault();
+  act(() => api('POST', `/api/rooms/${encodeURIComponent(current)}/messages`, { payload: $('payload').value, topic: 'announcements' }), 'Sent'); };
+$('token').onsubmit = async (e) => { e.preventDefault();
+  try {
+    const { token } = await api('POST', '/api/tokens', { room: $('tokenroom').value, identity: $('tokenidentity').value, publish: $('tokenpublish').checked });
+    $('tokenout').textContent = token; say('Token minted');
+  } catch (err) { say(err.message); } };
+$('loadevents').onclick = async () => {
+  try {
+    const { events, listed } = await api('GET', '/api/events?minutes=60');
+    const tbody = $('events'); tbody.replaceChildren();
+    for (const e of events) {
+      const row = tbody.insertRow();
+      cell(row, new Date(e.created * 1000).toLocaleTimeString()); cell(row, e.type);
+      cell(row, e.room || ''); cell(row, e.identity || ''); cell(row, e.reason || '');
+    }
+    say(`${listed} event(s) in the last hour, the newest ${events.length} shown`);
+  } catch (err) { say(err.message); }
+};
+$('refresh').onclick = () => loadRooms().catch((e) => say(e.message));
+$('signout').onclick = () => { sessionStorage.removeItem('passcode'); show(); };
+$('signin').onsubmit = (e) => { e.preventDefault(); sessionStorage.setItem('passcode', $('passcode').value); show(); };
+
+function show() {
+  const signedIn = passcode() !== '';
+  $('signin').hidden = signedIn; $('console').hidden = !signedIn;
+  if (signedIn) loadRooms().catch((e) => say(e.message));
+}
+show();
+</script>
+</body>
+</html>

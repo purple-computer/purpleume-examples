@@ -2,86 +2,184 @@
   "name": "agent-openai-agents-sdk",
   "en": {
     "title": "How to build a voice agent with the OpenAI Agents SDK and Python",
-    "description": "A Python participant joins a purpleUMe room, turns speech into text, lets an OpenAI Agents SDK agent decide the reply and speaks it back.",
-    "keywords": ["openai agents sdk voice agent", "python voice agent webrtc", "openai agents sdk realtime room", "ai agent video call python"],
-    "lede": "A caller opens a page, joins a room and talks; a Python program in the same room listens, hands each finished utterance to an agent built with the OpenAI Agents SDK, and speaks the agent's answer back. purpleUMe carries the audio between the browser and the program, and the Agents SDK owns the reasoning, the tools and the hand-offs between agents.",
+    "description": "A Python participant joins a purpleUMe room, turns speech into text, runs OpenAI Agents SDK agents with tools and a hand-off, and speaks the answer back.",
+    "keywords": [
+      "openai agents sdk voice agent",
+      "python voice agent webrtc",
+      "agents sdk handoff voice",
+      "ai phone agent python"
+    ],
+    "lede": "A caller opens a page and talks to a small shop. A Python program in the same room hears each utterance, hands its text to agents built with the OpenAI Agents SDK, and speaks the answer back sentence by sentence. purpleUMe carries the audio and the captions between the browser and the program; the Agents SDK owns the tools and the hand-off from the front desk to billing.",
     "build": [
-      "A web page where the caller joins a room with the microphone on and sees a status line (listening, thinking, speaking).",
-      "A Python worker that joins the same room as a participant with `purpleume[rtc]` and subscribes to the caller's audio track.",
-      "Speech-to-text on the caller's audio, cut into turns when the caller stops talking.",
-      "An `Agent` from the OpenAI Agents SDK with instructions, a few `@function_tool` tools and a hand-off to a second agent for billing questions.",
-      "Text-to-speech on the agent's final output, published as the worker's own audio track.",
-      "Captions of both sides sent with `send_transcript`, and the agent's state sent as a message so the page can show it."
+      "A web page where the caller joins with the microphone on and sees what the agent is doing (listening, thinking, speaking) and which agent has the call.",
+      "A Python server that checks a passcode, picks a room for each call, signs both connection tokens and starts one agent per room.",
+      "A Python participant that joins the same room with `purpleume[rtc]`, reads the caller's microphone as PCM and cuts it into utterances by loudness.",
+      "Two agents on `OpenAIChatCompletionsModel`: a front desk with the tools `order_status` and `opening_hours`, and a billing agent with `invoice`, each able to hand the caller to the other.",
+      "Speech of the final output, sentence by sentence, published as the agent's own audio track, and cancelled when the caller talks over it.",
+      "Captions of both sides with `send_transcript`, the agent state with `send_agent_state`, and an `agent.handoff` message after each hand-off."
     ],
     "flow": [
-      { "from": "Browser", "to": "Your server", "label": "asks for a token" },
-      { "from": "Browser", "to": "purpleUMe", "label": "joins and publishes the microphone" },
-      { "from": "Your server", "to": "Python agent worker", "label": "starts a worker for the room" },
-      { "from": "Python agent worker", "to": "purpleUMe", "label": "joins, hears the caller, publishes the reply audio" },
-      { "from": "Python agent worker", "to": "Browser", "label": "transcript and agent state messages" }
+      {
+        "from": "Browser",
+        "to": "Your Python server",
+        "label": "passcode, asks for a call"
+      },
+      {
+        "from": "Your Python server",
+        "to": "Python agent",
+        "label": "starts an agent for the new room"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "joins and publishes the microphone"
+      },
+      {
+        "from": "Python agent",
+        "to": "purpleUMe",
+        "label": "joins, hears the caller, publishes the answer"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "agent audio, captions, state and hand-off messages"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token for the caller and one for the worker's identity, both for the same room and with the message grant." },
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join the room from Python, receive the caller's audio frames and publish the synthesized reply as an audio track." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send what the caller said and what the agent answered as captions the page can render." },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Carry the agent state (listening, thinking, speaking) on its own topic so the page can show it." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Tell your server that a caller is in the room so it can start a worker for that room." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the browser with getToken, attach the agent's audio track and listen for message events." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the caller's token (microphone only, no messages) and the agent's (microphone and messages), both with `max_resolution=\"audio\"`."
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Joins the room from Python with `subscribe=\"audio\"` and `messages=True`, and reports the caller's microphone as `TrackSubscribed`."
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Plays the synthesised sentences into the agent's track, and `clear()` drops what is queued when the caller interrupts."
+      },
+      {
+        "name": "send_transcript / send_agent_state",
+        "doc": "/docs/join-from-server/",
+        "use": "Send the captions and the state in the forms the SDK documents, on the topics `transcript` and `agent.state`."
+      },
+      {
+        "name": "Room.sendMessage / message event",
+        "doc": "/docs/messages/",
+        "use": "Carries `{\"agent\": \"Billing\"}` on the topic `agent.handoff`; the page trusts it only from the agent's identity."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Joins from the browser with `getToken` and `messages: true`, publishes the microphone and attaches the agent's audio."
+      }
     ],
     "steps": [
-      "Create a Python project with `purpleume[rtc]`, the `openai-agents` package and the speech-to-text and text-to-speech clients you choose; keep the API key secret and the OpenAI key in environment variables.",
-      "Define the agents: a front-desk `Agent` with short spoken-style instructions, `@function_tool` functions for the lookups it may do, and a hand-off to a billing agent.",
-      "Write the worker: mint a token for an identity such as `agent`, join the room, and subscribe to the caller's audio track as soon as it is published.",
-      "Feed the audio into speech-to-text and close a turn on silence; pass the turn text to `Runner.run` together with the conversation so far, and keep the result's history for the next turn.",
-      "Send the agent's final output to text-to-speech and publish the audio on the worker's track; send the caller text and the reply text with `send_transcript`.",
-      "Stop speaking when the caller starts talking again: cut the playback, drop the queued audio and send a `listening` state message.",
-      "On your server, listen for `participant.joined`, start one worker per room, and stop it on `room.finished`."
+      "Install `purpleume[rtc]` and `openai-agents` in a Python 3.11 or later environment, with exact versions, and keep the API key secret and the model key in environment variables.",
+      "Define the agents: short spoken-style instructions, `@function_tool` functions for the lookups, and `handoffs` in both directions between the front desk and billing.",
+      "Run them on `OpenAIChatCompletionsModel` with an `AsyncOpenAI` client whose base URL comes from the environment, so any OpenAI-compatible server works, and turn tracing off in `RunConfig`.",
+      "Write the participant: mint a token for the identity `agent`, connect, publish an `AudioSource`, and cut the caller's audio into utterances.",
+      "For each utterance call speech to text, then `Runner.run` with the history from `to_input_list()`, starting from `last_agent` of the previous turn, inside a time limit.",
+      "Speak the final output sentence by sentence, send the captions and states, and send `agent.handoff` when the answering agent changed.",
+      "On the server, check who may call, pick the room name, sign the caller's token without the message grant and start one agent per room."
     ],
     "notes": [
-      "The Agents SDK runs on text, so the latency a caller hears is speech-to-text plus one agent run plus the first chunk of speech. Keep the instructions short, prefer one tool call per turn, and start text-to-speech on the first sentence of the reply instead of waiting for the full answer.",
-      "Hand-offs and tool calls happen inside `Runner.run`; the purpleUMe side does not change when you add agents. Log each run's tool calls next to the room name so you can trace what the agent did in a given call."
+      "The Agents SDK works on text, so a turn is speech to text, one run (each tool call and hand-off is another model request) and the first synthesised sentence. Keep the instructions short and measure with the model you deploy.",
+      "Each run starts from the agent that ended the previous one, so a caller handed to billing stays there until billing hands them back. Cutting the history only at a caller's message keeps each tool call together with its result."
     ]
   },
   "ja": {
     "title": "OpenAI Agents SDKとPythonで音声エージェントを作る方法",
-    "description": "PythonのプログラムがpurpleUMeのルームに参加者として入り、話を文字にしてOpenAI Agents SDKのエージェントに渡し、返事を声で返します。",
-    "keywords": ["OpenAI Agents SDK 音声エージェント", "Python 音声エージェント", "AIエージェント ビデオ通話", "Agents SDK WebRTC"],
-    "lede": "利用者はページからルームに入って話しかけます。同じルームにいるPythonのプログラムがそれを聞き、話し終えた内容をOpenAI Agents SDKで作ったエージェントに渡して、答えを声で返します。ブラウザーとプログラムの間の音声はpurpleUMeが運び、考える部分・ツール・エージェント間の引き継ぎはAgents SDKが受け持ちます。",
+    "description": "PythonのプログラムがpurpleUMeのルームに入り、話を文字にしてOpenAI Agents SDKのエージェントに渡し、ツールと引き継ぎを経た答えを声で返します。",
+    "keywords": [
+      "OpenAI Agents SDK 音声エージェント",
+      "Python 音声エージェント",
+      "Agents SDK ハンドオフ",
+      "AI電話対応 Python"
+    ],
+    "lede": "利用者はページから小さなお店に電話をかけるように話しかけます。同じルームにいるPythonのプログラムが発話を聞き取り、その文をOpenAI Agents SDKで作ったエージェントに渡して、答えを1文ずつ声で返します。ブラウザーとプログラムの間の音声と字幕はpurpleUMeが運び、ツールの呼び出しと受付から請求担当への引き継ぎはAgents SDKが受け持ちます。",
     "build": [
-      "マイクをオンにしてルームに入るWebページ。「聞いています」「考えています」「話しています」の状態を表示します。",
-      "`purpleume[rtc]`で同じルームに参加者として入り、利用者の音声トラックを受信（subscribe）するPythonのワーカー。",
-      "利用者の音声を文字にする音声認識。話が途切れたところで1回分の発話に区切ります。",
-      "OpenAI Agents SDKの`Agent`。指示文、いくつかの`@function_tool`のツール、請求の質問を受け持つ2つ目のエージェントへの引き継ぎを持たせます。",
-      "エージェントの最終出力を音声合成し、ワーカー自身の音声トラックとして送信（publish）します。",
-      "両側の発言を`send_transcript`で字幕として送り、エージェントの状態もメッセージで送ってページに出します。"
+      "マイクをオンにしてルームに入るWebページ。エージェントの状態（聞いている・考えている・話している）と、いま応対しているエージェントの名前を表示します。",
+      "合言葉を確かめ、通話ごとにルームを決め、2つの接続トークンに署名して、ルームごとにエージェントを1つ起動するPythonのサーバー。",
+      "`purpleume[rtc]`で同じルームに参加者として入り、利用者のマイクをPCMで読み、音の大きさで発話に区切るPythonのプログラム。",
+      "`OpenAIChatCompletionsModel`で動く2つのエージェント。受付は`order_status`と`opening_hours`、請求担当は`invoice`のツールを持ち、互いに引き継げます。",
+      "最終出力を1文ずつ音声合成し、エージェント自身の音声トラックとして送信（publish）します。利用者が話し始めたら止めます。",
+      "両側の発言を`send_transcript`、状態を`send_agent_state`で送り、引き継ぎのたびに`agent.handoff`のメッセージを送ります。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "あなたのサーバー", "label": "接続トークンを依頼" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "ルームに入りマイクを送信" },
-      { "from": "あなたのサーバー", "to": "Pythonのエージェント", "label": "ルーム用のワーカーを起動" },
-      { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "参加して声を聞き、返事の音声を送信" },
-      { "from": "Pythonのエージェント", "to": "ブラウザー", "label": "字幕と状態のメッセージ" }
+      {
+        "from": "ブラウザー",
+        "to": "Pythonのサーバー",
+        "label": "合言葉を送り通話を依頼"
+      },
+      {
+        "from": "Pythonのサーバー",
+        "to": "Pythonのエージェント",
+        "label": "新しいルームでエージェントを起動"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "ルームに入りマイクを送信"
+      },
+      {
+        "from": "Pythonのエージェント",
+        "to": "purpleUMe",
+        "label": "参加して声を聞き、答えを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "エージェントの声、字幕、状態、引き継ぎ"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "利用者用とワーカー用に、同じルームの接続トークンを1つずつ作ります。どちらにもmessageの権限（grant）を付けます。" },
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Pythonからルームに入り、利用者の音声フレームを受け取り、合成した返事を音声トラックとして送ります。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "利用者の発言とエージェントの答えを、ページで出せる字幕として送ります。" },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "エージェントの状態を専用のトピックで送り、ページの表示を切り替えます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "利用者がルームに入ったことをサーバーが知り、そのルームのワーカーを起動します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーからgetToken付きで入り、エージェントの音声トラックを再生し、messageイベントを受けます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "利用者用（マイクだけ、メッセージなし）とエージェント用（マイクとメッセージ）の接続トークンに署名します。どちらも`max_resolution=\"audio\"`です。"
+      },
+      {
+        "name": "rtc.connect",
+        "doc": "/docs/join-from-server/",
+        "use": "Pythonから`subscribe=\"audio\"`と`messages=True`でルームに入り、利用者のマイクを`TrackSubscribed`で受け取ります。"
+      },
+      {
+        "name": "rtc.AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "合成した文をエージェントのトラックに流します。利用者が割り込んだら`clear()`で待っている音を捨てます。"
+      },
+      {
+        "name": "send_transcript / send_agent_state",
+        "doc": "/docs/join-from-server/",
+        "use": "字幕と状態を、SDKが決めている形で`transcript`と`agent.state`のトピックに送ります。"
+      },
+      {
+        "name": "Room.sendMessage / message event",
+        "doc": "/docs/messages/",
+        "use": "`agent.handoff`のトピックで`{\"agent\": \"Billing\"}`を送ります。ページはエージェントのidentityから来たものだけを信じます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーから`getToken`と`messages: true`で入り、マイクを送信し、エージェントの声を再生します。"
+      }
     ],
     "steps": [
-      "Pythonのプロジェクトを作り、`purpleume[rtc]`、`openai-agents`、使う音声認識と音声合成のクライアントを入れます。APIキーのシークレットとOpenAIのキーは環境変数に置きます。",
-      "エージェントを定義します。話し言葉向けの短い指示を持つ受付の`Agent`、調べてよい内容の`@function_tool`、請求担当のエージェントへの引き継ぎです。",
-      "ワーカーを書きます。`agent`などのidentityでトークンを作ってルームに入り、利用者の音声トラックが送信されたらすぐに受け取ります。",
-      "音声を音声認識に流し、無音で1回分を区切ります。それまでの会話と一緒に`Runner.run`へ渡し、結果の履歴を次の発話のために残します。",
-      "最終出力を音声合成に回してワーカーのトラックで送り、利用者の発言と返事を`send_transcript`で送ります。",
-      "利用者が話し始めたら話すのをやめます。再生を切り、たまった音声を捨て、`listening`の状態をメッセージで送ります。",
-      "サーバーでは`participant.joined`を受けてルームごとにワーカーを1つ起動し、`room.finished`で止めます。"
+      "Python 3.11以上の環境に`purpleume[rtc]`と`openai-agents`を版を固定して入れ、APIキーのシークレットとモデルのキーは環境変数に置きます。",
+      "エージェントを定義します。話し言葉向けの短い指示、調べものをする`@function_tool`、受付と請求担当の間で双方向の`handoffs`です。",
+      "環境変数のベースURLを持つ`AsyncOpenAI`で`OpenAIChatCompletionsModel`を作り、OpenAI互換のサーバーならどれでも動くようにします。`RunConfig`でトレースは切ります。",
+      "参加者のプログラムを書きます。identityを`agent`にしたトークンで接続し、`AudioSource`を送信し、利用者の音声を発話に区切ります。",
+      "発話ごとに音声認識を行い、前のターンの`last_agent`から、`to_input_list()`の履歴と一緒に`Runner.run`を時間の上限付きで実行します。",
+      "最終出力を1文ずつ話し、字幕と状態を送り、答えたエージェントが変わったら`agent.handoff`を送ります。",
+      "サーバーでは誰が電話できるかを確かめ、ルーム名を決め、利用者のトークンはメッセージの権限（grant）なしで署名し、ルームごとにエージェントを1つ起動します。"
     ],
     "notes": [
-      "Agents SDKはテキストで動くので、利用者が感じる待ち時間は「音声認識＋エージェントの実行1回＋音声の最初のひとかたまり」です。指示は短くし、1回の発話でツール呼び出しは1回を目安にし、答えが全部そろうのを待たずに最初の1文から音声合成を始めます。",
-      "引き継ぎもツール呼び出しも`Runner.run`の中で起きるので、エージェントを増やしてもpurpleUMe側のコードは変わりません。実行ごとのツール呼び出しをルーム名と並べて記録しておくと、ある通話でエージェントが何をしたかを後から追えます。"
+      "Agents SDKはテキストで動くので、1回の応答は「音声認識＋1回の実行（ツール呼び出しや引き継ぎのたびにモデルへの要求が増えます）＋最初の1文の合成」です。指示は短くし、本番で使うモデルで時間を測ってください。",
+      "毎回の実行は前の実行を終えたエージェントから始まるので、請求担当に引き継がれた利用者は、請求担当が戻すまでそのままです。履歴を切るときは利用者の発言の位置で切ると、ツール呼び出しとその結果が離れません。"
     ]
   }
 }

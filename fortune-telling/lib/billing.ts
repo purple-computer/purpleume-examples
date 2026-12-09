@@ -132,7 +132,8 @@ export const NO_SHOW_MS = 60 * 60_000;
 export const OVERTIME_MS = 30 * 60_000;
 /**
  * After a reading ends, the server waits this long for the last
- * `participant.left` events before it charges, unless they are all in.
+ * `participant.left` events before it charges, unless they are all in. It
+ * waits the same when no event has arrived yet.
  */
 export const SETTLE_WAIT_MS = 60_000;
 
@@ -172,7 +173,10 @@ export function decide(r: ReadingState, presences: Presence[], now: number): Dec
     return { kind: 'none' };
   }
 
-  if (!everyoneLeft(presences) && presences.length > 0 && now - r.endedAt < SETTLE_WAIT_MS) return { kind: 'none' };
+  // Wait for the last participant.left events, and also when no event has
+  // arrived at all: a reading ended before its first participant.joined was
+  // delivered would otherwise be settled at 0.
+  if (!everyoneLeft(presences) && now - r.endedAt < SETTLE_WAIT_MS) return { kind: 'none' };
   // Nothing after the end counts: the room was closed then, and no new token
   // is given for an ended reading.
   const minutes = r.billedMinutes ?? billableMinutes(togetherSeconds(presences, r.endedAt), r.maxMinutes);

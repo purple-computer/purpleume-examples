@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join the class</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form, .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #turn { font-weight: 600; min-height: 1.5em; color: #1f6f43; }
+    #stage { display: grid; grid-template-columns: 2fr 1fr; gap: .75rem; max-width: 1200px; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Join the class</h1>
+
+  <form id="join-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <label>Class passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Join</button>
+  </form>
+
+  <div class="bar" id="controls" hidden>
+    <button id="hand">Raise hand</button>
+    <button id="leave">Leave</button>
+  </div>
+  <p id="turn"></p>
+  <p id="status" role="status">Not connected</p>
+  <div id="stage">
+    <div class="tile" id="classroom"><span>Classroom</span></div>
+    <div class="tile" id="slides" hidden><span>Slides</span></div>
+  </div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const CAMERA = 'classroom-camera'; // the classroom PC's identity (app.mjs)
+    const TEACHER = 'teacher';
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+    let seat;
+    let raised = false;
+
+    async function getToken() {
+      const res = await fetch('/api/student-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      seat = data.seat;
+      return data.token;
+    }
+
+    // Messages can report not_connected for a moment after joining: try again.
+    async function send(payload, options) {
+      for (let i = 0; ; i++) {
+        try { return await room.sendMessage(payload, options); }
+        catch (err) {
+          if (err?.code !== 'not_connected' || i >= 5) throw err;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+    }
+
+    async function setTurn(allowed) {
+      if (allowed) {
+        await room.localParticipant.publishMicrophone();
+        $('turn').textContent = 'The teacher called on you: your microphone is on.';
+        raised = false;
+        $('hand').textContent = 'Raise hand';
+      } else {
+        await room.localParticipant.unpublish('microphone').catch(() => {});
+        $('turn').textContent = '';
+      }
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // messages: true opens the message channel (raise hand, call on).
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track, publication }) => {
+          const el = track.attach();
+          if (track.kind === 'audio') { el.hidden = true; document.body.append(el); return; }
+          // The classroom PC's picture goes large; a shared screen goes beside it.
+          const tile = publication.source === 'screen' ? $('slides') : participant.identity === CAMERA ? $('classroom') : null;
+          if (!tile) return;
+          tile.hidden = false;
+          tile.prepend(el);
+        });
+        room.on('trackUnsubscribed', ({ track, publication }) => {
+          track.detach().forEach((el) => el.remove());
+          if (publication.source === 'screen') $('slides').hidden = true;
+        });
+        // Only the teacher's identity can call on a student. Identities come
+        // from tokens the server mints, so another student cannot pose as it.
+        room.on('message', ({ topic, payload, from }) => {
+          if (topic !== 'speak' || from?.identity !== TEACHER) return;
+          try { void setTurn(JSON.parse(payload).allowed === true).catch((err) => show(err.message)); } catch {}
+        });
+        room.on('playbackBlocked', () => show('Click anywhere to hear the classroom'));
+        document.addEventListener('click', () => room?.resumePlayback(), { once: true });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In ${room.name}`));
+        room.on('disconnected', ({ reason }) => {
+          $('controls').hidden = true;
+          $('join').disabled = false;
+          $('turn').textContent = '';
+          document.querySelectorAll('video, audio').forEach((el) => el.remove());
+          show(reason === 'room_closed' ? 'The lesson has ended.' : `Left the class: ${reason}`);
+        });
+        $('controls').hidden = false;
+        show(`In ${room.name}`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+
+    $('hand').onclick = async () => {
+      raised = !raised;
+      $('hand').textContent = raised ? 'Lower hand' : 'Raise hand';
+      try {
+        await send(JSON.stringify({ raised }), { topic: 'hands', to: TEACHER });
+      } catch (err) {
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('leave').onclick = () => room?.disconnect();
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

@@ -4,80 +4,82 @@
     "title": "How to use purpleUMe as the transport of a Pipecat voice pipeline",
     "description": "Write a Pipecat transport around purpleume[rtc] so a pipeline of speech-to-text, an LLM and text-to-speech can talk with people in a purpleUMe room.",
     "keywords": ["pipecat transport webrtc", "pipecat custom transport", "pipecat voice agent room", "purpleume pipecat python", "voice ai pipeline webrtc"],
-    "lede": "Pipecat builds voice agents as pipelines of frames: audio in, speech-to-text, an LLM, text-to-speech, audio out. The transport at both ends decides where the audio comes from and goes to. This sample writes that transport on top of purpleume[rtc], so the same pipeline you test locally can join a purpleUMe room as a participant and talk with people on the web, iOS or Android apps.",
+    "lede": "Pipecat builds voice agents as pipelines of frames: audio in, speech-to-text, an LLM, text-to-speech, audio out. The transport at both ends decides where the audio comes from and goes to. This sample writes that transport on top of purpleume[rtc], so a Pipecat pipeline joins a purpleUMe room as a participant and talks with people on the web, iOS or Android apps.",
     "build": [
-      "A PurpleumeTransport with an input side that turns the room's microphone audio into Pipecat audio frames and an output side that plays the pipeline's audio into a published track.",
-      "Participant events from the room mapped to pipeline events, so the bot greets someone who joins and ends when the room empties.",
-      "A pipeline of your choice of speech-to-text, LLM and text-to-speech services, with voice activity detection for turn-taking.",
-      "Transcription frames forwarded with send_transcript, so the app shows captions for both the user and the bot.",
-      "App messages bridged in both directions: a message on a control topic from the app, such as a mute-bot button, becomes a frame in the pipeline.",
-      "A runner that starts one pipeline per room when your server asks for it."
+      "A PurpleumeTransport whose input side reads a subscribed microphone track at the pipeline's rate and pushes it as Pipecat audio frames.",
+      "An output side that writes the pipeline's audio into the bot's published AudioSource and returns at the pace the room plays it, like a sound card.",
+      "Interruptions: when Pipecat sends an InterruptionFrame, the output side drops the audio still queued in the room.",
+      "A pipeline of Pipecat's OpenAI speech-to-text, LLM and text-to-speech services against any OpenAI-style server, with Silero or loudness voice detection and a speech timeout for the end of a turn.",
+      "Captions and the bot's state sent as room messages from the aggregators' turn events.",
+      "A small web page with a passcode; the server picks a room, signs the caller's token and starts one bot per call."
     ],
     "flow": [
-      { "from": "App user", "to": "purpleUMe", "label": "publishes microphone" },
-      { "from": "purpleUMe", "to": "Pipecat bot (Python)", "label": "audio via PurpleumeTransport input" },
-      { "from": "Pipecat bot (Python)", "to": "purpleUMe", "label": "bot voice via transport output, transcripts" },
-      { "from": "purpleUMe", "to": "App user", "label": "bot audio and caption messages" }
+      { "from": "Browser", "to": "Your Python server", "label": "passcode; gets a token, a bot is started" },
+      { "from": "Browser", "to": "purpleUMe", "label": "joins, publishes the microphone" },
+      { "from": "purpleUMe", "to": "Your Python server", "label": "caller's audio into the transport input" },
+      { "from": "Your Python server", "to": "OpenAI-style server", "label": "speech to text, LLM, text to speech" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "bot voice from the transport output, captions" }
     ],
     "apis": [
-      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "The layer under the transport: join the room, receive audio, publish the bot's track." },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Turn Pipecat transcription frames into captions the app can show." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Carry app commands to the bot and bot state to the app on their own topics." },
-      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Mint the bot's token with microphone as its only source and the message grant." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Let your server start a bot when the first person enters a room that should have one." }
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "The layer under the transport: join the room, read the caller's track as PCM, publish the bot's AudioSource." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Turn the aggregators' finished turns into captions the page shows." },
+      { "name": "send_agent_state", "doc": "/docs/messages/", "use": "Tell the page whether the bot is listening, thinking or speaking." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the bot's token with microphone as its only source and the message grant, and the caller's without it." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "On the page, join the room, publish the microphone and play the bot's track." }
     ],
     "steps": [
-      "Install pipecat-ai with the extras for the speech and LLM services you use, and purpleume[rtc]; keep the services' keys and the bot's token outside the code.",
-      "Subclass Pipecat's input transport: connect to the room, read audio frames from subscribed microphone tracks, resample them to the pipeline's sample rate, and push them as input audio frames.",
-      "Subclass the output transport: take output audio frames and write them into the bot's published audio track, keeping a small buffer so playback is even.",
-      "Wrap both in a PurpleumeTransport class with event handlers for a participant joining and leaving, mirroring the events Pipecat's other transports emit.",
-      "Build the pipeline with transport.input(), speech-to-text, a context aggregator, the LLM, text-to-speech and transport.output(), and add a processor that sends transcription frames with send_transcript.",
-      "Handle an interruption frame by clearing the output buffer, so the bot stops at once when a person speaks.",
-      "Write a small runner that your server calls with a room and a token; it builds the pipeline and runs it until the room is empty."
+      "Install pipecat-ai with the extras for the services you use, and purpleume[rtc]; keep the services' keys and the API key secret on the server.",
+      "Subclass BaseInputTransport: in start(), call set_transport_ready and start a task that reads each offered microphone track with track.stream at the pipeline's input rate and calls push_audio_frame.",
+      "Subclass BaseOutputTransport: in write_audio_frame, push the frame into the published AudioSource and wait while more than about 100 ms is queued; on an InterruptionFrame, clear the source.",
+      "Wrap both in a BaseTransport that holds the room and the AudioSource, and offer it every microphone track the room subscribes to.",
+      "Build the pipeline with transport.input(), speech-to-text, the user aggregator with a VAD, the LLM, text-to-speech, transport.output() and the assistant aggregator, and set the pipeline's input and output rates to those of the transport.",
+      "Send the aggregators' turn events to the room with send_transcript and send_agent_state.",
+      "Run the pipeline with a WorkerRunner next to a loop that watches the room, and cancel it when the bot has been alone for a while."
     ],
     "notes": [
-      "Pipecat moves audio as frames on an asyncio event loop, and so does purpleume[rtc]. Keep both on the same loop and never block it with synchronous calls to speech services; a blocked loop is heard as choppy audio.",
-      "This transport is code you write and keep in your project. Keep it small and test it with a pipeline that only echoes audio before adding speech services, so audio issues and model issues do not mix."
+      "Pipecat moves audio as frames on an asyncio event loop, and so does purpleume[rtc], so both run on the same loop. The remote track can be read at the pipeline's input rate and the AudioSource is created at its output rate, so the transport never resamples. Waiting in write_audio_frame matters: Pipecat measures when the bot speaks from how long the output takes, and an interruption can only drop what is still queued.",
+      "The transport only sees audio frames, so the services can change without touching it: another speech service, a different LLM, or a speech-to-speech service. Test the transport first with a pipeline that only echoes audio, so audio issues and model issues do not mix."
     ]
   },
   "ja": {
     "title": "Pipecatの音声パイプラインの通り道にpurpleUMeを使う方法",
     "description": "purpleume[rtc]でPipecatのトランスポートを書き、音声認識・LLM・音声合成のパイプラインがpurpleUMeのルームの人と話せるようにします。",
     "keywords": ["Pipecat トランスポート WebRTC", "Pipecat カスタムトランスポート", "Pipecat 音声エージェント", "purpleUMe Pipecat Python"],
-    "lede": "Pipecatは音声エージェントをフレームのパイプラインとして組み立てます。音声の入力、音声認識、LLM、音声合成、音声の出力です。両端のトランスポートが、音声がどこから来てどこへ行くかを決めます。このサンプルは、そのトランスポートをpurpleume[rtc]の上に書きます。手元で試したのと同じパイプラインが、参加者としてpurpleUMeのルームに入り、Web・iOS・Androidのアプリの人と話せるようになります。",
+    "lede": "Pipecatは音声エージェントをフレームのパイプラインとして組み立てます。音声の入力、音声認識、LLM、音声合成、音声の出力です。両端のトランスポートが、音声がどこから来てどこへ行くかを決めます。このサンプルは、そのトランスポートをpurpleume[rtc]の上に書きます。Pipecatのパイプラインが参加者としてpurpleUMeのルームに入り、Web・iOS・Androidのアプリの人と話せるようになります。",
     "build": [
-      "PurpleumeTransport。入力の側はルームのマイクの音声をPipecatの音声フレームに変え、出力の側はパイプラインの音声を送信するトラックで流します。",
-      "ルームの参加者のイベントをパイプラインのイベントに対応させる処理。人が入ればボットがあいさつし、ルームが空になれば終わります。",
-      "好きな音声認識・LLM・音声合成のサービスで組むパイプライン。話す順番は音声区間の検出で決めます。",
-      "文字起こしのフレームをsend_transcriptで送る処理。アプリは利用者とボットの両方の字幕を表示できます。",
-      "双方向のアプリのメッセージの橋渡し。ボットのミュートボタンのような、アプリからcontrolのトピックで届いたメッセージをパイプラインのフレームにします。",
-      "サーバーから頼まれたら、ルームごとに1つのパイプラインを起こす起動役。"
+      "PurpleumeTransportの入力の側。受信（subscribe）したマイクのトラックをパイプラインの速さで読み、Pipecatの音声フレームとして流します。",
+      "出力の側。パイプラインの音声をボットが送信（publish）するAudioSourceに書き、ルームで再生される速さに合わせて戻ります。サウンドカードと同じふるまいです。",
+      "割り込み。PipecatがInterruptionFrameを送ってきたら、出力の側はルームへ送る列に残った音を捨てます。",
+      "OpenAI形式のサーバーに向けたPipecatのOpenAIの音声認識・LLM・音声合成のサービスで組むパイプライン。発話の検出はSileroか音の大きさで、話の終わりは無音の長さで決めます。",
+      "アグリゲーターの区切りのイベントから、ルームのメッセージで送る字幕とボットの状態。",
+      "合言葉で入る小さなWebのページ。サーバーがルームを選び、話し手の接続トークンを作り、通話ごとにボットを1つ起こします。"
     ],
     "flow": [
-      { "from": "アプリの利用者", "to": "purpleUMe", "label": "マイクを送信" },
-      { "from": "purpleUMe", "to": "Pipecatのボット（Python）", "label": "PurpleumeTransportの入力で音声" },
-      { "from": "Pipecatのボット（Python）", "to": "purpleUMe", "label": "トランスポートの出力でボットの声、字幕" },
-      { "from": "purpleUMe", "to": "アプリの利用者", "label": "ボットの音声と字幕のメッセージ" }
+      { "from": "ブラウザー", "to": "自分のPythonサーバー", "label": "合言葉を送り、トークンを受け取る。ボットが起動" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "入室し、マイクを送信" },
+      { "from": "purpleUMe", "to": "自分のPythonサーバー", "label": "話し手の音声をトランスポートの入力へ" },
+      { "from": "自分のPythonサーバー", "to": "OpenAI形式のサーバー", "label": "音声認識、LLM、音声合成" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "トランスポートの出力からボットの声、字幕" }
     ],
     "apis": [
-      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "トランスポートの下の層です。ルームに入り、音声を受け取り、ボットのトラックを送信します。" },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Pipecatの文字起こしのフレームを、アプリが表示できる字幕にします。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "アプリからボットへの指示と、ボットからアプリへの状態を、それぞれのトピックで運びます。" },
-      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "ボットのトークンを作ります。sourcesはmicrophoneだけにし、messageの権限（grant）を付けます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ボットを置くべきルームに最初の人が入ったら、サーバーがボットを起こします。" }
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "トランスポートの下の層です。ルームに入り、話し手のトラックをPCMで読み、ボットのAudioSourceを送信します。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "アグリゲーターが区切った発話を、ページに表示する字幕にします。" },
+      { "name": "send_agent_state", "doc": "/docs/messages/", "use": "ボットが聞いているか、考えているか、話しているかをページに伝えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ボットのトークンはsourcesをmicrophoneだけにしてmessageの権限（grant）を付け、話し手のトークンには付けません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページでルームに入り、マイクを送信し、ボットのトラックを再生します。" }
     ],
     "steps": [
-      "使う音声とLLMのサービスのextrasを付けてpipecat-aiを入れ、purpleume[rtc]も入れます。サービスのキーとボットのトークンはコードの外に置きます。",
-      "Pipecatの入力のトランスポートを継承します。ルームにつなぎ、受信したマイクのトラックから音声フレームを読み、パイプラインのサンプルレートにリサンプルして、入力の音声フレームとして流します。",
-      "出力のトランスポートを継承します。出力の音声フレームを受け、ボットが送信する音声トラックに書きます。再生が均等になるよう、小さなバッファーを持たせます。",
-      "両方をPurpleumeTransportのクラスにまとめ、参加者の入室と退室のイベントの受け口を付けます。Pipecatのほかのトランスポートが出すイベントに合わせます。",
-      "transport.input()、音声認識、文脈の集約、LLM、音声合成、transport.output()の順でパイプラインを組み、文字起こしのフレームをsend_transcriptで送るプロセッサーを足します。",
-      "割り込みのフレームが来たら出力のバッファーを空にし、人が話したらボットがすぐ黙るようにします。",
-      "サーバーがルームとトークンを渡して呼ぶ小さな起動役を書きます。パイプラインを組み、ルームが空になるまで動かします。"
+      "使うサービスの追加分を付けたpipecat-aiとpurpleume[rtc]を入れます。サービスのキーとAPIキーのシークレットはサーバーに置きます。",
+      "BaseInputTransportを継承します。start()でset_transport_readyを呼び、渡されたマイクのトラックをパイプラインの入力の速さでtrack.streamから読み、push_audio_frameで流す処理を起こします。",
+      "BaseOutputTransportを継承します。write_audio_frameではフレームをAudioSourceに入れ、100ミリ秒ほどより多くたまっている間は待ちます。InterruptionFrameが来たらAudioSourceを空にします。",
+      "両方を、ルームとAudioSourceを持つBaseTransportで包み、ルームが受信したマイクのトラックを渡します。",
+      "transport.input()、音声認識、VADを持つユーザーのアグリゲーター、LLM、音声合成、transport.output()、アシスタントのアグリゲーターの順にパイプラインを組み、入力と出力の速さをトランスポートに合わせます。",
+      "アグリゲーターの区切りのイベントを、send_transcriptとsend_agent_stateでルームに送ります。",
+      "WorkerRunnerでパイプラインを動かし、ルームを見張る処理と並べます。ボットがしばらく1人になったら止めます。"
     ],
     "notes": [
-      "Pipecatもpurpleume[rtc]も、asyncioのイベントループの上で音声をフレームとして動かします。両方を同じループに載せ、音声サービスへの同期の呼び出しでループを止めないようにします。ループが止まると、音声が途切れて聞こえます。",
-      "このトランスポートは自分で書き、自分のプロジェクトに置くコードです。小さく保ち、音声サービスを足す前に、音声をそのまま返すだけのパイプラインで試します。音声の問題とモデルの問題を混ぜないためです。"
+      "Pipecatもpurpleume[rtc]もasyncioのイベントループの上で音声を動かすので、同じループで動かします。受信したトラックはパイプラインの入力の速さで読め、AudioSourceは出力の速さで作れるので、トランスポートの中でリサンプルはいりません。write_audio_frameで待つことが大切です。Pipecatは出力にかかる時間からボットが話している間を知り、割り込みで捨てられるのはまだ列に残っている音だけだからです。",
+      "トランスポートが見るのは音声のフレームだけなので、サービスはトランスポートに手を入れずに替えられます。別の音声認識、別のLLM、音声から音声へのサービスでも同じです。まず音声をそのまま返すだけのパイプラインでトランスポートを試し、音声の問題とモデルの問題を混ぜないようにします。"
     ]
   }
 }

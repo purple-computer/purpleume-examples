@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>purpleUMe on Cloudflare Workers</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Video call with tokens from a Worker</h1>
+  <form id="sign-in">
+    <label>Your name <input id="name" required maxlength="64" autocomplete="nickname"></label>
+    <label>Room <input id="room" required value="lobby" pattern="[A-Za-z0-9_.:\-]{1,128}"></label>
+    <label>Passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Join</button>
+  </form>
+  <div class="controls" id="controls" hidden>
+    <button id="leave" class="secondary">Leave</button>
+    <button id="unmute" class="secondary" hidden>Play sound</button>
+  </div>
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    async function post(path, body) {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+      return data;
+    }
+
+    // The session cookie says who this is and which room; the Worker picks
+    // the identity and the grants, and the API key secret stays there.
+    const getToken = async () => (await post('/api/token')).token;
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        const name = document.createElement('span');
+        name.textContent = label;
+        tile.append(name);
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    function reset(text) {
+      room = undefined;
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('unmute').hidden = true;
+      $('sign-in').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('sign-in').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Signing in...');
+      try {
+        await post('/api/session', { name: $('name').value, room: $('room').value, passcode: $('passcode').value });
+        show('Connecting...');
+        // With getToken, the SDK asks the Worker for a new token when it reconnects.
+        room = await Room.connect(await getToken(), { getToken });
+        window.room = room; // for the browser console
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${room.name}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+
+        $('sign-in').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${room.name}`);
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+    $('leave').onclick = () => room?.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

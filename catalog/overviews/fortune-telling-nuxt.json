@@ -2,84 +2,86 @@
   "name": "fortune-telling-nuxt",
   "en": {
     "title": "How to build a pay-per-minute video reading app with Nuxt",
-    "description": "Per-minute video readings with Nuxt and purpleUMe: Nitro server routes mint tokens, count minutes from webhooks and push the remaining time.",
-    "keywords": ["fortune telling app nuxt", "nuxt video call app", "pay per minute video nuxt", "vue webrtc reading app", "nitro webhook billing"],
-    "lede": "Clients book a reader, talk on video, and pay for the minutes they actually spent together. In Nuxt the whole app is one project: Vue pages for the client and the reader, Nitro server routes for tokens, webhooks and the minute ledger, and purpleUMe carrying the call and the room messages that show the remaining time.",
+    "description": "Per-minute video readings with Nuxt, Stripe and purpleUMe: Nitro routes hold the amount on the card, count minutes from webhooks and capture only those.",
+    "keywords": ["fortune telling app nuxt", "pay per minute video nuxt", "nitro webhook billing", "stripe manual capture nuxt", "vue webrtc reading app"],
+    "lede": "A reader goes online, a client picks the longest the reading may last and lets Stripe hold that amount on their card, and the two meet in a one-to-one video call. In Nuxt the whole app is one project: Vue pages for both sides, Nitro server routes for the hold, the tokens and both webhooks, and a charge after the call for only the minutes both spent in the room.",
     "build": [
-      "A readers page with filters by topic and language, and a reader profile page under pages/readers/[slug].vue.",
-      "A wallet that holds prepaid credit, topped up through your payment provider's checkout and confirmed by its own webhook.",
-      "A reading page that joins a one-to-one room, shows both videos and a chat strip for typed questions.",
-      "A remaining-time banner pushed by the server as room messages, so both sides see the same number.",
-      "Minute counting from participant.joined and participant.left webhooks, with the call ended by the server when credit runs out.",
-      "A reader view that toggles availability and lists finished readings with their billed minutes."
+      "A reader page under pages/reader with a passcode sign-in, an Available switch the page refreshes every 10 seconds, and the clients who have paid and are waiting.",
+      "A start page where the client enters a name and chooses 10, 20 or 30 minutes, then goes to Stripe Checkout with capture_method manual, so the card is authorized but not charged.",
+      "A client-only ReadingCall component for both sides that joins with Room.connect and shows the seconds together, the minutes so far and the time left, as the server counts them.",
+      "Nitro webhook routes that read the raw body with readRawBody: Stripe's marks a reading paid for, purpleUMe's stores each connection's join and leave times by sid.",
+      "Billing rules without I/O in server/lib: the overlap of the two identities, the first 30 seconds free, every started minute after that, capped at the minutes bought.",
+      "An end that closes the room with rooms.close, then a capture of the minutes used, or a cancellation that releases the whole hold when nothing is owed."
     ],
     "flow": [
-      { "from": "Vue page (Nuxt)", "to": "Nitro server routes", "label": "POST /api/readings to start" },
-      { "from": "Nitro server routes", "to": "Vue page (Nuxt)", "label": "room name and token" },
-      { "from": "Vue page (Nuxt)", "to": "purpleUMe", "label": "Room.connect and publish" },
-      { "from": "purpleUMe", "to": "Nitro server routes", "label": "participant webhooks" },
-      { "from": "Nitro server routes", "to": "purpleUMe", "label": "remaining-time message, remove when empty" }
+      { "from": "Vue page (Nuxt)", "to": "Nitro server routes", "label": "POST /api/readings, then a Stripe hold" },
+      { "from": "Nitro server routes", "to": "Vue page (Nuxt)", "label": "token for the reading's room" },
+      { "from": "Vue page (Nuxt)", "to": "purpleUMe", "label": "Room.connect with the reader" },
+      { "from": "purpleUMe", "to": "Nitro server routes", "label": "participant.joined and participant.left" },
+      { "from": "Nitro server routes", "to": "purpleUMe", "label": "rooms.close when the reading ends" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in server/api/readings.post.ts with the message grant so both sides can chat and receive the timer." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client-only component, with getToken calling $fetch on the same server route." },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "Send the remaining minutes on a timer topic from Nitro to everyone in the room." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record when the reading really started and stopped; read the raw body with readRawBody before verifying." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Take the client out of the room when the wallet is empty." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a five-minute token in server/api/readings/[id]/token.post.ts with the identity reader or client, only while the reading is paid for and has not ended." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a .client.vue component with camera and microphone; getToken calls the same route with $fetch on a reconnect and gets nothing once the reading has ended." },
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "Check the signature on the text from readRawBody and the request headers before any event is counted, and skip event ids already handled." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Record each connection's join and leave times by sid and count the seconds when the reader and the client overlapped." },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "Disconnect both people when a reading ends, by a button or because its minutes are used up, so no time after the end is counted." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret in runtimeConfig (not runtimeConfig.public) so it stays on the server.",
-      "Pick a database for wallets and the ledger (Postgres through Drizzle or Prisma works well with Nitro) and model readers, wallets, readings and intervals.",
-      "Write server/api/readings.post.ts: check the session and the wallet, create the reading, and mint a token for the caller; the reader fetches their token from the same route.",
-      "Build the reading page with the call inside a ClientOnly wrapper, since the SDK needs the browser; keep call state in a composable built on useState.",
-      "Add server/api/webhooks/purpleume.post.ts: readRawBody, verify the signature, ignore event ids already stored, and open or close the interval.",
-      "Schedule a Nitro task or a platform cron that charges intervals every minute, sends the remaining time as a room message, and removes the client at zero.",
-      "Deploy to Vercel or Render with the Nitro preset for that host, set the secrets as NUXT_ environment variables, and register the webhook URL."
+      "Create a Nuxt app with @purpleume/server, stripe and @upstash/redis for the server and @purpleume/rtc for the browser, and put the secrets in the private runtimeConfig, never under public.",
+      "Write server/api/readings.post.ts: check that the reader is available, save a pending reading with its own room name, and create a Checkout Session with capture_method manual and the reading id in the PaymentIntent's metadata.",
+      "Write server/api/webhooks/stripe.post.ts: readRawBody, verify, and mark the reading paid for only on payment_intent.amount_capturable_updated with status requires_capture and the full amount.",
+      "Write the token route and the reading pages, with the call in a .client.vue component and the SDK's Room in a shallowRef; the server chooses the room and the identity.",
+      "Write server/api/webhooks/purpleume.post.ts for participant.joined and participant.left: verify on the raw body, skip seen event ids, and save the join time, the leave time and created minus durationSeconds as separate fields of each sid.",
+      "Put the billing rules in server/lib without Nitro and test them with Vitest, then test the routes over HTTP with @nuxt/test-utils and a stand-in for Stripe.",
+      "Add a sweep that runs after page requests through event.waitUntil, from a cron route and from a Nitro plugin timer on long-running servers: end readings, close their rooms, wait for the last leave events, then capture or cancel once.",
+      "Deploy to Vercel (with Upstash) or to Render from the Dockerfile, register both webhook endpoints, and set the secrets and the price per minute as environment variables."
     ],
     "notes": [
-      "The timer is a server message on purpose: if each page counted on its own, a tab put to sleep or a reconnect would make the two sides disagree. The page shows what Nitro last sent, and Nitro computes it from the webhook ledger.",
-      "On serverless hosts a Nitro task does not run between requests, so use the host's cron (Vercel Cron Jobs, a Render cron job) to call a protected route instead. The SDK reconnects by itself after a network change and calls getToken, so keep that route fast and check that the reading is still paid before minting."
+      "The webhook deliveries can repeat and arrive in any order, so each event writes only fields that belong to its own connection and no other event writes. A leave that arrives before its join still gives the join time through durationSeconds. The charge is fixed the first time it is decided, so a retry after a network error captures the same amount.",
+      "On Vercel a Nitro plugin timer does not run between requests, so Vercel Cron calls the protected sweep route instead, and readings live in Upstash Redis because each request may run in a new instance. A card hold lasts about a week, far longer than a reading here can stay open."
     ]
   },
   "ja": {
-    "title": "Nuxtで分単位課金のビデオ占いアプリを作る方法",
-    "description": "NuxtとpurpleUMeで分単位のビデオ鑑定を作ります。Nitroのサーバールートでトークン発行、Webhookでの分数計算、残り時間の配信を行います。",
-    "keywords": ["占いアプリ Nuxt", "Nuxt ビデオ通話", "Vue WebRTC", "分課金 ビデオ鑑定", "Nitro Webhook"],
-    "lede": "相談者は占い師を予約し、ビデオで話し、実際に一緒に過ごした分だけを支払います。Nuxtならアプリ全体が1つのプロジェクトに収まります。相談者と占い師のVueのページ、トークン・Webhook・分数の台帳を扱うNitroのサーバールート、そして通話と残り時間のメッセージを運ぶpurpleUMeです。",
+    "title": "Nuxtで分単位課金のビデオ鑑定アプリを作る方法",
+    "description": "NuxtとStripeとpurpleUMeで分単位のビデオ鑑定を作ります。Nitroのサーバールートでカードの与信を取り、Webhookで数えた分数だけを確定請求します。",
+    "keywords": ["占いアプリ Nuxt", "Nuxt ビデオ通話", "分単位課金 ビデオ通話", "Stripe 与信 Nuxt", "Nitro Webhook"],
+    "lede": "鑑定師が待機に入り、お客様は鑑定の最長の分数を選んで、その金額の与信をStripeでカードに取ります。2人は1対1のビデオ通話で話します。Nuxtならアプリ全体が1つのプロジェクトに収まります。双方のVueの画面、与信・接続トークン・2つのWebhookを扱うNitroのサーバールートがあり、通話の後は2人がそろってルームにいた分だけを請求します。",
     "build": [
-      "テーマや言語で絞り込める占い師の一覧と、pages/readers/[slug].vueのプロフィールページ。",
-      "前払いのクレジットを持つウォレット。決済サービスのチェックアウトでチャージし、その決済サービスのWebhookで確定させます。",
-      "1対1のルームに入る鑑定の画面。2人の映像と、文字で質問できるチャット欄があります。",
-      "サーバーがルームのメッセージで送る残り時間の帯。両側に同じ数字が出ます。",
-      "participant.joinedとparticipant.leftのWebhookによる分数の計算。クレジットがなくなるとサーバーが通話を終えます。",
-      "占い師用の画面。受付中かどうかを切り替え、終わった鑑定と請求した分数を一覧できます。"
+      "pages/readerの鑑定師の画面。パスコードのログインと「受付中」の切り替えがあり、開いている間は10秒ごとにサーバーへ知らせます。支払いを済ませて待っているお客様の一覧も出します。",
+      "お客様の最初の画面。名前を入れて10分・20分・30分から選び、capture_methodをmanualにしたStripe Checkoutへ進みます。カードは与信だけで、まだ請求されません。",
+      "双方で使うクライアント専用のReadingCallコンポーネント。Room.connectでルームに入り、サーバーが数えた「一緒にいた時間」「ここまでの分数」「残り時間」を表示します。",
+      "readRawBodyで生の本文を読むNitroのWebhookのルート。Stripeのものは鑑定を支払い済みにし、purpleUMeのものは接続（sid）ごとの入室と退室の時刻を残します。",
+      "server/libにあるI/Oを持たない課金の規則。2人の時間の重なり、最初の30秒は無料、その後は始まった1分ごとに1分、買った分数が上限です。",
+      "鑑定の終わりにrooms.closeでルームを閉じ、使った分だけを確定請求します。請求がなければ与信を取り消して全額を解放します。"
     ],
     "flow": [
-      { "from": "Vueのページ（Nuxt）", "to": "Nitroのサーバールート", "label": "POST /api/readings で開始" },
-      { "from": "Nitroのサーバールート", "to": "Vueのページ（Nuxt）", "label": "ルーム名と接続トークン" },
-      { "from": "Vueのページ（Nuxt）", "to": "purpleUMe", "label": "Room.connect と送信" },
-      { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "参加者のWebhook" },
-      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "残り時間のメッセージ、0で退出させる" }
+      { "from": "Vueの画面（Nuxt）", "to": "Nitroのサーバールート", "label": "POST /api/readings の後、Stripeで与信" },
+      { "from": "Nitroのサーバールート", "to": "Vueの画面（Nuxt）", "label": "鑑定のルームの接続トークン" },
+      { "from": "Vueの画面（Nuxt）", "to": "purpleUMe", "label": "Room.connect で鑑定師と同じルームへ" },
+      { "from": "purpleUMe", "to": "Nitroのサーバールート", "label": "participant.joined と participant.left" },
+      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "鑑定が終わったら rooms.close" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/readings.post.tsでトークンを作ります。チャットとタイマーの受け取りのため、messageの権限（grant）を付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアント専用のコンポーネントから入ります。getTokenは同じサーバールートを$fetchで呼びます。" },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "Nitroからtimerのトピックで、ルームの全員に残り分数を送ります。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "鑑定が本当に始まった時刻と終わった時刻を記録します。署名の確認の前にreadRawBodyで生の本文を読みます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ウォレットが空になったら相談者をルームから外します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/readings/[id]/token.post.tsで、identityがreaderかclientの5分のトークンを作ります。支払い済みで終わっていない鑑定にだけ出します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": ".client.vueのコンポーネントからカメラとマイクで入ります。つなぎ直しのときはgetTokenが同じルートを$fetchで呼び、終わった鑑定には出ません。" },
+      { "name": "verifyWebhookRequest", "doc": "/docs/server-sdks/", "use": "数える前に、readRawBodyで読んだ本文とリクエストのヘッダーで署名を確かめます。処理済みのイベントIDは飛ばします。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "接続ごと（sid）の入室と退室の時刻を残し、鑑定師とお客様が重なっていた秒数を数えます。" },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "ボタンで、または分数を使い切って鑑定が終わったら2人を切断し、終わった後の時間を数えないようにします。" }
     ],
     "steps": [
-      "Nuxtのアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットはruntimeConfig（runtimeConfig.publicではない方）に置き、サーバーから出さないようにします。",
-      "ウォレットと台帳のデータベースを決め（NitroならDrizzleかPrisma経由のPostgresが扱いやすいです）、占い師・ウォレット・鑑定・区間をモデルにします。",
-      "server/api/readings.post.tsを書きます。セッションとウォレットを確かめて鑑定を作り、呼んだ人のトークンを作ります。占い師も同じルートからトークンを受け取ります。",
-      "鑑定の画面を作ります。SDKはブラウザーが必要なので通話の部分はClientOnlyで包み、通話の状態はuseStateを使ったコンポーザブルに置きます。",
-      "server/api/webhooks/purpleume.post.tsを足します。readRawBodyで読み、署名を確かめ、保存済みのイベントIDは無視して、区間を開け閉めします。",
-      "Nitroのタスクかホスティングのcronで毎分、区間を請求し、残り時間をルームのメッセージで送り、0になったら相談者を外します。",
-      "そのホスト用のNitroのプリセットでVercelかRenderに公開し、シークレットをNUXT_で始まる環境変数に入れ、WebhookのURLを登録します。"
+      "Nuxtのアプリを作り、サーバー用に@purpleume/server・stripe・@upstash/redis、ブラウザー用に@purpleume/rtcを入れます。シークレットはruntimeConfigの公開しない側に置き、publicには入れません。",
+      "server/api/readings.post.tsを書きます。鑑定師が受付中かを確かめ、専用のルーム名を持つ支払い待ちの鑑定を保存し、capture_method manualのCheckout Sessionを作ります。PaymentIntentのmetadataに鑑定のIDを入れます。",
+      "server/api/webhooks/stripe.post.tsを書きます。readRawBodyで読んで署名を確かめ、payment_intent.amount_capturable_updatedで状態がrequires_captureかつ金額が全額のときだけ、鑑定を支払い済みにします。",
+      "トークンのルートと鑑定の画面を作ります。通話は.client.vueのコンポーネントに置き、SDKのRoomはshallowRefで持ちます。ルームとidentityはサーバーが決めます。",
+      "participant.joinedとparticipant.leftを受けるserver/api/webhooks/purpleume.post.tsを書きます。生の本文で署名を確かめ、見たイベントIDは飛ばし、入室の時刻・退室の時刻・createdからdurationSecondsを引いた時刻を、sidごとの別々の項目として保存します。",
+      "課金の規則をNitroに依存しないserver/libにまとめてVitestで試験し、ルートは@nuxt/test-utilsとStripeの代わりのサーバーでHTTP越しに試験します。",
+      "鑑定を進める処理を加えます。画面からの問い合わせの後にevent.waitUntilで、cronのルートから、常駐するサーバーではNitroのプラグインのタイマーから動かし、鑑定を終え、ルームを閉じ、最後の退室を待ってから、確定請求か取り消しを1回だけ行います。",
+      "Vercel（Upstash付き）か、DockerfileでRenderに公開し、両方のWebhookの宛先を登録して、シークレットと1分の単価を環境変数に入れます。"
     ],
     "notes": [
-      "タイマーをサーバーからのメッセージにしているのは意図的です。各ページが自分で数えると、タブのスリープや再接続で2人の数字がずれます。ページはNitroが最後に送った値を出すだけで、その値はWebhookの台帳から計算します。",
-      "サーバーレスのホストではリクエストの合間にNitroのタスクは動かないので、ホストのcron（Vercel Cron JobsやRenderのcron job）から保護したルートを呼びます。SDKはネットワークが変わると自分で再接続してgetTokenを呼ぶので、そのルートは速く返し、トークンを作る前に鑑定がまだ支払い済みかを確かめます。"
+      "Webhookの配信は重なることも、順番が入れ替わることもあります。そこで各イベントは自分の接続の、ほかのイベントが書かない項目だけを書きます。入室より先に退室が届いても、durationSecondsから入室の時刻が分かります。請求の分数は最初に決めたときに固定するので、通信の失敗の後にやり直しても同じ金額になります。",
+      "VercelではリクエストとリクエストのあいだにNitroのプラグインのタイマーは動かないので、Vercel Cronから保護した鑑定を進めるルートを呼びます。リクエストごとに別のインスタンスで動くことがあるので、鑑定はUpstash Redisに置きます。カードの与信はおよそ1週間もち、ここでの鑑定が開いていられる時間よりずっと長いです。"
     ]
   }
 }

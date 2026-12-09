@@ -2,78 +2,78 @@
   "name": "recording-to-mp4",
   "en": {
     "title": "How to turn recorded room tracks into MP4 files with FFmpeg",
-    "description": "Record a purpleUMe room with your own Go participant, then mux the audio and video files into one MP4 per speaker or a composed MP4 with FFmpeg.",
+    "description": "Record a purpleUMe room with your own Go participant, then turn the track files into one MP4 per person and a grid MP4 with FFmpeg.",
     "keywords": ["webrtc recording to mp4", "ffmpeg mux webrtc tracks", "record video call ffmpeg", "convert webrtc recording mp4"],
-    "lede": "Your recorder joins the room as a participant, writes each track it receives to disk, and when the room ends an FFmpeg job turns those files into MP4s people can download or play. purpleUMe carries the media; the recording and the conversion run on machines you control.",
+    "lede": "Your recorder joins the room as a participant, writes each camera and microphone it receives to a file of its own without decoding it, and when the recording stops FFmpeg turns those files into MP4s people can download or play: one per person, each as long as the whole recording, and a grid with everyone side by side. purpleUMe carries the media; the recording and the conversion run on machines you control.",
     "build": [
-      "A recorder program built with the Go SDK's rtc package that joins a room as a hidden participant and saves every audio and video track it subscribes to.",
-      "One folder per room session with a small manifest: identity, source, codec, and the wall-clock time each track started and stopped.",
-      "A conversion job triggered by the room.finished webhook that runs FFmpeg once per speaker and writes an MP4 with H.264 video and AAC audio.",
-      "An optional grid layout pass that uses FFmpeg's xstack filter to place several speakers side by side in one MP4.",
-      "Upload of the finished files to your object storage and a row in your database that links the room to its MP4s."
+      "A host page behind a passcode that starts and stops a recording for a room, shows its state, and lists the finished MP4 files.",
+      "A recorder built with the Go SDK's rtc package that joins as a participant that only receives and writes every camera and microphone to a Matroska file as it arrives.",
+      "One folder per recording with a manifest: identity, source, codec, and the start and end of each track file in milliseconds from the start of the recording.",
+      "An FFmpeg command per person that places each of their track files on a black picture and silence as long as the recording, scaled to 1280x720.",
+      "A grid pass with FFmpeg's xstack filter that puts the people side by side and mixes every voice into one MP4."
     ],
     "flow": [
-      { "from": "Your server", "to": "Recorder (Go participant)", "label": "start: room name and a subscribe-only token" },
-      { "from": "Recorder (Go participant)", "to": "purpleUMe", "label": "joins and subscribes to every track" },
-      { "from": "purpleUMe", "to": "Your server", "label": "room.finished webhook" },
-      { "from": "Your server", "to": "FFmpeg job", "label": "mux the saved tracks into MP4" }
+      { "from": "Host page", "to": "Go recorder", "label": "start or stop a recording" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "joins and receives every camera and microphone" },
+      { "from": "Go recorder", "to": "FFmpeg", "label": "after stopping: track files and manifest" },
+      { "from": "FFmpeg", "to": "Host page", "label": "one MP4 per person and grid.mp4" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the recorder with publish false so it can only listen and watch." },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the room from a Go program and receive the raw audio and video of each subscribed track." },
-      { "name": "track.published", "doc": "/docs/webhooks/", "use": "Know which identities and sources should appear in the manifest, including tracks published after the recorder joined." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Start the FFmpeg conversion once the room has closed and every file is complete." },
-      { "name": "Rooms list", "doc": "/docs/api/", "use": "Find rooms that are still open after a recorder restart so it can rejoin them." }
+      { "name": "NewTokenMinter / Mint", "doc": "/docs/server-sdks/", "use": "Mint the recorder's token with explicit grants: receive only, no publishing, no messages." },
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the room from a Go program, receive the frames of each camera and microphone, and ask for keyframes after loss." },
+      { "name": "Participants.ListAll", "doc": "/docs/api/", "use": "Start a recording only when somebody is in the room, so the recorder never opens a room by itself." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Ask for the largest layer of each camera so the recording has the full picture." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Video that moderation conceals is not written to the recording." }
     ],
     "steps": [
-      "Write the recorder in Go with the rtc package: join with a publish-false token, and on each subscribed track open a file named after the identity and source.",
-      "Store video in a container that keeps timestamps, such as IVF for VP8 or a raw H.264 stream with a separate timing log, and store Opus audio in Ogg.",
-      "Record in the manifest the time each track started, stopped, paused and resumed, so FFmpeg can pad gaps and line the tracks up.",
-      "Add a webhook endpoint that verifies the signature on the raw body, de-duplicates on the event id, and queues a conversion when room.finished arrives.",
-      "In the conversion job, run FFmpeg per speaker: generate timestamps for raw H.264, re-encode to H.264 with yuv420p, convert Opus to AAC, and use adelay and tpad to place late tracks.",
-      "For a single composed file, feed all speakers to the xstack and amix filters, then upload the result and mark the session as ready."
+      "Add a route the host page calls with a room name; list the room's participants and refuse when nobody is in it.",
+      "Mint a receive-only token, join with the rtc package, keep cameras and microphones, and drop screen shares.",
+      "Write each track to tracks/<start>-<identity>-<source>-<kind>.mkv as it arrives, starting video at a keyframe, and keep the manifest up to date.",
+      "When the host stops, or 30 seconds after the room is empty, leave and run FFmpeg once per person with setpts, overlay, adelay and amix to line the files up.",
+      "With more than one person, scale the per-person MP4s into a grid with xstack and mix the voices into grid.mp4.",
+      "Serve only the finished MP4 files and the manifest for download, with the passcode in a header."
     ],
     "notes": [
-      "purpleUMe does not record on its own; the recorder is a participant you run, so it counts as one participant in the room and needs a token like anyone else. Run it close to the Fremont region to keep packet loss low, and give it enough disk for the longest meeting you expect.",
-      "Muxing is fast but re-encoding is not. If the only output is a per-speaker file, copying the H.264 stream with -c:v copy avoids most of the CPU cost; a composed grid always needs a full encode. Tell participants when a room is being recorded, for example with a banner driven by the recorder joining."
+      "This is recording done by your own participant, not by purpleUMe: the files exist only because your program wrote them, and it records only what it received. Tell people in the room that it records, and plan storage and deletion as part of your app.",
+      "Recording needs little CPU because nothing is decoded during the call; the conversion afterwards decodes and encodes everything. A one-hour recording of four people takes several minutes on a small server, so run conversions one at a time or on a separate worker."
     ]
   },
   "ja": {
-    "title": "録画したトラックをFFmpegでMP4にする方法",
-    "description": "自分で動かすGoの参加者でpurpleUMeのルームを録画し、FFmpegで話者ごと、または1枚にまとめたMP4を作ります。",
-    "keywords": ["WebRTC 録画 MP4", "FFmpeg 変換 WebRTC", "ビデオ通話 録画 作り方", "Go 録画 FFmpeg"],
-    "lede": "録画用のプログラムが参加者としてルームに入り、受け取ったトラックをファイルに書きます。ルームが終わるとFFmpegのジョブがそれをMP4に変換し、ダウンロードや再生ができるようにします。メディアを運ぶのはpurpleUMe、録画と変換は自分の管理するマシンで動きます。",
+    "title": "FFmpegでルームの録音トラックをMP4にする方法",
+    "description": "自分のGoの参加者でpurpleUMeのルームを録り、FFmpegでトラックのファイルを1人1本のMP4と並べたMP4にします。",
+    "keywords": ["WebRTC 録画 MP4", "FFmpeg WebRTC トラック", "ビデオ通話 録画 FFmpeg", "WebRTC 録画 変換"],
+    "lede": "録画係が参加者としてルームに入り、受け取ったカメラとマイクをデコードせずにそれぞれ別のファイルに書きます。録画を止めると、FFmpegがそれらのファイルを、ダウンロードや再生ができるMP4にします。1人1本で録画全体と同じ長さのものと、全員を並べたグリッドのものです。purpleUMeはメディアを運び、録画と変換は自分の管理するマシンで動きます。",
     "build": [
-      "GoのSDKのrtcパッケージで作った録画プログラム。見えない参加者としてルームに入り、受信（subscribe）した音声と映像のトラックをすべて保存します。",
-      "ルームのセッションごとのフォルダーと小さなマニフェスト。identity、ソース、コーデック、各トラックの開始と終了の時刻を記録します。",
-      "room.finishedのWebhookをきっかけに動く変換ジョブ。話者ごとにFFmpegを1回動かし、H.264の映像とAACの音声のMP4を書き出します。",
-      "必要なら、FFmpegのxstackフィルターで複数の話者を並べた1本のMP4も作ります。",
-      "できたファイルを自社のオブジェクトストレージに上げ、ルームとMP4の対応をデータベースに残します。"
+      "パスコードで守った主催者のページ。ルームの録画を開始・停止し、状態とできあがったMP4の一覧を出します。",
+      "Go SDKのrtcパッケージで作る録画係。受信だけの参加者として入り、カメラとマイクを届いた順にMatroskaのファイルへ書きます。",
+      "録画ごとのフォルダーとマニフェスト。各トラックのファイルのidentity、種類、コーデック、録画の始まりからのミリ秒での開始と終了を書きます。",
+      "1人ごとのFFmpegのコマンド。録画と同じ長さの黒い画面と無音の上に、その人のトラックのファイルを1280x720に合わせて置きます。",
+      "FFmpegのxstackフィルターで全員を並べ、すべての声を混ぜて1本のMP4にする仕上げ。"
     ],
     "flow": [
-      { "from": "自社のサーバー", "to": "録画プログラム（Goの参加者）", "label": "開始：ルーム名と受信だけの接続トークン" },
-      { "from": "録画プログラム（Goの参加者）", "to": "purpleUMe", "label": "参加してすべてのトラックを受信" },
-      { "from": "purpleUMe", "to": "自社のサーバー", "label": "room.finished のWebhook" },
-      { "from": "自社のサーバー", "to": "FFmpegのジョブ", "label": "保存したトラックをMP4にまとめる" }
+      { "from": "主催者のページ", "to": "Goの録画係", "label": "録画の開始・停止" },
+      { "from": "Goの録画係", "to": "purpleUMe", "label": "参加し、全員のカメラとマイクを受信" },
+      { "from": "Goの録画係", "to": "FFmpeg", "label": "停止後：トラックのファイルとマニフェスト" },
+      { "from": "FFmpeg", "to": "主催者のページ", "label": "1人1本のMP4とgrid.mp4" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "録画プログラム用に、publishをfalseにした見る・聞くだけのトークンを作ります。" },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Goのプログラムからルームに入り、受信した各トラックの音声と映像をそのまま受け取ります。" },
-      { "name": "track.published", "doc": "/docs/webhooks/", "use": "録画開始後に増えたトラックも含め、マニフェストに載せるidentityとソースを把握します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが閉じてファイルが書き終わってから、FFmpegの変換を始めます。" },
-      { "name": "Rooms list", "doc": "/docs/api/", "use": "録画プログラムが再起動したとき、まだ開いているルームを探して入り直します。" }
+      { "name": "NewTokenMinter / Mint", "doc": "/docs/server-sdks/", "use": "録画係のトークンを権限を書き出して作ります。受信だけ、送信なし、メッセージなしです。" },
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Goのプログラムからルームに入り、カメラとマイクのフレームを受け取り、欠けたらキーフレームを求めます。" },
+      { "name": "Participants.ListAll", "doc": "/docs/api/", "use": "ルームに誰かいるときだけ録画を始め、録画係が1人でルームを開かないようにします。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラごとにいちばん大きい層を求め、録画に元の画面が残るようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "モデレーションで隠された映像は録画に書きません。" }
     ],
     "steps": [
-      "rtcパッケージで録画プログラムをGoで書きます。publishがfalseのトークンで入り、トラックを受信するたびにidentityとソースの名前でファイルを開きます。",
-      "映像はタイムスタンプが残る形で保存します。VP8ならIVF、H.264なら生のストリームと別のタイミング記録です。Opusの音声はOggに入れます。",
-      "各トラックの開始・停止・一時停止・再開の時刻をマニフェストに書き、FFmpegで空白を埋めて位置をそろえられるようにします。",
-      "Webhookの受け口を作ります。生の本文で署名を確かめ、イベントIDで重複を除き、room.finishedが来たら変換をキューに入れます。",
-      "変換ジョブでは話者ごとにFFmpegを動かします。生のH.264にはタイムスタンプを作り、yuv420pのH.264に変換し、OpusはAACに変え、遅れて始まったトラックはadelayとtpadで位置を合わせます。",
-      "1本にまとめるときは、全員をxstackとamixのフィルターに通し、結果をアップロードしてセッションを完了にします。"
+      "主催者のページがルーム名を付けて呼ぶルートを用意します。ルームの参加者を確かめ、誰もいなければ断ります。",
+      "受信だけのトークンを作ってrtcパッケージで入り、カメラとマイクは残し、画面共有は受信をやめます。",
+      "各トラックを届いた順にtracks/<開始>-<identity>-<種類>-<kind>.mkvへ書き、映像はキーフレームから始め、マニフェストを更新し続けます。",
+      "主催者が止めるか、ルームが空になって30秒たったら退室し、1人ごとにFFmpegを動かして、setpts・overlay・adelay・amixでファイルの時刻をそろえます。",
+      "2人以上いれば、1人ごとのMP4をxstackでグリッドに並べ、声を混ぜてgrid.mp4にします。",
+      "ダウンロードには、できあがったMP4とマニフェストだけを、パスコードをヘッダーに付けて出します。"
     ],
     "notes": [
-      "purpleUMeは自分では録画しません。録画プログラムは自分で動かす参加者なので、ルームの参加者を1人分使い、ほかの人と同じく接続トークンが必要です。パケットロスを減らすためFremontのリージョンの近くで動かし、想定する一番長い会議に足りるディスクを用意します。",
-      "まとめ直すだけなら速いのですが、再エンコードは時間がかかります。話者ごとのファイルだけでよければ-c:v copyでH.264をそのまま写すとCPUをほとんど使いません。並べた1本を作るときは必ずエンコードが要ります。録画中であることは参加者に伝えます。たとえば録画プログラムの入室を合図にバナーを出します。"
+      "これはpurpleUMeでなく自分の参加者による録画です。ファイルがあるのは自分のプログラムが書いたからで、録られるのは受信したものだけです。ルームの人には録画していることを伝え、保存と削除はアプリの一部として決めます。",
+      "通話中は何もデコードしないので、録画のCPUの負担は軽く、あとの変換ですべてをデコードしエンコードします。4人で1時間の録画なら小さなサーバーで数分かかるので、変換は1つずつか、別のワーカーで動かします。"
     ]
   }
 }

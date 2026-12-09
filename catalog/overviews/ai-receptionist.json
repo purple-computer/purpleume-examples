@@ -3,85 +3,173 @@
   "en": {
     "title": "How to build an AI receptionist that routes callers to the right room",
     "description": "A Python voice agent greets callers in a lobby room, asks what they need, and your server moves them to the sales, support or billing room.",
-    "keywords": ["ai receptionist video call", "voice agent call routing", "ai front desk python", "virtual receptionist webrtc"],
-    "lede": "Callers land in a short lobby room where an AI receptionist greets them, asks what they need and, once it knows, has your server issue a token for the right team's room. The caller's app leaves the lobby and joins that room, where a person picks up. Routing is your server's decision; the agent only proposes where to go.",
+    "keywords": [
+      "ai receptionist video call",
+      "voice agent call routing",
+      "ai front desk python",
+      "virtual receptionist webrtc"
+    ],
+    "lede": "Callers land in a short lobby room where a Python receptionist greets them and asks what they need. Once it knows, the language model calls a routing tool, your server checks which teams are open and mints the caller's token for that team's room, and the receptionist hands it over in a message only the caller receives. The caller's page moves rooms, and a person picks up from the staff console.",
     "build": [
-      "A lobby room per caller, named when the caller presses Call, with the receptionist joining as a Python participant.",
-      "A greeting and two or three questions spoken by the agent, with captions on the caller's screen.",
-      "A routing function the language model may call with a team name and a one-line reason, checked by your server against the teams that are open now.",
-      "A token for the chosen team's room minted by your server and handed to the caller's app in a message from the receptionist.",
-      "A staff console showing callers waiting per team, with the receptionist's one-line reason, so the person who picks up does not ask again.",
-      "A fallback to a message form when no team is open."
+      "A lobby room per caller, named by your server when the caller presses Call, with the receptionist joining as a Python participant.",
+      "A greeting and a question or two spoken by the receptionist, with captions on the caller's page.",
+      "A `route_call` tool with a team and a one-line reason, which the model calls when it knows what the call is about, or with `human` when the caller asks for a person.",
+      "A routing decision on your server: opening hours per team, another open team when the chosen one is closed, and the caller's token for the team's room minted only then.",
+      "A staff console with the queue, the receptionist's reason and the waiting time, where Pick up mints a token for that call's room.",
+      "A message form when no team is open, with the messages listed on the staff console."
     ],
     "flow": [
-      { "from": "Caller app", "to": "purpleUMe", "label": "joins the lobby room" },
-      { "from": "Python receptionist", "to": "Your server", "label": "route: support, reason" },
-      { "from": "Your server", "to": "Python receptionist", "label": "token for the support room" },
-      { "from": "Python receptionist", "to": "Caller app", "label": "message with the new room and token" },
-      { "from": "Caller app", "to": "purpleUMe", "label": "leaves the lobby, joins the support room" }
+      {
+        "from": "Caller page",
+        "to": "purpleUMe",
+        "label": "joins the lobby room"
+      },
+      {
+        "from": "Python receptionist",
+        "to": "Your server",
+        "label": "route: support, reason"
+      },
+      {
+        "from": "Your server",
+        "to": "Python receptionist",
+        "label": "the team's room and the caller's token"
+      },
+      {
+        "from": "Python receptionist",
+        "to": "Caller page",
+        "label": "message to the caller only"
+      },
+      {
+        "from": "Caller page",
+        "to": "purpleUMe",
+        "label": "leaves the lobby, joins the team's room"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join the lobby as the receptionist, hear the caller and speak the greeting and questions." },
-      { "name": "message with to", "doc": "/docs/messages/", "use": "Hand the caller the new room name and token in a message addressed only to them." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a lobby token first, and a token for the team room only after the routing decision." },
-      { "name": "Room.connect / room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave the lobby and join the team's room from the caller's app with the new token." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Mark the caller as picked up when they appear in the team room, and update the staff console." },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the lobby room once the caller has moved, so the receptionist leaves." }
+      {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Join the lobby as the receptionist, hear the caller and speak the greeting and questions."
+      },
+      {
+        "name": "room.send_message with to",
+        "doc": "/docs/messages/",
+        "use": "Hand the caller the team's room name and token in a message addressed only to them."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a lobby token first, the token for the team's room only after the routing decision, and a staff token on Pick up."
+      },
+      {
+        "name": "Room.connect / room.disconnect",
+        "doc": "/docs/web-sdk/",
+        "use": "Leave the lobby and join the team's room from the caller's page with the new token."
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "Record that the staff member is really in the team's room, beyond the moment Pick up minted the token."
+      }
     ],
     "steps": [
-      "When the caller presses Call, pick a lobby room name for the call, mint the caller's lobby token and start the receptionist for that room.",
-      "Write the receptionist's prompt: greet, ask what the call is about, confirm in one sentence, then call the routing function. Speak with your text-to-speech and send captions with `send_transcript`.",
-      "Define the routing function to post to your server with a team and a reason; the server checks opening hours and queue length and may choose another team.",
-      "Mint the caller's token for the team room on the server (the lobby token never grants access there), and have the receptionist send it to the caller with `to`.",
-      "In the caller's app, on that message, disconnect from the lobby and connect to the team room; show the staff member's tile when they join.",
-      "Show the waiting caller and the reason on the staff console, and record pickup from `participant.joined` in the team room.",
-      "Close the lobby room after the caller leaves it, and fall back to a message form when no team is open."
+      "When the caller presses Call, pick a lobby room name, mint the caller's voice-only lobby token and start the receptionist for that room and caller.",
+      "Write the receptionist's prompt: greet, ask what the call is about, then call `route_call`; send each turn with the tool to an OpenAI-style chat model and speak its questions.",
+      "Check the tool's arguments in code, and pass the team and the reason to a routing function on your server instead of trusting the model with the decision.",
+      "In the routing function, check opening hours, choose another open team when needed, pick the team's room name, queue the call and mint the caller's token for that room.",
+      "Have the receptionist send the room and the token with `to` set to the caller; the page disconnects from the lobby and connects to the team's room.",
+      "Show the queue and the reasons on the staff console, mint a staff token on Pick up, and refuse a second Pick up of the same call.",
+      "Let the receptionist leave once the caller has left the lobby, and fall back to a message form when no team is open."
     ],
     "notes": [
-      "A caller waits while holding only the lobby token; your server mints the team-room token once it has decided where they go. That also means the lobby token can never be reused to walk into a staff room.",
-      "Keep the receptionist short and let the caller ask for a person at any time; a routing function call for `human` that sends them to a general queue avoids people being stuck talking to an agent that misunderstood them."
+      "The caller holds only the lobby token until your server has decided where they go, so the lobby token can never be reused to walk into a staff room, and a model that misroutes cannot reach a team that is closed.",
+      "Keep the receptionist short and let the caller ask for a person at any time; a `human` route that goes to the first open team, plus a limit on turns, keeps people from being stuck talking to an agent that misunderstood them."
     ]
   },
   "ja": {
     "title": "発信者を正しいルームへ案内するAI受付の作り方",
     "description": "Pythonの音声エージェントがロビーのルームで発信者を迎えて用件を聞き、サーバーが営業・サポート・請求のルームへ移します。",
-    "keywords": ["AI 受付 ビデオ通話", "音声エージェント 振り分け", "AI 電話受付 Python", "バーチャル受付"],
-    "lede": "発信者はまず短いロビーのルームに入ります。AIの受付があいさつして用件を聞き、分かったらサーバーに担当チームのルームの接続トークンを出させます。発信者のアプリはロビーを出てそのルームに入り、そこで人が応対します。行き先を決めるのはサーバーで、エージェントは行き先を提案するだけです。",
+    "keywords": [
+      "AI 受付 ビデオ通話",
+      "音声エージェント 振り分け",
+      "AI 電話受付 Python",
+      "バーチャル受付"
+    ],
+    "lede": "発信者はまず短いロビーのルームに入り、Pythonの受付があいさつして用件を聞きます。用件が分かると言語モデルが振り分けのツールを呼び、サーバーが受け付けているチームを確かめて、そのチームのルームの接続トークンを作ります。受付はそれを発信者だけが受け取るメッセージで渡し、発信者のページはルームを移り、スタッフの画面から人が応対します。",
     "build": [
-      "発信者が「発信」を押したときに名前を決めるロビーのルーム。受付役のPythonの参加者がそこに入ります。",
-      "エージェントが話すあいさつと2〜3個の質問。発信者の画面には字幕を出します。",
-      "言語モデルが呼べる振り分けの関数。チーム名と1行の理由を渡し、今受け付けているチームかどうかをサーバーが確かめます。",
-      "サーバーが作る担当チームのルームのトークン。受付からのメッセージで発信者のアプリに渡します。",
-      "チームごとの待ち状況を受付の1行の理由付きで出すスタッフの画面。応対する人が同じことを聞き直さずに済みます。",
-      "受け付けているチームがないときの、問い合わせフォームへの切り替え。"
+      "発信者が「発信」を押したときにサーバーが名前を決めるロビーのルーム。受付役のPythonの参加者がそこに入ります。",
+      "受付が話すあいさつと1〜2個の質問。発信者のページには字幕を出します。",
+      "チームと1行の理由を渡す`route_call`ツール。用件が分かったらモデルが呼び、発信者が人を希望したら`human`で呼びます。",
+      "サーバーでの振り分けの判断。チームごとの受付時間を見て、選ばれたチームが閉まっていれば開いている別のチームにし、その時点で初めてチームのルームのトークンを作ります。",
+      "順番待ち、受付の理由、待ち時間を出すスタッフの画面。「応対」を押すと、その通話のルームのトークンが作られます。",
+      "受け付けているチームがないときの伝言のフォーム。伝言はスタッフの画面に並びます。"
     ],
     "flow": [
-      { "from": "発信者のアプリ", "to": "purpleUMe", "label": "ロビーのルームに入る" },
-      { "from": "Pythonの受付", "to": "あなたのサーバー", "label": "振り分け：サポート、理由" },
-      { "from": "あなたのサーバー", "to": "Pythonの受付", "label": "サポートのルームのトークン" },
-      { "from": "Pythonの受付", "to": "発信者のアプリ", "label": "新しいルームとトークンのメッセージ" },
-      { "from": "発信者のアプリ", "to": "purpleUMe", "label": "ロビーを出てサポートのルームへ" }
+      {
+        "from": "発信者のページ",
+        "to": "purpleUMe",
+        "label": "ロビーのルームに入る"
+      },
+      {
+        "from": "Pythonの受付",
+        "to": "あなたのサーバー",
+        "label": "振り分け：サポート、理由"
+      },
+      {
+        "from": "あなたのサーバー",
+        "to": "Pythonの受付",
+        "label": "チームのルームと発信者のトークン"
+      },
+      {
+        "from": "Pythonの受付",
+        "to": "発信者のページ",
+        "label": "発信者だけに宛てたメッセージ"
+      },
+      {
+        "from": "発信者のページ",
+        "to": "purpleUMe",
+        "label": "ロビーを出てチームのルームへ"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "受付としてロビーに入り、発信者の声を聞き、あいさつと質問を話します。" },
-      { "name": "message with to", "doc": "/docs/messages/", "use": "新しいルーム名とトークンを、発信者だけに宛てたメッセージで渡します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "最初はロビーのトークンだけを作り、振り分けが決まってからチームのルームのトークンを作ります。" },
-      { "name": "Room.connect / room.disconnect", "doc": "/docs/web-sdk/", "use": "発信者のアプリでロビーを抜け、新しいトークンでチームのルームに入ります。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "発信者がチームのルームに現れたら応対済みにし、スタッフの画面を更新します。" },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "発信者が移ったらロビーのルームを閉じ、受付も退出させます。" }
+      {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "受付としてロビーに入り、発信者の声を聞き、あいさつと質問を話します。"
+      },
+      {
+        "name": "room.send_message with to",
+        "doc": "/docs/messages/",
+        "use": "チームのルーム名とトークンを、発信者だけに宛てたメッセージで渡します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "最初はロビーのトークン、振り分けが決まってからチームのルームのトークン、「応対」でスタッフのトークンを作ります。"
+      },
+      {
+        "name": "Room.connect / room.disconnect",
+        "doc": "/docs/web-sdk/",
+        "use": "発信者のページでロビーを抜け、新しいトークンでチームのルームに入ります。"
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "「応対」でトークンを作った時点だけでなく、スタッフが本当にチームのルームに入ったことを記録します。"
+      }
     ],
     "steps": [
-      "発信者が「発信」を押したら、その通話用のロビーのルーム名を決め、発信者のロビー用トークンを作って、受付をそのルームで起動します。",
-      "受付のプロンプトを書きます。あいさつ、用件の質問、1文での確認、そして振り分けの関数の呼び出しです。声は使う音声合成で出し、字幕は`send_transcript`で送ります。",
-      "振り分けの関数は、チームと理由をサーバーに送るようにします。サーバーは受付時間と待ちの長さを見て、別のチームを選ぶこともあります。",
-      "チームのルームのトークンはサーバーで作ります（ロビーのトークンではそこに入れません）。受付はそれを`to`で発信者に送ります。",
-      "発信者のアプリはそのメッセージを受けたらロビーから切断してチームのルームにつなぎ、スタッフが入ったらその映像を出します。",
-      "待っている発信者と理由をスタッフの画面に出し、チームのルームの`participant.joined`で応対したことを記録します。",
-      "発信者が抜けたらロビーのルームを閉じます。受け付けているチームがないときは問い合わせフォームに切り替えます。"
+      "発信者が「発信」を押したらロビーのルーム名を決め、音声だけのロビー用トークンを作り、そのルームと発信者を渡して受付を起動します。",
+      "受付のプロンプトを書きます。あいさつ、用件の質問、そして`route_call`の呼び出しです。発話ごとにツール付きでOpenAI形式のチャットモデルに送り、質問を声で話します。",
+      "ツールの引数はコードで確かめ、チームと理由をサーバーの振り分けの関数に渡します。判断をモデルに任せません。",
+      "振り分けの関数で受付時間を確かめ、必要なら開いている別のチームを選び、チームのルーム名を決めて順番待ちに入れ、そのルームの発信者のトークンを作ります。",
+      "受付はルームとトークンを`to`を発信者にして送ります。ページはロビーから切断し、チームのルームにつなぎます。",
+      "スタッフの画面に順番待ちと理由を出し、「応対」でスタッフのトークンを作り、同じ通話を2人が受けないようにします。",
+      "発信者がロビーを出たら受付も抜け、受け付けているチームがないときは伝言のフォームに切り替えます。"
     ],
     "notes": [
-      "発信者を待たせるのは、サーバーが決めるまでチームのルームのトークンを渡さないことで実現します。ロビーのトークンを使い回してスタッフのルームに入られることもありません。",
-      "受付の会話は短くし、いつでも「人と話したい」と言えるようにします。`human`への振り分けで一般の窓口に回せば、聞き違えたエージェントと話し続けて抜けられない、ということが起きません。"
+      "サーバーが行き先を決めるまで、発信者が持つのはロビーのトークンだけです。ロビーのトークンを使い回してスタッフのルームに入られることはなく、モデルが振り分けを誤っても閉まっているチームにはつながりません。",
+      "受付の会話は短くし、いつでも人を希望できるようにします。最初に開いているチームへ回す`human`の振り分けと発話の回数の上限があれば、聞き違えたエージェントと話し続けて抜けられない、ということが起きません。"
     ]
   }
 }

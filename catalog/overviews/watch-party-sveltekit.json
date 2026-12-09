@@ -2,82 +2,164 @@
   "name": "watch-party-sveltekit",
   "en": {
     "title": "How to build a watch party app with SvelteKit",
-    "description": "A SvelteKit watch party on Cloudflare: tokens from POST /v1/tokens in a Worker, bound video element state, sync messages and camera tiles on purpleUMe.",
-    "keywords": ["watch party sveltekit", "svelte watch together app", "sveltekit cloudflare video chat", "synced video player svelte"],
-    "lede": "Friends join a party link, see each other in small tiles, and watch one video together. The SvelteKit app runs on Cloudflare: its server endpoint asks purpleUMe's REST API for a token, and the page binds the video element's time and paused state so sync messages from the room move the player directly.",
+    "description": "A SvelteKit watch party: a signed invite link, a runes class that keeps every player in step with room messages, and camera tiles on purpleUMe.",
+    "keywords": [
+      "watch party sveltekit",
+      "svelte watch together app",
+      "sveltekit synced video player",
+      "sveltekit video chat party"
+    ],
+    "lede": "A host starts a party with the URL of a video file and shares the invite link, and friends watch the same video while seeing and hearing each other. Each browser plays the film itself; purpleUMe carries the cameras and the play, pause and seek messages that keep every player in step, and a late arrival asks the others where the party is. Two +server.ts routes sign the invite and the tokens, and nothing about the party is stored.",
     "build": [
-      "A landing route that creates a party and copies the link to the clipboard.",
-      "A party route with the video, camera tiles along the side and a nickname prompt for first-time guests.",
-      "Shared controls: anyone can play, pause or seek, and everyone's player follows within a moment.",
-      "A Sync now button that asks the room for the current position when someone feels out of step.",
-      "Emoji reactions that float over the video for a few seconds.",
-      "Mute all cameras' audio while the video plays, with push to talk for comments."
+      "A Start a party form behind a host passcode: a +server.ts route picks a room and signs it with the video URL into an invite carried after #invite= in the link.",
+      "A token route that signs a token only for the room inside a valid invite, with the message grant, maxResolution 720p, and a seat that brings a friend back as the same identity on reconnect.",
+      "A party component, created in onMount, with the player, a column of camera tiles and five reaction buttons.",
+      "Whole-state messages on a playback topic, so play, pause and seek from anyone move every player, and a repeated or late message does no harm.",
+      "A hello from each newcomer that everyone in step answers to that newcomer only; the first answer counts, and an empty room starts paused at 0.",
+      "Drift checks every two seconds, and a choice to mute your microphone while the film plays with Hold to talk."
     ],
     "flow": [
-      { "from": "Browser (Svelte page)", "to": "SvelteKit on Cloudflare", "label": "POST /party/[id]/token" },
-      { "from": "SvelteKit on Cloudflare", "to": "purpleUMe", "label": "POST /v1/tokens" },
-      { "from": "SvelteKit on Cloudflare", "to": "Browser (Svelte page)", "label": "token for the party room" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "join; sync, reaction and position messages" }
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "SvelteKit server",
+        "label": "host passcode: signed invite; invite: token"
+      },
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "purpleUMe",
+        "label": "Room.connect, cameras and microphones"
+      },
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "purpleUMe",
+        "label": "play, pause, seek and hello messages"
+      },
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "Your video host",
+        "label": "each browser loads the film itself"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request a token from the SvelteKit endpoint with fetch and the API key as Bearer, since the Workers runtime has no server SDK." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join in onMount with the token and a getToken that calls the same endpoint." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send sync state, reactions and Sync now requests on separate topics; reply to a request with to so only the asker gets the answer." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Write incoming sync state into the variables bound to the video element." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to start sound button when the browser blocks audio playback for remote microphones." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a token in src/routes/api/token/+server.ts for the room inside a valid invite, with the message grant and maxResolution 720p."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from a class in a .svelte.ts file with getToken, messages and adaptiveStream, and publish a 640x360 camera and the microphone."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send the playback state and the hello on a playback topic, answers to one newcomer with to, and reactions on a reaction topic."
+      },
+      {
+        "name": "messagesState",
+        "doc": "/docs/messages/",
+        "use": "Ask where the party is each time messages open, after the first join and after a reconnect."
+      },
+      {
+        "name": "localParticipant.setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "Mute the microphone while the film plays and open it while Hold to talk is pressed, with the track still published."
+      }
     ],
     "steps": [
-      "Create the SvelteKit project with adapter-cloudflare and install @purpleume/rtc; store the API key secret as a Cloudflare secret and read it from platform.env in endpoints.",
-      "Write src/routes/party/[id]/token/+server.ts: validate the nickname, then call POST /v1/tokens with fetch, passing the party room, a random identity and the message grant.",
-      "On the party page, bind the video with bind:currentTime and bind:paused, so setting those variables moves the player and reading them gives its state.",
-      "Connect in onMount, publish camera and microphone, and on the video's play, pause and seeked events send a full state message with the position and Date.now().",
-      "When a sync message arrives, set paused and currentTime from it, adding the time since it was sent if the party is playing; ignore messages older than the last applied.",
-      "Handle Sync now by asking on a request topic; the first participant who answers replies with to, and the asker applies the state.",
-      "Deploy with wrangler, add the secret, and test with two browsers on different networks to tune the drift tolerance."
+      "Create the SvelteKit app, add @purpleume/rtc and @purpleume/server, and declare the API key secret and the host passcode as private variables read from $app/env/private.",
+      "Write src/routes/api/party/+server.ts to check the host passcode and return an invite that signs the room name and the video URL together.",
+      "Write src/routes/api/token/+server.ts to check the invite and the name, and mint a token for that room with a seat for reconnects.",
+      "Write the party class in a .svelte.ts file: connect with Room.connect, and after each room event read the tiles into $state.raw so Svelte never proxies the SDK's objects.",
+      "Bind Play, Pause and the slider to apply the new state locally and send it whole on the playback topic; apply the states that arrive.",
+      "When messages open, send a hello; answer others' hellos when you are in step, apply only the first answer, and treat silence for two seconds as an empty room.",
+      "Add the drift check, the reactions and the microphone choice, then deploy to Vercel with adapter-vercel, or to Render with the adapter-node Dockerfile."
     ],
     "notes": [
-      "Cloudflare Workers do not run the Node server SDK, so this sample requests tokens over REST. The token request is one fetch per guest, and the key never leaves the Worker; you can also sign the JWT inside the Worker by following the concepts page.",
-      "Svelte's two-way bindings on a video element make sync code short, but a binding fires on every timeupdate. Send messages from the play, pause and seeked events instead, or every client will flood the room with positions."
+      "Each browser streams the film from your own video host; purpleUMe never carries it. Pick a host that allows range requests so seeking is quick, and make sure everyone in the party is allowed to play that file.",
+      "Nothing about the party is stored: the invite carries the room and the video, and the people already in the room carry the playback state. A newcomer learns it from their answer, so a party nobody is in starts again from 0."
     ]
   },
   "ja": {
     "title": "SvelteKitでウォッチパーティーのアプリを作る方法",
-    "description": "Cloudflare上のSvelteKitで、WorkerからPOST /v1/tokensで取るトークン、video要素の状態のバインド、同期のメッセージ、カメラの枠を作ります。",
-    "keywords": ["ウォッチパーティー SvelteKit", "Svelte 同時視聴", "SvelteKit Cloudflare ビデオチャット", "動画 同期 Svelte"],
-    "lede": "友だちはパーティーのリンクから入り、小さな枠でお互いの顔を見ながら1本の動画を一緒に見ます。SvelteKitのアプリはCloudflareで動き、サーバーのエンドポイントがpurpleUMeのREST APIからトークンを受け取ります。ページはvideo要素の再生位置と一時停止の状態をバインドしておくので、ルームから届いた同期のメッセージがそのままプレーヤーを動かします。",
+    "description": "SvelteKitのウォッチパーティーです。署名した招待リンク、ルームのメッセージで全員のプレーヤーをそろえるルーンのクラス、purpleUMeのカメラの枠で作ります。",
+    "keywords": [
+      "ウォッチパーティー SvelteKit",
+      "Svelte 同時視聴",
+      "SvelteKit 動画 同期",
+      "SvelteKit ビデオチャット"
+    ],
+    "lede": "主催者が動画ファイルのURLでパーティーを始めて招待リンクを配り、友だちは同じ動画を見ながらお互いの顔と声を確かめます。動画は各ブラウザーが自分で再生し、カメラと、全員のプレーヤーをそろえる再生・一時停止・シークのメッセージはpurpleUMeが運びます。遅れて来た人は、ほかの人にパーティーが今どこかを尋ねます。招待とトークンは2つの+server.tsのルートが署名し、パーティーのことは何も保存しません。",
     "build": [
-      "パーティーを作ってリンクをクリップボードにコピーする最初のルート。",
-      "動画、横に並ぶカメラの枠、初めてのゲストに名前を聞く欄があるパーティーのルート。",
-      "共有の操作。誰でも再生、一時停止、シークができ、全員のプレーヤーがすぐに追いかけます。",
-      "ずれていると感じた人が、ルームに今の位置を問い合わせるSync nowボタン。",
-      "数秒だけ動画の上に浮かぶ絵文字のリアクション。",
-      "動画の再生中は全員のカメラの音声を消し、話すときだけ押して話す機能。"
+      "主催者のパスコードで守った「Start a party」のフォーム。+server.tsのルートがルーム名を決め、動画のURLと一緒に署名して、リンクの#invite=のあとに入れる招待にします。",
+      "有効な招待の中のルームにだけトークンを作るルート。messageの権限、maxResolutionの720p、再接続のときに同じidentityに戻す「席」を付けます。",
+      "onMountで作るパーティーのコンポーネント。プレーヤー、カメラの枠の列、5つのリアクションのボタンを置きます。",
+      "playbackのトピックで状態をまるごと送るメッセージ。誰の再生・一時停止・シークでも全員のプレーヤーが動き、重なったり遅れたりしたメッセージでも困りません。",
+      "新しく来た人のhello。そろっている全員がその人だけに答え、最初の答えだけを使います。誰もいないルームでは0秒の一時停止から始まります。",
+      "2秒ごとのずれの確認と、動画の再生中は自分のマイクを切り「Hold to talk」を押している間だけ話す選択。"
     ],
     "flow": [
-      { "from": "ブラウザー（Svelteのページ）", "to": "Cloudflare上のSvelteKit", "label": "POST /party/[id]/token" },
-      { "from": "Cloudflare上のSvelteKit", "to": "purpleUMe", "label": "POST /v1/tokens" },
-      { "from": "Cloudflare上のSvelteKit", "to": "ブラウザー（Svelteのページ）", "label": "パーティーのルームのトークン" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "参加し、同期・リアクション・位置のメッセージ" }
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "SvelteKitのサーバー",
+        "label": "主催者のパスコードで署名した招待、招待でトークン"
+      },
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイク"
+      },
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "purpleUMe",
+        "label": "再生・一時停止・シーク・helloのメッセージ"
+      },
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "自分たちの動画の置き場",
+        "label": "動画は各ブラウザーが自分で読み込む"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "WorkersのランタイムにはサーバーSDKがないので、SvelteKitのエンドポイントからfetchとBearerのAPIキーでトークンを受け取ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "onMountでトークンを使って参加し、getTokenは同じエンドポイントを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "同期の状態、リアクション、Sync nowの問い合わせを別々のトピックで送ります。問い合わせへの返事はtoで聞いた人にだけ返します。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "届いた同期の状態を、video要素にバインドした変数に書き込みます。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "ブラウザーが相手のマイクの音の再生を止めたときに、タップで音を出すボタンを表示します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "src/routes/api/token/+server.tsで、有効な招待の中のルームのトークンを、messageの権限とmaxResolutionの720p付きで作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": ".svelte.tsのファイルのクラスから、getToken、messages、adaptiveStreamを付けて参加し、640x360のカメラとマイクを送信します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "再生の状態とhelloをplaybackのトピックで、新しく来た1人への答えをtoで、リアクションをreactionのトピックで送ります。"
+      },
+      {
+        "name": "messagesState",
+        "doc": "/docs/messages/",
+        "use": "最初の参加でも再接続のあとでも、メッセージが開くたびにパーティーが今どこかを尋ねます。"
+      },
+      {
+        "name": "localParticipant.setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "トラックを送信したまま、動画の再生中はマイクを切り、「Hold to talk」を押している間だけ開きます。"
+      }
     ],
     "steps": [
-      "adapter-cloudflareでSvelteKitのプロジェクトを作り、@purpleume/rtcを入れます。APIキーのシークレットはCloudflareのシークレットに置き、エンドポイントではplatform.envから読みます。",
-      "src/routes/party/[id]/token/+server.tsを書きます。名前を検証し、パーティーのルーム、ランダムなidentity、messageの権限（grant）を指定してfetchでPOST /v1/tokensを呼びます。",
-      "パーティーの画面ではvideoにbind:currentTimeとbind:pausedを付けます。変数に値を入れればプレーヤーが動き、変数を読めば今の状態が分かります。",
-      "onMountで接続してカメラとマイクを送信し、動画のplay、pause、seekedのイベントで、位置とDate.now()を含む状態をまるごとメッセージで送ります。",
-      "同期のメッセージが届いたらpausedとcurrentTimeを設定します。再生中なら送られてからの経過時間を足し、最後に反映したものより古いメッセージは無視します。",
-      "Sync nowは問い合わせのトピックで尋ね、最初に気づいた参加者がtoで返事をして、尋ねた人がその状態を当てはめます。",
-      "wranglerでデプロイしてシークレットを登録し、別々の回線につないだ2つのブラウザーで試して、ずれの許容範囲を調整します。"
+      "SvelteKitのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットと主催者のパスコードは$app/env/privateから読む非公開の変数として宣言します。",
+      "src/routes/api/party/+server.tsで主催者のパスコードを確かめ、ルーム名と動画のURLを一緒に署名した招待を返します。",
+      "src/routes/api/token/+server.tsで招待と名前を確かめ、そのルームのトークンを再接続用の席と一緒に作ります。",
+      "パーティーのクラスを.svelte.tsのファイルに書きます。Room.connectで接続し、ルームのイベントのたびに枠を$state.rawに読み直して、SDKのオブジェクトをSvelteのプロキシに包ませません。",
+      "再生・一時停止のボタンとスライダーで、新しい状態を手元に当てはめ、playbackのトピックでまるごと送ります。届いた状態も当てはめます。",
+      "メッセージが開いたらhelloを送ります。自分がそろっていればほかの人のhelloに答え、答えは最初の1つだけを使い、2秒答えがなければ誰もいないルームとみなします。",
+      "ずれの確認、リアクション、マイクの選択を足し、adapter-vercelでVercelに、またはadapter-nodeのDockerfileでRenderにデプロイします。"
     ],
     "notes": [
-      "Cloudflare WorkersではNodeのサーバーSDKが動かないので、このサンプルはRESTでトークンを受け取ります。ゲスト1人につきfetchは1回で、キーがWorkerの外に出ることはありません。コンセプトのページに沿って、Workerの中でJWTを自分で署名することもできます。",
-      "video要素への双方向のバインドで同期のコードは短くなりますが、バインドはtimeupdateのたびに発火します。メッセージはplay、pause、seekedのイベントから送ってください。そうしないと全員がルームに位置を送り続けることになります。"
+      "動画は各ブラウザーが自分たちの動画の置き場から読み込み、purpleUMeを通ることはありません。シークが速くなるよう範囲指定のリクエストに対応した置き場を選び、パーティーの全員がその動画を見てよいことを確かめておきます。",
+      "パーティーのことは何も保存しません。ルームと動画は招待が運び、再生の状態はルームにいる人たちが持っています。新しく来た人はその人たちの答えから知るので、誰もいなくなったパーティーは0秒からやり直しになります。"
     ]
   }
 }

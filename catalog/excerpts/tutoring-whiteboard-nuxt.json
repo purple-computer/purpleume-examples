@@ -1,0 +1,8 @@
+{
+  "name": "tutoring-whiteboard-nuxt",
+  "file": "app/composables/useLesson.ts",
+  "lang": "typescript",
+  "start": 131,
+  "end": 160,
+  "code": "// Strokes, clears and page turns of the other side, a newcomer asking for\n// the board so far, and the other side's pointer.\nfunction onMessage(topic: string | undefined, payload: string, from: string | undefined): void {\n  if (topic === POINTER_TOPIC) {\n    const p = from ? decodePointer(payload) : null;\n    if (p) pointer.value = { ...p, n: (pointer.value?.n ?? 0) + 1 };\n    return;\n  }\n  if (topic !== BOARD_TOPIC) return;\n  const m = decode(payload); // checked: it comes from another browser\n  if (!m) return;\n  if (m.t !== 'hello') return apply(m);\n  if (!from) return;\n  // Everyone else answers, to the newcomer only; repeats are skipped by id.\n  const b = board.value;\n  void send([...pack(b.strokes), JSON.stringify({ t: 'page', page: b.page })], from);\n}\n\nfunction listen(r: Room): void {\n  for (const event of ['participantJoined', 'participantLeft', 'trackSubscribed', 'trackUnsubscribed', 'trackMuted', 'trackPublished', 'trackUnpublished'] as const) {\n    r.on(event, refresh);\n  }\n  r.on('message', (ev) => onMessage(ev.topic, ev.payload, ev.from?.identity));\n  // When messages open, and again after they reconnect, ask for the board\n  // drawn meanwhile. Strokes already here are skipped by their id.\n  r.on('messagesState', ({ state: s }) => {\n    if (s === 'open') void send([JSON.stringify({ t: 'hello' })]);\n  });\n  if (r.messagesState === 'open') void send([JSON.stringify({ t: 'hello' })]);\n}\n"
+}

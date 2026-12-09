@@ -51,7 +51,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 5. **Everyone knows.** Starting and stopping call `room.sendMessage('{"recording":true}', { topic: 'recording' })` (and `false`). Every page handles the `message` event and shows "Recording: *names*". Messages are not stored, so while you record, your page sends the notice to each person who joins (`to: identity`), trying again for a few seconds while `recipients` is 0.
 6. **The token.** `/api/token` makes a new identity (`guest-<uuid>`) and signs a token for the room `rec-<room>` that allows the camera, the microphone and messages. A "seat" (the identity with an HMAC) lets the SDK get a new token for the same identity when it reconnects.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

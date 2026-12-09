@@ -1,0 +1,8 @@
+{
+  "name": "ai-support-handoff",
+  "file": "support_agent.py",
+  "lang": "python",
+  "start": 203,
+  "end": 225,
+  "code": "async def hand_over(self, reason: str, summary: str) -> None:\n    \"\"\"Puts the call in the staff queue; the customer stays in this room.\"\"\"\n    if self.state != \"ai\":\n        return\n    self.state, self.reason, self.summary = \"waiting\", reason, summary\n    log.info(\"escalating: %s\", reason)\n    self.escalate(Escalation(self.room.name, self.customer, reason, summary, list(self.transcript)))\n    await send(self.room, json.dumps({\"state\": \"waiting\", \"reason\": reason}), \"support.state\")\n    await self.say(\"I'm bringing in a person from our team. Please stay on the line; \"\n                   \"they will see our conversation so far.\")\n\ndef on_event(self, event: rtc.Event) -> None:\n    # Only the server mints staff- identities, and only when someone takes the call.\n    if isinstance(event, rtc.ParticipantJoined) and event.participant.identity.startswith(STAFF):\n        self.state, self.staff = \"human\", event.participant.name or event.participant.identity\n        self._interrupt()  # the AI stops talking at once, and stays to caption\n        asyncio.create_task(send(self.room, json.dumps({\"state\": \"human\", \"name\": self.staff}), \"support.state\"))\n\ndef on_message(self, message: rtc.Message) -> None:\n    if (message.topic == \"support.human\" and message.sender is not None\n            and message.sender.identity == self.customer and self.state == \"ai\"):\n        self._interrupt()\n        self._reply = asyncio.create_task(self.hand_over(\"the customer pressed Talk to a person\", \"\"))\n"
+}

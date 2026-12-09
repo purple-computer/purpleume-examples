@@ -2,78 +2,194 @@
   "name": "wedding-livestream",
   "en": {
     "title": "How to build a private wedding livestream with Next.js",
-    "description": "Stream a wedding to invited guests only, with an invitation code per household and a guest book written in chat, using Next.js and purpleUMe.",
-    "keywords": ["wedding livestream private", "wedding live stream guests", "next.js private livestream", "online wedding guest book"],
-    "lede": "Relatives who cannot travel watch the ceremony from home. Each household gets an invitation code; the page asks for it once, then plays the ceremony from the venue camera. Guests leave messages in a guest book that the couple keeps afterwards. Next.js checks the codes and stores the guest book; purpleUMe carries the video from the venue.",
+    "description": "Stream a wedding to invited guests only, with an invitation link per household and a guest book beside the video, using Next.js and purpleUMe.",
+    "keywords": [
+      "wedding livestream private",
+      "wedding live stream guests",
+      "next.js private livestream",
+      "online wedding guest book"
+    ],
+    "lede": "Relatives who cannot travel watch the ceremony from home. Each household gets an invitation link; the page asks once who is watching, then plays the ceremony from the venue. Guests write in a guest book that everyone watching sees as it is written, and the couple keeps it afterwards. Next.js checks the codes and keeps the guest book; purpleUMe carries the video from the venue.",
     "build": [
-      "An invitation page that takes a household code and the names of the people watching.",
-      "A watch page with the ceremony full screen, a large tap-to-play button, and no account to create.",
-      "A guest book beside the video: guests write a message, it is saved and shown to everyone watching.",
-      "A camera at the venue sending through OBS over WHIP, or a phone browser at a small ceremony.",
-      "A keepsake page for the couple after the day with every guest book entry and who watched."
+      "An invitation page at /w/[code] that checks the household's code and asks for the names of the people watching.",
+      "A watch page with the ceremony at full width, a large tap-to-hear button when the browser holds back sound, and a screen wake lock.",
+      "A guest book beside the video: a route handler keeps each entry with the household name and sends it to everyone watching.",
+      "A venue camera page for a phone or laptop at a small ceremony, and an npm script that prints the WHIP settings for OBS.",
+      "At most three viewers per invitation at a time, counted from the participants in the room.",
+      "A keepsake page for the couple with every guest book entry, the households who watched, and a button that ends the stream."
     ],
     "flow": [
-      { "from": "Venue (OBS or phone)", "to": "purpleUMe", "label": "ceremony video and audio" },
-      { "from": "Guest browser", "to": "Next.js app", "label": "invitation code, viewer token; guest book entries" },
-      { "from": "Next.js app", "to": "purpleUMe", "label": "POST messages: new guest book entry" },
-      { "from": "purpleUMe", "to": "Guest browser", "label": "ceremony and guest book entries" }
+      {
+        "from": "Venue (OBS or phone)",
+        "to": "purpleUMe",
+        "label": "ceremony video and audio"
+      },
+      {
+        "from": "Guest browser",
+        "to": "Next.js app",
+        "label": "invitation code and names, viewer token"
+      },
+      {
+        "from": "Guest browser",
+        "to": "Next.js app",
+        "label": "guest book entry"
+      },
+      {
+        "from": "Next.js app",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage on the guestbook topic"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Guest browser",
+        "label": "ceremony and guest book entries"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint guest tokens with publish false and the message grant for invitation codes that are valid, with the household name in the identity." },
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send the venue camera from OBS Studio into the ceremony room as H.264 Constrained Baseline and Opus." },
-      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Broadcast each saved guest book entry to everyone watching from the route that stores it." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a large button to start sound when the browser waits for a tap, which many older guests will need." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "List the households who watched for the couple's keepsake page." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint guest tokens with publish false and message false for a valid invitation, with the household in the identity, and a camera and microphone token for the venue."
+      },
+      {
+        "name": "participants.list",
+        "doc": "/docs/api/",
+        "use": "Count the viewers already in the room with the same invitation before minting another token."
+      },
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "Send the venue camera and the sound desk from OBS Studio into the ceremony room as H.264 baseline and Opus."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send each saved guest book entry to everyone watching from the route that keeps it."
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "Show a large button that calls resumePlayback inside the tap, for guests whose browser waits before playing sound."
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "List the households who watched for the couple's keepsake page."
+      },
+      {
+        "name": "rooms.close",
+        "doc": "/docs/api/",
+        "use": "End the stream for the venue and every guest from the keepsake page."
+      }
     ],
     "steps": [
-      "Create the guest list in your database with one random invitation code per household, and print or send the codes with the invitations.",
-      "Write app/w/[code]/page.tsx as the entry point printed on the invitation, and a route handler that checks the code and mints a viewer token for the ceremony room.",
-      "Decide the venue source: OBS with a camera and an audio feed from the venue's sound desk, configured for WHIP as the WHIP docs describe; or, for a small ceremony, a phone browser page that publishes its camera and microphone.",
-      "Build the watch page: connect, attach the ceremony video and audio, handle playbackBlocked with a clear button, and keep the screen awake where the browser allows it.",
-      "Build the guest book: a server action saves the entry with the household name, then sends it to the room as a message; the page also loads saved entries on open, so late arrivals see the earlier ones.",
-      "After the day, build the keepsake page from the saved entries and the participant.joined webhook records, and close the room through the REST API."
+      "Write the guest list with one entry per household, and make each invitation code an HMAC of the household id with a key derived from the API key secret, so a script can print the links and nothing has to be stored.",
+      "Write app/w/[code]/page.tsx as the entry point printed on the invitation, and a route handler that checks the code, rate-limits wrong tries and puts the household and the names in a signed cookie.",
+      "Write the token route: guests get publish false and message false for the ceremony room after a count of their household's viewers with participants.list; the venue gets camera and microphone. Give every token the same maxResolution.",
+      "Decide the venue source: a browser page that publishes its camera and microphone, or OBS with a camera and the sound desk, using the bearer token printed by the stream-key script.",
+      "Build the watch page: connect, attach the venue's video and audio, handle playbackBlocked with a clear button, and take a screen wake lock while connected.",
+      "Build the guest book: the route keeps the entry with the household from the session, then calls rooms.sendMessage on the guestbook topic; the page accepts that topic only without from, and loads saved entries on open for late arrivals.",
+      "Add the participant.joined webhook route, verified on the raw body, and the keepsake page behind the venue passcode with the entries, the households who watched and an End the stream button that calls rooms.close."
     ],
     "notes": [
-      "Guest book entries go through your server rather than being sent by guests straight to the room. That keeps a copy for the couple, lets you check the text before it is shown, and means guests never post to the room themselves; their tokens carry publish false and the message grant only to receive entries. purpleUMe does not moderate chat text, so if the event is public in any way, read entries before they appear.",
-      "Venue audio decides how the stream sounds: a feed from the sound desk into OBS is far clearer than a camera microphone at the back. purpleUMe does not record the stream; if the couple wants a recording, record locally in OBS. Invitation codes travel, so cap the number of viewers per code and consider the room size of your plan (Free 10, Pro 25, Business 100 participants)."
+      "Guest book entries go through your server rather than being sent by guests straight to the room. That keeps a copy for the couple, takes the household from the invitation instead of the page, and lets you hold entries for approval. Guests' tokens carry publish false and message false: they still receive the entries the server sends. purpleUMe does not moderate chat text, so if the link may reach strangers, read entries before they appear.",
+      "Venue audio decides how the stream sounds: a feed from the sound desk into OBS is far clearer than a phone microphone at the back. purpleUMe does not record the stream; if the couple wants a recording, record locally in OBS. Count about two viewers per household against the room size of your plan (Free 10, Pro 25, Business 100 participants, the venue included)."
     ]
   },
   "ja": {
     "title": "Next.jsで招待客限定の結婚式ライブ配信を作る方法",
-    "description": "世帯ごとの招待コードで招待客だけが見られ、チャットで芳名帳に書き込める結婚式のライブ配信を、Next.jsとpurpleUMeで作ります。",
-    "keywords": ["結婚式 ライブ配信 限定公開", "結婚式 オンライン参列", "Next.js ライブ配信", "オンライン 芳名帳"],
-    "lede": "遠くて来られない親族が、自宅から式を見守ります。世帯ごとに招待コードを渡し、画面は最初に一度だけそれを尋ね、あとは会場のカメラの映像を流します。招待客は芳名帳にメッセージを残し、新郎新婦は後でそれを受け取ります。コードの確認と芳名帳の保存はNext.jsが行い、会場の映像はpurpleUMeが運びます。",
+    "description": "世帯ごとの招待リンクで招待客だけが見られ、映像の横の芳名帳に書き込める結婚式のライブ配信を、Next.jsとpurpleUMeで作ります。",
+    "keywords": [
+      "結婚式 ライブ配信 限定公開",
+      "結婚式 オンライン参列",
+      "Next.js ライブ配信",
+      "オンライン 芳名帳"
+    ],
+    "lede": "遠くて来られない親族が、自宅から式を見守ります。世帯ごとに招待リンクを渡し、画面は最初に一度だけ見る人の名前を尋ね、あとは会場の映像を流します。招待客が芳名帳に書いたメッセージは見ている全員にその場で表示され、新郎新婦は後でまとめて受け取ります。コードの確認と芳名帳の保存はNext.jsが行い、会場の映像はpurpleUMeが運びます。",
     "build": [
-      "世帯のコードと、見る人の名前を入れる招待の画面。",
-      "式を全画面で流す視聴の画面。大きな再生ボタンがあり、アカウントは作りません。",
-      "映像の横の芳名帳。招待客が書いたメッセージは保存され、見ている全員に表示されます。",
-      "会場のカメラはOBSからWHIPで送ります。小さな式ならスマートフォンのブラウザーでも送れます。",
-      "式の後、新郎新婦向けに、芳名帳の書き込みと見てくれた人をまとめた記念の画面を作ります。"
+      "/w/[code]の招待の画面。世帯のコードを確かめ、見る人の名前を尋ねます。",
+      "式を横幅いっぱいに流す視聴の画面。ブラウザーが音を止めているときは大きな「音を出す」ボタンを出し、画面が消えないようにします。",
+      "映像の横の芳名帳。Route Handlerが書き込みを世帯の名前付きで保存し、見ている全員に送ります。",
+      "小さな式向けにスマートフォンやノートパソコンで送る会場カメラの画面と、OBS用のWHIPの設定を表示するnpmのスクリプト。",
+      "1つの招待で同時に見られるのは3人まで。ルームにいる参加者から数えます。",
+      "新郎新婦向けの記念の画面。芳名帳の全書き込み、見てくれた世帯、配信を終えるボタンがあります。"
     ],
     "flow": [
-      { "from": "会場（OBSかスマートフォン）", "to": "purpleUMe", "label": "式の映像と音声" },
-      { "from": "招待客のブラウザー", "to": "Next.jsのアプリ", "label": "招待コードで視聴用トークン、芳名帳の書き込み" },
-      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "POST messages で新しい書き込み" },
-      { "from": "purpleUMe", "to": "招待客のブラウザー", "label": "式の映像と芳名帳の書き込み" }
+      {
+        "from": "会場（OBSかスマートフォン）",
+        "to": "purpleUMe",
+        "label": "式の映像と音声"
+      },
+      {
+        "from": "招待客のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "招待コードと名前、視聴用トークン"
+      },
+      {
+        "from": "招待客のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "芳名帳の書き込み"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "purpleUMe",
+        "label": "guestbookのトピックでrooms.sendMessage"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "招待客のブラウザー",
+        "label": "式の映像と芳名帳の書き込み"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "有効な招待コードに対して、世帯の名前をidentityに入れ、publish falseでmessageの権限（grant）付きの接続トークンを作ります。" },
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "会場のカメラをOBS Studioから、H.264 Constrained BaselineとOpusで式のルームに送ります。" },
-      { "name": "send message (server)", "doc": "/docs/messages/", "use": "保存したルートから、芳名帳の書き込みを見ている全員に送ります。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "ブラウザーがタップを待っているとき、音を出す大きなボタンを出します。年配の招待客の多くに必要です。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "記念の画面のために、見てくれた世帯を一覧にします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "有効な招待に対して、世帯をidentityに入れ、publish falseとmessage falseの接続トークンを作ります。会場にはカメラとマイクのトークンを作ります。"
+      },
+      {
+        "name": "participants.list",
+        "doc": "/docs/api/",
+        "use": "次のトークンを作る前に、同じ招待ですでにルームにいる視聴者を数えます。"
+      },
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "会場のカメラと音響卓の音を、OBS StudioからH.264 baselineとOpusで式のルームに送ります。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "芳名帳の書き込みを保存したルートから、見ている全員に送ります。"
+      },
+      {
+        "name": "playbackBlocked",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーが音の再生を待っている招待客に大きなボタンを出し、タップの中でresumePlaybackを呼びます。"
+      },
+      {
+        "name": "participant.joined",
+        "doc": "/docs/webhooks/",
+        "use": "記念の画面のために、見てくれた世帯を一覧にします。"
+      },
+      {
+        "name": "rooms.close",
+        "doc": "/docs/api/",
+        "use": "記念の画面から、会場と全招待客の配信を終えます。"
+      }
     ],
     "steps": [
-      "招待客の一覧をデータベースに作り、世帯ごとにランダムな招待コードを1つ決めて、招待状に印刷するか一緒に送ります。",
-      "招待状に載せる入口としてapp/w/[code]/page.tsxを書き、コードを確かめて式のルームの視聴用トークンを作るルートハンドラーを書きます。",
-      "会場の送り手を決めます。カメラと会場の音響卓の音をOBSに入れ、WHIPのドキュメントのとおりに設定するか、小さな式ならカメラとマイクを送信（publish）するスマートフォンのブラウザーのページを使います。",
-      "視聴の画面を作ります。接続して式の映像と音声を受信（subscribe）し、playbackBlockedには分かりやすいボタンで対応し、ブラウザーが許すなら画面を消さないようにします。",
-      "芳名帳を作ります。Server Actionが世帯の名前付きで書き込みを保存してから、メッセージとしてルームに送ります。画面を開いたときは保存済みの書き込みも読み込み、遅れて来た人にも前の書き込みが見えるようにします。",
-      "式の後、保存した書き込みとparticipant.joinedのWebhookの記録から記念の画面を作り、REST APIでルームを閉じます。"
+      "招待客の一覧を世帯ごとに作り、招待コードはAPIキーのシークレットから導いた鍵で世帯IDのHMACにします。スクリプトでリンクを表示でき、何も保存せずに済みます。",
+      "招待状に載せる入口としてapp/w/[code]/page.tsxを書き、コードを確かめて間違いの回数を制限し、世帯と名前を署名付きのCookieに入れるRoute Handlerを書きます。",
+      "トークンのルートを書きます。招待客には、participants.listでその世帯の視聴者を数えてから、式のルームのpublish falseとmessage falseのトークンを作ります。会場はカメラとマイクです。どのトークンも同じmaxResolutionにします。",
+      "会場の送り手を決めます。カメラとマイクを送信（publish）するブラウザーのページか、stream-keyのスクリプトが表示するBearerトークンを使い、カメラと音響卓の音をOBSから送ります。",
+      "視聴の画面を作ります。接続して会場の映像と音声を受信（subscribe）し、playbackBlockedには分かりやすいボタンで対応し、接続中は画面のWake Lockを取ります。",
+      "芳名帳を作ります。ルートはセッションの世帯付きで書き込みを保存してから、guestbookのトピックでrooms.sendMessageを呼びます。画面はfromの無いときだけそのトピックを受け付け、開いたときに保存済みの書き込みを読み込んで、遅れて来た人にも見えるようにします。",
+      "生の本文で署名を確かめるparticipant.joinedのWebhookのルートと、会場の合言葉で開く記念の画面を足します。書き込み、見てくれた世帯、rooms.closeを呼ぶ「配信を終える」ボタンを置きます。"
     ],
     "notes": [
-      "芳名帳の書き込みは、招待客がルームに直接送るのではなく、サーバーを通します。新郎新婦のために控えが残り、表示の前に文面を確かめられ、招待客がルームに直接書き込むこともありません。招待客のトークンはpublish falseにし、書き込みを受け取るためにmessageの権限だけを付けます。purpleUMeはチャットの文字をモデレーションしないので、少しでも外に開いた式なら、表示の前に書き込みを読みます。",
-      "配信の聞こえ方は会場の音で決まります。音響卓からOBSに入れた音は、後ろの席のカメラのマイクよりずっと聞き取りやすくなります。purpleUMeは配信を録画しないので、録画が欲しいならOBSで手元に録ります。招待コードは人から人へ渡るので、コードごとの視聴人数に上限を付け、プランのルームの大きさ（Freeは10人、Proは25人、Businessは100人）も考えておきます。"
+      "芳名帳の書き込みは、招待客がルームに直接送るのではなく、サーバーを通します。新郎新婦のために控えが残り、世帯の名前は画面ではなく招待から取り、表示の前に承認する作りにもできます。招待客のトークンはpublish falseとmessage falseですが、サーバーが送る書き込みは受け取れます。purpleUMeはチャットの文字をモデレーションしないので、リンクが知らない人に渡るおそれがあるなら、表示の前に書き込みを読みます。",
+      "配信の聞こえ方は会場の音で決まります。音響卓からOBSに入れた音は、後ろの席のスマートフォンのマイクよりずっと聞き取りやすくなります。purpleUMeは配信を録画しないので、録画が欲しいならOBSで手元に録ります。1世帯あたり2人ほどの視聴を見込み、会場も含めてプランのルームの大きさ（Freeは10人、Proは25人、Businessは100人）に収まるかを考えておきます。"
     ]
   }
 }

@@ -2,86 +2,90 @@
   "name": "telehealth-django",
   "en": {
     "title": "How to build a telehealth video visit app with Django",
-    "description": "Video visits with a waiting room in Django: auth groups for clinicians, an Appointment model, class-based views that gate the token, and the Python SDK.",
-    "keywords": ["telehealth app django", "django video consultation", "python telemedicine video call", "django waiting room video"],
-    "lede": "Patients arrive from an appointment link, run a quick device check and wait in a lobby; a clinician admits them, and the two meet in a video visit. Django provides sign-in, groups and the admin for scheduling, its views decide when a token may be minted with the Python server SDK, and the browser joins the purpleUMe room with the Web SDK.",
+    "description": "Video visits with a lobby in Django: a Clinicians group, an Appointment model in the admin, a token view that refuses until Admit, and the Python SDK.",
+    "keywords": ["telehealth app django", "django video consultation", "python telemedicine video call", "django waiting room video", "django appointment video call"],
+    "lede": "A patient opens the link of their appointment, checks camera, microphone and network, and checks in; the clinician sees them in a lobby and presses Admit. The lobby is plain Django state: the patient's token view answers 403 until the appointment is admitted, so nobody enters a visit early. purpleUMe carries the two-person call, and End visit closes the room for both.",
     "build": [
-      "An Appointment model (patient, clinician, slot, status) that staff create and edit in the Django admin.",
-      "Clinicians in a Clinicians group, with views protected by LoginRequiredMixin and UserPassesTestMixin.",
-      "A patient page that runs the device check and polls a small JSON view until the visit is admitted.",
-      "A clinician lobby template listing today's arrivals, with Admit and End visit forms.",
-      "A visit with both videos, chat for names and links, and a reconnect notice.",
-      "A management command, run by cron, that closes appointments whose slot ended without a visit."
+      "An Appointment model (patient name, clinician, time, status, its own room name and an unguessable patient key) that staff create in the Django admin, copying the patient's link from the list.",
+      "A patient page reached by that link, with no account: a camera and microphone preview and a round-trip measurement to purpleUMe's regions before Check in.",
+      "A lobby for users in the Clinicians group that refreshes a server-rendered list every 3 seconds and shows Admit next to each waiting patient.",
+      "A token view for the patient that mints only while the appointment is admitted, and one for the clinician limited to their own appointments.",
+      "A visit page with both videos, a short text chat over room messages and a reconnecting notice.",
+      "End visit, which marks the appointment finished and closes the room through the REST API, and a webhook view that records when each call started and finished."
     ],
     "flow": [
-      { "from": "Patient browser", "to": "Django app", "label": "poll /visits/<id>/status/" },
-      { "from": "Clinician browser", "to": "Django app", "label": "POST admit" },
-      { "from": "Django app", "to": "Patient browser", "label": "token for the visit room" },
-      { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "Django app", "to": "purpleUMe", "label": "close the room on End visit" }
+      { "from": "Patient browser", "to": "Django app", "label": "check in, then poll the status" },
+      { "from": "Clinician browser", "to": "Django app", "label": "Admit (form post)" },
+      { "from": "Django app", "to": "Patient browser", "label": "token, only once admitted" },
+      { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, camera, microphone, chat" },
+      { "from": "Clinician browser", "to": "Django app", "label": "End visit" },
+      { "from": "Django app", "to": "purpleUMe", "label": "rooms.close" }
     ],
     "apis": [
-      { "name": "AccessToken (Python)", "doc": "/docs/server-sdks/", "use": "Minted in a TokenView after it checks the request user, the appointment and the admitted status." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joined from the visit template's script, with getToken fetching from TokenView with the CSRF token." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show a signal indicator to both sides during the visit." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines in the visit for spellings and follow-up links." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Called with httpx or requests from the end view to close the room." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Received in a csrf_exempt view to set the appointment's finish time." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the patient's token in a Django view only when the appointment's status is admitted, with the room and identity taken from the appointment." },
+      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "Measure the round-trip time to the regions from listRegions on the patient's device-check page, without a token." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the patient's page once the status poll says admitted, and from the clinician's visit page, with getToken for reconnects." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on the topic chat, retrying the first send once if messages are not connected yet." },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "Disconnect both sides when the clinician presses End visit." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Record when the call really began and ended on the appointment, verified over request.body and de-duplicated on the event id." }
     ],
     "steps": [
-      "Install the purpleUMe Python SDK, load the API key secret from the environment in settings.py, and register Appointment in the admin with list filters by date and status.",
-      "Create the Clinicians group and write mixins that check the group for clinic views and the appointment's patient for visit views.",
-      "Write the views: StatusView (JSON), AdmitView and EndView (POST, clinician only), and TokenView that mints only for an admitted appointment.",
-      "Write the visit template with the device check and a script (bundled with esbuild, including @purpleume/rtc) that polls status, connects, attaches tracks and disconnects on pagehide.",
-      "Write the lobby template; refresh the waiting list with a short fetch loop or htmx.",
-      "Add the webhook view with csrf_exempt, verify the signature over request.body, store event ids to skip duplicates, and update the appointment.",
-      "Add the cleanup management command to cron, deploy with gunicorn behind HTTPS, and register the webhook URL."
+      "Start a Django project with an app for the clinic, install the purpleume package, read the API key secret from the environment in settings.py, and keep it out of templates.",
+      "Create the Appointment model with a status field and defaults for the room name and the patient key, a data migration for the Clinicians group, and register the model in admin.py with a link column.",
+      "Write the patient views: the page by key, a check-in view that moves scheduled to waiting, a status view for polling, and the token view that returns 403 unless the status is admitted.",
+      "Write the clinician views behind login_required and a group check: the lobby and its list fragment, Admit as one conditional UPDATE, End visit, the visit page and the clinician's token view filtered by clinician=request.user.",
+      "Write the templates and static scripts: an import map that pins @purpleume/rtc, the device check with getUserMedia and measureRtt, the status poll, and a shared call module for video, chat and reconnecting; send Django's CSRF token in the X-CSRFToken header.",
+      "Add End visit's call to rooms.close, ignoring not_found when nobody had joined.",
+      "Add the webhook view with csrf_exempt: verify the signature over request.body, store the event id in a unique column, and write the room.started and room.finished times to the appointment.",
+      "Deploy the container with Gunicorn on Render or Railway, set TIME_ZONE to the clinic's, and register the webhook URL in the dashboard."
     ],
     "notes": [
-      "Django's admin is the scheduling back office here: staff create appointments, assign clinicians and correct statuses without extra screens. The patient-facing parts stay in normal views, and TokenView is the one place that turns an admitted appointment into access to a purpleUMe room.",
-      "Django runs fine with plain HTTP polling for the lobby; Django Channels can push admission to the patient's page instead, at the cost of running an ASGI server. Either way, a reconnecting patient calls TokenView again and passes the same checks."
+      "Django's auth and admin cover the staff side without extra packages: clinicians are users in a group, appointments are rows staff edit, and the patient needs no account because the random key in the link points at one appointment. Keep the status change in the Admit view as a single filtered UPDATE, so two clicks or two clinicians cannot admit a patient twice.",
+      "This sample describes the call flow only. Decide how links reach patients, what you store about each visit and what your obligations are where you operate before going live. Replace SQLite with PostgreSQL once the app runs on a host that redeploys."
     ]
   },
   "ja": {
     "title": "Djangoでオンライン診療のビデオ通話を作る方法",
-    "description": "Djangoで待合室付きのビデオ診療を作ります。医師のグループ、Appointmentのモデル、トークンを守るクラスベースのビュー、Python SDKを使います。",
-    "keywords": ["オンライン診療 Django", "Django ビデオ通話", "Python オンライン診療", "Django 待合室"],
-    "lede": "患者は予約のリンクから来て機器をさっと確かめ、待合で待ちます。医師が入室を許すと、2人はビデオ診察で会います。ログイン、グループ、予約を組む管理画面はDjangoが用意し、PythonのサーバーSDKで接続トークンを作ってよいかどうかはビューが決め、ブラウザーはWeb SDKでpurpleUMeのルームに入ります。",
+    "description": "Djangoで待合の一覧付きのビデオ診療を作ります。Cliniciansグループ、管理画面のAppointment、Admitまで断るトークンのビュー、PythonのSDKを使います。",
+    "keywords": ["オンライン診療 Django", "Django ビデオ通話", "Python オンライン診療", "Django 待合室", "Django 予約 ビデオ通話"],
+    "lede": "患者は予約のリンクを開き、カメラ・マイク・ネットワークを確かめてからチェックインします。臨床医は待合の一覧で患者を見つけ、Admitを押します。待合はDjangoの状態だけで作り、予約がadmittedになるまで患者のトークンのビューは403を返すので、誰も早く診察に入れません。2人の通話はpurpleUMeが運び、End visitで両方のルームを閉じます。",
     "build": [
-      "スタッフがDjangoの管理画面で作り直すAppointmentのモデル（患者、医師、枠、状態）。",
-      "Cliniciansのグループに入れた医師と、LoginRequiredMixinとUserPassesTestMixinで守るビュー。",
-      "患者のページ。機器を確かめ、入室が許されるまで小さなJSONのビューに問い合わせます。",
-      "今日来た人を並べ、入室許可と診察終了のフォームがある医師の待合のテンプレート。",
-      "2人の映像、名前やリンクのためのチャット、再接続のお知らせがある診察。",
-      "cronで動かし、診察なしで枠が終わった予約を閉じる管理コマンド。"
+      "患者名、臨床医、日時、状態、予約ごとのルーム名、推測できない患者用キーを持つAppointmentのモデル。スタッフがDjangoの管理画面で作り、一覧から患者のリンクをコピーします。",
+      "そのリンクで開く、アカウント不要の患者のページ。チェックインの前に、カメラとマイクのプレビューと、purpleUMeの各リージョンまでの往復時間の計測をします。",
+      "Cliniciansグループのユーザー向けの待合の一覧。サーバーで描いた一覧を3秒ごとに取り直し、待っている患者の横にAdmitを出します。",
+      "予約がadmittedの間だけ作る患者のトークンのビューと、自分の予約に限った臨床医のトークンのビュー。",
+      "2人の映像、ルームのメッセージで送る短い文字のチャット、再接続中の表示がある診察のページ。",
+      "予約をfinishedにしてREST APIでルームを閉じるEnd visitと、通話の開始と終了の時刻を記録するWebhookのビュー。"
     ],
     "flow": [
-      { "from": "患者のブラウザー", "to": "Djangoのアプリ", "label": "/visits/<id>/status/ を問い合わせ" },
-      { "from": "医師のブラウザー", "to": "Djangoのアプリ", "label": "入室許可をPOST" },
-      { "from": "Djangoのアプリ", "to": "患者のブラウザー", "label": "診察のルームのトークン" },
-      { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "Djangoのアプリ", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+      { "from": "患者のブラウザー", "to": "Djangoのアプリ", "label": "チェックインし、状態を問い合わせる" },
+      { "from": "臨床医のブラウザー", "to": "Djangoのアプリ", "label": "Admit（フォームの送信）" },
+      { "from": "Djangoのアプリ", "to": "患者のブラウザー", "label": "許可の後にだけトークン" },
+      { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、チャット" },
+      { "from": "臨床医のブラウザー", "to": "Djangoのアプリ", "label": "End visit" },
+      { "from": "Djangoのアプリ", "to": "purpleUMe", "label": "rooms.close" }
     ],
     "apis": [
-      { "name": "AccessToken (Python)", "doc": "/docs/server-sdks/", "use": "TokenViewで、リクエストの利用者、予約、入室許可の状態を確かめてから作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "診察のテンプレートのスクリプトから入ります。getTokenはCSRFのトークンを付けてTokenViewから取ります。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "診察中に2人へ電波の表示を出します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中に、つづりや次回の案内のリンクをチャットで送ります。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "終了のビューからhttpxかrequestsで呼び、ルームを閉じます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "csrf_exemptのビューで受け、予約の終了時刻を入れます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "予約の状態がadmittedのときだけ、Djangoのビューで患者の接続トークンを作ります。ルームとidentityは予約から決めます。" },
+      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "患者の機器確認のページで、listRegionsのリージョンまでの往復時間をトークンなしで測ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "状態の問い合わせがadmittedを返したら患者のページから、臨床医は診察のページから入ります。再接続用にgetTokenを渡します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送ります。メッセージがまだつながっていないときは、最初の送信を1回だけ送り直します。" },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "臨床医がEnd visitを押したら、両方の参加者を切断します。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "request.bodyで署名を確かめ、イベントIDで重複を飛ばして、通話が実際に始まった時刻と終わった時刻を予約に記録します。" }
     ],
     "steps": [
-      "purpleUMeのPython SDKを入れ、settings.pyで環境変数からAPIキーのシークレットを読み、Appointmentを日付と状態で絞り込める形で管理画面に登録します。",
-      "Cliniciansのグループを作り、clinicのビューではグループを、診察のビューでは予約の患者本人かを確かめるmixinを書きます。",
-      "ビューを書きます。StatusView（JSON）、AdmitViewとEndView（POST、医師だけ）、入室許可の予約にだけトークンを作るTokenViewです。",
-      "診察のテンプレートに機器の確認と、esbuildで@purpleume/rtcごとまとめたスクリプトを置きます。状態を問い合わせ、接続し、トラックをつなぎ、pagehideで切断します。",
-      "待合のテンプレートを書き、待っている人の一覧は短いfetchの繰り返しかhtmxで更新します。",
-      "csrf_exemptのWebhookのビューを足し、request.bodyで署名を確かめ、イベントIDを保存して重複を飛ばし、予約を更新します。",
-      "後片付けの管理コマンドをcronに入れ、HTTPSの裏でgunicornを動かして公開し、WebhookのURLを登録します。"
+      "Djangoのプロジェクトに診療用のアプリを作り、purpleumeのパッケージを入れます。APIキーのシークレットはsettings.pyで環境変数から読み、テンプレートには渡しません。",
+      "状態の欄と、ルーム名・患者用キーの既定値を持つAppointmentのモデル、Cliniciansグループを作るデータマイグレーションを作り、admin.pyにリンクの列付きで登録します。",
+      "患者側のビューを書きます。キーで開くページ、scheduledをwaitingにするチェックイン、問い合わせ用の状態、状態がadmittedでなければ403を返すトークンのビューです。",
+      "臨床医側のビューをlogin_requiredとグループの確認の後ろに書きます。待合の一覧とその部分テンプレート、条件付きのUPDATE1回で済ませるAdmit、End visit、診察のページ、clinician=request.userで絞る臨床医のトークンのビューです。",
+      "テンプレートと静的ファイルのスクリプトを書きます。@purpleume/rtcの版を固定するimport map、getUserMediaとmeasureRttの機器確認、状態の問い合わせ、カメラとマイクの送信（publish）・相手の映像の受信（subscribe）・チャット・再接続をまとめた共通の通話のモジュールです。DjangoのCSRFトークンはX-CSRFTokenのヘッダーで送ります。",
+      "End visitでrooms.closeを呼びます。誰も入っていなかったときのnot_foundは無視します。",
+      "csrf_exemptを付けたWebhookのビューを足します。request.bodyで署名を確かめ、イベントIDを一意の列に保存し、room.startedとroom.finishedの時刻を予約に書きます。",
+      "GunicornのコンテナをRenderかRailwayに置き、TIME_ZONEを診療所に合わせ、ダッシュボードにWebhookのURLを設定します。"
     ],
     "notes": [
-      "ここではDjangoの管理画面が予約の裏方になります。スタッフは専用の画面なしで予約を作り、医師を割り当て、状態を直せます。患者が触る部分はふつうのビューに置き、入室許可の予約をpurpleUMeのルームへの入場に変えるのはTokenViewの1か所だけです。",
-      "待合はふつうのHTTPの問い合わせで十分に動きます。Django Channelsを使えば入室許可を患者のページに押し出せますが、ASGIのサーバーを動かす手間が増えます。どちらでも、つなぎ直す患者はもう一度TokenViewを呼び、同じ確認を通ります。"
+      "スタッフ側はDjangoの認証と管理画面だけで足ります。臨床医はグループに入ったユーザー、予約はスタッフが編集する行で、患者はリンクの乱数のキーが1件の予約を指すのでアカウントは要りません。Admitの状態の変更は絞り込んだUPDATE1回にしておくと、2回のクリックや2人の臨床医が同じ患者を二重に入れることはありません。",
+      "このサンプルが扱うのは通話の流れだけです。リンクをどう患者に届けるか、診察ごとに何を残すか、運営する地域で何が求められるかは、公開の前に決めてください。再デプロイで消えるホストに置くときは、SQLiteをPostgreSQLに替えます。"
     ]
   }
 }

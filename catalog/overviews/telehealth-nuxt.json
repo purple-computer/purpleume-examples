@@ -2,86 +2,86 @@
   "name": "telehealth-nuxt",
   "en": {
     "title": "How to build a telehealth video visit app with Nuxt",
-    "description": "Video visits with a waiting room in Nuxt: Nitro server routes gate the token, Pinia holds visit state, and patients enter only once the clinician admits them.",
+    "description": "Video visits with a waiting room in Nuxt: Nitro server routes gate the token, and patients enter only once the clinician presses Admit.",
     "keywords": ["telehealth app nuxt", "nuxt video consultation", "vue telemedicine video call", "nuxt waiting room video"],
-    "lede": "A patient opens the visit link from their appointment, checks their camera and microphone, and waits until the clinician admits them into a two-person video visit. Nuxt serves both the patient and the clinician pages, its Nitro server routes decide who gets a token and when, and purpleUMe carries the audio and video once both are in the room.",
+    "lede": "A patient opens the visit link, checks their camera and connection, and waits until the clinician admits them into a two-person video visit with a short chat. Nuxt serves both the patient and the clinician pages, its Nitro server routes decide who gets a token and when, and purpleUMe carries the audio, video and chat once both are in the room.",
     "build": [
-      "A visit page at pages/visit/[id].vue that runs a camera, microphone and network check before the patient joins the lobby.",
-      "A lobby that is only a status on the appointment: the patient's page polls a server route until the status becomes admitted.",
-      "A clinician page listing today's appointments with who is waiting and for how long, with Admit and End visit.",
+      "A patient page at pages/visit/[id].vue that previews the camera and measures the round trip to purpleUMe before the patient checks in.",
+      "A waiting room that is only a status on the visit: the patient's page asks a server route every three seconds until the status becomes admitted.",
+      "A clinic page behind a named route middleware, listing the visits with who is waiting and for how long, with Admit, Join and End visit.",
       "A visit screen with both videos, mute and camera controls, and a short chat for medicine names and follow-up links.",
       "End visit, which closes the room for both sides so nobody stays connected afterwards.",
       "Visit start and finish times stored from room.started and room.finished webhooks."
     ],
     "flow": [
-      { "from": "Patient browser (Nuxt page)", "to": "Nuxt server routes", "label": "poll /api/visits/:id/status" },
-      { "from": "Clinician browser (Nuxt page)", "to": "Nuxt server routes", "label": "Admit" },
-      { "from": "Nuxt server routes", "to": "Patient browser (Nuxt page)", "label": "token for the visit room" },
+      { "from": "Patient browser (Nuxt page)", "to": "Nitro server routes", "label": "check in, then poll /api/visits/:id/status" },
+      { "from": "Clinician browser (Nuxt page)", "to": "Nitro server routes", "label": "Admit" },
+      { "from": "Nitro server routes", "to": "Patient browser (Nuxt page)", "label": "token for the visit room, only after Admit" },
       { "from": "Patient browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "Nuxt server routes", "to": "purpleUMe", "label": "close the room on End visit" }
+      { "from": "Nitro server routes", "to": "purpleUMe", "label": "close the room on End visit" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted in server/api/visits/[id]/token.get.ts only for the appointment's patient after admission, and for the assigned clinician." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join inside a ClientOnly component, with getToken calling the same token route so a reconnect is checked again." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted in server/api/visits/[id]/token.post.ts only for the patient who checked in, after Admit, and for the signed-in clinician." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join inside a .client component, with getToken calling the same token route so a reconnect is checked again." },
       { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "Part of the pre-visit check, to warn the patient about a weak connection before they wait." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send short chat lines during the visit and show them beside the video." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send short chat lines on the topic chat during the visit, retrying the first one while messages are still opening." },
       { "name": "Rooms close", "doc": "/docs/api/", "use": "End the visit for both participants from the End visit server route." },
       { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Record when the visit actually began and ended." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret in the private part of runtimeConfig so it is only available in server routes.",
-      "Add sign-in for clinicians and appointment links for patients (for example with nuxt-auth-utils sessions), and an appointments table with a status of scheduled, waiting, admitted or finished.",
-      "Write the server routes: mark waiting, return status, admit (clinician only), token (checks session, appointment and status), and end.",
-      "Build pages/visit/[id].vue with the device check and lobby, wrapping the call component in ClientOnly so the SDK never runs during server rendering.",
-      "Keep the visit phase, the room and the chat lines in a Pinia store, and disconnect in onBeforeUnmount.",
-      "Build the clinician page with useFetch and a refresh interval for the waiting list, and the Admit and End visit buttons.",
-      "Add server/api/webhooks.post.ts: read the body with readRawBody, verify the signature, store start and finish times, then deploy with the Node server preset."
+      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret and the clinician passcode in the private part of runtimeConfig so only server routes can read them.",
+      "Make visit ids that carry a MAC of their random part, so a made-up link is refused, and keep the clinician and the patient in signed, HTTP-only cookies.",
+      "Keep each visit's status (open, waiting, admitted, ended) in memory or in Upstash Redis, with Lua scripts so that two patients cannot own one visit.",
+      "Write the server routes: check-in, status, admit and end for the clinician only, and the token routes that check the cookie, the visit and the admitted status every time.",
+      "Build pages/visit/[id].vue with the device check and the waiting room, and a VisitCall.client.vue component so the SDK never runs during server rendering; disconnect in onBeforeUnmount.",
+      "Build the clinic page behind a named route middleware, reading the visits with useFetch and refreshing every three seconds, with the Admit and End visit buttons.",
+      "Add server/api/webhooks/purpleume.post.ts: read the body with readRawBody, verify the signature, store start and finish times, then deploy on Vercel with Redis or on Render with the Dockerfile."
     ],
     "notes": [
-      "Nuxt renders pages on the server first, but the camera, microphone and the SDK only exist in the browser. Keep everything that touches them in components under ClientOnly or in onMounted, and keep tokens out of useState that is serialized into the page; fetch them from the server route at the moment of joining.",
-      "The token route is the single gate of the waiting room: it checks the signed-in user, the appointment and the admitted status every time, including when getToken is called for a reconnect. A third participant such as an interpreter gets their own appointment role and their own token, not a shared link."
+      "Nuxt renders pages on the server first, but the camera, microphone and the SDK only exist in the browser. Keep everything that touches them in .client components, and keep tokens out of useState, which is serialized into the page; fetch them from the server route at the moment of joining.",
+      "The token route is the single gate of the waiting room: it checks the patient's cookie, the visit and the admitted status every time, including when getToken is called for a reconnect. A third participant such as an interpreter needs their own role and their own token, not a shared link."
     ]
   },
   "ja": {
     "title": "Nuxtでオンライン診療のビデオ通話を作る方法",
-    "description": "Nuxtで待合室付きのビデオ診療を作ります。トークンはNitroのサーバールートが出し、状態はPiniaに持ち、患者は医師が入室を許してから入ります。",
+    "description": "Nuxtで待合室付きのビデオ診療を作ります。トークンはNitroのサーバールートが出し、患者は医師が入室を許してから入ります。",
     "keywords": ["オンライン診療 Nuxt", "Nuxt ビデオ通話", "Vue オンライン診療 作り方", "Nuxt 待合室"],
-    "lede": "患者は予約のリンクから診察のページを開き、カメラとマイクを確かめて、医師が入室を許すまで待ちます。許されると2人のビデオ診察になります。患者と医師のページはどちらもNuxtが配り、誰にいつ接続トークンを渡すかはNitroのサーバールートが決め、2人がルームに入ってからの音声と映像はpurpleUMeが運びます。",
+    "lede": "患者は診察のリンクを開き、カメラと回線を確かめて、医師が入室を許すまで待ちます。許されると、短いチャット付きの2人のビデオ診察になります。患者と医師のページはどちらもNuxtが配り、誰にいつ接続トークンを渡すかはNitroのサーバールートが決め、2人がルームに入ってからの音声、映像、チャットはpurpleUMeが運びます。",
     "build": [
-      "pages/visit/[id].vueの診察のページ。待合室に入る前に、カメラ、マイク、回線を確かめます。",
-      "予約の状態だけで表す待合室。患者のページは、状態が入室許可になるまでサーバールートに問い合わせます。",
-      "医師のページ。今日の予約と、誰がどれだけ待っているかを並べ、入室許可と診察終了のボタンがあります。",
+      "pages/visit/[id].vueの患者のページ。受付の前に、カメラを映して確かめ、purpleUMeまでの往復時間を測ります。",
+      "診察の状態だけで表す待合室。患者のページは、状態が入室許可になるまで3秒ごとにサーバールートに問い合わせます。",
+      "名前付きのルートミドルウェアの後ろにある医師のページ。診察と、誰がどれだけ待っているかを並べ、入室許可、参加、診察終了のボタンがあります。",
       "診察の画面。2人の映像、ミュートとカメラの操作、薬の名前や次回の案内のリンクを送る短いチャットがあります。",
-      "診察終了。両方のルームを閉じ、終わったあとに誰もつながったままにならないようにします。",
+      "診察終了。ルームを閉じて両方を切断し、終わったあとに誰もつながったままにならないようにします。",
       "room.startedとroom.finishedのWebhookで残す、診察の開始と終了の時刻。"
     ],
     "flow": [
-      { "from": "患者のブラウザー（Nuxtのページ）", "to": "Nuxtのサーバールート", "label": "/api/visits/:id/status を問い合わせ" },
-      { "from": "医師のブラウザー（Nuxtのページ）", "to": "Nuxtのサーバールート", "label": "入室を許可" },
-      { "from": "Nuxtのサーバールート", "to": "患者のブラウザー（Nuxtのページ）", "label": "診察のルームのトークン" },
+      { "from": "患者のブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "受付のあと /api/visits/:id/status を問い合わせ" },
+      { "from": "医師のブラウザー（Nuxtのページ）", "to": "Nitroのサーバールート", "label": "入室を許可" },
+      { "from": "Nitroのサーバールート", "to": "患者のブラウザー（Nuxtのページ）", "label": "入室許可のあとにだけ、診察のルームのトークン" },
       { "from": "患者のブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "Nuxtのサーバールート", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+      { "from": "Nitroのサーバールート", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/visits/[id]/token.get.tsで、入室を許された予約の患者と、担当の医師にだけ作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ClientOnlyのコンポーネントの中で入ります。getTokenも同じトークンのルートを呼ぶので、再接続のときも確認し直されます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/visits/[id]/token.post.tsで、受付をした患者に入室許可のあとにだけ作ります。ログインした医師の分も作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": ".clientのコンポーネントの中で入ります。getTokenも同じトークンのルートを呼ぶので、再接続のときも確かめ直されます。" },
       { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "診察前の確認に使い、待つ前に回線が弱いことを患者に知らせます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中に短いチャットを送り、映像の横に出します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中にトピックchatで短いチャットを送ります。メッセージがまだ開いていない間は、最初の1通を送り直します。" },
       { "name": "Rooms close", "doc": "/docs/api/", "use": "診察終了のサーバールートから、2人の参加者の診察を終わらせます。" },
       { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "診察が実際に始まった時刻と終わった時刻を記録します。" }
     ],
     "steps": [
-      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはruntimeConfigの非公開の側に置いて、サーバールートでだけ読めるようにします。",
-      "医師のログインと患者の予約リンク（例えばnuxt-auth-utilsのセッション）を用意し、予約のテーブルに予定、待合中、入室許可、終了の状態を持たせます。",
-      "サーバールートを書きます。待合中にする、状態を返す、入室を許す（医師だけ）、トークン（セッション、予約、状態を確かめる）、終了です。",
-      "pages/visit/[id].vueに機器の確認と待合室を作り、通話のコンポーネントはClientOnlyで包んで、サーバーでの描画中にSDKが動かないようにします。",
-      "診察の段階、ルーム、チャットの行はPiniaのストアに持ち、onBeforeUnmountで切断します。",
-      "医師のページは、待っている人の一覧をuseFetchと更新の間隔で読み、入室許可と診察終了のボタンを付けます。",
-      "server/api/webhooks.post.tsを足し、readRawBodyで本文を読んで署名を確かめ、開始と終了の時刻を保存して、Nodeのサーバーのプリセットで公開します。"
+      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットと医師の合言葉はruntimeConfigの非公開の側に置いて、サーバールートでだけ読めるようにします。",
+      "診察のIDにはランダムな部分とそのMACを持たせて作り話のリンクを断り、医師と患者は署名付きのHTTP-onlyのクッキーで見分けます。",
+      "診察の状態（open、waiting、admitted、ended）はメモリーかUpstash Redisに置き、Luaのスクリプトで1つの診察に2人の患者が付かないようにします。",
+      "サーバールートを書きます。受付、状態、医師だけの入室許可と終了、そしてクッキー、診察、入室許可の状態を毎回確かめるトークンのルートです。",
+      "pages/visit/[id].vueに機器の確認と待合室を作り、通話はVisitCall.client.vueのコンポーネントにして、サーバーでの描画中にSDKが動かないようにします。onBeforeUnmountで切断します。",
+      "医師のページは名前付きのルートミドルウェアの後ろに置き、診察の一覧をuseFetchで読んで3秒ごとに更新し、入室許可と診察終了のボタンを付けます。",
+      "server/api/webhooks/purpleume.post.tsを足し、readRawBodyで本文を読んで署名を確かめ、開始と終了の時刻を保存します。VercelではRedisと、RenderではDockerfileで公開します。"
     ],
     "notes": [
-      "Nuxtはページをまずサーバーで描きますが、カメラ、マイク、SDKはブラウザーにしかありません。それに触るものはClientOnlyの中のコンポーネントかonMountedに置きます。トークンはページに書き出されるuseStateに入れず、入る瞬間にサーバールートから取ります。",
-      "待合室の関所はトークンのルートだけです。ログインしている人、予約、入室許可の状態を毎回確かめ、再接続でgetTokenが呼ばれたときも同じです。通訳などの3人目は、共有のリンクではなく、予約の中の自分の役割と自分のトークンで入ります。"
+      "Nuxtはページをまずサーバーで描きますが、カメラ、マイク、SDKはブラウザーにしかありません。それに触るものは.clientのコンポーネントに置きます。トークンはページに書き出されるuseStateに入れず、入る瞬間にサーバールートから取ります。",
+      "待合室の関所はトークンのルートだけです。患者のクッキー、診察、入室許可の状態を毎回確かめ、再接続でgetTokenが呼ばれたときも同じです。通訳などの3人目には、共有のリンクではなく、自分の役割と自分のトークンを用意します。"
     ]
   }
 }

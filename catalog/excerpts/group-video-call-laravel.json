@@ -1,0 +1,8 @@
+{
+  "name": "group-video-call-laravel",
+  "file": "app/Http/Controllers/MeetingController.php",
+  "lang": "php",
+  "start": 73,
+  "end": 104,
+  "code": "/**\n * POST /api/meetings/{id}/token: a token for the meeting's room, for the\n * person who entered their name for this meeting. The page calls it to\n * join, and again (getToken) when a reconnect needs a fresh token.\n */\npublic function token(Request $request, AccessToken $tokens, string $id): JsonResponse\n{\n    $room = $this->meetings->roomOf($id);\n    if ($room === null) {\n        return response()->json(['error' => 'no such meeting'], 404);\n    }\n    $attendee = $this->meetings->unseal($request->cookies->get(self::COOKIE));\n    if ($attendee === null) {\n        return response()->json(['error' => 'enter your name first'], 401);\n    }\n    // A cookie from another meeting does not open this one.\n    if ($attendee['meeting'] !== $id) {\n        return response()->json(['error' => 'enter your name for this meeting'], 403);\n    }\n\n    return response()->json(['token' => $tokens->mint(\n        // Both from the server: the room from the signed meeting id, the\n        // identity and the name from the signed cookie.\n        room: $room,\n        identity: $attendee['identity'],\n        name: $attendee['name'],\n        ttl: self::TOKEN_TTL,\n        // Written out: a token without grants allows everything. Screen\n        // share needs 'screen' in sources; nobody here sends messages.\n        grants: new Grants(publish: true, subscribe: true, sources: ['camera', 'microphone', 'screen'], message: false),\n    )]);\n}\n"
+}

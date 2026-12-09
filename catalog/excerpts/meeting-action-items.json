@@ -1,0 +1,8 @@
+{
+  "name": "meeting-action-items",
+  "file": "action_items.py",
+  "lang": "python",
+  "start": 283,
+  "end": 298,
+  "code": "async def refresh(self, final: bool = False) -> None:\n    \"\"\"Asks the model for the action items in the transcript so far and\n    sends the list to everyone in the room on the topic action-items.\"\"\"\n    if not final and len(self.meeting.lines) == self._seen:\n        return  # nothing new was said since the last list\n    self._seen = len(self.meeting.lines)\n    transcript = transcript_text(self.meeting.lines)[-MAX_PROMPT:]\n    if not transcript:\n        return\n    answer = await self.ai.chat(PROMPT, \"Speakers: %s\\n\\nTranscript:\\n\\n%s\" % (\n        \", \".join(sorted(self.meeting.speakers)), transcript), json_object=self.ai.config.json_object)\n    self.meeting.items = parse_items(answer, self.meeting.speakers)\n    log.info(\"%d action items in %s\", len(self.meeting.items), self.meeting.room)\n    if self.room.state == \"connected\" and self.room.participants:\n        payload = fit_message(self.meeting.items, final)\n        await send_again(lambda: self.room.send_message(payload, topic=TOPIC), \"action items\")\n"
+}

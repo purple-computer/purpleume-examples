@@ -1,0 +1,8 @@
+{
+  "name": "agent-gemini",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 182,
+  "end": 205,
+  "code": "async def _converse(self, heard: bytes, speaker: str) -> None:\n    await self._state(\"thinking\")\n    text = (await self.speech.transcribe(heard, RATE)).strip()\n    if not text:\n        return\n    await self._transcript(text, speaker)\n    self._history.append({\"role\": \"user\", \"content\": text})\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        # Gemini streams its answer; each sentence is spoken as soon as it is complete.\n        async for sentence in sentences(self.gemini.chat(self._history[-HISTORY:])):\n            pcm = await self.speech.speak(sentence, RATE)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        answer = \" \".join(spoken)  # what the customer heard before any interruption\n        if answer:\n            self._history.append({\"role\": \"assistant\", \"content\": answer})\n            await self._transcript(answer, None, segment=segment, final=True)\n"
+}

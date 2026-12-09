@@ -8,35 +8,35 @@
     "build": [
       "A sidebar of channels with the members currently in each one, visible before you join.",
       "One click joins a channel with the microphone; clicking another channel leaves the first and joins the second.",
-      "Mute and deafen buttons, a speaking indicator around each avatar, and push-to-talk as an option.",
-      "Channel permissions: some channels are for members of a role only, some are listen-only for most people.",
+      "Mute and deafen buttons, a speaking ring around each avatar drawn from Web Audio levels, and push-to-talk as an option.",
+      "Channel permissions: one channel is for moderators only, and one is listen-only for members while moderators speak.",
       "Moderators can mute a member's microphone, remove them from a channel, or ban them from it."
     ],
     "flow": [
       { "from": "Member browser", "to": "Next.js app", "label": "join channel, get audio token" },
       { "from": "Member browser", "to": "purpleUMe", "label": "join room, publish microphone" },
-      { "from": "purpleUMe", "to": "Next.js app", "label": "participant.joined / left webhooks" },
+      { "from": "Next.js app", "to": "purpleUMe", "label": "list participants of each channel's room" },
       { "from": "Next.js app", "to": "Member browser", "label": "who is in each channel" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with maxResolution audio and sources limited to the microphone; listen-only channels get publish false for members without the speaker role." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join a channel's room; switching channels is a disconnect followed by a connect to the next room." },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "Publish the member's microphone on join and mute the track for mute and push-to-talk." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Keep the sidebar's channel membership in your database for members who have not joined any channel yet." },
-      { "name": "participants mute, remove, ban", "doc": "/docs/api/", "use": "Give moderators mute, kick and ban actions from the member's context menu." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with maxResolution audio and sources limited to the microphone; the listen-only channel gets publish false for members without the moderator role." },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Join a channel's room; switching channels gives the provider a new key, which leaves the old room and joins the next one." },
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "Publish the member's microphone on join, mute it for mute, deafen and push-to-talk, and show mutedByServer as a moderator's mute." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Fill the sidebar with who is in each channel, polled from the server, so members see it before they join." },
+      { "name": "participants mute, remove, ban", "doc": "/docs/api/", "use": "Give moderators mute, unmute, kick and ban buttons on each member of their channel." }
     ],
     "steps": [
-      "Store channels in your database with a stable room name each (for example the channel id), the roles that may join and the roles that may speak.",
-      "Write app/api/channels/[id]/token/route.ts: read the member from the session, check the channel's roles and mint an audio-only token with the member id as identity.",
-      "Build the sidebar as a client component that reads presence from your database and updates through server-sent events or a short poll.",
-      "Write the join logic in a single module so only one room is connected at a time: disconnect the current room, connect to the new one, publish the microphone if the token allows it.",
-      "Add mute, deafen (stop playing remote audio locally) and push-to-talk (unmute while a key is held), and draw the speaking indicator from the audio level of each track.",
-      "Add the webhook route for participant.joined and participant.left, verify the signature on the raw body, de-duplicate on the event id, and update presence; use GET /v1/events after a deploy to catch up on anything missed.",
-      "Add moderator actions that call the REST API to mute a track, remove a participant, or remove with ban."
+      "Define the channels with a stable room name each (for example voice- and the channel id), the roles that may join and the roles that may speak; in your app they live in your database.",
+      "Write app/api/channels/[id]/token/route.ts: read the member from the session, check the channel's roles and mint an audio-only token with the member's id as identity and the role in the metadata.",
+      "Write GET /api/channels: for each channel the member may see, list the participants of its room with the REST API, treating not_found as an empty channel, and poll it from the sidebar every few seconds.",
+      "Put RoomProvider in the page with the current channel as its key, so only one room is connected at a time; publish the microphone after connecting when the token allows it.",
+      "Add mute, deafen (RoomAudio silent and the microphone muted) and push-to-talk (unmute while Space is held), and draw the speaking ring from a Web Audio analyser on each microphone track.",
+      "Add the moderator route: check the role from the session, then call participants mute with the microphone as source, remove, or remove with ban.",
+      "Show why a member left a channel: kicked or forbidden after a moderator's action, and a notice while the server holds their microphone."
     ],
     "notes": [
-      "The rooms are always available because a room name is just a name: the first member to join a channel starts its room and it finishes when the last one leaves. Presence in the sidebar comes from your database fed by webhooks, not from being connected, so a member can see who is in Help without joining it. Plan for the concurrent limit of your plan, for example 100 people at a time across a project on Free.",
-      "purpleUMe moderates video, so a voice community relies on its moderators and on the mute, remove and ban calls in the REST API. Write down what each action does and who can use it before opening the channels."
+      "The rooms are always available because a room name is just a name: the first member to click a channel starts its room and it finishes when the last one leaves. The sidebar comes from the REST API on the server, not from being connected, so a member can see who is in Help without joining it; with many channels, keep presence in your database from participant webhooks instead of polling. Plan for the limits of your plan, for example 10 people per room and 100 at a time across a project on Free.",
+      "purpleUMe moderates video, so a voice community relies on its moderators and on the mute, remove and ban calls in the REST API. A mute from the server lasts until the channel's room closes, which for a busy channel can be a long time, so give moderators the unmute button too."
     ]
   },
   "ja": {
@@ -47,35 +47,35 @@
     "build": [
       "チャンネルの一覧と、それぞれに今いるメンバー。入る前から見えます。",
       "ひと押しでマイク付きでチャンネルに入ります。別のチャンネルを押すと、前のチャンネルを出て次に入ります。",
-      "ミュートとスピーカーオフのボタン、話している人のアイコンの縁取り、プッシュトゥトークの切り替え。",
-      "チャンネルの権限。特定のロールだけが入れるチャンネルや、ほとんどの人が聞くだけのチャンネルを作れます。",
+      "ミュートとスピーカーオフのボタン、Web Audioの音量から描く話している人のアイコンの縁取り、プッシュトゥトークの切り替え。",
+      "チャンネルの権限。モデレーターだけが入れるチャンネルと、メンバーは聞くだけでモデレーターが話すチャンネルがあります。",
       "モデレーターはメンバーのマイクを止める、チャンネルから外す、banすることができます。"
     ],
     "flow": [
       { "from": "メンバーのブラウザー", "to": "Next.jsのアプリ", "label": "チャンネルに入る、音声のトークン" },
       { "from": "メンバーのブラウザー", "to": "purpleUMe", "label": "ルームに入り、マイクを送信" },
-      { "from": "purpleUMe", "to": "Next.jsのアプリ", "label": "participant.joined・left のWebhook" },
+      { "from": "Next.jsのアプリ", "to": "purpleUMe", "label": "各チャンネルのルームの参加者の一覧" },
       { "from": "Next.jsのアプリ", "to": "メンバーのブラウザー", "label": "各チャンネルにいる人" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにし、sourcesをマイクだけにしたトークンを作ります。聞くだけのチャンネルでは、話し手のロールがないメンバーにpublish falseを付けます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "チャンネルのルームに入ります。チャンネルの移動は、切断してから次のルームに接続する操作です。" },
-      { "name": "publishMicrophone", "doc": "/docs/web-sdk/", "use": "入ったときにマイクを送信（publish）し、ミュートやプッシュトゥトークではトラックをミュートします。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "まだどのチャンネルにも入っていないメンバーにも見せるため、チャンネルの在室をデータベースに持ちます。" },
-      { "name": "participants mute, remove, ban", "doc": "/docs/api/", "use": "メンバーのメニューから、モデレーターがミュート、退出、banを行えるようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにし、sourcesをマイクだけにしたトークンを作ります。聞くだけのチャンネルでは、モデレーターのロールがないメンバーにpublish falseを付けます。" },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "チャンネルのルームに入ります。チャンネルの移動ではプロバイダーのkeyが変わり、前のルームを出て次のルームに入ります。" },
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "入ったときにマイクを送信（publish）し、ミュート、スピーカーオフ、プッシュトゥトークで止め、mutedByServerをモデレーターによるミュートとして見せます。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "各チャンネルにいる人をサーバーから定期的に取り、入る前のメンバーにも一覧で見せます。" },
+      { "name": "participants mute, remove, ban", "doc": "/docs/api/", "use": "モデレーターが自分のチャンネルのメンバーごとに、ミュート、解除、退出、banのボタンを使えるようにします。" }
     ],
     "steps": [
-      "チャンネルをデータベースに置き、それぞれに変わらないルーム名（たとえばチャンネルのID）、入れるロール、話せるロールを持たせます。",
-      "app/api/channels/[id]/token/route.tsを書きます。セッションからメンバーを読み、チャンネルのロールを確かめ、メンバーIDをidentityにした音声だけのトークンを作ります。",
-      "一覧の部分をクライアントコンポーネントで作り、在室の情報をデータベースから読み、Server-Sent Eventsか短い間隔のポーリングで更新します。",
-      "入室の処理を1つのモジュールにまとめ、つながるルームを常に1つにします。今のルームを切断し、次に接続し、トークンが許すならマイクを送信します。",
-      "ミュート、スピーカーオフ（相手の音声を手元で再生しない）、プッシュトゥトーク（キーを押している間だけミュートを解除）を付け、各トラックの音量から話している人の表示を描きます。",
-      "participant.joinedとparticipant.leftのWebhookのルートを足し、生の本文で署名を確かめ、イベントIDで重複を除いてから在室を更新します。デプロイの後はGET /v1/eventsで取りこぼしを拾います。",
-      "REST APIでトラックのミュート、参加者の退出、ban付きの退出を呼ぶモデレーターの操作を足します。"
+      "チャンネルを定義し、それぞれに変わらないルーム名（たとえばvoice-とチャンネルのID）、入れるロール、話せるロールを持たせます。実際のアプリではデータベースに置きます。",
+      "app/api/channels/[id]/token/route.tsを書きます。セッションからメンバーを読み、チャンネルのロールを確かめ、メンバーのIDをidentityに、ロールをメタデータにした音声だけのトークンを作ります。",
+      "GET /api/channelsを書きます。メンバーに見えるチャンネルごとにREST APIでルームの参加者を一覧し、not_foundは空のチャンネルとして扱い、一覧の部分から数秒ごとに呼びます。",
+      "今のチャンネルをkeyにしたRoomProviderをページに置き、つながるルームを常に1つにします。トークンが許すときは、接続の後にマイクを送信します。",
+      "ミュート、スピーカーオフ（RoomAudioを無音にし、マイクも止める）、プッシュトゥトーク（スペースキーを押している間だけ解除）を付け、各マイクのトラックにWeb Audioのアナライザーを付けて話している人の縁取りを描きます。",
+      "モデレーターのルートを足します。セッションのロールを確かめ、マイクをsourceにしたparticipantsのmute、remove、ban付きのremoveを呼びます。",
+      "チャンネルから外れた理由を見せます。モデレーターの操作によるkickedやforbiddenと、サーバーがマイクを止めている間のお知らせです。"
     ],
     "notes": [
-      "ルーム名はただの名前なので、ルームはいつでも使えます。最初のメンバーが入るとそのチャンネルのルームが始まり、最後の人が出ると終わります。一覧の在室はつながっているかどうかではなく、Webhookで更新したデータベースから出すので、「質問」に入らなくても誰がいるかが分かります。同時に接続できる人数の上限（たとえばFreeならプロジェクト全体で同時に100人）も計画に入れておきます。",
-      "purpleUMeのモデレーションは映像が対象なので、声のコミュニティはモデレーターと、REST APIのミュート・退出・banに頼ることになります。チャンネルを開く前に、それぞれの操作が何をするのか、誰が使えるのかを書き出しておきます。"
+      "ルーム名はただの名前なので、ルームはいつでも使えます。最初のメンバーがチャンネルを押すとそのルームが始まり、最後の人が出ると終わります。一覧はつながっているかどうかではなくサーバーからREST APIで取るので、「Help」に入らなくても誰がいるかが分かります。チャンネルが多いときは、ポーリングの代わりに参加者のWebhookで在室をデータベースに持ちます。プランの上限（たとえばFreeなら1ルーム10人、プロジェクト全体で同時に100人）も計画に入れておきます。",
+      "purpleUMeのモデレーションは映像が対象なので、声のコミュニティはモデレーターと、REST APIのミュート・退出・banに頼ることになります。サーバーからのミュートはチャンネルのルームが閉じるまで続き、にぎやかなチャンネルでは長くなるので、モデレーターには解除のボタンも渡します。"
     ]
   }
 }

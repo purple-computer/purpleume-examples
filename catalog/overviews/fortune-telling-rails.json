@@ -2,84 +2,86 @@
   "name": "fortune-telling-rails",
   "en": {
     "title": "How to build a pay-per-minute video reading app with Ruby on Rails",
-    "description": "Per-minute video readings on Rails with purpleUMe: tokens from POST /v1/tokens, minutes from participant webhooks, Active Job billing and an automatic end at zero.",
-    "keywords": ["rails pay per minute video", "ruby on rails video consultation billing", "fortune telling app rails", "rails per minute billing webhook", "psychic reading video rails"],
-    "lede": "Clients top up a balance, call a reader who is available, and are charged by the minute while they talk on video. Rails asks the purpleUMe REST API for connection tokens (there is no Ruby SDK), records participant.joined and participant.left webhooks, and an Active Job charges each minute and ends the reading when the balance is spent.",
+    "description": "Per-minute video readings on Rails: a Stripe hold before the call, tokens signed locally in Ruby, minutes from purpleUMe webhooks, and a capture of the minutes used.",
+    "keywords": ["rails pay per minute video", "ruby on rails video consultation billing", "fortune telling app rails", "rails stripe manual capture webhook", "psychic reading video rails"],
+    "lede": "A reader marks themselves available, a client puts a hold for the longest reading on their card with Stripe Checkout, and the two meet in a one-to-one video call. Rails signs the connection tokens itself with Ruby's openssl, counts the seconds the two were in the room together from purpleUMe's participant.joined and participant.left webhooks, and after the reading captures only the minutes used and releases the rest of the hold.",
     "build": [
-      "Reader profiles with a per-minute rate and a live availability badge updated with Turbo Streams.",
-      "A balance page where clients top up through your payment provider, with each top-up and charge listed.",
-      "A Call now button that reserves the reader, creates a Reading record and sends both to the reading page.",
-      "Charging per minute while both are in the room, stopped the moment either leaves.",
-      "A warning banner one minute before the balance runs out, and the client removed from the room at zero.",
-      "Readers' earnings and clients' history built from the same Reading and Charge records."
+      "A reader page behind a passcode sign-in kept in the Rails session, with an Available box the page refreshes every 10 seconds.",
+      "A start page where the client picks 10, 20 or 30 minutes and is sent to Stripe Checkout with capture_method manual, so the amount is held, not charged.",
+      "A Stripe webhook controller that is the only place a reading becomes paid for: the hold must be for the reading, in its currency, for the whole amount.",
+      "A reading page for both sides that joins with @purpleume/rtc, loaded through importmap-rails, and shows the time together and the minutes so far.",
+      "A purpleUMe webhook controller that records when each connection joined and left, in any order and with repeats, so the minutes come from the server.",
+      "A sweep that ends readings (button, minutes used up, empty room, no-show, overtime), closes the room with the REST API, and captures or cancels the hold once."
     ],
     "flow": [
-      { "from": "Client browser", "to": "Rails app", "label": "POST /readings with a reader" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens for client and reader" },
-      { "from": "Client browser", "to": "purpleUMe", "label": "Room.connect from a Stimulus controller" },
-      { "from": "purpleUMe", "to": "Rails app", "label": "participant.joined and participant.left" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "warning message, remove client at zero" }
+      { "from": "Browser (ERB page)", "to": "Rails app", "label": "POST /api/readings, then Stripe Checkout holds the amount" },
+      { "from": "Rails app", "to": "Browser (ERB page)", "label": "token for reading-<id>, reader or client, moderation on" },
+      { "from": "Browser (ERB page)", "to": "purpleUMe", "label": "Room.connect with getToken" },
+      { "from": "purpleUMe", "to": "Rails app", "label": "signed participant.joined and participant.left" },
+      { "from": "Rails app", "to": "purpleUMe", "label": "DELETE /v1/rooms/{room} when the reading ends" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint the client's and the reader's tokens for the reading's room, with the API key as Bearer." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Start charging when the second person joins and stop when the first one leaves." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Reconcile readings against the event log so a missed webhook never leaves a reading open." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Show the client a one-minute-left warning in the room." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the reading by removing the client once the balance is spent." }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Sign the reader's and the client's tokens in Ruby with Ed25519, with camera and microphone, no messages and moderation: true, checked against the SDKs' test vectors." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the reading's room from the page, with getToken posting to the token route again when a reconnect needs it." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep join and leave times per connection sid and count the seconds both were in the room." },
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Check Purpleume-Signature on request.raw_post with HMAC-SHA256 and a 5 minute tolerance before reading the event." },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "DELETE /v1/rooms/{room} with Net::HTTP ends the call for whoever is still in it." }
     ],
     "steps": [
-      "Keep the API key secret in Rails credentials and write a PurpleumeClient (Faraday or Net::HTTP) for tokens, server messages, participant removal and the events endpoint.",
-      "Model Reader, Reading, LedgerEntry and WebhookEvent; the balance is the sum of ledger entries, so a charge is a new row and never an update.",
-      "ReadingsController#create checks the balance covers a minute, marks the reader busy with a row lock, and broadcasts the request to the reader with Turbo Streams; both pages fetch a token from PurpleumeClient.",
-      "Write a call Stimulus controller that connects with @purpleume/rtc, attaches the other person's video and listens for the warning message.",
-      "WebhooksController skips forgery protection, verifies the signature on request.raw_post, saves the WebhookEvent with a unique event id, and on the second participant.joined enqueues ChargeMinuteJob with wait: 1.minute.",
-      "ChargeMinuteJob adds a charge, warns at one minute left, removes the client at zero, or re-enqueues itself; it exits if the reading has already ended.",
-      "Add a recurring job (Solid Queue or sidekiq-cron) that reads GET /v1/events from the stored cursor and closes any reading whose participant.left was missed."
+      "Generate the app with rails new and importmap, without Active Record, and pin the browser SDK's ES module from vendor/javascript in config/importmap.rb.",
+      "Copy the token signer into lib: the key id from the secret, the Ed25519 seed from two HMACs, the claims written as JSON in a fixed order, and a test that compares every vector byte for byte.",
+      "Write a Readings class over Rails.cache with locks made by write with unless_exist, so Redis in production lets one request change a reading at a time.",
+      "Add the reader's session, the client's encrypted cookie and the JSON controllers with rate_limit, and send the CSRF token from csrf_meta_tags in each fetch.",
+      "Create the Checkout Session with the stripe gem and an idempotency key, and mark the reading paid only from payment_intent.amount_capturable_updated verified with Stripe::Webhook.construct_event.",
+      "Verify purpleUMe's webhook on the raw body, skip event ids already seen, and merge the fields of each event into the presence of its connection sid.",
+      "Put the rules in a plain Billing module with tests: 30 free seconds, each started minute after that, never more than the minutes held, and when a reading ends or is charged.",
+      "Run the sweep from a thread of bin/rails server, a rake task or a cron route, then capture the minutes or cancel the hold with the reading's own idempotency key."
     ],
     "notes": [
-      "With no Ruby SDK the purpleUMe side is a thin HTTP client you own; keep it in one class so tokens, removals and events share error handling and retries. Mint tokens per request and give them a ttl that covers a long reading, because the SDK's getToken route renews them on reconnect.",
-      "Billing correctness depends on the webhook path being idempotent: a unique index on the event id, a charge that checks the reading is still open, and the events catch-up job for anything that never arrived. Decide whether a reader who drops for a few seconds pauses the meter, and show the rule on the reader's profile."
+      "The purpleUMe server SDKs are for Node.js, Python, Go and PHP, so a Rails app owns two small files instead: the token signer and the webhook check. Keep the SDK test vectors in the test suite; a token that differs by one byte is refused at join time, and the tests say so long before a customer does.",
+      "Rails.cache is the whole database here, which suits a sample but not your accounting. Keep REDIS_URL set in production, with a Redis that does not evict keys, and move readings to Active Record models once you need history, refunds or several readers. A reading is charged at most a minute after it ends, so decide how to treat webhooks that arrive later, and compare with GET /v1/events after an outage."
     ]
   },
   "ja": {
     "title": "Ruby on Railsで分単位課金のビデオ占いアプリを作る方法",
-    "description": "RailsとpurpleUMeで分単位のビデオ占いを作ります。トークンはPOST /v1/tokens、分数は参加者のWebhook、課金はActive Jobで行い、残高が尽きたら自動で終えます。",
-    "keywords": ["ビデオ占い Rails", "Ruby on Rails 分単位 課金", "占い アプリ 作り方", "Rails 従量課金 Webhook"],
-    "lede": "利用者は残高をチャージし、空いている占い師に発信し、ビデオで話している間は1分ごとに料金がかかります。RailsはpurpleUMeのREST APIに接続トークンを頼み（RubyのSDKはありません）、participant.joinedとparticipant.leftのWebhookを記録し、Active Jobが1分ごとに課金して、残高を使い切ったら鑑定を終えます。",
+    "description": "Railsで分単位のビデオ占いを作ります。通話の前にStripeで与信を取り、接続トークンはRubyで署名し、分数はpurpleUMeのWebhookから数え、使った分だけを確定します。",
+    "keywords": ["ビデオ占い Rails", "Ruby on Rails 分単位 課金", "占い アプリ 作り方", "Rails Stripe 与信 Webhook"],
+    "lede": "占い師が受付中にし、利用者が一番長い鑑定の金額をStripe Checkoutでカードに仮押さえして、2人は1対1のビデオ通話で会います。RailsはRubyのopensslで接続トークンを自分で署名し、purpleUMeのparticipant.joinedとparticipant.leftのWebhookから2人が一緒にルームにいた秒数を数え、鑑定のあとで使った分だけを確定して残りの与信を外します。",
     "build": [
-      "1分あたりの料金と、Turbo Streamsでその場で変わる待機状態のバッジを持つ占い師のプロフィール。",
-      "決済サービスでチャージする残高のページ。チャージと課金を1件ずつ並べます。",
-      "「今すぐ相談」のボタン。占い師を押さえ、Readingのレコードを作り、2人を鑑定のページに送ります。",
-      "2人がルームにいる間は1分ごとに課金し、どちらかが出た時点で止めます。",
-      "残高が尽きる1分前に知らせのバナーを出し、ゼロになったら利用者をルームから外します。",
-      "占い師の売上と利用者の履歴は、同じReadingとChargeのレコードから作ります。"
+      "合言葉でのサインインをRailsのセッションに持つ占い師のページ。受付中のチェックを、ページが10秒ごとに知らせ直します。",
+      "利用者が10分・20分・30分を選び、capture_methodをmanualにしたStripe Checkoutへ進むスタートのページ。金額は仮押さえで、まだ請求しません。",
+      "鑑定が支払い済みになる唯一の場所であるStripeのWebhookのコントローラー。その鑑定の与信で、同じ通貨で、全額であることを確かめます。",
+      "両側で使う鑑定のページ。importmap-railsで読み込んだ@purpleume/rtcでルームに入り、一緒にいた時間とここまでの分数を表示します。",
+      "purpleUMeのWebhookのコントローラー。接続ごとに入った時刻と出た時刻を、順不同・重複ありでも同じ結果になるように記録します。分数はサーバーが決めます。",
+      "鑑定を終わらせ（ボタン、分数の使い切り、空のルーム、来なかった場合、超過）、REST APIでルームを閉じ、与信を一度だけ確定または取り消す巡回の処理。"
     ],
     "flow": [
-      { "from": "利用者のブラウザー", "to": "Railsのアプリ", "label": "占い師を選んでPOST /readings" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "利用者と占い師のPOST /v1/tokens" },
-      { "from": "利用者のブラウザー", "to": "purpleUMe", "label": "StimulusのコントローラーからRoom.connect" },
-      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "participant.joinedとparticipant.left" },
-      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "知らせのメッセージ、ゼロで利用者を外す" }
+      { "from": "ブラウザー（ERBのページ）", "to": "Railsのアプリ", "label": "POST /api/readings、Stripe Checkoutで金額を仮押さえ" },
+      { "from": "Railsのアプリ", "to": "ブラウザー（ERBのページ）", "label": "reading-<id>のトークン、readerかclient、モデレーションあり" },
+      { "from": "ブラウザー（ERBのページ）", "to": "purpleUMe", "label": "getToken付きでRoom.connect" },
+      { "from": "purpleUMe", "to": "Railsのアプリ", "label": "署名付きのparticipant.joinedとparticipant.left" },
+      { "from": "Railsのアプリ", "to": "purpleUMe", "label": "鑑定が終わったらDELETE /v1/rooms/{room}" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーをBearerにして、鑑定のルームに入る利用者と占い師のトークンを作ります。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "2人目が入ったら課金を始め、最初の1人が出たら止めます。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "イベントの記録と鑑定を突き合わせ、Webhookを取りこぼしても鑑定が開いたままにならないようにします。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "ルームの中で、利用者に残り1分の知らせを出します。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "残高を使い切ったら利用者を外して鑑定を終えます。" }
+      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "占い師と利用者のトークンをRubyでEd25519の署名をして作ります。権限（grant）はカメラとマイク、メッセージなし、moderation: trueで、SDKのテストベクターと照合します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから鑑定のルームに入ります。再接続で要るときは、getTokenがもう一度トークンのルートにPOSTします。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "接続のsidごとに入った時刻と出た時刻を持ち、2人がそろってルームにいた秒数を数えます。" },
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "イベントを読む前に、request.raw_postのPurpleume-SignatureをHMAC-SHA256と5分の許容幅で確かめます。" },
+      { "name": "Close a room", "doc": "/docs/api/", "use": "Net::HTTPでDELETE /v1/rooms/{room}を呼び、まだ中にいる人の通話を終えます。" }
     ],
     "steps": [
-      "APIキーのシークレットはRailsのcredentialsに置き、トークン、サーバーのメッセージ、参加者の退出、イベントのエンドポイントを呼ぶPurpleumeClient（FaradayかNet::HTTP）を書きます。",
-      "Reader、Reading、LedgerEntry、WebhookEventをモデルにします。残高は台帳の行の合計なので、課金は行の追加で、更新はしません。",
-      "ReadingsController#createは1分ぶんの残高があるかを確かめ、行をロックして占い師を鑑定中にし、Turbo Streamsで占い師に依頼を流します。2人のページはPurpleumeClientからトークンを取ります。",
-      "callのStimulusのコントローラーを書きます。@purpleume/rtcで接続し、相手の映像をつなぎ、知らせのメッセージを待ち受けます。",
-      "WebhooksControllerは偽造防止のチェックを外し、request.raw_postで署名を確かめ、一意のイベントIDでWebhookEventを保存し、2人目のparticipant.joinedでChargeMinuteJobをwait: 1.minuteで積みます。",
-      "ChargeMinuteJobは課金を1行足し、残り1分なら知らせ、ゼロなら利用者を外し、それ以外は自分を積み直します。鑑定がもう終わっていれば何もせずに抜けます。",
-      "定期のジョブ（Solid Queueかsidekiq-cron）を足し、保存したカーソルからGET /v1/eventsを読んで、participant.leftを取りこぼした鑑定を閉じます。"
+      "rails newでimportmapを使い、Active Recordなしでアプリを作り、vendor/javascriptに置いたブラウザーのSDKのESモジュールをconfig/importmap.rbでpinします。",
+      "トークンの署名をlibに置きます。シークレットから鍵のID、2回のHMACからEd25519の種、決まった順で書いたクレームのJSON、それに全ベクターと1バイト単位で比べるテストです。",
+      "Rails.cacheの上にReadingsのクラスを書きます。ロックはunless_exist付きのwriteで作るので、本番のRedisでは1件の鑑定を同時に変えるリクエストは1つだけです。",
+      "占い師のセッション、利用者の暗号化したCookie、rate_limit付きのJSONのコントローラーを足し、fetchのたびにcsrf_meta_tagsのCSRFトークンを送ります。",
+      "stripeのgemと冪等キーでCheckout Sessionを作り、Stripe::Webhook.construct_eventで確かめたpayment_intent.amount_capturable_updatedのときだけ鑑定を支払い済みにします。",
+      "purpleUMeのWebhookを生の本文で確かめ、処理済みのイベントIDは飛ばし、各イベントの項目を接続のsidごとの在室記録に重ねます。",
+      "規則はテスト付きの素のBillingモジュールに置きます。最初の30秒は無料、その後は始まった分ごと、仮押さえした分数が上限、鑑定がいつ終わりいつ請求されるか、です。",
+      "巡回はbin/rails serverのスレッド、rakeのタスク、cronのルートから回し、鑑定ごとの冪等キーで分数を確定するか与信を取り消します。"
     ],
     "notes": [
-      "RubyのSDKがないので、purpleUMeとのやり取りは自分で持つ薄いHTTPのクライアントになります。1つのクラスにまとめ、トークン・退出・イベントでエラーの扱いと再試行を共通にします。トークンはリクエストのたびに作り、長い鑑定もまかなえる期限にします。再接続のときはSDKのgetTokenのルートが新しいものを取ります。",
-      "課金の正しさは、Webhookの処理が何度来ても同じ結果になることで決まります。イベントIDの一意のインデックス、鑑定がまだ開いているかを確かめる課金、届かなかったものを拾うイベントの取り戻しのジョブの3つです。占い師が数秒切れたときにメーターを止めるかどうかも決め、そのルールを占い師のプロフィールに出しておきます。"
+      "purpleUMeのサーバーSDKはNode.js・Python・Go・PHP向けなので、Railsのアプリはトークンの署名とWebhookの確認という2つの小さなファイルを自分で持ちます。SDKのテストベクターはテストに残してください。1バイトでも違うトークンは入室のときに断られますが、テストならお客様より先にそれを教えてくれます。",
+      "ここではRails.cacheがデータベースのすべてで、サンプルには足りても会計には足りません。本番ではREDIS_URLを必ず設定し、キーを追い出さないRedisを使い、履歴・返金・複数の占い師が要るようになったら鑑定をActive Recordのモデルに移します。鑑定は終わってから最大1分で請求するので、それより遅れて届くWebhookをどう扱うかを決め、停止のあとはGET /v1/eventsと突き合わせます。"
     ]
   }
 }

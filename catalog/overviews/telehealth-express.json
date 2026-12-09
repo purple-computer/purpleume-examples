@@ -2,86 +2,86 @@
   "name": "telehealth-express",
   "en": {
     "title": "How to build a telehealth video visit app with Express",
-    "description": "Video visits with a waiting room on Express: role middleware, a Server-Sent Events lobby that delivers the token the moment the clinician admits, and the Node SDK.",
+    "description": "Video visits with a waiting room on Express: a Server-Sent Events lobby that delivers the patient's token the moment the clinician admits, and the Node SDK.",
     "keywords": ["telehealth app express", "node video consultation", "express telemedicine webrtc", "express waiting room video call"],
-    "lede": "The patient opens the visit page and keeps an event stream open to the Express server while they wait; when the clinician presses Admit, the server mints a token and sends it down that stream, and the patient's page joins the purpleUMe room at once. Express handles sessions, roles, the lobby and the webhooks in one Node process.",
+    "lede": "The patient opens the visit link and keeps an event stream open to the Express server while they wait; when the clinician presses Admit, the server mints a token and sends it down that stream, and the patient's page joins the purpleUMe room at once. Express handles the clinic's sign-in, the links, the lobby and the webhook in one Node process.",
     "build": [
-      "Session sign-in for clinicians and one-time visit links for patients, with a requireRole middleware on every clinic route.",
-      "A patient waiting page that opens an EventSource on /visits/:id/wait after the device check.",
+      "A passcode sign-in for the clinic with a requireClinician middleware on every clinic route, and a link per visit that starts the patient's session in a cookie.",
+      "A patient page with a camera, microphone and network check that then opens an EventSource on /api/visit/events.",
       "A clinician lobby that receives arrivals over its own event stream and has Admit and End visit.",
       "Admit, which mints the patient's token and pushes it to the waiting stream, so no polling is needed.",
-      "The visit with both videos, chat, and a notice when the other side is reconnecting.",
-      "Visit times and a cleanup of abandoned waits driven by webhooks."
+      "The visit with both videos, mute, camera off, chat, and a notice while a connection is recovering.",
+      "Visit times and the moment the patient left, from webhooks."
     ],
     "flow": [
-      { "from": "Patient browser", "to": "Express server", "label": "GET /visits/:id/wait (event stream)" },
-      { "from": "Clinician browser", "to": "Express server", "label": "POST /clinic/visits/:id/admit" },
+      { "from": "Patient browser", "to": "Express server", "label": "GET /api/visit/events (event stream)" },
+      { "from": "Clinician browser", "to": "Express server", "label": "POST /api/clinic/visits/:id/admit" },
       { "from": "Express server", "to": "Patient browser", "label": "admitted event with token" },
       { "from": "Patient browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
       { "from": "Express server", "to": "purpleUMe", "label": "close the room on End visit" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted in the admit handler for the waiting patient and on demand for the assigned clinician." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Called as soon as the admitted event arrives, with getToken calling a refresh route that re-checks the appointment." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Show the clinician that the patient's connection is recovering." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Short chat during the visit." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted in the admit handler for the waiting patient and the clinician, and again by each side's refresh route." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Called as soon as the admitted event arrives, with getToken calling a refresh route that checks the visit is still admitted." },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Show a notice on either side while its connection is recovering." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Short chat during the visit, with the first send retried if the message channel is still opening." },
       { "name": "Rooms close", "doc": "/docs/api/", "use": "Called from the end handler so both sides are disconnected." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Received through express.raw to note when the patient left and update the lobby." }
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Received through express.raw with room.started and room.finished, to show in the lobby when the patient left." }
     ],
     "steps": [
-      "Create an Express app with express-session, a session store such as Redis or Postgres, and @purpleume/server; keep the API key secret in the environment.",
-      "Add the appointment store and a requireRole('clinician') middleware, and generate one-time links that put the patient's appointment id in their session.",
-      "Write GET /visits/:id/wait as a Server-Sent Events handler that marks the patient waiting, keeps the response in a map by appointment id, and notifies the clinician streams.",
-      "Write the admit handler: check the clinician owns the appointment, mint the patient's token, write it to the waiting response as an admitted event, and mark the appointment admitted.",
-      "Write the refresh token route for getToken and the end handler that closes the room through the REST API.",
-      "Bundle the patient and clinician scripts with esbuild including @purpleume/rtc; on admitted, connect, publish and attach tracks.",
-      "Mount the webhook route with express.raw before express.json, verify the signature, de-duplicate by event id, then deploy behind a proxy with buffering off for event streams."
+      "Create an Express app with @purpleume/server and express-rate-limit; keep the API key secret in the environment.",
+      "Add the visit store and a requireClinician middleware, and make a link per visit whose key is stored only as a hash; opening it puts a patient session in an HttpOnly cookie.",
+      "Write GET /api/visit/events as a Server-Sent Events handler that marks the patient waiting, keeps the response in a map by visit id, and sends the lobby to the clinician streams.",
+      "Write the admit handler: check the patient's stream is open, mint the patient's token, write it to the waiting response as an admitted event, and mark the visit admitted.",
+      "Write the refresh token routes for getToken and the end handler that closes the room through the REST API.",
+      "Serve the browser SDK's ES module from node_modules; on admitted, connect, publish the camera and microphone, and attach the other side's tracks.",
+      "Mount the webhook route with express.raw before express.json, verify the signature, de-duplicate by event id, then deploy one instance behind a proxy that does not buffer event streams."
     ],
     "notes": [
-      "Pushing the token over the open event stream means the patient's page never asks for a token on its own until it has been admitted; the stream itself is the waiting room. The map of open streams lives in one process, so with several instances route each appointment's stream and admit request to the same instance, or relay admission through Redis pub/sub.",
-      "Patients may leave the waiting page open for a long time. Send a comment line every 20 seconds or so to keep proxies from closing the stream, and when the connection drops, let EventSource reconnect and have the server send the current status again."
+      "Pushing the token over the open event stream means the patient's page never asks for a token on its own until it has been admitted; the stream itself is the waiting room. The map of open streams lives in one process, so with several instances send each visit's stream and admit request to the same instance, or relay admission through Redis pub/sub.",
+      "Patients may leave the waiting page open for a long time. The server sends a comment line every 20 seconds to keep proxies from closing the stream, and when the connection drops, EventSource reconnects and the server sends the current state again."
     ]
   },
   "ja": {
     "title": "Expressでオンライン診療のビデオ通話を作る方法",
-    "description": "Expressで待合室付きのビデオ診療を作ります。役割のミドルウェア、入室許可の瞬間にトークンを届けるServer-Sent Eventsの待合、Node SDKを使います。",
+    "description": "Expressで待合室付きのビデオ診療を作ります。医師が入室を許した瞬間に患者のトークンを届けるServer-Sent Eventsの待合と、Node SDKを使います。",
     "keywords": ["オンライン診療 Express", "Node.js ビデオ診療", "Express WebRTC", "Express 待合室"],
-    "lede": "患者は診察のページを開き、待っている間はExpressのサーバーとのイベントのストリームをつないだままにします。医師が入室を許すと、サーバーが接続トークンを作ってそのストリームで送り、患者のページはすぐにpurpleUMeのルームへ入ります。セッション、役割、待合、WebhookはExpressの1つのNodeのプロセスが受け持ちます。",
+    "lede": "患者は診察のリンクを開き、待っている間はExpressのサーバーとのイベントのストリームをつないだままにします。医師が入室を許すと、サーバーが接続トークンを作ってそのストリームで送り、患者のページはすぐにpurpleUMeのルームへ入ります。医院のログイン、リンク、待合、WebhookはExpressの1つのNodeのプロセスが受け持ちます。",
     "build": [
-      "医師のセッションのログインと、患者向けの一度だけ使える診察のリンク。clinicのルートにはすべてrequireRoleのミドルウェアをかけます。",
-      "機器の確認のあと、/visits/:id/waitにEventSourceを開く患者の待機のページ。",
+      "医院のパスコードのログインと、clinicのすべてのルートにかけるrequireClinicianのミドルウェア。診察ごとのリンクは、患者のセッションをCookieで始めます。",
+      "カメラ、マイク、ネットワークを確かめてから/api/visit/eventsにEventSourceを開く患者のページ。",
       "自分用のイベントのストリームで来た人を受け取り、入室許可と診察終了のある医師の待合。",
       "入室許可。患者のトークンを作って待機のストリームに送るので、問い合わせは要りません。",
-      "2人の映像、チャット、相手がつなぎ直しているときのお知らせがある診察。",
-      "Webhookで動かす、診察の時刻の記録と、放り出された待機の後片付け。"
+      "2人の映像、ミュート、カメラのオフ、チャット、接続が戻りつつある間のお知らせがある診察。",
+      "Webhookで受け取る、診察の時刻と患者が抜けた時刻。"
     ],
     "flow": [
-      { "from": "患者のブラウザー", "to": "Expressのサーバー", "label": "GET /visits/:id/wait（イベントのストリーム）" },
-      { "from": "医師のブラウザー", "to": "Expressのサーバー", "label": "POST /clinic/visits/:id/admit" },
+      { "from": "患者のブラウザー", "to": "Expressのサーバー", "label": "GET /api/visit/events（イベントのストリーム）" },
+      { "from": "医師のブラウザー", "to": "Expressのサーバー", "label": "POST /api/clinic/visits/:id/admit" },
       { "from": "Expressのサーバー", "to": "患者のブラウザー", "label": "トークン付きのadmittedイベント" },
       { "from": "患者のブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
       { "from": "Expressのサーバー", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "入室許可のハンドラーで待っている患者の分を作り、担当の医師の分は求められたときに作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "admittedイベントが届いたらすぐに呼びます。getTokenは予約を確かめ直す取り直しのルートを呼びます。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "患者の接続が戻りつつあることを医師に見せます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中の短いチャットです。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "入室許可のハンドラーで待っている患者と医師の分を作り、それぞれの取り直しのルートでも作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "admittedイベントが届いたらすぐに呼びます。getTokenは、診察がまだ入室許可の状態かを確かめる取り直しのルートを呼びます。" },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "接続が戻りつつある間、その側にお知らせを出します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "診察中の短いチャットです。メッセージの通り道がまだ開いていなければ、最初の送信をやり直します。" },
       { "name": "Rooms close", "doc": "/docs/api/", "use": "終了のハンドラーから呼び、2人とも切断します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "express.rawで受け、患者が抜けた時刻を残して待合を更新します。" }
+      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "room.started、room.finishedと一緒にexpress.rawで受け、患者が抜けた時刻を待合に出します。" }
     ],
     "steps": [
-      "express-session、RedisやPostgresなどのセッションの保存先、@purpleume/serverを入れてExpressのアプリを作り、APIキーのシークレットは環境変数に置きます。",
-      "予約の保存先とrequireRole('clinician')のミドルウェアを足し、患者のセッションに予約のIDを入れる一度だけのリンクを作ります。",
-      "GET /visits/:id/waitをServer-Sent Eventsのハンドラーとして書きます。患者を待合中にし、レスポンスを予約のIDごとのMapに持ち、医師のストリームに知らせます。",
-      "入室許可のハンドラーを書きます。医師がその予約の担当かを確かめ、患者のトークンを作り、admittedイベントとして待機のレスポンスに書き、予約を入室許可にします。",
+      "@purpleume/serverとexpress-rate-limitを入れてExpressのアプリを作り、APIキーのシークレットは環境変数に置きます。",
+      "診察の保存先とrequireClinicianのミドルウェアを足し、キーをハッシュだけで持つ診察ごとのリンクを作ります。リンクを開くと患者のセッションがHttpOnlyのCookieに入ります。",
+      "GET /api/visit/eventsをServer-Sent Eventsのハンドラーとして書きます。患者を待合中にし、レスポンスを診察のIDごとのMapに持ち、医師のストリームに待合を送ります。",
+      "入室許可のハンドラーを書きます。患者のストリームが開いているかを確かめ、患者のトークンを作り、admittedイベントとして待機のレスポンスに書き、診察を入室許可にします。",
       "getToken用の取り直しのルートと、REST APIでルームを閉じる終了のハンドラーを書きます。",
-      "患者と医師のスクリプトはesbuildで@purpleume/rtcごとまとめます。admittedが来たら接続し、送信（publish）し、トラックをつなぎます。",
-      "Webhookのルートはexpress.jsonより前にexpress.rawで登録して署名を確かめ、イベントIDで重複を除き、イベントのストリームをためこまない設定のプロキシの裏に公開します。"
+      "ブラウザーのSDKのESモジュールをnode_modulesからそのまま配ります。admittedが来たら接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎます。",
+      "Webhookのルートはexpress.jsonより前にexpress.rawで登録して署名を確かめ、イベントIDで重複を除き、イベントのストリームをためこまないプロキシの裏に1つのインスタンスで公開します。"
     ],
     "notes": [
-      "トークンを開いたままのストリームで送るので、患者のページは入室を許されるまで自分からトークンを求めません。ストリームそのものが待合室です。開いているストリームのMapは1つのプロセスにあるので、複数のインスタンスで動かすなら、予約ごとのストリームと入室許可のリクエストを同じインスタンスへ送るか、入室許可をRedisのpub/subで中継します。",
-      "患者は待機のページを長く開いたままにすることがあります。プロキシがストリームを切らないように20秒ほどごとにコメントの行を送り、切れたらEventSourceにつなぎ直させ、サーバーは今の状態を送り直します。"
+      "トークンを開いたままのストリームで送るので、患者のページは入室を許されるまで自分からトークンを求めません。ストリームそのものが待合室です。開いているストリームのMapは1つのプロセスにあるので、複数のインスタンスで動かすなら、診察ごとのストリームと入室許可のリクエストを同じインスタンスへ送るか、入室許可をRedisのpub/subで中継します。",
+      "患者は待機のページを長く開いたままにすることがあります。サーバーはプロキシがストリームを切らないように20秒ごとにコメントの行を送り、切れたらEventSourceがつなぎ直し、サーバーは今の状態を送り直します。"
     ]
   }
 }

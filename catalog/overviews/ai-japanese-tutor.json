@@ -2,84 +2,184 @@
   "name": "ai-japanese-tutor",
   "en": {
     "title": "How to build an AI Japanese conversation tutor",
-    "description": "A Python voice agent holds Japanese conversation practice in a purpleUMe room, adjusts to the learner's level and sends corrections as messages.",
-    "keywords": ["ai japanese conversation tutor", "japanese speaking practice app", "language learning voice agent python", "ai language tutor video call"],
-    "lede": "A learner opens a lesson and talks with a tutor in Japanese about a topic at their level. A Python participant listens, replies in Japanese a little above the learner's level, and keeps corrections out of the spoken conversation: they arrive as messages in a side panel, with furigana and the corrected sentence, so the talk keeps flowing.",
+    "description": "A Python voice agent holds Japanese conversation practice in a purpleUMe room, keeps to the learner's level and sends corrections as messages.",
+    "keywords": [
+      "ai japanese conversation tutor",
+      "japanese speaking practice app",
+      "language learning voice agent python",
+      "ai language tutor video call"
+    ],
+    "lede": "A learner picks a level, opens a lesson and talks with a tutor in Japanese. A Python participant listens, answers a little above the learner's level, and never corrects aloud: a second prompt checks each sentence, and the corrected sentence, a one-line reason and new words with their readings arrive in a side panel as a room message.",
     "build": [
-      "A lesson page with the tutor's voice, captions in Japanese, and a side panel for corrections and new words.",
-      "A level setting (for example beginner, intermediate, advanced) stored with the learner and passed to the tutor at the start of each lesson.",
-      "Japanese speech-to-text on the learner's track and Japanese text-to-speech for the tutor, at a slower speaking rate for beginners.",
-      "Corrections generated after each learner turn and sent as messages: the learner's sentence, a corrected version, a one-line reason in the learner's own language.",
-      "A word list built during the lesson, with readings, saved for review afterwards.",
-      "A slow-down and a repeat button that send messages to the tutor."
+      "A lesson page with a level setting (beginner, intermediate, advanced), the language of the explanations, the tutor's voice and Japanese captions.",
+      "A Python tutor that joins the lesson room, greets the learner at their level and listens only to the learner's identity.",
+      "Japanese speech-to-text on each turn, a conversation prompt that fixes vocabulary, sentence length and polite form, and Japanese text-to-speech slower for beginners.",
+      "A second prompt per turn that returns JSON: the corrected sentence, a reason in the learner's language and up to three words with readings, sent on a `corrections` topic to the learner only.",
+      "A side panel that shows what was heard next to the corrected sentence, and a word list with readings over the kanji.",
+      "Repeat and slower buttons that send messages on `tutor.control` to the tutor only."
     ],
     "flow": [
-      { "from": "Learner page", "to": "purpleUMe", "label": "speaks Japanese" },
-      { "from": "purpleUMe", "to": "Python tutor", "label": "learner audio, repeat or slow messages" },
-      { "from": "Python tutor", "to": "purpleUMe", "label": "Japanese reply audio and captions" },
-      { "from": "Python tutor", "to": "Learner page", "label": "correction and word messages" },
-      { "from": "Python tutor", "to": "Lesson store", "label": "word list and corrections" }
+      {
+        "from": "Learner page",
+        "to": "Your server",
+        "label": "passcode, level, language of explanations"
+      },
+      {
+        "from": "Your server",
+        "to": "Python tutor",
+        "label": "starts a tutor for the lesson room"
+      },
+      {
+        "from": "Learner page",
+        "to": "purpleUMe",
+        "label": "Japanese speech, repeat and slow messages"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Python tutor",
+        "label": "the learner's audio and messages"
+      },
+      {
+        "from": "Python tutor",
+        "to": "purpleUMe",
+        "label": "spoken answer, captions, corrections"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Learner page",
+        "label": "tutor's voice and the side panel"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join the lesson as the tutor, hear the learner and speak Japanese replies." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Show the tutor's Japanese as captions so the learner can read along." },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Send corrections and new words on their own topics, and receive repeat and slow-down requests from the page." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a one-to-one lesson room token for the learner with microphone and message, camera optional." },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Join from a React lesson page with the React SDK hooks, rendering the panel from message events." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the learner's token for a voice-only lesson room with microphone and message, and the tutor's token."
+      },
+      {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "Join as the tutor, read the learner's microphone as PCM and push the spoken answers."
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "Caption both sides in Japanese with the language set to ja."
+      },
+      {
+        "name": "room.send_message with to",
+        "doc": "/docs/messages/",
+        "use": "Send each correction on the `corrections` topic to the learner only."
+      },
+      {
+        "name": "room.sendMessage / message event",
+        "doc": "/docs/messages/",
+        "use": "Send repeat and slow from the page to the tutor, and show the tutor's messages."
+      }
     ],
     "steps": [
-      "Store each learner's level, native language and past topics; when a lesson starts, pick a room name for it and mint the learner's token.",
-      "Start the Python tutor with a system prompt that fixes the level: vocabulary range, sentence length, and when to use polite forms.",
-      "Transcribe the learner's track with a Japanese speech-to-text model, and speak replies with a Japanese voice at a rate set by level.",
-      "After each learner turn, run a second, separate prompt that returns corrections as structured data, and send them on a `corrections` topic without interrupting the spoken reply.",
-      "Send new words with their readings on a `words` topic, and render readings over kanji in the side panel.",
-      "Handle `repeat` by replaying the last reply and `slow` by lowering the speaking rate for the rest of the lesson.",
-      "At the end, save the word list and corrections to the learner's history and use them to choose the next lesson's topic."
+      "Have your server check who the learner is, pick a room name for the lesson and mint the learner's token with `maxResolution` audio, microphone and the message grant.",
+      "Start the Python tutor for that room with the learner's identity, level and the language of the explanations, and let it join with `rtc.connect` and publish an `AudioSource`.",
+      "Cut the learner's sound into turns with a pause a little longer than in a native conversation, and transcribe each turn with the language set to Japanese.",
+      "Send the text to the conversation prompt, which fixes the level and forbids corrections, and speak the answer at the speed for that level.",
+      "At the same time, send the same sentence to the correction prompt, check the JSON it returns, and drop it when the sentence was already natural.",
+      "Send the correction with `to` set to the learner, and render the reason and the readings from text nodes in the side panel.",
+      "Handle `repeat` by playing the kept sound of the last answer again, and `slow` by lowering the speed for the rest of the lesson; accept both only from the learner's identity."
     ],
     "notes": [
-      "Separate the conversation from the corrections. A tutor that corrects every sentence aloud stops the learner from speaking; two prompts (one to talk, one to correct) keep the conversation natural and the feedback precise.",
-      "Speech-to-text on learner Japanese misses more than on native speech, so an odd correction may come from a misheard word. Show the transcribed sentence next to each correction so the learner can see what the tutor heard."
+      "Separate the conversation from the corrections. A tutor that corrects every sentence aloud stops the learner from talking; two prompts keep the conversation natural and the feedback precise, and the correction is not lost when the learner talks over the tutor.",
+      "Speech-to-text misses more on learners' Japanese than on native speech, so an odd correction may come from a misheard word. Show the transcribed sentence next to each correction so the learner can see what the tutor heard."
     ]
   },
   "ja": {
     "title": "AIの日本語会話チューターを作る方法",
-    "description": "Pythonの音声エージェントがルームで日本語の会話練習の相手をします。学習者のレベルに合わせ、直しはメッセージで送ります。",
-    "keywords": ["AI 日本語会話 練習", "日本語 スピーキング アプリ", "語学学習 音声エージェント", "AI 日本語チューター"],
-    "lede": "学習者はレッスンを開き、自分のレベルに合った話題でチューターと日本語で話します。Pythonの参加者が聞き、学習者より少し上のレベルの日本語で返します。直しは会話の中では言わず、ふりがなと正しい文を添えたメッセージとして横のパネルに届くので、会話は途切れません。",
+    "description": "Pythonの音声エージェントがルームで日本語の会話練習の相手をします。学習者のレベルに合わせて話し、直しはメッセージで送ります。",
+    "keywords": [
+      "AI 日本語会話 練習",
+      "日本語 スピーキング アプリ",
+      "語学学習 音声エージェント",
+      "AI 日本語チューター"
+    ],
+    "lede": "学習者はレベルを選んでレッスンを開き、チューターと日本語で話します。Pythonの参加者が聞き取り、学習者より少し上のレベルで答えますが、声で直すことはしません。別のプロンプトが文ごとに確かめ、直した文、1行の理由、読み付きの新しい単語がルームのメッセージとして横のパネルに届きます。",
     "build": [
-      "チューターの声、日本語の字幕、直しと新しい単語の横のパネルがあるレッスンの画面。",
-      "レベルの設定（たとえば初級・中級・上級）。学習者と一緒に保存し、レッスンの始めにチューターへ渡します。",
-      "学習者のトラックに日本語の音声認識、チューターに日本語の音声合成。初級では話す速さを落とします。",
-      "学習者の発話ごとに作る直し。学習者の文、直した文、学習者の母語で1行の理由をメッセージで送ります。",
-      "レッスン中にたまる単語の一覧。読みを付け、後で復習できるよう保存します。",
-      "チューターにメッセージを送る「ゆっくり」「もう一度」のボタン。"
+      "レベル（初級・中級・上級）と説明の言語を選べるレッスンの画面。チューターの声と日本語の字幕を出します。",
+      "レッスンのルームに入り、学習者のレベルであいさつし、学習者のidentityの声だけを聞くPythonのチューター。",
+      "発話ごとの日本語の音声認識、語彙・文の長さ・丁寧語を決めた会話のプロンプト、初級では遅めにする日本語の音声合成。",
+      "発話ごとに動く2つ目のプロンプト。直した文、学習者の言語での理由、読み付きの単語を最大3つ、JSONで返させ、`corrections`トピックで学習者にだけ送ります。",
+      "聞き取った文と直した文を並べる横のパネルと、漢字の上に読みを出す単語の一覧。",
+      "`tutor.control`トピックでチューターにだけメッセージを送る「もう一度」「ゆっくり」のボタン。"
     ],
     "flow": [
-      { "from": "学習者のページ", "to": "purpleUMe", "label": "日本語で話す" },
-      { "from": "purpleUMe", "to": "Pythonのチューター", "label": "学習者の音声と「もう一度」「ゆっくり」" },
-      { "from": "Pythonのチューター", "to": "purpleUMe", "label": "日本語の返事の音声と字幕" },
-      { "from": "Pythonのチューター", "to": "学習者のページ", "label": "直しと単語のメッセージ" },
-      { "from": "Pythonのチューター", "to": "レッスンの保存先", "label": "単語の一覧と直し" }
+      {
+        "from": "学習者のページ",
+        "to": "あなたのサーバー",
+        "label": "合言葉、レベル、説明の言語"
+      },
+      {
+        "from": "あなたのサーバー",
+        "to": "Pythonのチューター",
+        "label": "レッスンのルームでチューターを起動"
+      },
+      {
+        "from": "学習者のページ",
+        "to": "purpleUMe",
+        "label": "日本語の発話、「もう一度」「ゆっくり」"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Pythonのチューター",
+        "label": "学習者の音声とメッセージ"
+      },
+      {
+        "from": "Pythonのチューター",
+        "to": "purpleUMe",
+        "label": "話す返事、字幕、直し"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "学習者のページ",
+        "label": "チューターの声と横のパネル"
+      }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "チューターとしてレッスンに入り、学習者の声を聞き、日本語で返事を話します。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "チューターの日本語を字幕で出し、学習者が目でも追えるようにします。" },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "直しと新しい単語をそれぞれのトピックで送り、ページからの「もう一度」「ゆっくり」を受けます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "学習者用に1対1のレッスンのルームの接続トークンを、マイクとmessageの権限（grant）で作ります。カメラは任意です。" },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "ReactのレッスンページからReact SDKのフックで入り、messageイベントからパネルを描きます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "学習者には音声だけのレッスンのルームにマイクとmessageの権限（grant）で接続トークンを作り、チューターのトークンも作ります。"
+      },
+      {
+        "name": "rtc.connect / AudioSource",
+        "doc": "/docs/join-from-server/",
+        "use": "チューターとして入り、学習者のマイクをPCMで読み、話す返事を流し込みます。"
+      },
+      {
+        "name": "send_transcript",
+        "doc": "/docs/join-from-server/",
+        "use": "両方の発話を、言語をjaにした日本語の字幕で送ります。"
+      },
+      {
+        "name": "room.send_message with to",
+        "doc": "/docs/messages/",
+        "use": "直しを`corrections`トピックで学習者にだけ送ります。"
+      },
+      {
+        "name": "room.sendMessage / message event",
+        "doc": "/docs/messages/",
+        "use": "ページから「もう一度」「ゆっくり」をチューターに送り、チューターのメッセージを表示します。"
+      }
     ],
     "steps": [
-      "学習者ごとにレベル、母語、これまでの話題を保存します。レッスンが始まったらルーム名を決め、学習者のトークンを作ります。",
-      "レベルを固定したシステムプロンプトでPythonのチューターを起動します。語彙の範囲、文の長さ、丁寧語を使う場面を決めておきます。",
-      "学習者のトラックは日本語の音声認識モデルで文字にし、返事はレベルに合わせた速さの日本語の声で話します。",
-      "学習者の発話ごとに、別のプロンプトで直しを構造化したデータとして出させ、話している返事を止めずに`corrections`トピックで送ります。",
-      "新しい単語は読みと一緒に`words`トピックで送り、横のパネルでは漢字の上に読みを出します。",
-      "`repeat`は直前の返事をもう一度流し、`slow`はそのレッスンの残りの話す速さを下げます。",
-      "終わったら単語の一覧と直しを学習者の履歴に保存し、次のレッスンの話題選びに使います。"
+      "サーバーで学習者を確かめてレッスンのルーム名を決め、`maxResolution`をaudioにし、マイクとmessageの権限を付けた学習者の接続トークンを作ります。",
+      "学習者のidentity、レベル、説明の言語を渡してPythonのチューターを起動します。`rtc.connect`で入り、`AudioSource`を送信（publish）します。",
+      "学習者の声を発話に区切ります。母語話者どうしの会話より少し長い間で区切り、言語を日本語にして文字にします。",
+      "文字にした文を、レベルを決めて直しを禁じた会話のプロンプトに渡し、返事をそのレベルの速さで話します。",
+      "同時に、同じ文を直しのプロンプトに渡し、返ってきたJSONを確かめます。もともと自然な文なら送りません。",
+      "直しは`to`を学習者にして送り、横のパネルでは理由と読みをテキストノードから組み立てて出します。",
+      "`repeat`は取っておいた直前の返事の音をもう一度流し、`slow`はレッスンの残りの話す速さを下げます。どちらも学習者のidentityから来たものだけを受け付けます。"
     ],
     "notes": [
-      "会話と直しを分けます。文ごとに声で直すチューターだと、学習者は話さなくなります。話す用と直す用の2つのプロンプトに分ければ、会話は自然なまま、直しは正確になります。",
-      "学習者の日本語は、母語話者の日本語より音声認識の聞き違いが多くなります。妙な直しは聞き違いから来ていることがあるので、直しの横には文字にした元の文を出し、チューターに何が聞こえたかを学習者が確かめられるようにします。"
+      "会話と直しを分けます。文ごとに声で直すチューターだと、学習者は話さなくなります。プロンプトを2つに分ければ会話は自然なまま、直しは正確になり、学習者がチューターの話をさえぎっても直しは失われません。",
+      "学習者の日本語は、母語話者の日本語より音声認識の聞き違いが多くなります。妙な直しは聞き違いから来ていることがあるので、直しの横に文字にした元の文を出し、チューターに何が聞こえたかを学習者が確かめられるようにします。"
     ]
   }
 }

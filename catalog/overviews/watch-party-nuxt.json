@@ -2,82 +2,165 @@
   "name": "watch-party-nuxt",
   "en": {
     "title": "How to build a watch party app with Nuxt",
-    "description": "A Nuxt watch party: invite links checked by route middleware, party state in Nitro storage, a synced video player and camera tiles on purpleUMe.",
-    "keywords": ["watch party app nuxt", "nuxt synced video player", "vue watch together", "nuxt video chat party", "watch party webrtc vue"],
-    "lede": "A host creates a party, shares the link, and friends watch the same video while seeing and hearing each other. Nuxt keeps the party's current state in Nitro storage so late arrivals start at the right moment; purpleUMe carries the cameras and the play, pause and seek messages that keep every player in step.",
+    "description": "A Nuxt watch party: a signed invite link, a client-only component that keeps every player in step with room messages, and camera tiles on purpleUMe.",
+    "keywords": [
+      "watch party app nuxt",
+      "nuxt synced video player",
+      "vue watch together",
+      "nuxt video chat party",
+      "watch party webrtc vue"
+    ],
+    "lede": "A host starts a party with the URL of a video file and shares the invite link, and friends watch the same video while seeing and hearing each other. Each browser plays the film itself; purpleUMe carries the cameras and the play, pause and seek messages that keep every player in step, and a late arrival asks the others where the party is. Nitro server routes sign the invite and the tokens, and nothing about the party is stored.",
     "build": [
-      "A Create party form that picks a video from your library and returns an invite link.",
-      "A party page at pages/party/[id].vue with the player, a row of camera tiles and a reaction bar.",
-      "Host-only or everyone controls, chosen when the party is created and enforced in the page.",
-      "Play state stored on the server whenever it changes, so a newcomer loads the latest position before joining the room.",
-      "Drift checks every few seconds that move players more than a second off back into line.",
-      "A Leave button and an automatic end of the party when the last person goes."
+      "A Start a party form behind a host passcode: a Nitro route picks a room and signs it with the video URL into an invite carried after #invite= in the link.",
+      "A token route that signs a token only for the room inside a valid invite, with the message grant, maxResolution 720p, and a seat that brings a friend back as the same identity on reconnect.",
+      "A client-only component, WatchParty.client.vue, with the player, a column of camera tiles and five reaction buttons.",
+      "Whole-state messages on a playback topic, so play, pause and seek from anyone move every player, and a repeated or late message does no harm.",
+      "A hello from each newcomer that everyone in step answers to that newcomer only; the first answer counts, and an empty room starts paused at 0.",
+      "Drift checks every two seconds, and a choice to mute your microphone while the film plays with Hold to talk."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "token and current play state" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "Room.connect, cameras and microphones" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "play, pause, seek messages" },
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "PUT play state after each command" }
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Nitro server routes",
+        "label": "host passcode: signed invite; invite: token"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "Room.connect, cameras and microphones"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "play, pause, seek and hello messages"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Your video host",
+        "label": "each browser loads the film itself"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a guest token in server/api/party/[id]/token.post.ts for anyone holding a valid invite code." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client-only composable and publish camera and microphone into small tiles." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send play state (playing or paused, position, sender time) on a sync topic and reactions on a reactions topic." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Remove a friend's tile and, when the host leaves, hand control to the next person." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Clear the party's stored play state once the room closes." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a token in server/api/token.post.ts for the room inside a valid invite, with the message grant and maxResolution 720p."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the client-only component with getToken, messages and adaptiveStream, and publish a 640x360 camera and the microphone."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send the playback state and the hello on a playback topic, answers to one newcomer with to, and reactions on a reaction topic."
+      },
+      {
+        "name": "messagesState",
+        "doc": "/docs/messages/",
+        "use": "Ask where the party is each time messages open, after the first join and after a reconnect."
+      },
+      {
+        "name": "localParticipant.setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "Mute the microphone while the film plays and open it while Hold to talk is pressed, with the track still published."
+      }
     ],
     "steps": [
-      "Create the Nuxt app, add @purpleume/rtc and @purpleume/server, and configure Nitro storage with a Redis driver in nuxt.config so every server instance sees the same parties.",
-      "Write server/api/party.post.ts to create a party with a random id and invite code, and server/api/party/[id]/token.post.ts to check the code and mint a token.",
-      "Add route middleware with defineNuxtRouteMiddleware that sends visitors without an invite code to a join form.",
-      "On the party page, fetch the play state with useFetch, then in onMounted connect to the room and seek the player to the stored position adjusted by elapsed time.",
-      "Bind the player's play, pause and seeked events to send a full state message and PUT the same state to server/api/party/[id]/state.put.ts.",
-      "Apply incoming sync messages only when they are newer than the last one applied, and run a drift check on a timer.",
-      "Add server/api/webhooks.post.ts that reads the raw body with readRawBody, verifies the signature and clears the party on room.finished, then deploy with a Nitro preset."
+      "Create the Nuxt app, add @purpleume/rtc and @purpleume/server, and put the API key secret and the host passcode in private runtimeConfig.",
+      "Write server/api/party.post.ts to check the host passcode and return an invite that signs the room name and the video URL together.",
+      "Write server/api/token.post.ts to check the invite and the name, and mint a token for that room with a seat for reconnects.",
+      "In WatchParty.client.vue, connect with Room.connect, keep the room in a shallowRef with markRaw, and redraw the tiles from a version counter that room events increase.",
+      "Bind Play, Pause and the slider to apply the new state locally and send it whole on the playback topic; apply the states that arrive.",
+      "When messages open, send a hello; answer others' hellos when you are in step, apply only the first answer, and treat silence for two seconds as an empty room.",
+      "Add the drift check, the reactions and the microphone choice, then deploy to Vercel, or to Render with the Dockerfile."
     ],
     "notes": [
       "Each browser streams the film from your own video host; purpleUMe never carries it. Pick a host that allows range requests so seeking is quick, and make sure everyone in the party is allowed to play that file.",
-      "Nitro storage is the party's memory and room messages are the live channel. A command is written to both: the message moves the players now, and the stored state is what a newcomer or a reload starts from."
+      "Nothing about the party is stored: the invite carries the room and the video, and the people already in the room carry the playback state. A newcomer learns it from their answer, so a party nobody is in starts again from 0."
     ]
   },
   "ja": {
     "title": "Nuxtでウォッチパーティーのアプリを作る方法",
-    "description": "Nuxtで、ルートのミドルウェアで確かめる招待リンク、Nitroのストレージに置くパーティーの状態、同期する動画プレーヤーとカメラの枠を作ります。",
-    "keywords": ["ウォッチパーティー Nuxt", "Nuxt 動画 同時視聴", "Vue 一緒に見る", "Nuxt ビデオチャット"],
-    "lede": "主催者がパーティーを作ってリンクを配り、友だちは同じ動画を見ながらお互いの顔と声を確かめます。パーティーの今の状態はNuxtがNitroのストレージに置くので、遅れて来た人も正しい場面から始まります。カメラと、再生・一時停止・シークのメッセージはpurpleUMeが運び、全員のプレーヤーをそろえます。",
+    "description": "Nuxtのウォッチパーティーです。署名した招待リンク、ルームのメッセージで全員のプレーヤーをそろえるクライアント専用のコンポーネント、purpleUMeのカメラの枠で作ります。",
+    "keywords": [
+      "ウォッチパーティー Nuxt",
+      "Nuxt 動画 同時視聴",
+      "Vue 一緒に見る",
+      "Nuxt ビデオチャット"
+    ],
+    "lede": "主催者が動画ファイルのURLでパーティーを始めて招待リンクを配り、友だちは同じ動画を見ながらお互いの顔と声を確かめます。動画は各ブラウザーが自分で再生し、カメラと、全員のプレーヤーをそろえる再生・一時停止・シークのメッセージはpurpleUMeが運びます。遅れて来た人は、ほかの人にパーティーが今どこかを尋ねます。招待とトークンはNitroのサーバーのルートが署名し、パーティーのことは何も保存しません。",
     "build": [
-      "ライブラリーから動画を選び、招待リンクを返すパーティー作成のフォーム。",
-      "プレーヤー、カメラの枠の列、リアクションのバーを置くpages/party/[id].vueのパーティーの画面。",
-      "操作を主催者だけにするか全員にするかをパーティー作成時に選び、画面で守らせる仕組み。",
-      "状態が変わるたびにサーバーへ保存する再生の状態。新しく来た人はルームに入る前に最新の位置を読み込みます。",
-      "数秒ごとにずれを調べ、1秒以上ずれたプレーヤーを合わせ直す処理。",
-      "退出ボタンと、最後の1人が抜けたときのパーティーの自動終了。"
+      "主催者のパスコードで守った「Start a party」のフォーム。Nitroのルートがルーム名を決め、動画のURLと一緒に署名して、リンクの#invite=のあとに入れる招待にします。",
+      "有効な招待の中のルームにだけトークンを作るルート。messageの権限、maxResolutionの720p、再接続のときに同じidentityに戻す「席」を付けます。",
+      "クライアントでだけ動くWatchParty.client.vue。プレーヤー、カメラの枠の列、5つのリアクションのボタンを置きます。",
+      "playbackのトピックで状態をまるごと送るメッセージ。誰の再生・一時停止・シークでも全員のプレーヤーが動き、重なったり遅れたりしたメッセージでも困りません。",
+      "新しく来た人のhello。そろっている全員がその人だけに答え、最初の答えだけを使います。誰もいないルームでは0秒の一時停止から始まります。",
+      "2秒ごとのずれの確認と、動画の再生中は自分のマイクを切り「Hold to talk」を押している間だけ話す選択。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバーのルート", "label": "トークンと今の再生の状態" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "再生・一時停止・シークのメッセージ" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバーのルート", "label": "操作のたびに再生の状態をPUT" }
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "Nitroのサーバーのルート",
+        "label": "主催者のパスコードで署名した招待、招待でトークン"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイク"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "再生・一時停止・シーク・helloのメッセージ"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "自分たちの動画の置き場",
+        "label": "動画は各ブラウザーが自分で読み込む"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/party/[id]/token.post.tsで、有効な招待コードを持つ人にゲストのトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントでだけ動くコンポーザブルから参加し、カメラとマイクを送信（publish）して小さな枠に出します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "再生の状態（再生中か一時停止か、位置、送った時刻）をsyncのトピックで、リアクションをreactionsのトピックで送ります。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "抜けた友だちの枠を消し、主催者が抜けたら次の人に操作を渡します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが閉じたら、保存していたパーティーの再生の状態を消します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "server/api/token.post.tsで、有効な招待の中のルームのトークンを、messageの権限とmaxResolutionの720p付きで作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "クライアント専用のコンポーネントから、getToken、messages、adaptiveStreamを付けて参加し、640x360のカメラとマイクを送信します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "再生の状態とhelloをplaybackのトピックで、新しく来た1人への答えをtoで、リアクションをreactionのトピックで送ります。"
+      },
+      {
+        "name": "messagesState",
+        "doc": "/docs/messages/",
+        "use": "最初の参加でも再接続のあとでも、メッセージが開くたびにパーティーが今どこかを尋ねます。"
+      },
+      {
+        "name": "localParticipant.setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "トラックを送信したまま、動画の再生中はマイクを切り、「Hold to talk」を押している間だけ開きます。"
+      }
     ],
     "steps": [
-      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、nuxt.configでNitroのストレージにRedisのドライバーを設定します。サーバーが何台あっても同じパーティーを見られます。",
-      "server/api/party.post.tsでランダムなIDと招待コードを持つパーティーを作り、server/api/party/[id]/token.post.tsでコードを確かめてトークンを作ります。",
-      "defineNuxtRouteMiddlewareでルートのミドルウェアを足し、招待コードのない人を参加のフォームへ送ります。",
-      "パーティーの画面ではuseFetchで再生の状態を取り、onMountedでルームに接続して、保存された位置に経過時間を足した場所までプレーヤーをシークします。",
-      "プレーヤーのplay、pause、seekedのイベントで、状態をまるごと表すメッセージを送り、同じ状態をserver/api/party/[id]/state.put.tsにもPUTします。",
-      "届いたsyncのメッセージは、最後に反映したものより新しいときだけ当てはめ、タイマーでずれを確かめます。",
-      "server/api/webhooks.post.tsを足し、readRawBodyで生の本文を読んで署名を確かめ、room.finishedでパーティーを片付けます。そのうえでNitroのプリセットでデプロイします。"
+      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットと主催者のパスコードを非公開のruntimeConfigに置きます。",
+      "server/api/party.post.tsで主催者のパスコードを確かめ、ルーム名と動画のURLを一緒に署名した招待を返します。",
+      "server/api/token.post.tsで招待と名前を確かめ、そのルームのトークンを再接続用の席と一緒に作ります。",
+      "WatchParty.client.vueでRoom.connectにより接続し、ルームをmarkRawしてshallowRefに持ち、ルームのイベントで増えるversionの数で枠を描き直します。",
+      "再生・一時停止のボタンとスライダーで、新しい状態を手元に当てはめ、playbackのトピックでまるごと送ります。届いた状態も当てはめます。",
+      "メッセージが開いたらhelloを送ります。自分がそろっていればほかの人のhelloに答え、答えは最初の1つだけを使い、2秒答えがなければ誰もいないルームとみなします。",
+      "ずれの確認、リアクション、マイクの選択を足し、Vercelか、DockerfileでRenderにデプロイします。"
     ],
     "notes": [
       "動画は各ブラウザーが自分たちの動画の置き場から読み込み、purpleUMeを通ることはありません。シークが速くなるよう範囲指定のリクエストに対応した置き場を選び、パーティーの全員がその動画を見てよいことを確かめておきます。",
-      "パーティーの記憶はNitroのストレージ、生の連絡はルームのメッセージです。操作は両方に書きます。メッセージで今のプレーヤーを動かし、保存した状態は新しく来た人や再読み込みの出発点になります。"
+      "パーティーのことは何も保存しません。ルームと動画は招待が運び、再生の状態はルームにいる人たちが持っています。新しく来た人はその人たちの答えから知るので、誰もいなくなったパーティーは0秒からやり直しになります。"
     ]
   }
 }

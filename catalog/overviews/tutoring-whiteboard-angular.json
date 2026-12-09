@@ -2,82 +2,82 @@
   "name": "tutoring-whiteboard-angular",
   "en": {
     "title": "How to build a tutoring app with a shared whiteboard in Angular",
-    "description": "An Angular tutoring client: a route guard for booked lessons, an injectable room service, signals for board state and strokes sent as purpleUMe messages.",
+    "description": "An Angular tutoring client: signed lesson links behind a route guard, an injectable room service, signals for the board and strokes sent as purpleUMe messages.",
     "keywords": ["tutoring app angular", "angular whiteboard video call", "angular webrtc lesson", "angular online classroom", "angular signals whiteboard"],
-    "lede": "The tutor and student open the lesson route, the guard confirms the booking, and the page shows both cameras next to a whiteboard. An Angular service wraps the Web SDK, signals hold the board, and every finished stroke goes to the other side as a purpleUMe room message. A small Node API mints tokens and keeps the saved strokes.",
+    "lede": "The tutor opens a lesson and sends the student a link; both see the two cameras next to a whiteboard. An Angular service wraps the Web SDK, signals hold the board, and every finished stroke goes to the other side as a purpleUMe room message. Two small server functions check the tutor and sign the links and tokens, and a newcomer gets the board so far from the other side.",
     "build": [
-      "A lessons/:id route protected by a functional guard that asks the API whether the user belongs to the lesson.",
-      "A LessonRoomService that owns the connection, the participants and the incoming messages, provided at the lesson component level.",
-      "A board component with drawing tools, a live pointer and pages, rendering from signals.",
-      "A side panel listing the lesson's pages as thumbnails.",
-      "Save and restore through the Node API, so reloading the page keeps the board.",
-      "A leave dialog that saves the board before disconnecting."
+      "A start page where the tutor types a passcode and gets a signed tutor link and student link for a new lesson room.",
+      "A /lesson route protected by a functional guard that checks the lesson link in the URL fragment, with the server checking its signature and expiry when it mints the token.",
+      "A LessonRoomService that owns the connection, the participants, the board and the other side's pointer as signals, provided at the lesson component level.",
+      "A board component with pen, highlighter, eraser, five colours, pages, a live pointer and Download PNG, redrawn from signals.",
+      "A catch-up: a newcomer, or a student who reloads, asks for the board and the other side answers with every stroke and the current page.",
+      "A read-only board while the connection is being restored, so no stroke is drawn that the other side would miss."
     ],
     "flow": [
-      { "from": "Angular app", "to": "Node API", "label": "guard check, token and saved strokes" },
+      { "from": "Angular app", "to": "Server functions", "label": "passcode, lesson links, token for a link" },
       { "from": "Angular app", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "stroke and pointer messages" },
-      { "from": "Angular app", "to": "Node API", "label": "save strokes" }
+      { "from": "Angular app", "to": "purpleUMe", "label": "stroke, page and pointer messages" },
+      { "from": "purpleUMe", "to": "Angular app", "label": "the other side's strokes and catch-up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the lesson token in the Node API (Express or NestJS) for the tutor or student only." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect inside LessonRoomService with getToken calling the API through HttpClient." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Publish finished strokes on a board topic and throttled pointer positions on a pointer topic." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Attach the other side's camera to a video element owned by the lesson component." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Show a banner and resend unsaved strokes once the room is back." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the lesson token in a server function for the room and role of a signed link, with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect inside LessonRoomService with messages turned on and a getToken that asks again with the seat on reconnect." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Publish finished strokes and page turns on a board topic, the catch-up to the newcomer only, and throttled pointer positions on a pointer topic." },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "Ask for the board so far each time messages open, after joining and after a reconnect." },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Make the board read-only while the room is reconnecting." }
     ],
     "steps": [
-      "Create a standalone Angular app with the router, install @purpleume/rtc, and build a Node API with @purpleume/server next to it that holds the API key secret.",
-      "Write a CanActivateFn for lessons/:id that calls the API and redirects to the lesson list when the user is not the tutor or student.",
-      "Create LessonRoomService: connect with the token from the API, expose participants and remote tracks as signals, and disconnect in ngOnDestroy of the component that provides it.",
-      "Model the board with signals: a signal of strokes keyed by id, a signal for the current page, and a computed list of strokes to draw on that page.",
-      "Read pointer events with fromEvent, build strokes until pointerup, and send the pointer topic through a throttleTime pipe; run the pointer listeners with NgZone.runOutsideAngular so mouse moves do not trigger change detection.",
-      "Apply incoming messages in the service, update the signals, and redraw the canvas in an effect.",
-      "With server-side rendering enabled, start the room only in afterNextRender so nothing touches the camera on the server, then build and deploy the static app and the API."
+      "Create a standalone Angular app with the router and HttpClient, install @purpleume/rtc, and add server functions with @purpleume/server for opening a lesson and minting tokens.",
+      "Sign lesson links on the server (room, role, expiry, HMAC) and put them in the URL fragment; write a CanActivateFn for /lesson that sends a missing or malformed link back to the start page.",
+      "Create LessonRoomService: get the token with HttpClient, connect with messages on, expose participants, tracks and the board as signals, and leave from DestroyRef.onDestroy of the component that provides it.",
+      "Model the board as plain data with a reduce function: strokes with ids, so a stroke that arrives twice changes nothing, plus clears and page turns.",
+      "Add the pointer listeners with addEventListener so mouse moves do not run change detection in the zoneless app; build each stroke until pointerup and send it whole, cut and packed under the 4,096-byte limit.",
+      "On messagesState open, send a hello; whoever is already there answers to that identity with the board, 80 ms apart, and the first send is retried if it is refused as not_connected.",
+      "Build the static app and the functions for Vercel, or serve both from one Node server in a container for Render."
     ],
     "notes": [
-      "Angular's change detection and a pointer that fires dozens of events a second do not mix well. Keeping drawing and pointer handling outside the zone and updating signals only on finished strokes keeps the page responsive on modest laptops.",
-      "Angular is the client here; tokens and saved strokes live in the API. The guard improves the experience, but the API's token route must repeat the same check, because a guard runs in the browser and can be bypassed."
+      "Angular's change detection and a pointer that fires dozens of events a second do not mix well. Keeping drawing and pointer handling outside the template bindings and updating signals only on finished strokes keeps the page responsive on modest laptops.",
+      "The board lives in the two browsers and is passed on by the catch-up. The guard only improves the experience: it runs in the browser, so the token function checks the signed link again, and keeping the board after both leave means posting the strokes to your own backend."
     ]
   },
   "ja": {
     "title": "Angularでホワイトボード付きの家庭教師アプリを作る方法",
-    "description": "Angularのクライアントで、予約した授業だけに通すルートガード、注入できるルームのサービス、板の状態のシグナル、メッセージで送る線を作ります。",
+    "description": "Angularの家庭教師アプリで、署名付きの授業リンクを確かめるルートガード、注入できるルームのサービス、板のシグナル、メッセージで送る線を作ります。",
     "keywords": ["家庭教師 アプリ Angular", "Angular ホワイトボード ビデオ通話", "Angular WebRTC 授業", "Angular シグナル"],
-    "lede": "先生と生徒が授業のルートを開くと、ガードが予約を確かめ、2人のカメラとホワイトボードが並んだ画面になります。Web SDKはAngularのサービスで包み、板はシグナルで持ち、書き終わった線は1本ずつpurpleUMeのルームのメッセージで相手へ送ります。トークンの発行と線の保存は小さなNodeのAPIが受け持ちます。",
+    "lede": "先生が授業を開いて生徒にリンクを送ると、2人のカメラとホワイトボードが並んだ画面になります。Web SDKはAngularのサービスで包み、板はシグナルで持ち、書き終わった線は1本ずつpurpleUMeのルームのメッセージで相手へ送ります。先生の確認とリンク・トークンの署名は小さなサーバーの関数が受け持ち、後から入った人はそれまでの板を相手から受け取ります。",
     "build": [
-      "利用者が授業の当事者かをAPIに確かめる関数型のガードで守った、lessons/:idのルート。",
-      "接続、参加者、届いたメッセージを持つLessonRoomService。授業のコンポーネントの単位で提供します。",
-      "描く道具、ポインター、ページを備え、シグナルから描画する板のコンポーネント。",
-      "授業のページを縮小表示で並べる横の欄。",
-      "NodeのAPIを通じた保存と復元。ページを読み込み直しても板が残ります。",
-      "切断する前に板を保存する、退出の確認ダイアログ。"
+      "先生が合言葉を入れると、新しい授業のルームの先生用リンクと生徒用リンクを署名付きで受け取る最初のページ。",
+      "URLのフラグメントにある授業リンクを確かめる関数型のガードで守った/lessonのルート。署名と期限は、トークンを作るときにサーバーが確かめます。",
+      "接続、参加者、板、相手のポインターをシグナルで持つLessonRoomService。授業のコンポーネントの単位で提供します。",
+      "ペン、蛍光ペン、消しゴム、5色、ページ、ポインター、PNGの保存を備え、シグナルから描き直す板のコンポーネント。",
+      "後から入った人や読み込み直した生徒が板を求めると、相手がすべての線と今のページを返す取り戻しの仕組み。",
+      "接続を戻している間は板を読み取り専用にして、相手に届かない線を描かせない作り。"
     ],
     "flow": [
-      { "from": "Angularアプリ", "to": "NodeのAPI", "label": "ガードの確認、トークン、保存済みの線" },
+      { "from": "Angularアプリ", "to": "サーバーの関数", "label": "合言葉、授業リンク、リンクに対するトークン" },
       { "from": "Angularアプリ", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "Angularアプリ", "to": "purpleUMe", "label": "線とポインターのメッセージ" },
-      { "from": "Angularアプリ", "to": "NodeのAPI", "label": "線を保存" }
+      { "from": "Angularアプリ", "to": "purpleUMe", "label": "線、ページ、ポインターのメッセージ" },
+      { "from": "purpleUMe", "to": "Angularアプリ", "label": "相手の線と取り戻し" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "NodeのAPI（ExpressかNestJS）で、先生か生徒にだけ授業のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "LessonRoomServiceの中で接続し、getTokenはHttpClientでAPIを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "書き終わった線をboardのトピックで、間引いたポインターの位置をpointerのトピックで送ります。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "相手のカメラを、授業のコンポーネントが持つvideo要素につなぎます。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "再接続中の帯を出し、ルームに戻ったらまだ保存していない線を送り直します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーの関数で、署名付きリンクのルームと役割に対して、messageの権限付きの授業のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "LessonRoomServiceの中でメッセージを有効にして接続し、再接続のときはgetTokenが席（seat）を付けてもう一度求めます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "書き終わった線とページの切り替えをboardのトピックで、取り戻しは新しく来た人だけに、間引いたポインターの位置はpointerのトピックで送ります。" },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "参加した後と再接続の後、メッセージが開くたびにそれまでの板を求めます。" },
+      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "ルームが再接続している間、板を読み取り専用にします。" }
     ],
     "steps": [
-      "ルーター付きのスタンドアロンのAngularアプリを作って@purpleume/rtcを入れ、その横にAPIキーのシークレットを持つ@purpleume/serverのNodeのAPIを用意します。",
-      "lessons/:id用のCanActivateFnを書き、APIを呼んで、先生でも生徒でもなければ授業一覧へ戻します。",
-      "LessonRoomServiceを作ります。APIからのトークンで接続し、参加者と相手のトラックをシグナルで出し、サービスを提供するコンポーネントのngOnDestroyで切断します。",
-      "板はシグナルで表します。IDで引ける線のシグナル、今のページのシグナル、そのページで描く線のcomputedです。",
-      "fromEventでポインターのイベントを読み、pointerupまで線を組み立て、pointerのトピックはthrottleTimeを通して送ります。マウスの移動で変更検知が走らないよう、ポインターのリスナーはNgZone.runOutsideAngularの中で動かします。",
-      "届いたメッセージはサービスの中で反映してシグナルを更新し、effectでキャンバスを描き直します。",
-      "サーバーサイドレンダリングを使う場合は、afterNextRenderの中でだけルームを始め、サーバーでカメラに触れないようにします。そのうえで静的なアプリとAPIをビルドして公開します。"
+      "ルーターとHttpClient付きのスタンドアロンのAngularアプリを作って@purpleume/rtcを入れ、授業を開く関数とトークンを作る関数を@purpleume/serverで用意します。",
+      "授業リンク（ルーム、役割、期限、HMAC）をサーバーで署名してURLのフラグメントに入れ、/lesson用のCanActivateFnで、リンクが無いか形が違うときは最初のページへ戻します。",
+      "LessonRoomServiceを作ります。HttpClientでトークンを受け取り、メッセージを有効にして接続し、参加者、トラック、板をシグナルで出し、サービスを提供するコンポーネントのDestroyRef.onDestroyで退出します。",
+      "板はreduce関数で扱う普通のデータにします。線にはIDを付けるので、同じ線が2回届いても何も変わりません。消去とページの切り替えも同じ形です。",
+      "ポインターのリスナーはaddEventListenerで付け、ゾーンを使わないアプリでマウスの移動が変更検知を起こさないようにします。pointerupまで線を組み立て、4,096バイトの上限の下に切って詰めてから、まとめて送ります。",
+      "messagesStateがopenになったらhelloを送ります。先にいる人がそのidentityだけに、80ミリ秒ずつ空けて板を返します。最初の送信がnot_connectedで断られたら送り直します。",
+      "Vercelには静的なアプリと関数としてビルドし、Renderには1つのNodeのサーバーで両方を配るコンテナーにします。"
     ],
     "notes": [
-      "Angularの変更検知と、1秒に何十回も発火するポインターは相性がよくありません。描画とポインターの処理をゾーンの外に置き、シグナルの更新は書き終わった線だけにすると、手頃なノートパソコンでも画面が重くなりません。",
-      "ここでのAngularはクライアントで、トークンと保存した線はAPIの側にあります。ガードは体験をよくするためのもので、ブラウザーで動く以上すり抜けられます。APIのトークンのルートでも同じ確認を必ず繰り返します。"
+      "Angularの変更検知と、1秒に何十回も発火するポインターは相性がよくありません。描画とポインターの処理をテンプレートのバインディングの外に置き、シグナルの更新は書き終わった線だけにすると、手頃なノートパソコンでも画面が重くなりません。",
+      "板は2人のブラウザーの中にあり、取り戻しの仕組みで受け渡されます。ガードは体験をよくするためのもので、ブラウザーで動く以上すり抜けられるので、トークンの関数でも署名付きリンクを確かめ直します。2人とも退出した後も板を残すには、線を自分のバックエンドへ送って保存します。"
     ]
   }
 }

@@ -2,82 +2,174 @@
   "name": "webinar-sveltekit",
   "en": {
     "title": "How to build a webinar app with SvelteKit",
-    "description": "A SvelteKit webinar: form actions for registration, a load function that chooses the role and token, a Q&A queue over room messages, and upvotes.",
-    "keywords": ["webinar app sveltekit", "svelte live event video", "sveltekit q&a webinar", "sveltekit webrtc broadcast"],
-    "lede": "Registration, the event page and the moderator tools live in one SvelteKit project. Form actions take sign-ups, the event route's load function decides whether the visitor is a presenter, moderator or attendee and mints the matching token, and purpleUMe carries the presenters' tracks and the Q&A as room messages.",
+    "description": "A SvelteKit webinar: a join form action that signs the role into a cookie, tokens by role, questions to presenters only, and attendance from webhooks.",
+    "keywords": [
+      "webinar app sveltekit",
+      "svelte live event video",
+      "sveltekit q&a webinar",
+      "sveltekit webrtc webinar"
+    ],
+    "lede": "Presenters share their cameras and slides while the audience watches and listens. Attendees send questions to the presenters only; a presenter approves one, and the SvelteKit server sends it to everyone through purpleUMe's REST API, where attendees can upvote it. A form action puts the role in a signed session cookie, +server.ts routes mint a token by that role, and an attendance report fills from participant webhooks.",
     "build": [
-      "A registration form handled by a form action with progressive enhancement, which still works without JavaScript.",
-      "An event route that loads the role and token on the server and shows the right layout.",
-      "A presenter layout with camera, microphone and screen share for slides.",
-      "A Q&A panel where attendees ask, the moderator approves, and attendees upvote approved questions once each.",
-      "A countdown before the start time, after which the page connects by itself.",
-      "A thank-you page after the event with the slides link, shown when the room closes."
+      "A join form handled by a form action with use:enhance, which puts the name and the role into a signed, HttpOnly cookie: with the presenter passcode you present, without it you attend.",
+      "A token route that reads the role from the session the hook put in event.locals: presenters publish camera, microphone and screen; attendees publish nothing and keep the message grant for questions.",
+      "A webinar class in a .svelte.ts file, created in onMount, with the presenters' cameras, Share slides for a tab or window, and a question box for attendees whose messages go to the presenters only.",
+      "A queue on the presenters' page to approve or dismiss questions; an approved one is stored and sent to the whole room by the server.",
+      "Upvotes counted once per identity on the server, with the new count sent to everyone and read again by pages that join late.",
+      "An attendance report for presenters, built from participant.joined and participant.left webhooks verified on the raw body."
     ],
     "flow": [
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "?/register form action" },
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "load event: role and token" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "watch or present; Q&A messages" },
-      { "from": "purpleUMe", "to": "SvelteKit server", "label": "room.finished webhook" }
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "SvelteKit server",
+        "label": "?/join form action: signed cookie; token by role"
+      },
+      {
+        "from": "Browser (SvelteKit page)",
+        "to": "purpleUMe",
+        "label": "Room.connect; presenters publish camera, mic and slides"
+      },
+      {
+        "from": "Attendee page",
+        "to": "purpleUMe",
+        "label": "question to the presenters only"
+      },
+      {
+        "from": "SvelteKit server",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage: approved question and votes to everyone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "SvelteKit server",
+        "label": "participant.joined and participant.left webhooks"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the event route's load with grants for the role: attendees get publish: false." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect from the page when the countdown reaches zero, with getToken calling a +server.ts endpoint." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send questions to the moderator with to, approvals and vote counts to everyone on a qa topic." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the presenter's slides window; remind presenters that the window's audio is not sent." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the event as ended so the page redirects late visitors to the thank-you page." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint by role in a +server.ts route: presenters with camera, microphone and screen in sources, attendees with publish: false, everyone with the message grant."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Share the presenter's slides as a tab or window from a click."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Attendees send questions on a question topic with to set to the presenters' identities."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "The server sends approved questions and vote counts to the whole room; they arrive without from, so pages can tell them from an attendee's message."
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Verify each delivery on the raw body from request.arrayBuffer(), keep each event id once, and add up the time each person stayed."
+      }
     ],
     "steps": [
-      "Create the SvelteKit project with @purpleume/rtc and @purpleume/server; read secrets from $env/static/private.",
-      "Write src/routes/register/+page.server.ts with a default form action that validates fields, stores the registration and emails a link containing a join code; add use:enhance to the form.",
-      "In src/routes/event/[code]/+page.server.ts, look up the code, set the role, and return the token and event start time from load; return a 404 for unknown codes.",
-      "Build role components in Svelte: Presenter publishes camera, microphone and screen; Attendee only attaches subscribed tracks; Moderator shows the question queue.",
-      "Keep questions in a $state array; the moderator approves by sending the question on the qa topic, and each attendee's vote is a message the moderator counts per identity and re-broadcasts.",
-      "Add src/routes/api/webhooks/+server.ts for room.finished, verifying the signature on await request.text() and skipping repeated event ids.",
-      "Deploy with adapter-node or adapter-vercel, set secrets and the webhook URL, and rehearse with presenters."
+      "Create the SvelteKit app, add @purpleume/rtc, @purpleume/server and @upstash/redis, and declare the API key secret, the presenter passcode and the webhook secret as private variables read from $app/env/private.",
+      "Write the join action in src/routes/+page.server.ts to check the passcode and set a signed cookie, a hook that reads it into event.locals, and src/routes/api/token/+server.ts to mint a token for that role.",
+      "In a webinar class in a .svelte.ts file, connect with Room.connect and messages, publish camera and microphone for presenters, add Share slides with publishScreen, and keep the tiles in $state.raw.",
+      "Send attendees' questions to the presenters only with to, and show them in a queue on the presenters' pages.",
+      "Write src/routes/api/stage/+server.ts to accept an approval from a presenter only, store it once and send it with rooms.sendMessage; accept stage and votes messages only without from.",
+      "Add src/routes/api/vote/+server.ts for one vote per identity, GET /api/stage for late pages, and a memory or Upstash Redis store.",
+      "Add the webhook route with request.arrayBuffer() and verifyWebhookRequest, the attendance report for presenters, then deploy to Vercel with adapter-vercel, or to Render with the adapter-node Dockerfile."
     ],
     "notes": [
-      "The load function makes the role a server decision: the page receives a token that already says whether this person may publish, so hiding the camera button in an attendee's page is only cosmetic. A forged role in the browser cannot publish without the right grants.",
-      "Counting votes on the moderator's side, per identity, avoids double votes without a database round trip during the event. Store the final counts in your database when the room finishes. Audience size follows your plan's room size, and attendees count as participants."
+      "Attendees count as participants, so the audience size is the room size of your plan: 10 on Free, 25 on Pro and 100 on Business. The next person is refused with limit_exceeded.",
+      "The role is a server decision: the token says whether this person may publish, so hiding the camera button on an attendee's page is only cosmetic. Unapproved questions travel only to the presenters, and a question waiting for approval lives in the presenters' pages, so keep questions in your database if you need a record."
     ]
   },
   "ja": {
     "title": "SvelteKitでウェビナーのアプリを作る方法",
-    "description": "SvelteKitで、登録のフォームaction、役割とトークンを決めるload関数、ルームのメッセージで動くQ&Aの列と賛成票を作ります。",
-    "keywords": ["ウェビナー SvelteKit", "Svelte ライブ配信", "SvelteKit Q&A", "SvelteKit WebRTC"],
-    "lede": "登録、イベントの画面、司会の道具を1つのSvelteKitのプロジェクトにまとめます。フォームのactionが申し込みを受け、イベントのルートのload関数が来た人を登壇者・司会・視聴者のどれにするかを決めて、それに合ったトークンを作ります。登壇者のトラックとQ&AのやりとりはpurpleUMeがルームのメッセージとして運びます。",
+    "description": "SvelteKitのウェビナーです。役割を署名してクッキーに入れる参加のフォームaction、役割ごとのトークン、登壇者だけに届く質問、REST APIでの承認、Webhookからの出席の記録を作ります。",
+    "keywords": [
+      "ウェビナー SvelteKit",
+      "Svelte ライブ配信",
+      "SvelteKit Q&A",
+      "SvelteKit WebRTC"
+    ],
+    "lede": "登壇者がカメラとスライドを共有し、視聴者は見て聞きます。視聴者の質問は登壇者にだけ届き、登壇者が承認すると、SvelteKitのサーバーがpurpleUMeのREST APIで全員に送り、視聴者は「いいね」を付けられます。フォームのactionが役割を署名したセッションのクッキーに入れ、+server.tsのルートがその役割でトークンを作り、出席の記録は参加者のWebhookから作ります。",
     "build": [
-      "フォームのactionで受ける登録のフォーム。段階的な強化を使うので、JavaScriptがなくても動きます。",
-      "サーバーで役割とトークンを読み込み、合った画面を出すイベントのルート。",
-      "カメラ、マイク、スライド用の画面共有を備えた登壇者の画面。",
-      "視聴者が質問し、司会が承認し、視聴者が承認済みの質問に1人1回ずつ賛成できるQ&Aの欄。",
-      "開始時刻までのカウントダウン。時刻になるとページが自分で接続します。",
-      "ルームが閉じたときに出す、スライドのリンク付きのお礼のページ。"
+      "use:enhanceを付けたフォームのactionで受ける参加のフォーム。名前と役割を署名したHttpOnlyのクッキーに入れます。登壇者のパスコードがあれば登壇者、なければ視聴者です。",
+      "フックがevent.localsに入れたセッションから役割を読むトークンのルート。登壇者はカメラ、マイク、画面を送信し、視聴者は何も送信せず、質問のためにmessageの権限だけを持ちます。",
+      "onMountで作る.svelte.tsのファイルのウェビナーのクラス。登壇者のカメラ、タブやウィンドウを共有する「Share slides」、登壇者にだけ届く視聴者の質問欄を置きます。",
+      "登壇者の画面で質問を承認するか消すかを選ぶ待ち行列。承認した質問はサーバーが保存し、ルームの全員に送ります。",
+      "サーバーでidentityごとに1回だけ数える「いいね」。新しい数を全員に送り、遅れて入ったページも読み直せます。",
+      "生の本文で署名を確かめたparticipant.joinedとparticipant.leftのWebhookから作る、登壇者向けの出席の記録。"
     ],
     "flow": [
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "?/register のフォームaction" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "イベントのload：役割とトークン" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "視聴か登壇、Q&Aのメッセージ" },
-      { "from": "purpleUMe", "to": "SvelteKitのサーバー", "label": "room.finished のWebhook" }
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "SvelteKitのサーバー",
+        "label": "?/join のフォームaction：署名したクッキー、役割ごとのトークン"
+      },
+      {
+        "from": "ブラウザー（SvelteKitのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、登壇者はカメラ・マイク・スライドを送信"
+      },
+      {
+        "from": "視聴者のページ",
+        "to": "purpleUMe",
+        "label": "登壇者だけへの質問"
+      },
+      {
+        "from": "SvelteKitのサーバー",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage：承認した質問といいねを全員に"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "SvelteKitのサーバー",
+        "label": "participant.joinedとparticipant.leftのWebhook"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "イベントのルートのloadで、役割に合った権限（grant）のトークンを作ります。視聴者はpublish: falseです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "カウントダウンが0になったらページから接続します。getTokenは+server.tsのエンドポイントを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "質問はtoで司会に、承認と票の数はqaのトピックで全員に送ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "登壇者のスライドのウィンドウを共有します。ウィンドウの音は送られないことを登壇者に伝えておきます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "イベントを終了にし、遅れて来た人をお礼のページへ案内します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "+server.tsのルートで役割ごとに作ります。登壇者はsourcesにカメラ、マイク、画面、視聴者はpublish: false、全員にmessageの権限を付けます。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "クリックから、登壇者のスライドをタブかウィンドウとして共有します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "視聴者は質問をquestionのトピックで、toに登壇者のidentityを入れて送ります。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "承認した質問といいねの数をサーバーがルームの全員に送ります。fromなしで届くので、視聴者のメッセージと区別できます。"
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "request.arrayBuffer()で読んだ生の本文で配信ごとに署名を確かめ、イベントIDごとに1回だけ記録し、各自がいた時間を足し上げます。"
+      }
     ],
     "steps": [
-      "@purpleume/rtcと@purpleume/serverを入れてSvelteKitのプロジェクトを作り、シークレットは$env/static/privateから読みます。",
-      "src/routes/register/+page.server.tsに既定のフォームactionを書き、入力を検証して登録を保存し、参加コード入りのリンクをメールで送ります。フォームにはuse:enhanceを付けます。",
-      "src/routes/event/[code]/+page.server.tsでコードを引いて役割を決め、loadからトークンとイベントの開始時刻を返します。知らないコードには404を返します。",
-      "役割ごとのSvelteのコンポーネントを作ります。Presenterはカメラ、マイク、画面を送信（publish）し、Attendeeは受信（subscribe）したトラックをつなぐだけ、Moderatorは質問の列を出します。",
-      "質問は$stateの配列に持ちます。司会はqaのトピックで質問を送って承認し、視聴者の票はメッセージとして司会に届き、司会がidentityごとに数えて全員に送り直します。",
-      "room.finished用にsrc/routes/api/webhooks/+server.tsを足し、await request.text()で署名を確かめ、同じイベントIDは飛ばします。",
-      "adapter-nodeかadapter-vercelでデプロイし、シークレットとWebhookのURLを設定して、登壇者とリハーサルをします。"
+      "SvelteKitのアプリを作って@purpleume/rtc、@purpleume/server、@upstash/redisを入れ、APIキーのシークレット、登壇者のパスコード、Webhookのシークレットは$app/env/privateから読む非公開の変数として宣言します。",
+      "src/routes/+page.server.tsのjoinのactionでパスコードを確かめて署名したクッキーを付け、フックでそれをevent.localsに読み、src/routes/api/token/+server.tsでその役割のトークンを作ります。",
+      ".svelte.tsのファイルのウェビナーのクラスで、Room.connectにmessagesを付けて接続し、登壇者はカメラとマイクを送信し、publishScreenで「Share slides」を足し、枠は$state.rawに置きます。",
+      "視聴者の質問はtoで登壇者だけに送り、登壇者の画面の待ち行列に出します。",
+      "src/routes/api/stage/+server.tsで登壇者からの承認だけを受け、1回だけ保存してrooms.sendMessageで送ります。stageとvotesのメッセージはfromがないものだけを受け付けます。",
+      "identityごとに1票のsrc/routes/api/vote/+server.ts、遅れて入ったページ向けのGET /api/stage、メモリかUpstash Redisの保存先を足します。",
+      "request.arrayBuffer()とverifyWebhookRequestを使うWebhookのルートと登壇者向けの出席の記録を足し、adapter-vercelでVercelに、またはadapter-nodeのDockerfileでRenderにデプロイします。"
     ],
     "notes": [
-      "load関数を使うと、役割はサーバーが決めることになります。ページが受け取るトークンには送信してよいかどうかがすでに書かれているので、視聴者の画面でカメラのボタンを隠すのは見た目だけの話です。ブラウザーで役割を偽っても、権限がなければ送信できません。",
-      "票を司会の側でidentityごとに数えれば、イベント中にデータベースを往復せずに二重投票を防げます。ルームが終わったら最終の数をデータベースに保存します。聴衆の人数はプランのルームの大きさに従い、視聴者も参加者として数えます。"
+      "視聴者も参加者として数えるので、視聴者の数はプランのルームの人数までです。Freeは10人、Proは25人、Businessは100人で、次の人はlimit_exceededで断られます。",
+      "役割はサーバーが決めます。送信してよいかはトークンに書かれているので、視聴者の画面でカメラのボタンを隠すのは見た目だけの話です。承認前の質問は登壇者にだけ届き、承認を待つ質問は登壇者のページにしかないので、記録が要るなら質問をデータベースに保存します。"
     ]
   }
 }

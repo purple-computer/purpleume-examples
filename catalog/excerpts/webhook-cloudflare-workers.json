@@ -1,0 +1,8 @@
+{
+  "name": "webhook-cloudflare-workers",
+  "file": "src/index.ts",
+  "lang": "typescript",
+  "start": 29,
+  "end": 49,
+  "code": "let event: WebhookEvent;\ntry {\n  // The exact bytes that were signed: not request.json(), not request.text().\n  const rawBody = await request.arrayBuffer();\n  event = await verifyWebhook(rawBody, request.headers.get('purpleume-signature'), env.PURPLEUME_WEBHOOK_SECRET);\n} catch (err) {\n  if (err instanceof SignatureError || err instanceof SyntaxError) {\n    console.warn(`Rejected a delivery: ${err.message}`);\n    return new Response('invalid signature', { status: 400 });\n  }\n  throw err;\n}\n\n// D1's primary key decides which of two copies is first. A copy seen\n// before still gets a 2xx, which ends purpleUMe's retries.\nif (!(await recordAndQueue(env, event, 'webhook'))) {\n  console.log(`${event.id} (${event.type}) seen before, skipped`);\n  return new Response('duplicate', { status: 200 });\n}\n// The work happens in the queue consumer; purpleUMe waits at most 10 seconds.\nreturn new Response('ok', { status: 200 });\n"
+}

@@ -4,82 +4,82 @@
     "title": "How to build a voice agent that answers from your documents",
     "description": "A Python voice agent in a purpleUMe room retrieves passages from your documents for each question and answers aloud, sending the sources as messages.",
     "keywords": ["rag voice agent", "voice assistant over documents python", "retrieval augmented generation voice call", "knowledge base voice bot"],
-    "lede": "A user asks a question out loud, such as how to reset a device or what a policy says, and gets a spoken answer drawn from your own manuals and help articles. A Python participant transcribes the question, retrieves the matching passages from a search index, answers from them only, and sends the source titles to the screen so the user can open the article.",
+    "lede": "A caller asks a question out loud, such as what a deposit costs or when the shop opens, and hears an answer drawn from your own documents. A Python participant transcribes the question, finds the closest passages of your Markdown files by their embeddings, answers from them only, and sends the file and heading of each passage to the page.",
     "build": [
-      "An ingestion job that splits your documents into passages, embeds them and stores them in a vector index with their title and section.",
-      "A Python voice agent that joins the user's room, transcribes the question and queries the index for the closest passages.",
-      "A prompt that answers only from the retrieved passages and says so when they do not cover the question.",
-      "Spoken answers kept short for listening, with longer detail left in the cited article.",
-      "Source cards on the user's screen, sent as messages with the article title and section for each passage used.",
-      "A log of questions with no good match, reviewed to find gaps in the documentation."
+      "A loader that reads the Markdown and text files of a folder once at start, cuts them into passages under their headings and embeds every passage.",
+      "An in-memory search: the question is embedded, and the passages with the highest cosine similarity above a threshold are kept.",
+      "A prompt that answers only from the retrieved passages and says it does not know when they do not cover the question.",
+      "A Python voice agent that joins the caller's room, transcribes each question and speaks the answer sentence by sentence, stopping when the caller talks over it.",
+      "Sources sent as a room message on their own topic before the answer is spoken, shown on the page as file and heading.",
+      "A call page with a passcode; the server refuses calls until the documents are read, then starts one agent per call."
     ],
     "flow": [
-      { "from": "User app", "to": "purpleUMe", "label": "asks a question aloud" },
-      { "from": "purpleUMe", "to": "Python agent", "label": "user audio" },
-      { "from": "Python agent", "to": "Document index", "label": "question text, top passages back" },
-      { "from": "Python agent", "to": "purpleUMe", "label": "spoken answer and source messages" },
-      { "from": "purpleUMe", "to": "User app", "label": "plays the answer, shows sources" }
+      { "from": "Browser", "to": "Your Python server", "label": "passcode; gets a token, an agent is started" },
+      { "from": "Browser", "to": "purpleUMe", "label": "asks a question aloud" },
+      { "from": "purpleUMe", "to": "Your Python server", "label": "the caller's audio reaches the agent" },
+      { "from": "Your Python server", "to": "Model server", "label": "transcription, question embedding, answer with passages" },
+      { "from": "Your Python server", "to": "purpleUMe", "label": "spoken answer, sources and captions" }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join the user's room, transcribe the question and speak the grounded answer." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Send the source cards on a sources topic so the app can link to each article." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Show the question as heard and the answer as text beside the sources." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the user's token for a private room with microphone and message, no camera." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the help page and render source cards from message events." }
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "Join the caller's room, read the question as PCM and speak the answer through an AudioSource." },
+      { "name": "Room.send_message", "doc": "/docs/messages/", "use": "Send the sources of each answer on the topic agent.sources so the page can list them." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Show the question as heard and the answer as text beside the sources." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign tokens for an audio-only room: the caller may publish the microphone but not send messages, the agent may." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page, play the agent and render the sources from message events sent by the agent's identity." }
     ],
     "steps": [
-      "Write the ingestion job: split documents at headings into passages of a few paragraphs, embed them, and store the vectors with document title, section and a link id.",
-      "Re-run ingestion when documents change, replacing the passages of a changed document so stale text is not retrieved.",
-      "When the user opens the voice help, pick a private room name for that user, mint their token and start the Python agent in that room.",
-      "For each finished question, embed the transcribed text, retrieve the top passages, and drop those below a similarity threshold.",
-      "Answer with a prompt that allows only the retrieved passages, asks for two or three spoken sentences, and requires an explicit no-answer when nothing relevant was found.",
-      "Speak the answer, send it with `send_transcript`, and send the cited passages' titles and sections on a `sources` topic.",
-      "Log the question, the passages used and whether the user asked again, and review unanswered questions weekly."
+      "Write the loader: start a passage at each heading, cut long sections between paragraphs, and embed each passage with its heading in front, in batches.",
+      "Keep the passages and their normalized vectors in memory, and let the server refuse calls until they are ready.",
+      "In the agent, cut the caller's audio into utterances, transcribe each one, embed the question and take the closest passages above a threshold.",
+      "Put the passages, each with its file and heading, into the system message, add the last few turns, and ask the model.",
+      "Send the sources with send_message on their own topic, then speak the answer sentence by sentence through the published AudioSource.",
+      "On the page, show the captions and the sources, trusting only messages from the agent's identity.",
+      "Ask questions the documents answer and questions they do not, look at the scores, and set the threshold between them."
     ],
     "notes": [
-      "Speech-to-text errors become retrieval errors: a misheard product name finds the wrong article. Add your product names and model numbers to the speech-to-text vocabulary if your provider supports it, and show the heard question on screen so the user can rephrase.",
-      "Answers read aloud cannot carry a table or a long procedure. Keep the spoken answer to the first step or the key fact, and let the source card carry the rest."
+      "In-memory vectors suit a few hundred or a few thousand passages that change rarely: every start embeds them again. With more documents, or documents that change during the day, store the vectors in a database with vector search and embed a file again only when it changes; the agent's part stays the same.",
+      "The model may repeat any passage it is given, so the folder should hold only what callers may hear. Short sections with clear headings retrieve better and give the page readable sources."
     ]
   },
   "ja": {
     "title": "自社の文書から答える音声エージェントを作る方法",
     "description": "ルームのPythonの音声エージェントが質問ごとに自社の文書から該当箇所を探して声で答え、出典をメッセージで送ります。",
     "keywords": ["RAG 音声エージェント", "社内文書 音声アシスタント", "ナレッジベース 音声ボット", "RAG Python 音声"],
-    "lede": "利用者が「この機器をリセットするには？」「この規定には何と書いてある？」と声で聞くと、自社のマニュアルやヘルプ記事をもとにした答えが声で返ってきます。Pythonの参加者が質問を文字にし、検索のインデックスから合う箇所を取り出し、その箇所だけから答え、出典の記事名を画面に送って記事を開けるようにします。",
+    "lede": "保証金はいくらか、店は何時に開くかといった質問を声でたずねると、自社の文書にもとづいた答えが声で返ってきます。Pythonの参加者が質問を文字にし、埋め込みでMarkdownのファイルからいちばん近い箇所を探し、その箇所だけから答え、使った箇所のファイル名と見出しをページに送ります。",
     "build": [
-      "文書を区切って埋め込みを作り、記事名と節と一緒にベクトルのインデックスへ入れる取り込みの処理。",
-      "利用者のルームに入り、質問を文字にし、インデックスから近い箇所を探すPythonの音声エージェント。",
-      "取り出した箇所だけから答え、その箇所で答えられないときはそう言うプロンプト。",
-      "耳で聞きやすい短い答え。詳しいところは出典の記事に任せます。",
-      "利用者の画面に出す出典のカード。使った箇所ごとに記事名と節をメッセージで送ります。",
-      "よく合う箇所がなかった質問の記録。文書の足りないところを見つけるのに使います。"
+      "起動時にフォルダーのMarkdownとテキストのファイルを一度だけ読み、見出しごとに区切り、各箇所を埋め込むローダー。",
+      "メモリの中の検索。質問を埋め込み、コサイン類似度がしきい値を超える上位の箇所を選びます。",
+      "選んだ箇所だけから答え、箇所に答えがなければわからないと言うよう指示するプロンプト。",
+      "話し手のルームに入り、質問ごとに文字にし、答えを文ごとに話すPythonの音声エージェント。話し手が割り込めば止まります。",
+      "答えを話す前に、専用のトピックのルームのメッセージで送る出典。ページはファイル名と見出しとして表示します。",
+      "合言葉で入る通話のページ。サーバーは文書を読み終えるまで通話を断り、その後は通話ごとにエージェントを1つ起こします。"
     ],
     "flow": [
-      { "from": "利用者のアプリ", "to": "purpleUMe", "label": "声で質問する" },
-      { "from": "purpleUMe", "to": "Pythonのエージェント", "label": "利用者の音声" },
-      { "from": "Pythonのエージェント", "to": "文書のインデックス", "label": "質問の文章、近い箇所が返る" },
-      { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "声の答えと出典のメッセージ" },
-      { "from": "purpleUMe", "to": "利用者のアプリ", "label": "答えを再生し、出典を表示" }
+      { "from": "ブラウザー", "to": "自分のPythonサーバー", "label": "合言葉を送り、トークンを受け取る。エージェントが起動" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "声で質問する" },
+      { "from": "purpleUMe", "to": "自分のPythonサーバー", "label": "話し手の音声がエージェントに届く" },
+      { "from": "自分のPythonサーバー", "to": "モデルのサーバー", "label": "文字起こし、質問の埋め込み、箇所を付けた質問" },
+      { "from": "自分のPythonサーバー", "to": "purpleUMe", "label": "声の答え、出典、字幕" }
     ],
     "apis": [
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "利用者のルームに入り、質問を文字にし、文書に基づいた答えを話します。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "出典のカードをsourcesトピックで送り、アプリが記事へのリンクを出せるようにします。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "聞き取った質問と答えの文章を、出典の横に出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "利用者用に個別のルームの接続トークンを、マイクとmessageの権限（grant）で作ります。カメラは付けません。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ヘルプのページから入り、messageイベントから出典のカードを描きます。" }
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "話し手のルームに入り、質問をPCMで読み、AudioSourceで答えを話します。" },
+      { "name": "Room.send_message", "doc": "/docs/messages/", "use": "答えごとの出典をagent.sourcesのトピックで送り、ページに一覧させます。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "聞き取った質問と答えの文章を、出典の横に表示します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "音声だけのルームのトークンを作ります。話し手はマイクを送信（publish）できますがメッセージは送れず、エージェントは送れます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから入室してエージェントの声を再生し、エージェントのIDから届いたメッセージで出典を表示します。" }
     ],
     "steps": [
-      "取り込みの処理を書きます。文書を見出しで数段落ずつの箇所に区切り、埋め込みを作り、記事名・節・リンク用のIDと一緒にベクトルを保存します。",
-      "文書が変わったら取り込み直し、変わった文書の箇所を入れ替えて、古い文章が出てこないようにします。",
-      "利用者が音声のヘルプを開いたら、その人だけのルーム名を決めてトークンを作り、そのルームでPythonのエージェントを起動します。",
-      "質問が終わるたびに文字にした質問の埋め込みを作り、近い箇所を取り出し、近さが基準に届かないものは捨てます。",
-      "取り出した箇所だけを使うよう縛ったプロンプトで答えます。話し言葉で2〜3文にし、関係する箇所がなければはっきり「分からない」と答えさせます。",
-      "答えを話して`send_transcript`でも送り、引用した箇所の記事名と節を`sources`トピックで送ります。",
-      "質問、使った箇所、利用者が聞き直したかを記録し、答えられなかった質問を毎週見直します。"
+      "ローダーを書きます。見出しごとに箇所を始め、長い節は段落の切れ目で区切り、見出しを前に付けた箇所をまとめて埋め込みます。",
+      "箇所と、長さをそろえたベクトルをメモリに置き、準備ができるまでサーバーは通話を断ります。",
+      "エージェントでは話し手の音声を発話ごとに区切って文字にし、質問を埋め込み、しきい値を超える近い箇所を選びます。",
+      "ファイル名と見出しを付けた箇所をシステムのメッセージに入れ、直前の数回のやり取りを足して、モデルにたずねます。",
+      "出典を専用のトピックでsend_messageで送り、答えを文ごとに、送信しているAudioSourceで話します。",
+      "ページでは字幕と出典を表示します。信じるのはエージェントのIDから届いたメッセージだけです。",
+      "文書に答えのある質問とない質問をたずねてスコアを見比べ、しきい値をその間に置きます。"
     ],
     "notes": [
-      "音声認識の誤りは、そのまま検索の誤りになります。製品名を聞き違えると違う記事が見つかります。使う音声認識が対応していれば製品名や型番を語彙に加え、聞き取った質問を画面に出して利用者が言い直せるようにします。",
-      "読み上げる答えでは、表や長い手順は伝わりません。声の答えは最初の手順か要点にとどめ、残りは出典のカードに任せます。"
+      "メモリの中のベクトルが向くのは、めったに変わらない数百から数千の箇所です。起動のたびにすべて埋め込み直します。文書が多いときや日中に変わるときは、ベクトル検索のできるデータベースにベクトルを置き、変わったファイルだけを埋め込み直します。エージェントの側の作りは変わりません。",
+      "モデルは渡された箇所をそのまま読み上げることがあるので、フォルダーには話し手に聞かせてよい内容だけを置きます。見出しのはっきりした短い節にすると、探し当てやすく、ページの出典も読みやすくなります。"
     ]
   }
 }

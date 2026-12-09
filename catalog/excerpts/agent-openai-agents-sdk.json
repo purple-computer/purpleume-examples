@@ -1,0 +1,8 @@
+{
+  "name": "agent-openai-agents-sdk",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 191,
+  "end": 215,
+  "code": "async def _converse(self, heard: bytes, caller: str) -> None:\n    await self._state(\"thinking\")\n    text = (await self.speech.transcribe(heard, RATE)).strip()\n    if not text:\n        return\n    await self._transcript(text, caller)\n    # One run of the Agents SDK: tool calls and hand-offs happen inside it.\n    answer, agent_name = await self.desk.reply(text)\n    if agent_name != self.speaking_for:\n        self.speaking_for = agent_name\n        await self._send(self.room.send_message(json.dumps({\"agent\": agent_name}), topic=\"agent.handoff\"))\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        for sentence in sentences(answer):\n            pcm = await self.speech.speak(sentence, RATE)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        if spoken:  # what the caller heard before any interruption\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=True)\n"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "electron",
+  "file": "main.mjs",
+  "lang": "javascript",
+  "start": 54,
+  "end": 81,
+  "code": "// getDisplayMedia (and so the SDK's publishScreen) does nothing in Electron\n// until the main process answers it. The page draws the picker: send it the\n// sources, wait for its choice, and answer with that source.\nasync function handleDisplayMedia(_request, callback) {\n  try {\n    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });\n    const id = await new Promise((resolve) => {\n      ipcMain.once('picker:choice', (_event, choice) => resolve(choice));\n      win.webContents.send('picker:show', sourcesForPicker(sources));\n    });\n    const chosen = sources.find((s) => s.id === id);\n    // No audio: the SDK does not send screen share audio.\n    callback(chosen ? { video: chosen } : {});\n  } catch (err) {\n    console.error('screen picker:', err);\n    callback({});\n  }\n}\n\n// The page asks for a token; the main process asks your token server. The\n// API key secret is never in the app: a desktop binary can be unpacked.\nipcMain.handle('call:token', async (event, { room, name, passcode } = {}) => {\n  if (!fromApp(event)) throw new Error('not allowed');\n  if (typeof passcode === 'string' && passcode) call.passcode = passcode;\n  const answer = await fetchToken(TOKEN_SERVER_URL, call.passcode, { room, name }, call.identity);\n  call.identity = answer.identity; // the same participant when the SDK asks again\n  return answer.token;\n});\n"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "s3-recording",
+  "file": "session.go",
+  "lang": "go",
+  "start": 64,
+  "end": 102,
+  "code": "conn, err := rtc.Connect(ctx, token, &rtc.Options{\n\tGetToken: mint, // a new token when the SDK reconnects after this one expired\n\tOnEvent: func(_ *rtc.Room, ev rtc.Event) {\n\t\tswitch ev := ev.(type) {\n\t\tcase rtc.TrackSubscribed:\n\t\t\t// Every track of the room, also those there before the recorder.\n\t\t\tif ev.Track.Kind() == rtc.KindVideo {\n\t\t\t\t_ = ev.Publication.SetQuality(rtc.QualityHigh) // the largest simulcast layer\n\t\t\t}\n\t\t\ttracks.Add(1)\n\t\t\tgo func() {\n\t\t\t\tdefer tracks.Done()\n\t\t\t\tf, err := recordTrack(dir, ev, start)\n\t\t\t\tif err != nil {\n\t\t\t\t\tlog.Printf(\"%s: %v\", describeTrack(ev.Participant, ev.Publication), err)\n\t\t\t\t}\n\t\t\t\tif f != nil {\n\t\t\t\t\tmu.Lock()\n\t\t\t\t\tm.Files = append(m.Files, *f)\n\t\t\t\t\tmu.Unlock()\n\t\t\t\t}\n\t\t\t}()\n\t\tcase rtc.ParticipantJoined:\n\t\t\tlog.Printf(\"%s: %s joined\", room, ev.Participant.Identity())\n\t\tcase rtc.ParticipantLeft:\n\t\t\tlog.Printf(\"%s: %s left (%s)\", room, ev.Participant.Identity(), ev.Reason)\n\t\tcase rtc.Disconnected:\n\t\t\tlog.Printf(\"%s: left the room: %s\", room, ev.Reason)\n\t\t}\n\t},\n})\nif err != nil {\n\treturn nil, err\n}\nr.announce(ctx, room, true)\nr.waitUntilEmpty(ctx, conn)\nr.announce(ctx, room, false)\n_ = conn.Close() // ends every track, so each recordTrack closes its file\ntracks.Wait()\n"
+}
