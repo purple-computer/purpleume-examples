@@ -3,75 +3,150 @@
   "en": {
     "title": "How to capture a desktop with FFmpeg and send it over WHIP",
     "description": "Capture a Windows, macOS or Linux desktop with FFmpeg and publish it into a purpleUMe room over WHIP, for screens with no one sitting at them.",
-    "keywords": ["ffmpeg screen capture webrtc", "ffmpeg desktop whip", "stream desktop to browser", "headless screen share", "ffmpeg ddagrab x11grab whip"],
+    "keywords": [
+      "ffmpeg screen capture webrtc",
+      "ffmpeg desktop whip",
+      "stream desktop to browser",
+      "headless screen share",
+      "ffmpeg ddagrab x11grab whip"
+    ],
     "lede": "Browser screen sharing needs a person to click Share. A control-room PC, a build machine or a kiosk has no one to click, so FFmpeg captures the desktop directly, encodes H.264 Constrained Baseline and publishes it into a purpleUMe room with its whip muxer. Viewers open a page and see the screen like any other participant.",
     "build": [
-      "A capture command per operating system: ddagrab or gdigrab on Windows, avfoundation on macOS, x11grab or kmsgrab on Linux.",
+      "A capture input per operating system: gdigrab or ddagrab on Windows, avfoundation on macOS, x11grab on Linux with X11, picked by a small Node script that runs FFmpeg on each machine.",
       "Encoding tuned for text: a lower frame rate such as 10 to 15 fps and more bits per frame, so small type stays sharp.",
       "A service that starts the capture at login or boot and restarts it after a crash or a display change.",
-      "A token for the capturing machine that only allows publishing into its own room.",
+      "A key per machine that only gets that machine's token: publish into the wall room as screen-<machine>, nothing else.",
       "A wall page for operators that shows several machines' screens side by side, with a click to enlarge."
     ],
     "flow": [
-      { "from": "Captured machine (FFmpeg)", "to": "Your server", "label": "machine secret: get a token" },
-      { "from": "Captured machine (FFmpeg)", "to": "purpleUMe", "label": "WHIP: desktop video" },
-      { "from": "Operator browser", "to": "purpleUMe", "label": "Room.connect, watch the screens" }
+      {
+        "from": "Captured machine (FFmpeg)",
+        "to": "Your server",
+        "label": "machine key: get a token"
+      },
+      {
+        "from": "Captured machine (FFmpeg)",
+        "to": "purpleUMe",
+        "label": "WHIP: desktop video"
+      },
+      {
+        "from": "Operator browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, watch the screens"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the captured desktop from FFmpeg 8's whip muxer." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token per machine with identity screen-<host>, and set maxResolution so the room carries text at a readable size." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Show every machine's screen on the operator wall and enlarge one on click." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Grey out a tile when a machine's capture stops." },
-      { "name": "Pricing", "doc": "/pricing/", "use": "Check which plan allows 1080p when screens with small text must stay readable." }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "Publish the captured desktop from the whip muxer of FFmpeg 8.1 or later."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a token per machine with identity screen-<machine> and publish only, and watch-only tokens for operators, all with the same maxResolution so the room carries text at a readable size."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Show every machine's screen on the operator wall and enlarge one on click."
+      },
+      {
+        "name": "participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "Grey out a tile when a machine's capture stops."
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "Check which plan allows 1080p when screens with small text must stay readable."
+      }
     ],
     "steps": [
       "Pick the capture input for each OS and test it locally with ffplay or by writing a short file; on Windows ddagrab uses the GPU and costs less CPU than gdigrab.",
       "Scale the capture to 1920x1080 or 1280x720, set the frame rate to 10 to 15 fps, and encode with libx264 (or the GPU's H.264 encoder) at the baseline profile with -tune zerolatency and a keyframe every two seconds.",
-      "Write a server route that, given a machine id and secret, mints a token for that machine's room with identity screen-<host> and publish only.",
-      "Send the output with the whip muxer to the WHIP endpoint and the token, as the WHIP docs show; drop audio, since this is a picture of a screen.",
+      "Write a server route that, given a machine id and its key, mints a token for the wall room with identity screen-<machine>, publish only, and the wall's maxResolution, and answers the picture size and bitrate of that class.",
+      "Send the output with the whip muxer to the WHIP endpoint and the token, as the WHIP docs show, with a larger UDP send buffer for keyframes; drop audio, since this is a picture of a screen.",
       "Run the capture as a scheduled task on Windows, a launch agent on macOS or a systemd user service on Linux, restarting with a new token on exit.",
       "Build the operator wall with @purpleume/rtc and subscribe-only tokens, and enlarge a screen with a click."
     ],
     "notes": [
       "Screens are mostly still with small sharp details, the opposite of camera video. A low frame rate with a higher bitrate reads better than 30 fps at the same bitrate. At 720p, dense text such as logs and code gets hard to read; if that matters, plan for 1080p, which needs the Business plan or above.",
-      "macOS asks for Screen Recording permission the first time FFmpeg captures, and a capture started from a service before login will see nothing. Run it in the user's session. On Linux with Wayland, x11grab does not work; use kmsgrab with the right privileges or a PipeWire capture."
+      "macOS asks for Screen Recording permission the first time FFmpeg captures, and a capture started from a service before login will see nothing. Run it in the user's session. On Linux, x11grab needs an X11 session; under Wayland, capture through PipeWire with another tool."
     ]
   },
   "ja": {
     "title": "FFmpegでデスクトップを取り込みWHIPで送る方法",
     "description": "Windows・macOS・LinuxのデスクトップをFFmpegで取り込み、WHIPでpurpleUMeのルームに送ります。前に誰も座っていない画面に向いています。",
-    "keywords": ["FFmpeg 画面キャプチャ WebRTC", "FFmpeg デスクトップ WHIP", "デスクトップ ブラウザー 配信", "無人 画面共有"],
+    "keywords": [
+      "FFmpeg 画面キャプチャ WebRTC",
+      "FFmpeg デスクトップ WHIP",
+      "デスクトップ ブラウザー 配信",
+      "無人 画面共有"
+    ],
     "lede": "ブラウザーの画面共有では、誰かが共有ボタンを押す必要があります。監視室のPC、ビルド用のマシン、キオスクには押す人がいません。そこでFFmpegがデスクトップを直接取り込み、H.264 Constrained Baselineにして、whipマルチプレクサでpurpleUMeのルームに送ります。見る人はページを開けば、その画面をほかの参加者と同じように見られます。",
     "build": [
-      "OSごとの取り込みのコマンド。Windowsはddagrabかgdigrab、macOSはavfoundation、Linuxはx11grabかkmsgrabです。",
+      "OSごとの取り込みの入力。Windowsはgdigrabかddagrab、macOSはavfoundation、X11のLinuxはx11grabです。各マシンで動く小さなNodeのスクリプトが選んでFFmpegを起動します。",
       "文字向けのエンコード。フレームレートを10〜15fpsくらいに下げて1枚あたりのビットを増やし、小さな文字をくっきり保ちます。",
       "ログインや起動のときに取り込みを始め、落ちたり画面の構成が変わったりしたら起動し直すサービス。",
-      "取り込むマシンが自分のルームに送ることだけを許すトークン。",
+      "マシンごとの鍵。その鍵で取れるのはそのマシンのトークンだけで、screen-<マシン名>として壁のルームに送ることしかできません。",
       "何台ものマシンの画面を並べ、クリックで大きくする操作者向けの壁のページ。"
     ],
     "flow": [
-      { "from": "取り込むマシン（FFmpeg）", "to": "自分のサーバー", "label": "マシンのシークレットでトークンを取る" },
-      { "from": "取り込むマシン（FFmpeg）", "to": "purpleUMe", "label": "WHIPでデスクトップの映像" },
-      { "from": "操作者のブラウザー", "to": "purpleUMe", "label": "Room.connectして画面を見る" }
+      {
+        "from": "取り込むマシン（FFmpeg）",
+        "to": "自分のサーバー",
+        "label": "マシンの鍵でトークンを取る"
+      },
+      {
+        "from": "取り込むマシン（FFmpeg）",
+        "to": "purpleUMe",
+        "label": "WHIPでデスクトップの映像"
+      },
+      {
+        "from": "操作者のブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connectして画面を見る"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpeg 8のwhipマルチプレクサから、取り込んだデスクトップを送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マシンごとにidentityがscreen-<host>のトークンを作り、文字が読める大きさになるようmaxResolutionを決めます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "操作者の壁のページに全マシンの画面を出し、クリックで1台を大きくします。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "マシンの取り込みが止まったら、そのタイルを灰色にします。" },
-      { "name": "Pricing", "doc": "/pricing/", "use": "小さな文字の画面を読めるようにしたいときに、1080pが使えるプランを確かめます。" }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "FFmpeg 8.1以降のwhipのmuxerから、取り込んだデスクトップを送ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "マシンごとにidentityがscreen-<マシン名>で送信だけのトークン、操作者には見るだけのトークンを作ります。文字が読める大きさになるよう、どれも同じmaxResolutionにします。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "操作者の壁のページに全マシンの画面を出し、クリックで1台を大きくします。"
+      },
+      {
+        "name": "participantLeft",
+        "doc": "/docs/web-sdk/",
+        "use": "マシンの取り込みが止まったら、そのタイルを灰色にします。"
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "小さな文字の画面を読めるようにしたいときに、1080pが使えるプランを確かめます。"
+      }
     ],
     "steps": [
       "OSごとに取り込みの入力を決め、ffplayか短いファイルへの書き出しで手元で試します。WindowsのddagrabはGPUを使うので、gdigrabよりCPUの負担が軽くなります。",
       "取り込みを1920x1080か1280x720に縮め、フレームレートを10〜15fpsにし、libx264（またはGPUのH.264エンコーダー）のbaselineプロファイルで-tune zerolatency、2秒ごとのキーフレームにしてエンコードします。",
-      "マシンIDとシークレットを受け取り、そのマシンのルームにidentityがscreen-<host>で送信だけできるトークンを作るサーバーのルートを書きます。",
-      "WHIPのドキュメントのとおり、whipマルチプレクサでWHIPのエンドポイントとトークンに送ります。画面の映像なので音声は捨てます。",
+      "マシンIDとその鍵を受け取り、壁のルームにidentityがscreen-<マシン名>で送信だけでき、壁のmaxResolutionを付けたトークンを作るサーバーのルートを書きます。そのクラスの画像の大きさとビットレートも返します。",
+      "WHIPのドキュメントのとおり、whipのmuxerでWHIPのエンドポイントとトークンに送ります。キーフレームのためにUDPの送信バッファーを大きくし、画面の映像なので音声は外します。",
       "Windowsはタスクスケジューラー、macOSはLaunchAgent、Linuxはsystemdのユーザーサービスで取り込みを動かし、終了したら新しいトークンで起動し直します。",
       "@purpleume/rtcと受信専用のトークンで操作者の壁のページを作り、クリックで画面を大きくします。"
     ],
     "notes": [
       "画面はほとんど動かず、細かい部分がくっきりしているという、カメラの映像とは逆の性質を持ちます。同じビットレートなら、30fpsより低いフレームレートで1枚に多く割り当てたほうが読みやすくなります。720pではログやコードのような詰まった文字は読みにくくなります。それが大事なら、Businessプラン以上で使える1080pを前提にします。",
-      "macOSでは、FFmpegが初めて取り込むときに画面収録の許可を求められます。ログイン前にサービスから始めた取り込みには何も映りません。利用者のセッションの中で動かします。LinuxのWaylandではx11grabが使えないので、適切な権限でkmsgrabを使うか、PipeWireで取り込みます。"
+      "macOSでは、FFmpegが初めて取り込むときに画面収録の許可を求められます。ログイン前にサービスから始めた取り込みには何も映りません。利用者のセッションの中で動かします。Linuxのx11grabはX11のセッションが要ります。Waylandでは、PipeWireで取り込める別の道具を使います。"
     ]
   }
 }

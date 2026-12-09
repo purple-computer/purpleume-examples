@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 4. **Menus.** After access is allowed once, `enumerateDevices` returns labels; the menus are filled from it and the choice is kept in `localStorage`. Picking another device runs the check again with it, and `devicechange` refreshes the menus.
 5. **Joining with what passed.** The test tracks are stopped so the devices are free, then `Room.connect` and `publishCamera` / `publishMicrophone` with the chosen `deviceId`, only for the devices that passed. A failure there gets the same sentences. During the call, `trackEnded` reports a device that went away and `devicesChanged` publishes it again when it comes back; `playbackBlocked` shows **Start audio**.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

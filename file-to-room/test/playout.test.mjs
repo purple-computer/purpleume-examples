@@ -53,7 +53,7 @@ test('FFmpeg gets the encoder settings of the WHIP docs', () => {
   assert.match(s, /-c:v libx264 -profile:v baseline/);
   assert.match(s, /-bf 0 -g 60/);
   assert.match(s, /-c:a libopus -ar 48000 -ac 2/);
-  assert.match(s, /-pkt_size 1200/);
+  assert.match(s, /-f whip -ts_buffer_size 1048576 -pkt_size 1200 -authorization TOKEN /);
   assert.ok(!a.includes('-stream_loop'));
   assert.match(ffmpegArgs({ input: '/media/intro.mp4', loop: true, token: 'T' }).join(' '), /-re -stream_loop -1 -i \/media\/intro\.mp4/);
   assert.match(ffmpegArgs({ input: TEST_PATTERN, loop: false, token: 'T' }).join(' '), /lavfi -i testsrc2/);

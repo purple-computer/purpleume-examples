@@ -2,82 +2,84 @@
   "name": "live-captions",
   "en": {
     "title": "How to add live captions to video calls with Whisper and purpleUMe",
-    "description": "A Python participant listens to each speaker in a purpleUMe room, transcribes with Whisper, and sends captions as transcript messages the apps display.",
+    "description": "A Python participant listens to each speaker in a purpleUMe room, transcribes with a Whisper API, and sends captions as transcript messages the apps display.",
     "keywords": ["live captions video call", "whisper live transcription webrtc", "real-time subtitles video chat", "python whisper captions", "purpleume transcripts"],
-    "lede": "Captions help people who are hard of hearing, people in a noisy place and people following a call in their second language. This sample adds them with a Python program that joins the room as a quiet participant: it receives each speaker's microphone track separately, transcribes it with a Whisper model, and sends the text with send_transcript. Every app in the room shows the lines under the right person's video.",
+    "lede": "Captions help people who are hard of hearing, people in a noisy place and people following a call in their second language. This sample adds them with a Python program that joins the room as a quiet participant: it receives each speaker's microphone track separately, sends each phrase to Whisper behind an OpenAI-style transcription endpoint, and sends the text with send_transcript. Every app in the room can show the lines under the right person's video.",
     "build": [
       "A captioner that joins with its own identity, publishes nothing, and subscribes to every microphone track.",
       "Per-speaker transcription, so each caption carries the identity of the person who said it without guessing from a mixed stream.",
-      "Interim lines that update while a sentence is spoken and a final line when the speaker pauses.",
-      "A captions panel in the app built from message events, with names next to lines and a CC button to hide it.",
-      "A language setting per room passed to the captioner when it starts, or detection by the model.",
-      "A transcript file written by the captioner at the end of the call, if your product keeps one."
+      "Partial lines about every second while a phrase is spoken, and a final line with the same segment when the speaker pauses.",
+      "A webhook endpoint that starts the captioner on room.started for rooms whose name has a chosen prefix, and stops it on room.finished.",
+      "A small HTTP API for your backend to turn captions on or off in one room, behind a bearer passcode.",
+      "A language setting for the whole service, or detection by the model for each phrase."
     ],
     "flow": [
-      { "from": "Speakers' apps", "to": "purpleUMe", "label": "publish microphones" },
-      { "from": "purpleUMe", "to": "Captioner (Python, Whisper)", "label": "one audio track per speaker" },
-      { "from": "Captioner (Python, Whisper)", "to": "purpleUMe", "label": "send_transcript: interim and final lines" },
-      { "from": "purpleUMe", "to": "Speakers' apps", "label": "message events, shown as captions" }
+      { "from": "purpleUMe", "to": "Captioner (Python)", "label": "room.started webhook, then one audio track per speaker" },
+      { "from": "Captioner (Python)", "to": "Whisper API", "label": "a WAV file of each phrase" },
+      { "from": "Whisper API", "to": "Captioner (Python)", "label": "text and language" },
+      { "from": "Captioner (Python)", "to": "purpleUMe", "label": "send_transcript: partial and final lines" },
+      { "from": "purpleUMe", "to": "Speakers' apps", "label": "message events on the transcript topic" }
     ],
     "apis": [
-      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "Join as a participant and receive each speaker's audio track." },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send caption lines tied to a speaker, interim or final." },
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "Join as a participant and receive each speaker's audio track as 16 kHz PCM." },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send caption lines tied to a speaker and a segment, partial or final." },
       { "name": "message event", "doc": "/docs/messages/", "use": "Receive caption lines in the web, React, React Native, Android or iOS app and render them." },
-      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Mint the captioner's token with publish: false and the message grant." },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Start a captioner when a room that has captions turned on begins." }
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "Mint the captioner's token with publish: false, subscribe and the message grant." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Start a captioner when a room with captions begins and stop it when the room ends; the signature is checked on the raw body." }
     ],
     "steps": [
-      "Choose a Whisper runtime such as faster-whisper on a GPU machine; pick the model size by how many rooms one machine must caption at once.",
-      "On your server, mint a token for an identity like captions-<room> with publish set to false and the message grant, and start the captioner when room.started arrives for a room with captions on.",
-      "In the captioner, join with purpleume[rtc] and keep a buffer per subscribed microphone track; resample the audio to 16 kHz mono for the model.",
-      "Run voice activity detection on each buffer; while someone speaks, transcribe the last few seconds every half second and send the text as an interim line.",
-      "When the speaker pauses, transcribe the whole utterance once more, send it as the final line, and clear that speaker's buffer.",
-      "In the app, listen for message events from the captioner, replace the interim line for that speaker as updates arrive, and add final lines to the panel.",
-      "Stop the captioner when room.finished arrives, after writing the transcript file if you keep one."
+      "Pick a speech server with the OpenAI-style /audio/transcriptions: a hosted Whisper, or a Whisper server on your own GPU, and note its base URL, model and key.",
+      "On your server, add a webhook endpoint that verifies the signature on the raw body, ignores event ids it has seen, and starts a captioner on room.started for rooms whose name starts with your prefix.",
+      "Mint the captioner's token for the identity captions with publish set to false, subscribe and the message grant, and join with purpleume[rtc] and subscribe set to audio.",
+      "For each microphone track, read 16 kHz mono PCM and cut it into phrases by loudness: a phrase starts after a few loud chunks and ends after about half a second of quiet.",
+      "While a phrase goes on, send the sound so far to the speech server about once a second, with one request per speaker at a time, and send the text as a partial line.",
+      "When the speaker pauses, transcribe the whole phrase, send it as the final line with the same segment, and start a new segment for the next phrase.",
+      "In the app, keep one line per segment from message events on the transcript topic, so each partial line is replaced by the next one and then by the final one."
     ],
     "notes": [
-      "One transcription per speaker costs more compute than one per room, but it gives correct names and handles people talking over each other. For large rooms where few people speak, only transcribe tracks that are not muted and that voice activity detection marks as speech.",
-      "Tell participants that captions are on, for example with a note in the call, since their speech is being turned into text. The captions arrive as room messages, which the web, React, React Native, Android and iOS apps display; a Flutter app gets them from your backend instead."
+      "One transcription per speaker costs more requests than one per room, but it gives correct names and handles people talking over each other. Partial lines send the same phrase several times; with a provider that bills by the second of audio, send them less often or only send final lines.",
+      "Tell participants that captions are on, since their speech is being turned into text and sent to the speech server you chose. Right after joining, the message connection can still be opening, so send the first lines again if they are refused with not_connected."
     ]
   },
   "ja": {
     "title": "WhisperとpurpleUMeでビデオ通話にライブ字幕を付ける方法",
-    "description": "Pythonの参加者がルームの話し手ごとの音声を聞き、Whisperで文字にし、アプリが表示する字幕のメッセージとして送ります。",
+    "description": "Pythonの参加者がルームの話し手ごとの音声を聞き、WhisperのAPIで文字にし、アプリが表示する字幕のメッセージとして送ります。",
     "keywords": ["ライブ字幕 ビデオ通話", "Whisper リアルタイム 文字起こし", "ビデオチャット 字幕", "Python Whisper 字幕"],
-    "lede": "字幕は、耳の聞こえにくい人、騒がしい場所にいる人、第二言語で通話を追う人の助けになります。このサンプルでは、Pythonのプログラムが静かな参加者としてルームに入って字幕を付けます。話し手ごとのマイクのトラックを別々に受け取り、Whisperのモデルで文字にし、send_transcriptで送ります。ルームのどのアプリでも、その行が話した人の映像の下に出ます。",
+    "lede": "字幕は、耳の聞こえにくい人、騒がしい場所にいる人、第二言語で通話を追う人の助けになります。このサンプルでは、Pythonのプログラムが何も送信しない参加者としてルームに入って字幕を付けます。話し手ごとのマイクのトラックを別々に受け取り、区切った発話ごとにOpenAI形式の文字起こしのAPI（Whisper）へ送り、返った文字をsend_transcriptでルームに送ります。ルームのどのアプリでも、その行を話した人の映像の下に出せます。",
     "build": [
       "自分のIDで入り、何も送信せず、すべてのマイクのトラックを受信する字幕役。",
       "話し手ごとの文字起こし。混ざった音声から推測せずに、どの字幕にも話した人のIDが付きます。",
-      "話している間に更新される途中の行と、話し手が間を置いたときに確定する行。",
-      "messageイベントから作るアプリの字幕の欄。行の横に名前を出し、CCボタンで隠せます。",
-      "起動時に字幕役に渡すルームごとの言語の設定。モデルに判定させることもできます。",
-      "製品で記録を残すなら、通話の終わりに字幕役が書く文字起こしのファイル。"
+      "話している間に約1秒ごとに更新される途中の行と、話し手が間を置いたときに同じsegmentで届く確定の行。",
+      "名前が決まった接頭辞で始まるルームのroom.startedで字幕役を起こし、room.finishedで止めるWebhookの受け口。",
+      "バックエンドから1つのルームの字幕を入れたり止めたりする、Bearerの合言葉付きの小さなHTTPのAPI。",
+      "サービス全体の言語の設定。空にすると、発話ごとにモデルが言語を判定します。"
     ],
     "flow": [
-      { "from": "話し手のアプリ", "to": "purpleUMe", "label": "マイクを送信" },
-      { "from": "purpleUMe", "to": "字幕役（Python、Whisper）", "label": "話し手ごとの音声トラック" },
-      { "from": "字幕役（Python、Whisper）", "to": "purpleUMe", "label": "send_transcript：途中と確定の行" },
-      { "from": "purpleUMe", "to": "話し手のアプリ", "label": "messageイベントを字幕として表示" }
+      { "from": "purpleUMe", "to": "字幕役（Python）", "label": "room.startedのWebhook、続いて話し手ごとの音声トラック" },
+      { "from": "字幕役（Python）", "to": "WhisperのAPI", "label": "発話ごとのWAVファイル" },
+      { "from": "WhisperのAPI", "to": "字幕役（Python）", "label": "文字と言語" },
+      { "from": "字幕役（Python）", "to": "purpleUMe", "label": "send_transcript：途中と確定の行" },
+      { "from": "purpleUMe", "to": "話し手のアプリ", "label": "transcriptのトピックのmessageイベント" }
     ],
     "apis": [
-      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "参加者として入り、話し手ごとの音声トラックを受け取ります。" },
-      { "name": "send_transcript", "doc": "/docs/messages/", "use": "話し手に結び付いた字幕の行を、途中か確定かを付けて送ります。" },
+      { "name": "purpleume[rtc]", "doc": "/docs/join-from-server/", "use": "参加者として入り、話し手ごとの音声トラックを16kHzのPCMで受け取ります。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "話し手とsegmentに結び付いた字幕の行を、途中か確定かを付けて送ります。" },
       { "name": "message event", "doc": "/docs/messages/", "use": "Web・React・React Native・Android・iOSのアプリで字幕の行を受け取り、表示します。" },
-      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "字幕役のトークンをpublish: falseとmessageの権限（grant）で作ります。" },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "字幕を有効にしたルームが始まったら字幕役を起こします。" }
+      { "name": "AccessToken", "doc": "/docs/server-sdks/", "use": "字幕役の接続トークンを、publish: false、受信（subscribe）、messageの権限（grant）で作ります。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "字幕を付けるルームが始まったら字幕役を起こし、終わったら止めます。署名は生のbodyで確かめます。" }
     ],
     "steps": [
-      "GPUのあるマシンでfaster-whisperのようなWhisperの実行環境を選びます。モデルの大きさは、1台で同時にいくつのルームに字幕を付けるかで決めます。",
-      "サーバーでcaptions-<room>のようなIDのトークンを、publishをfalse、messageの権限付きで作ります。字幕を有効にしたルームのroom.startedが届いたら字幕役を起こします。",
-      "字幕役はpurpleume[rtc]で入り、受信したマイクのトラックごとにバッファーを持ちます。音声はモデル用に16kHzのモノラルにリサンプルします。",
-      "それぞれのバッファーで音声区間を検出し、話している間は0.5秒ごとに直近の数秒を文字にして、途中の行として送ります。",
-      "話し手が間を置いたら、その発話の全体をもう一度文字にして確定の行として送り、その人のバッファーを空にします。",
-      "アプリでは字幕役からのmessageイベントを受け、更新が届くたびにその話し手の途中の行を置き換え、確定の行を欄に足します。",
-      "room.finishedが届いたら、記録を残す場合はファイルを書いてから字幕役を止めます。"
+      "OpenAI形式の/audio/transcriptionsを持つ文字起こしのサーバーを選びます。ホストされたWhisperでも、自分のGPUで動かすWhisperのサーバーでもかまいません。ベースURL、モデル、キーを控えます。",
+      "サーバーにWebhookの受け口を作ります。生のbodyで署名を確かめ、一度見たイベントのIDは無視し、名前が接頭辞で始まるルームのroom.startedで字幕役を起こします。",
+      "字幕役の接続トークンをcaptionsというIDで、publishをfalse、受信とmessageの権限付きで作り、purpleume[rtc]のsubscribeをaudioにして入ります。",
+      "マイクのトラックごとに16kHzのモノラルのPCMを読み、音の大きさで発話に区切ります。大きな音が少し続いたら始まり、約0.5秒静かになったら終わります。",
+      "発話の途中では、そこまでの音を約1秒ごとに文字起こしのサーバーへ送ります。要求は話し手ごとに同時に1つまでにし、返った文字を途中の行として送ります。",
+      "話し手が間を置いたら発話の全体を文字にし、同じsegmentの確定の行として送り、次の発話には新しいsegmentを使います。",
+      "アプリでは、transcriptのトピックのmessageイベントをsegmentごとに1行として持ち、途中の行を次の行で、最後に確定の行で置き換えます。"
     ],
     "notes": [
-      "話し手ごとに文字起こしをすると、ルームごとに1本で行うより計算は多くかかりますが、名前が正しく付き、話が重なっても崩れません。話す人の少ない大きなルームでは、ミュートされていないトラックのうち、音声区間の検出で発話とされたものだけを文字にします。",
-      "話した言葉が文字になるので、通話の中の案内などで字幕が有効なことを参加者に伝えます。字幕はルームのメッセージで届き、Web・React・React Native・Android・iOSのアプリが表示します。Flutterのアプリでは、バックエンドから字幕を受け取ります。"
+      "話し手ごとに文字起こしをすると、ルームごとに1本で行うより要求は増えますが、名前が正しく付き、話が重なっても崩れません。途中の行は同じ発話を何度も送るので、音声の秒数で課金するサービスでは、送る間隔を広げるか、確定の行だけを送ります。",
+      "話した言葉が文字になり、選んだ文字起こしのサーバーに送られるので、字幕が有効なことを参加者に伝えます。入った直後はメッセージの接続がまだ開いていないことがあるので、最初の行がnot_connectedで断られたら送り直します。"
     ]
   }
 }

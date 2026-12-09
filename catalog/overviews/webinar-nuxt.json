@@ -2,82 +2,175 @@
   "name": "webinar-nuxt",
   "en": {
     "title": "How to build a webinar app with Nuxt",
-    "description": "A Nuxt webinar: registration in Nitro routes, role-based tokens for presenters, moderator and attendees, a moderated Q&A over room messages, and attendance.",
-    "keywords": ["webinar app nuxt", "nuxt live event video", "vue webinar platform", "nuxt q&a moderated", "webinar webrtc nuxt"],
-    "lede": "People register on a Nuxt page, receive a personal link, and on the day watch presenters share camera and slides. Nitro routes mint a token per role: presenters publish, attendees only watch, and the moderator receives every question first and pushes the approved one to everyone through purpleUMe room messages.",
+    "description": "A Nuxt webinar: tokens by role from a signed session cookie, questions sent to presenters only, approval through the REST API, and attendance from webhooks.",
+    "keywords": [
+      "webinar app nuxt",
+      "nuxt live event video",
+      "vue webinar platform",
+      "nuxt q&a moderated",
+      "webinar webrtc nuxt"
+    ],
+    "lede": "Presenters share their cameras and slides while the audience watches and listens. Attendees send questions to the presenters only; a presenter approves one, and Nitro sends it to everyone through purpleUMe's REST API, where attendees can upvote it. Nitro routes mint a token by role from a signed session cookie, and an attendance report fills from participant webhooks.",
     "build": [
-      "A registration page and a Nitro route that stores the attendee and emails a personal join link.",
-      "One event page that renders the presenter, moderator or attendee layout from the role in the link.",
-      "Presenter controls for camera, microphone and Share slides, which shares a tab or window.",
-      "A question box for attendees whose messages go only to the moderator.",
-      "A moderator panel to approve, answer live or dismiss questions; approved ones appear on every screen.",
-      "An attendance list built from participant.joined and participant.left webhooks."
+      "A join form and a Nitro route that puts the name and the role into a signed, HttpOnly cookie: with the presenter passcode you present, without it you attend.",
+      "A token route that reads the role from the cookie: presenters publish camera, microphone and screen; attendees publish nothing and keep the message grant for questions.",
+      "A client-only component with the presenters' cameras, Share slides for a tab or window, and a question box for attendees whose messages go to the presenters only.",
+      "A queue on the presenters' page to approve or dismiss questions; an approved one is stored and sent to the whole room by the server.",
+      "Upvotes counted once per identity on the server, with the new count sent to everyone and read again by pages that join late.",
+      "An attendance report for presenters, built from participant.joined and participant.left webhooks verified on the raw body."
     ],
     "flow": [
-      { "from": "Browser (Nuxt page)", "to": "Nitro server routes", "label": "join link: token for this role" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "presenters publish; attendees subscribe" },
-      { "from": "Browser (Nuxt page)", "to": "purpleUMe", "label": "question to the moderator; approved question to all" },
-      { "from": "purpleUMe", "to": "Nitro server routes", "label": "participant.joined and participant.left" }
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "Nitro server routes",
+        "label": "join: signed cookie; token by role"
+      },
+      {
+        "from": "Browser (Nuxt page)",
+        "to": "purpleUMe",
+        "label": "Room.connect; presenters publish camera, mic and slides"
+      },
+      {
+        "from": "Attendee page",
+        "to": "purpleUMe",
+        "label": "question to the presenters only"
+      },
+      {
+        "from": "Nitro server routes",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage: approved question and votes to everyone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Nitro server routes",
+        "label": "participant.joined and participant.left webhooks"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint per role: presenters with publish and screen in sources, attendees with publish: false, everyone with the message grant." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the presenter's slide deck as a tab or window; the deck's sound is not sent, so presenters talk over it." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Attendees send questions with to set to the moderator; the moderator broadcasts the approved question." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Write join and leave times per registration for the attendance report." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Give each attendee the layer their connection can carry, so slow connections still follow the slides." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint by role: presenters with camera, microphone and screen in sources, attendees with publish: false, everyone with the message grant."
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Share the presenter's slides as a tab or window from a click."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Attendees send questions on a question topic with to set to the presenters' identities."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "The server sends approved questions and vote counts to the whole room; they arrive without from, so pages can tell them from an attendee's message."
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Verify each delivery on the raw body with readRawBody, keep each event id once, and add up the time each person stayed."
+      }
     ],
     "steps": [
-      "Create the Nuxt app with @purpleume/rtc and @purpleume/server; keep the API key secret and the webhook secret in private runtimeConfig.",
-      "Write server/api/register.post.ts to validate the form with a schema, save the registration with a random join code, and send the link by email.",
-      "Write server/api/event/token.post.ts: look up the join code, decide the role, and mint the token with the grants for that role and the event's room.",
-      "Build pages/event/[code].vue that reads the role from the token response and renders the presenter, moderator or attendee component inside ClientOnly.",
-      "In the moderator component, keep the question queue in a ref; Approve sends the question on a stage topic to the whole room, Dismiss drops it locally.",
-      "Add server/api/webhooks.post.ts that verifies the signature with readRawBody, de-duplicates on event id and writes attendance rows.",
-      "Deploy with a Nitro preset, set the secrets, and run a rehearsal with real presenters a day before the event."
+      "Create the Nuxt app, add @purpleume/rtc, @purpleume/server and @upstash/redis, and put the API key secret, the presenter passcode and the webhook secret in private runtimeConfig.",
+      "Write server/api/join.post.ts to check the passcode and set a signed cookie, and server/api/token.post.ts to mint a token for the role in that cookie.",
+      "In Webinar.client.vue, connect with Room.connect and messages, publish camera and microphone for presenters, and add Share slides with publishScreen.",
+      "Send attendees' questions to the presenters only with to, and show them in a queue on the presenters' pages.",
+      "Write server/api/stage.post.ts to accept an approval from a presenter only, store it once and send it with rooms.sendMessage; accept stage and votes messages only without from.",
+      "Add server/api/vote.post.ts for one vote per identity, GET /api/stage for late pages, and a memory or Upstash Redis store.",
+      "Add the webhook route with readRawBody and verifyWebhookRequest, the attendance report for presenters, then deploy to Vercel, or to Render with the Dockerfile."
     ],
     "notes": [
-      "Attendees count as participants, so audience size is the room size of your plan; registration should stop accepting people when that number is reached. A larger audience means planning on the Business plan or above.",
-      "Because chat moderation is not part of purpleUMe, the moderator is the filter: unapproved questions travel only to the moderator, and only the approved text reaches the audience."
+      "Attendees count as participants, so the audience size is the room size of your plan: 10 on Free, 25 on Pro and 100 on Business. The next person is refused with limit_exceeded.",
+      "Unapproved questions travel only to the presenters, and only the text a presenter approved reaches the audience. A question waiting for approval lives in the presenters' pages, so keep questions in your database if you need a record."
     ]
   },
   "ja": {
     "title": "Nuxtでウェビナーのアプリを作る方法",
-    "description": "Nuxtで、Nitroのルートでの参加登録、登壇者・司会・視聴者の役割別トークン、ルームのメッセージで動く司会付きのQ&A、出席の記録を作ります。",
-    "keywords": ["ウェビナー Nuxt", "Nuxt ライブ配信", "Vue ウェビナー 作り方", "Q&A 司会 WebRTC"],
-    "lede": "参加者はNuxtのページで登録して個人用のリンクを受け取り、当日は登壇者がカメラとスライドを共有するのを見ます。Nitroのルートが役割ごとにトークンを作ります。登壇者は送信し、視聴者は見るだけ、司会は質問を最初に受け取り、承認したものをpurpleUMeのルームのメッセージで全員に出します。",
+    "description": "Nuxtのウェビナーです。署名したセッションのクッキーから役割ごとのトークン、登壇者だけに届く質問、REST APIでの承認、Webhookからの出席の記録を作ります。",
+    "keywords": [
+      "ウェビナー Nuxt",
+      "Nuxt ライブ配信",
+      "Vue ウェビナー 作り方",
+      "Q&A 司会 WebRTC"
+    ],
+    "lede": "登壇者がカメラとスライドを共有し、視聴者は見て聞きます。視聴者の質問は登壇者にだけ届き、登壇者が承認すると、NitroがpurpleUMeのREST APIで全員に送り、視聴者は「いいね」を付けられます。トークンはNitroのルートが署名したセッションのクッキーから役割ごとに作り、出席の記録は参加者のWebhookから作ります。",
     "build": [
-      "参加者を保存して個人用の参加リンクをメールで送る、登録のページとNitroのルート。",
-      "リンクに含まれる役割に応じて、登壇者、司会、視聴者の画面を描き分ける1つのイベントの画面。",
-      "カメラ、マイク、タブかウィンドウを共有するShare slidesを備えた登壇者の操作。",
-      "司会にだけ届く、視聴者の質問欄。",
-      "質問を承認する、その場で答える、取り下げるための司会の画面。承認した質問は全員の画面に出ます。",
-      "participant.joinedとparticipant.leftのWebhookから作る出席者の一覧。"
+      "参加のフォームと、名前と役割を署名したHttpOnlyのクッキーに入れるNitroのルート。登壇者のパスコードがあれば登壇者、なければ視聴者です。",
+      "クッキーから役割を読むトークンのルート。登壇者はカメラ、マイク、画面を送信し、視聴者は何も送信せず、質問のためにmessageの権限だけを持ちます。",
+      "クライアントでだけ動くコンポーネント。登壇者のカメラ、タブやウィンドウを共有する「Share slides」、登壇者にだけ届く視聴者の質問欄を置きます。",
+      "登壇者の画面で質問を承認するか消すかを選ぶ待ち行列。承認した質問はサーバーが保存し、ルームの全員に送ります。",
+      "サーバーでidentityごとに1回だけ数える「いいね」。新しい数を全員に送り、遅れて入ったページも読み直せます。",
+      "生の本文で署名を確かめたparticipant.joinedとparticipant.leftのWebhookから作る、登壇者向けの出席の記録。"
     ],
     "flow": [
-      { "from": "ブラウザー（Nuxtのページ）", "to": "Nitroのサーバーのルート", "label": "参加リンク：この役割のトークン" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "登壇者は送信、視聴者は受信" },
-      { "from": "ブラウザー（Nuxtのページ）", "to": "purpleUMe", "label": "質問は司会へ、承認した質問は全員へ" },
-      { "from": "purpleUMe", "to": "Nitroのサーバーのルート", "label": "participant.joined と participant.left" }
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "Nitroのサーバーのルート",
+        "label": "参加：署名したクッキー、役割ごとのトークン"
+      },
+      {
+        "from": "ブラウザー（Nuxtのページ）",
+        "to": "purpleUMe",
+        "label": "Room.connect、登壇者はカメラ・マイク・スライドを送信"
+      },
+      {
+        "from": "視聴者のページ",
+        "to": "purpleUMe",
+        "label": "登壇者だけへの質問"
+      },
+      {
+        "from": "Nitroのサーバーのルート",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage：承認した質問といいねを全員に"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Nitroのサーバーのルート",
+        "label": "participant.joinedとparticipant.leftのWebhook"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "役割ごとにトークンを作ります。登壇者はpublishとsourcesのscreen、視聴者はpublish: false、全員にmessageの権限（grant）を付けます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "登壇者のスライドをタブかウィンドウとして共有します。スライドの音は送られないので、登壇者が声で説明します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者はtoに司会を指定して質問を送り、司会は承認した質問を全員に送ります。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "出席の記録のために、登録ごとに入った時刻と抜けた時刻を書きます。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "視聴者ごとに回線に合った層を渡し、遅い回線の人もスライドを追えるようにします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "役割ごとに作ります。登壇者はsourcesにカメラ、マイク、画面、視聴者はpublish: false、全員にmessageの権限を付けます。"
+      },
+      {
+        "name": "publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "クリックから、登壇者のスライドをタブかウィンドウとして共有します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "視聴者は質問をquestionのトピックで、toに登壇者のidentityを入れて送ります。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "承認した質問といいねの数をサーバーがルームの全員に送ります。fromなしで届くので、視聴者のメッセージと区別できます。"
+      },
+      {
+        "name": "participant.joined and participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "readRawBodyで読んだ生の本文で配信ごとに署名を確かめ、イベントIDごとに1回だけ記録し、各自がいた時間を足し上げます。"
+      }
     ],
     "steps": [
-      "@purpleume/rtcと@purpleume/serverを入れたNuxtのアプリを作り、APIキーとWebhookのシークレットは非公開のruntimeConfigに置きます。",
-      "server/api/register.post.tsを書きます。フォームをスキーマで検証し、ランダムな参加コードと一緒に登録を保存して、リンクをメールで送ります。",
-      "server/api/event/token.post.tsを書きます。参加コードを引いて役割を決め、その役割の権限とイベントのルームでトークンを作ります。",
-      "pages/event/[code].vueを作り、トークンの応答から役割を読んで、登壇者・司会・視聴者のコンポーネントをClientOnlyの中で描きます。",
-      "司会のコンポーネントでは質問の列をrefに持ちます。Approveは質問をstageのトピックでルーム全体に送り、Dismissは手元から消します。",
-      "server/api/webhooks.post.tsを足し、readRawBodyで署名を確かめ、イベントIDで重複を除いて出席の行を書きます。",
-      "Nitroのプリセットでデプロイしてシークレットを設定し、本番の前日に実際の登壇者とリハーサルをします。"
+      "Nuxtのアプリを作って@purpleume/rtc、@purpleume/server、@upstash/redisを入れ、APIキーのシークレット、登壇者のパスコード、Webhookのシークレットを非公開のruntimeConfigに置きます。",
+      "server/api/join.post.tsでパスコードを確かめて署名したクッキーを付け、server/api/token.post.tsでそのクッキーの役割のトークンを作ります。",
+      "Webinar.client.vueでRoom.connectにmessagesを付けて接続し、登壇者はカメラとマイクを送信し、publishScreenで「Share slides」を足します。",
+      "視聴者の質問はtoで登壇者だけに送り、登壇者の画面の待ち行列に出します。",
+      "server/api/stage.post.tsで登壇者からの承認だけを受け、1回だけ保存してrooms.sendMessageで送ります。stageとvotesのメッセージはfromがないものだけを受け付けます。",
+      "identityごとに1票のserver/api/vote.post.ts、遅れて入ったページ向けのGET /api/stage、メモリかUpstash Redisの保存先を足します。",
+      "readRawBodyとverifyWebhookRequestを使うWebhookのルートと登壇者向けの出席の記録を足し、Vercelか、DockerfileでRenderにデプロイします。"
     ],
     "notes": [
-      "視聴者も参加者として数えるので、聴衆の人数はプランのルームの大きさで決まります。その人数に届いたら登録を締め切るようにしておきます。大きな聴衆を見込むならBusinessプラン以上で計画します。",
-      "チャットのモデレーションはpurpleUMeにはないので、司会がフィルターの役を担います。承認前の質問は司会にだけ届き、聴衆に届くのは承認した文章だけです。"
+      "視聴者も参加者として数えるので、視聴者の数はプランのルームの人数までです。Freeは10人、Proは25人、Businessは100人で、次の人はlimit_exceededで断られます。",
+      "承認前の質問は登壇者にだけ届き、登壇者が承認した文だけが視聴者に届きます。承認を待つ質問は登壇者のページにしかないので、記録が要るなら質問をデータベースに保存します。"
     ]
   }
 }

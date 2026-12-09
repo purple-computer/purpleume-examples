@@ -1,0 +1,115 @@
+<h1>Test call for the Rails token endpoint</h1>
+
+<form id="login-form" <%= "hidden" if @user %>>
+  <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+  <label>Passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+  <button>Sign in</button>
+</form>
+
+<form id="join-form" <%= "hidden" unless @user %>>
+  <label>Room
+    <select id="room">
+      <% if @user %><%= options_for_select(Rails.configuration.x.purpleume.rooms) %><% end %>
+    </select>
+  </label>
+  <button>Join</button>
+  <button type="button" id="leave" hidden>Leave</button>
+  <button type="button" id="sign-out">Sign out</button>
+</form>
+
+<p id="status" role="status"><%= @user ? "Signed in as #{@user.name} (#{@user.role})" : "Sign in with HOST_PASSCODE or VIEWER_PASSCODE" %></p>
+<div id="grid"></div>
+
+<script type="module">
+  import { Room, PurpleumeError } from '@purpleume/rtc';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  // Rails checks this on every POST and DELETE (protect_from_forgery).
+  let csrf = document.querySelector('meta[name="csrf-token"]').content;
+  let room;
+
+  async function send(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: { 'content-type': 'application/json', 'x-csrf-token': csrf },
+      body: body && JSON.stringify(body),
+    });
+    if (res.status === 204) return {};
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+    return data;
+  }
+
+  // The session cookie says who this is; the server picks identity and grants.
+  const getToken = async () =>
+    (await send('POST', `/rooms/${encodeURIComponent($('room').value)}/token`)).token;
+
+  function tile(identity, label) {
+    let el = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'tile';
+      el.dataset.identity = identity;
+      const name = document.createElement('span');
+      name.textContent = label;
+      el.append(name);
+      $('grid').append(el);
+    }
+    return el;
+  }
+
+  $('login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const me = await send('POST', '/session', { name: $('name').value, passcode: $('passcode').value });
+      csrf = me.csrfToken;
+      $('room').replaceChildren(...me.rooms.map((r) => new Option(r, r)));
+      $('login-form').hidden = true;
+      $('join-form').hidden = false;
+      show(`Signed in as ${me.name} (${me.role})`);
+    } catch (err) {
+      show(err.message);
+    }
+  };
+
+  $('join-form').onsubmit = async (e) => {
+    e.preventDefault();
+    show('Connecting...');
+    try {
+      room = await Room.connect(await getToken(), { getToken });
+      window.room = room; // for the browser console
+      room.on('trackSubscribed', ({ participant, track }) => {
+        const el = track.attach();
+        if (track.kind === 'video') tile(participant.identity, participant.name ?? participant.identity).prepend(el);
+        else { el.hidden = true; $('grid').append(el); }
+      });
+      room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+      room.on('participantLeft', ({ participant }) => document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove());
+      room.on('disconnected', ({ reason }) => {
+        $('grid').replaceChildren();
+        $('leave').hidden = true;
+        show(`Left the room: ${reason}`);
+      });
+      $('leave').hidden = false;
+      show(`In room ${$('room').value}`);
+      // A viewer's token has publish: false, so only hosts publish.
+      if (room.localParticipant.permissions.canPublish) {
+        const cam = await room.localParticipant.publishCamera();
+        tile(room.localParticipant.identity, 'you').prepend(cam.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } else {
+        show(`In room ${$('room').value} as a viewer`);
+      }
+    } catch (err) {
+      await room?.disconnect();
+      show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+    }
+  };
+  $('leave').onclick = () => room?.disconnect();
+  $('sign-out').onclick = async () => {
+    await room?.disconnect();
+    await send('DELETE', '/session').catch(() => {});
+    location.reload();
+  };
+</script>

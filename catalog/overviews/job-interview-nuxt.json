@@ -2,84 +2,88 @@
   "name": "job-interview-nuxt",
   "en": {
     "title": "How to build a video job interview app with Nuxt",
-    "description": "Video job interviews with Nuxt and purpleUMe: invite links for candidates, private notes for interviewers, admit-to-join, and a Go recorder you run.",
-    "keywords": ["video interview app nuxt", "job interview video platform", "nuxt video call recruiting", "hiring video interview software", "vue interview scheduling video"],
-    "lede": "Recruiters send a candidate a link; the candidate waits on a holding page until an interviewer admits them, then the interview runs on video while interviewers write private notes and scores. Nuxt serves both sides and the Nitro routes that mint tokens; recording is done by a small Go program you run, which joins the room as a participant and saves the tracks.",
+    "description": "Video job interviews with Nuxt and purpleUMe: a link for the candidate, scorecards and a panel chat for interviewers, and a Go recorder you run.",
+    "keywords": ["video interview app nuxt", "job interview video platform", "nuxt video call recruiting", "hiring video interview software", "vue interview scorecard video"],
+    "lede": "An interviewer schedules an interview and sends the candidate a link; the candidate checks the camera, says whether the interview may be recorded, and joins one or more interviewers on video. The interviewers score the candidate beside the call and pass notes in a chat the candidate never receives. Nuxt serves both sides and the Nitro routes that sign tokens; recording is done by a small Go program you run, which joins the room as a participant and saves the tracks.",
     "build": [
-      "An interviews dashboard for recruiters: schedule, panel members, candidate email, and a one-time invite link.",
-      "A candidate page with a device check and a holding screen; the token is minted only when an interviewer presses Admit.",
-      "The interview call: candidate and interviewers on video, with screen share for a portfolio or a coding task.",
-      "A notes and scorecard panel visible only to interviewers, saved to your database as they type.",
-      "Recording with the candidate's consent, started by an interviewer and done by a Go recorder that joins as a silent participant.",
-      "A review page after the interview with the notes, the scores and the recording."
+      "A start page where interviewers sign in, schedule an interview and copy the candidate's link, whose key sits after `#` so it never reaches the server logs.",
+      "A candidate page with a camera check, the recording notice and a consent box, then the call with a **Recording** badge while the recorder is in the room.",
+      "The interviewer page: everyone on video, a Remove button for a person who joined the wrong interview, and a panel chat that goes to the other interviewers only.",
+      "A scorecard of four criteria and notes per interviewer, saved to Upstash Redis a moment after each change.",
+      "Start recording, refused until the candidate's consent is stored, which asks a Go recorder to join the room with a subscribe-only token.",
+      "A summary page with every interviewer's scores, the averages, the notes and the files the recorder wrote."
     ],
     "flow": [
-      { "from": "Nuxt pages", "to": "Nitro server routes", "label": "interviewer admits, candidate asks for a token" },
-      { "from": "Nitro server routes", "to": "Nuxt pages", "label": "token for the interview room" },
-      { "from": "Nuxt pages", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "Nitro server routes", "to": "Go recorder", "label": "start recording with a subscribe-only token" },
-      { "from": "Go recorder", "to": "purpleUMe", "label": "joins the room and saves the tracks" }
+      { "from": "Nuxt pages", "to": "Nitro server routes", "label": "session cookie or the link's key, asks for a token" },
+      { "from": "Nitro server routes", "to": "Nuxt pages", "label": "token for interview-<id> with the grants of that role" },
+      { "from": "Nuxt pages", "to": "purpleUMe", "label": "Room.connect, camera, microphone, panel chat with to" },
+      { "from": "Nitro server routes", "to": "Go recorder", "label": "POST /record once consent is stored" },
+      { "from": "Go recorder", "to": "purpleUMe", "label": "joins the room and saves every track" },
+      { "from": "Go recorder", "to": "Nitro server routes", "label": "reports the files when the room is empty" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the candidate's token only after admission, and a recorder token with publish set to false." },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the interview room from the Go recorder, subscribe to every track and write them to files." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the candidate and interviewer pages; hide the recorder's identity from the grid." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Mark the interview finished when the last person leaves, and tell the recorder to stop." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Let an interviewer end the candidate's connection if the wrong person joined from a shared link." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs `interviewer-<uuid>` tokens with `message: true` and the candidate's token with `message: false`, both for the room named in the interview record." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Sends panel lines with `topic: 'panel'` and `to` set to the other interviewers, so the candidate's identity is never a recipient." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins from the `.client.vue` components, with `messages: true` for interviewers only; the recorder's identity gets no tile and turns on the Recording badge." },
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "The recorder joins as `recorder` with publish off, writes each subscribed track to a Matroska file and leaves 30 seconds after the room empties." },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Turns the recording state to recording when the recorder arrives; `room.finished` marks the interview finished, checked on the raw body." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Disconnects someone who joined the wrong interview, without a ban, so a candidate removed by mistake can come back." }
     ],
     "steps": [
-      "Create a Nuxt app with @purpleume/rtc and @purpleume/server, a database for interviews, notes and scores, and the API key secret in private runtimeConfig.",
-      "Write the scheduling pages and a server route that creates an interview with a random room name and a one-time invite code for the candidate.",
-      "Build the candidate page: device check, consent text for recording, and a holding screen that polls a server route until the interview has been admitted, then fetches the token.",
-      "Build the interviewer page: an Admit button, the call, and a notes panel that saves through a debounced $fetch to a route only interviewers can call.",
-      "Write the Go recorder: an HTTP endpoint that accepts a room name and a token, joins with the Go rtc package, subscribes to all tracks, writes them to files and uploads them to your storage.",
-      "Add the webhook route for participant.left to stop the recorder when the room empties, and a review page that lists the notes, scores and recording.",
-      "Deploy Nuxt on Vercel or Render and the Go recorder on a server with disk and steady bandwidth, and keep the recorder's endpoint private to your Nitro routes."
+      "Create a Nuxt 4 app with `@purpleume/rtc`, `@purpleume/server` and `@upstash/redis`, and put the API key secret, the interviewer passcode and the recorder secret in private `runtimeConfig`, never under `public`.",
+      "Write the plain functions in `server/lib`: interviews in a key-value store, the signed interviewer cookie, the candidate key as an HMAC of the interview id, and the token decision with a grant set per role.",
+      "Add thin Nitro routes under `server/api` for the session, scheduling, the token, consent, the scorecard, recording, the recorder's report, Remove and the webhook, which reads its body with `readRawBody`.",
+      "Build a composable around `Room.connect` that keeps the room in a `shallowRef`, lists people without the recorder, shows Recording while it is present, and sends panel lines with `to`, retrying a first `not_connected` once.",
+      "Write the pages with `useFetch`: the start page, the candidate page that reads the key from the hash in a `.client.vue` component, the interviewer page with the scorecard panel, and the summary.",
+      "Copy the Go recorder: `POST /record` with a Bearer secret, `rtc.Connect` with a subscribe-only token, Matroska files per track, and a report to the app when the room is empty.",
+      "Deploy Nuxt on Vercel with Upstash or on Render from its Dockerfile, the recorder on a host with disk, and add a webhook endpoint for `participant.joined` and `room.finished`."
     ],
     "notes": [
-      "purpleUMe does not record on its own, and there is no built-in waiting room: this app builds both. Admission means the candidate gets no token until an interviewer allows it; recording is a Go participant you run, which you can scale, store and delete on your own terms.",
-      "Notes stay in your database and are never sent as room messages, so nothing private passes through the candidate's browser. Tell the candidate on the holding page that the interview is recorded and keep the recorder off until they agree; set your own retention period for recordings."
+      "purpleUMe does not record rooms on its own: the recorder is a Go participant you run, so its files, storage and retention are yours, and its minutes count like anyone's. It waits for the candidate's stored consent, and the candidate sees Recording for as long as it is in the room.",
+      "Scorecards never travel as room messages: they go to a Nitro route that only signed-in interviewers can call, and the candidate's token cannot send messages at all. The room name, `interview-<id>`, always comes from the server's record, never from the page."
     ]
   },
   "ja": {
     "title": "Nuxtでビデオ面接アプリを作る方法",
-    "description": "NuxtとpurpleUMeでビデオ面接を作ります。候補者への招待リンク、面接官だけのメモ、入室の許可、自分で動かすGoの録画プログラムで構成します。",
+    "description": "NuxtとpurpleUMeでビデオ面接を作ります。候補者へのリンク、面接官の評価表と面接官同士のチャット、自分で動かすGoの録画プログラムで構成します。",
     "keywords": ["ビデオ面接 Nuxt", "オンライン面接 システム", "採用 ビデオ通話", "Nuxt ビデオ通話", "面接 録画 作り方"],
-    "lede": "採用担当が候補者にリンクを送ります。候補者は面接官が入室を許可するまで待機の画面で待ち、その後ビデオで面接を受けます。面接官はその間に自分たちだけのメモと評価を書きます。両方の画面と接続トークンを作るNitroのルートはNuxtが提供し、録画は自分で動かす小さなGoのプログラムが参加者としてルームに入ってトラックを保存します。",
+    "lede": "面接官が面接を予定に入れ、候補者にリンクを送ります。候補者はカメラを確かめ、録画してよいかを選んでから、1人または複数の面接官とビデオでつながります。面接官は通話の横で候補者を評価し、候補者には届かないチャットでメモを回します。両方の画面と接続トークンに署名するNitroのルートはNuxtが受け持ち、録画は自分で動かす小さなGoのプログラムが参加者としてルームに入ってトラックを保存します。",
     "build": [
-      "採用担当の面接の一覧。日程、面接官、候補者のメールアドレス、1回限りの招待リンクを扱います。",
-      "デバイスの確認と待機の画面がある候補者のページ。接続トークンは面接官が「入室を許可」を押したときに初めて作ります。",
-      "面接の通話。候補者と面接官がビデオでつながり、ポートフォリオやコーディングの課題には画面共有を使います。",
-      "面接官にだけ見えるメモと評価表のパネル。入力に合わせてデータベースに保存します。",
-      "候補者の同意を得た録画。面接官が始め、音も映像も出さない参加者として入るGoの録画プログラムが行います。",
-      "面接の後に、メモ、評価、録画を見返すページ。"
+      "面接官がサインインし、面接を予定に入れて候補者のリンクを写す最初のページ。リンクの鍵は`#`の後ろにあるので、サーバーのログには残りません。",
+      "カメラの確認、録画についての案内、同意のチェックがある候補者のページ。通話中、録画プログラムがルームにいる間は**Recording**の表示が出ます。",
+      "面接官のページ。全員のビデオ、別の面接に入ってきた人を外すRemoveのボタン、ほかの面接官にだけ届くチャットを置きます。",
+      "面接官ごとの4項目の評価とメモ。変更のたびに少し待ってからUpstash Redisへ保存します。",
+      "候補者の同意が保存されるまで断られる「録画を始める」。押すと、受信（subscribe）だけのトークンでGoの録画プログラムがルームに入ります。",
+      "全面接官の評価、平均、メモ、録画プログラムが書いたファイルを並べるまとめのページ。"
     ],
     "flow": [
-      { "from": "Nuxtのページ", "to": "Nitroのサーバールート", "label": "面接官が許可し、候補者がトークンを求める" },
-      { "from": "Nitroのサーバールート", "to": "Nuxtのページ", "label": "面接のルームの接続トークン" },
-      { "from": "Nuxtのページ", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "Nitroのサーバールート", "to": "Goの録画プログラム", "label": "受信だけのトークンで録画を開始" },
-      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "ルームに入ってトラックを保存" }
+      { "from": "Nuxtのページ", "to": "Nitroのサーバールート", "label": "セッションのCookieかリンクの鍵でトークンを求める" },
+      { "from": "Nitroのサーバールート", "to": "Nuxtのページ", "label": "役割に応じた権限のinterview-<id>のトークン" },
+      { "from": "Nuxtのページ", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、toを付けたチャット" },
+      { "from": "Nitroのサーバールート", "to": "Goの録画プログラム", "label": "同意の保存後にPOST /record" },
+      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "ルームに入りすべてのトラックを保存" },
+      { "from": "Goの録画プログラム", "to": "Nitroのサーバールート", "label": "ルームが空になったらファイルを報告" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "候補者のトークンは入室の許可の後にだけ作り、録画プログラムにはpublishをfalseにしたトークンを作ります。" },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Goの録画プログラムから面接のルームに入り、すべてのトラックを受信（subscribe）してファイルに書きます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "候補者と面接官のページから参加します。録画プログラムのidentityはグリッドに出しません。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "最後の人が抜けたら面接を終了にし、録画プログラムに止めるよう伝えます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "共有されたリンクから別の人が入ってきたとき、面接官がその接続を切れるようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "面接官には`message: true`の`interviewer-<uuid>`のトークン、候補者には`message: false`のトークンを、どちらも面接の記録にあるルーム名で作ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "面接官同士のチャットを`topic: 'panel'`で送り、`to`にほかの面接官だけを入れるので、候補者のidentityが受け取ることはありません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "`.client.vue`のコンポーネントから参加します。`messages: true`は面接官だけです。録画プログラムのidentityはタイルを出さず、Recordingの表示に使います。" },
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "録画プログラムは送信（publish）なしの`recorder`として入り、受信したトラックをそれぞれMatroskaのファイルに書き、ルームが空になって30秒後に抜けます。" },
+      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "録画プログラムが入ったら録画の状態を進めます。`room.finished`で面接を終了にします。署名は加工前の本文で確かめます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "別の面接に入ってきた人の接続を切ります。banは付けないので、誤って外した候補者も入り直せます。" }
     ],
     "steps": [
-      "@purpleume/rtcと@purpleume/serverを入れたNuxtのアプリと、面接・メモ・評価のためのデータベースを用意し、APIキーのシークレットは非公開のruntimeConfigに置きます。",
-      "日程のページと、ランダムなルーム名と候補者用の1回限りの招待コードで面接を作るサーバールートを書きます。",
-      "候補者のページを作ります。デバイスの確認、録画についての同意の文、許可されるまでサーバールートに問い合わせ続ける待機の画面を置き、許可されたらトークンを取ります。",
-      "面接官のページを作ります。「入室を許可」のボタン、通話、面接官だけが呼べるルートへ間引いた$fetchで保存するメモのパネルを置きます。",
-      "Goの録画プログラムを書きます。ルーム名とトークンを受け取るHTTPのエンドポイントを持ち、Goのrtcパッケージで参加してすべてのトラックを受信し、ファイルに書いて自分のストレージに上げます。",
-      "participant.leftのWebhookのルートを足してルームが空になったら録画を止め、メモ・評価・録画を並べる見返しのページを作ります。",
-      "NuxtはVercelかRenderに、Goの録画プログラムはディスクと安定した帯域のあるサーバーに置き、録画プログラムのエンドポイントはNitroのルートからしか呼べないようにします。"
+      "`@purpleume/rtc`、`@purpleume/server`、`@upstash/redis`を入れたNuxt 4のアプリを作り、APIキーのシークレット、面接官のパスコード、録画プログラムとの共有シークレットは非公開の`runtimeConfig`に置きます。`public`には入れません。",
+      "`server/lib`に素の関数を書きます。キーバリューストアの面接、署名した面接官のCookie、面接のidのHMACである候補者の鍵、役割ごとに権限（grant）を変えるトークンの判断です。",
+      "`server/api`に薄いNitroのルートを足します。セッション、予定、トークン、同意、評価表、録画、録画プログラムの報告、Remove、Webhookで、Webhookは本文を`readRawBody`で読みます。",
+      "`Room.connect`を包むcomposableを作ります。ルームは`shallowRef`に置き、録画プログラムを除いた参加者を並べ、録画プログラムがいる間はRecordingを出し、チャットは`to`付きで送ります。最初の`not_connected`は一度だけ送り直します。",
+      "`useFetch`でページを書きます。最初のページ、ハッシュから鍵を読む`.client.vue`のコンポーネントを使う候補者のページ、評価表のある面接官のページ、まとめのページです。",
+      "Goの録画プログラムを用意します。Bearerのシークレットで受ける`POST /record`、受信だけのトークンでの`rtc.Connect`、トラックごとのMatroskaのファイル、ルームが空になったときのアプリへの報告です。",
+      "NuxtはUpstashと組んでVercelに、またはDockerfileでRenderに置き、録画プログラムはディスクのあるホストに置きます。最後に`participant.joined`と`room.finished`のWebhookのエンドポイントを足します。"
     ],
     "notes": [
-      "purpleUMeは自分では録画せず、待合室の機能も持ちません。このアプリはどちらも自分で作ります。入室の許可は、面接官が認めるまで候補者にトークンを渡さないというだけのことです。録画は自分で動かすGoの参加者なので、規模、保存先、削除の時期を自分で決められます。",
-      "メモはデータベースに置き、ルームのメッセージでは送らないので、候補者のブラウザーを内密の情報が通ることはありません。待機の画面で面接が録画されることを伝え、同意があるまで録画プログラムは動かしません。録画の保存期間はアプリ側で決めます。"
+      "purpleUMeは自分ではルームを録画しません。録画は自分で動かすGoの参加者なので、ファイル、保存先、保存期間はアプリ側で決め、その参加者の利用時間もほかの人と同じく数えられます。録画プログラムは候補者の同意が保存されるまで動かさず、ルームにいる間、候補者にはRecordingが見えます。",
+      "評価表はルームのメッセージでは送りません。サインインした面接官だけが呼べるNitroのルートへ送り、候補者のトークンはそもそもメッセージを送れません。ルーム名の`interview-<id>`は常にサーバーの記録から取り、ページからは受け取りません。"
     ]
   }
 }

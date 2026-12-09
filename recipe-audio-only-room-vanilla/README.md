@@ -51,7 +51,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 5. **The list.** `trackPublished`, `trackUnpublished`, `trackMuted`, `participantJoined` and `participantLeft` rebuild the list from `room.remoteParticipants`: a participant with a microphone publication is a speaker, `publication.muted` says muted.
 6. **Reconnecting keeps the role.** The function returns a "seat" (identity, role and an HMAC). The SDK's `getToken` sends it back on reconnect; a listener who edits `listener` into `speaker` gets 400.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

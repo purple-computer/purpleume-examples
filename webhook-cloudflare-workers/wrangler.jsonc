@@ -1,0 +1,31 @@
+// Wrangler's settings. The secrets are not here: on Cloudflare they are set
+// with `wrangler secret put`, on your computer they come from .dev.vars.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "webhook-cloudflare-workers",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Event ids (for de-duplication), moderation flags and the moderation status.
+  // `npx wrangler d1 create purpleume-webhooks` prints the id to put here.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "purpleume-webhooks",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The webhook route only verifies, records the id and queues the event; the
+  // consumer below, in the same Worker, does the work, with retries.
+  "queues": {
+    "producers": [{ "binding": "EVENTS", "queue": "purpleume-events" }],
+    "consumers": [{ "queue": "purpleume-events", "max_batch_size": 10, "max_retries": 5 }]
+  },
+  // Every 10 minutes: read GET /v1/events and queue what the webhook missed.
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

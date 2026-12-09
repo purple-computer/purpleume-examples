@@ -2,86 +2,84 @@
   "name": "live-stage-angular",
   "en": {
     "title": "How to build a live stream with guests on stage using Angular",
-    "description": "An Angular live broadcast where the host brings viewers on stage: a RoomService with signals, a route guard for the host, and token routes in Angular SSR's server.",
-    "keywords": ["angular live stream", "angular webrtc broadcast", "angular raise hand", "angular signals video", "angular ssr token server"],
-    "lede": "A host broadcasts and calls viewers up on camera one by one; the rest of the audience watches the host and the guest side by side. Angular builds both screens with standalone components and a RoomService that exposes the room as signals, while the token routes live in the Express server that Angular's server-side rendering setup already provides.",
+    "description": "An Angular live broadcast where the host brings viewers on stage: signal-based services per page, a lazy host route, and token functions that run on Vercel or Node.",
+    "keywords": ["angular live stream", "angular webrtc broadcast", "angular raise hand", "angular signals video", "angular obs whip"],
+    "lede": "A host goes live from the browser or from OBS, viewers watch, and the host brings viewers up on camera one at a time and sends them back afterwards. Two standalone Angular pages each provide their own service that wraps the Web SDK and exposes the room as signals; small functions in api/ decide who gets which token, and the same files run on Vercel or behind a plain Node server.",
     "build": [
-      "A /watch route for the audience and a /host route protected by a functional CanActivate guard that asks the server whether the user is the host.",
-      "A RoomService provided in root that wraps the Web SDK and exposes participants, tracks and the connection state as Angular signals.",
-      "A video tile component that attaches a track to its video element in an effect and detaches it in ngOnDestroy.",
-      "A raise-hand flow: the viewer posts to the server, and the host's hand list refreshes from the server every few seconds.",
-      "Bring on stage and Send back from the host's list; the viewer's RoomService reconnects with the token the server now gives.",
-      "A stats panel for the host with room.getStats and connectionQuality, sampled outside Angular's change detection."
+      "A viewer page at / and a host page at /host, loaded lazily with loadComponent, each with its own injectable service listed in the component's providers.",
+      "A host sign-in by passcode that sets a signed, HTTP-only cookie; every host function checks it before minting a token or changing the stage.",
+      "Viewers who watch with a view-only token, raise a hand, and ask the server every 2 seconds where they stand.",
+      "Bring on stage and Send back from the host's list; the viewer's service leaves the room and joins again with the token the server now gives.",
+      "A stage grid component that shows who publishes, with a label when moderation blurs or hides a video.",
+      "OBS settings for the host: the WHIP address and a four-hour stream key, as an alternative to the browser camera.",
+      "Raised hands and the stage kept in memory on one Node process, or in Upstash Redis on Vercel."
     ],
     "flow": [
-      { "from": "Angular app (browser)", "to": "Angular SSR server", "label": "HttpClient: GET /api/token" },
-      { "from": "Angular SSR server", "to": "Angular app (browser)", "label": "view-only or stage token" },
-      { "from": "Angular app (browser)", "to": "purpleUMe", "label": "Room.connect; guests publish, audience subscribes" },
-      { "from": "Angular SSR server", "to": "purpleUMe", "label": "send back: remove with ban" }
+      { "from": "Angular app (browser)", "to": "Token functions (api/)", "label": "HttpClient: POST /api/join, /api/token" },
+      { "from": "Token functions (api/)", "to": "Angular app (browser)", "label": "view-only or stage token" },
+      { "from": "Angular app (browser)", "to": "purpleUMe", "label": "Room.connect; host and guests publish, the audience watches" },
+      { "from": "Token functions (api/)", "to": "purpleUMe", "label": "send back: remove the stage identity with ban" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "RoomService connects with the token and a getToken that calls the server through HttpClient converted with firstValueFrom." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The /api routes in server.ts mint view-only tokens and stage tokens with camera and microphone sources." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Send a guest back by removing their stage identity from the room." },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Show the host's outgoing bitrate and packet loss so they notice a weak uplink before viewers do." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Mark each guest's tile with their connection quality, so the host can send back a guest whose video keeps freezing." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "Offer OBS as an alternative to the browser camera for the host." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mints view-only tokens for the audience, moderated tokens with camera and microphone for the host and guests, and the long-lived WHIP token for OBS." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Each page's service connects with a token and passes a getToken that calls the functions through HttpClient." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Sends a guest back by removing their stage identity, so a stage token the page still holds cannot bring them back." },
+      { "name": "moderation event", "doc": "/docs/moderation/", "use": "Labels a tile whose video the SDK blurs or hides, and notices when moderation is paused for the account." },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "Lets the host broadcast from OBS Studio with the address and bearer token the host page shows." }
     ],
     "steps": [
-      "Create the workspace with ng new and server-side rendering enabled, add @purpleume/rtc and @purpleume/server, and keep the API key secret in the server's environment only.",
-      "Add the token, hand, bring and send-back routes to server.ts before the catch-all render handler, and check the host's session cookie in each host route.",
-      "Write RoomService: connect, publish for the host or a guest, subscribe events, and update signals for participants and tracks; mark it as browser-only with isPlatformBrowser so SSR never tries to connect.",
-      "Write the VideoTile standalone component with an input for the track and a viewChild for the video element, attaching in an effect.",
-      "Write the host guard and the host component with the hand list, polling with an RxJS interval that stops when the component is destroyed.",
-      "In the viewer component, watch the stage state; when it changes, call RoomService to disconnect and connect with the new token.",
-      "Run the stats sampling inside NgZone.runOutsideAngular, and write to a signal only when the value changes.",
-      "Build with ng build and run the produced server bundle on Node, or deploy the static app and the API separately if you prefer."
+      "Create the workspace with standalone components, add @purpleume/rtc for the browser and @purpleume/server for the functions, and keep the API key secret in the server's environment.",
+      "Write the store of hands and the stage with two implementations, memory and Upstash Redis, and a function per action: join, token, hand, me, leave-stage, and the host's sign-in, stage, token, whip, bring and send-back.",
+      "Mint tokens from what the store says: view-only in the audience, publishing with moderation on stage, with a new stage identity for each turn.",
+      "Write the viewer's service: join with a view-only token, raise a hand, ask where it stands every 2 seconds, and on stage leave and connect again with the new token.",
+      "Write the host's service: sign in, join the room, read hands every 2 seconds, go live with the camera, and call bring and send-back.",
+      "Turn room events into a version signal and derive the stage tiles with computed(), so templates update from SDK callbacks without zone.js.",
+      "Serve the built app and the functions with server/index.ts on your computer or Render, or deploy to Vercel with an Upstash database for the stage."
     ],
     "notes": [
-      "Angular renders pages on the server when SSR is enabled, but a WebRTC connection only makes sense in the browser. Keep every SDK call behind isPlatformBrowser or afterNextRender, or the server render will fail on missing browser APIs.",
-      "Signals make the tile grid cheap to update: participantJoined and trackSubscribed set a signal, and only the affected tiles re-render. Every viewer counts toward the room size of your plan, and going on stage is a new connection with a new token, since grants cannot change during a session."
+      "A token's grants are fixed for the session, so going on stage is a new connection with a new token, and going back is a removal with ban followed by a view-only join. The services keep a generation counter so that work started for an older connection stops when a newer one begins.",
+      "Every viewer counts as a participant in the room, and the stage takes three guests besides the host. Plan the room size for your plan, and choose the moderation fail mode before you invite guests on stage."
     ]
   },
   "ja": {
     "title": "Angularでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "Angularで、配信者が視聴者を舞台に上げるライブ配信を作ります。シグナルで状態を持つRoomService、配信者用のガード、Angular SSRのサーバーに置くトークンのルートで作ります。",
-    "keywords": ["ライブ配信 Angular", "Angular WebRTC 配信", "Angular 挙手 登壇", "Angular シグナル ビデオ", "Angular SSR トークン"],
-    "lede": "配信者が配信しながら、視聴者を1人ずつカメラの前に呼びます。ほかの視聴者は配信者とゲストを並べて見ます。Angularでは2つの画面をスタンドアロンのコンポーネントで作り、ルームをシグナルとして公開するRoomServiceを置きます。トークンのルートは、AngularのSSRの構成にもともとあるExpressのサーバーに書きます。",
+    "description": "Angularで、配信者が視聴者を舞台に上げるライブ配信を作ります。ページごとのシグナルのサービス、遅延読み込みの配信者のルート、VercelでもNodeでも動くトークンの関数で作ります。",
+    "keywords": ["ライブ配信 Angular", "Angular WebRTC 配信", "Angular 挙手 登壇", "Angular シグナル ビデオ", "Angular OBS WHIP"],
+    "lede": "配信者がブラウザーかOBSから配信し、視聴者が見ます。配信者は視聴者を1人ずつカメラの前に呼び、終わったら客席に戻します。Angularの2つのスタンドアロンのページは、それぞれWeb SDKを包んでルームをシグナルとして見せるサービスを持ちます。だれにどの接続トークンを出すかはapi/の小さな関数が決め、同じファイルがVercelでも素のNodeのサーバーでも動きます。",
     "build": [
-      "視聴者用の/watchと、配信者かどうかをサーバーに確かめる関数型のCanActivateガードで守った/host。",
-      "rootで提供するRoomService。Web SDKを包み、参加者、トラック、接続の状態をAngularのシグナルで公開します。",
-      "ビデオのタイルのコンポーネント。effectでトラックをvideo要素につなぎ、ngOnDestroyで外します。",
-      "挙手の流れ。視聴者がサーバーにPOSTし、配信者の挙手一覧は数秒ごとにサーバーから読み直します。",
-      "配信者の一覧からのBring on stageとSend back。視聴者のRoomServiceは、サーバーが新たに出すトークンで接続し直します。",
-      "配信者用の統計の欄。room.getStatsとconnectionQualityを、Angularの変更検知の外で集めます。"
+      "視聴者のページ（/）と配信者のページ（/host）。配信者のページはloadComponentで遅延読み込みし、どちらもコンポーネントのprovidersに自分のサービスを持ちます。",
+      "合言葉による配信者のサインイン。署名付きのHTTP-onlyのクッキーを置き、配信者の関数はトークンを出す前や舞台を変える前に毎回それを確かめます。",
+      "視聴専用のトークンで見て、手を挙げ、2秒ごとに自分がどこにいるかをサーバーに尋ねる視聴者。",
+      "配信者の一覧からのBring on stageとSend back。視聴者のサービスはルームを出て、サーバーが新たに出すトークンで入り直します。",
+      "送信している人だけを並べる舞台のコンポーネント。モデレーションが映像をぼかしたり隠したりしたときはタイルに表示します。",
+      "配信者向けのOBSの設定。ブラウザーのカメラの代わりに使うWHIPのアドレスと、4時間有効なストリームキーを見せます。",
+      "挙手と舞台の状態は、Nodeのプロセス1つならメモリーに、VercelではUpstash Redisに持ちます。"
     ],
     "flow": [
-      { "from": "Angularアプリ（ブラウザー）", "to": "Angular SSRのサーバー", "label": "HttpClientで GET /api/token" },
-      { "from": "Angular SSRのサーバー", "to": "Angularアプリ（ブラウザー）", "label": "視聴専用か舞台用のトークン" },
-      { "from": "Angularアプリ（ブラウザー）", "to": "purpleUMe", "label": "Room.connect。ゲストは送信、客席は受信" },
-      { "from": "Angular SSRのサーバー", "to": "purpleUMe", "label": "戻す：ban付きで外す" }
+      { "from": "Angularアプリ（ブラウザー）", "to": "トークンの関数（api/）", "label": "HttpClientで POST /api/join、/api/token" },
+      { "from": "トークンの関数（api/）", "to": "Angularアプリ（ブラウザー）", "label": "視聴専用か舞台用のトークン" },
+      { "from": "Angularアプリ（ブラウザー）", "to": "purpleUMe", "label": "Room.connect。配信者とゲストは送信、客席は視聴" },
+      { "from": "トークンの関数（api/）", "to": "purpleUMe", "label": "戻す：舞台用のidentityをban付きで外す" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "RoomServiceがトークンで接続します。getTokenはHttpClientをfirstValueFromで受けてサーバーを呼びます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server.tsの/apiのルートが、視聴専用のトークンと、cameraとmicrophoneを送れる舞台用のトークンを作ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストの舞台用identityをルームから外して客席に戻します。" },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "配信者の送信ビットレートとパケットの損失を見せ、上りの回線が弱いことに視聴者より先に気づけるようにします。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "ゲストのタイルに接続品質を出し、映像が止まりがちなゲストを配信者が戻せるようにします。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者がブラウザーのカメラの代わりにOBSを使えるようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "客席には視聴専用、配信者とゲストにはcameraとmicrophoneを送れるモデレーション付きのトークン、OBSには長く使えるWHIP用のトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "各ページのサービスがトークンで接続し、HttpClientで関数を呼ぶgetTokenを渡します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストの舞台用identityを外して客席に戻します。ページに残った舞台用のトークンでは戻れません。" },
+      { "name": "moderation event", "doc": "/docs/moderation/", "use": "SDKがぼかしたり隠したりした映像のタイルに表示を出し、アカウントのモデレーションが止まっているときも知らせます。" },
+      { "name": "WHIP", "doc": "/docs/whip/", "use": "配信者のページに出るアドレスとBearerトークンで、OBS Studioから配信できるようにします。" }
     ],
     "steps": [
-      "ng newでサーバーサイドレンダリングを有効にしたワークスペースを作り、@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットはサーバーの環境変数だけに置きます。",
-      "server.tsのすべてを受けるレンダリングの処理より前に、token、hand、bring、send-backのルートを足し、配信者のルートでは毎回セッションのクッキーを確かめます。",
-      "RoomServiceを書きます。接続、配信者かゲストの送信（publish）、イベントの購読をまとめ、参加者とトラックのシグナルを更新します。isPlatformBrowserでブラウザーだけにし、SSRでは接続しないようにします。",
-      "トラックのinputとvideo要素のviewChildを持つVideoTileのスタンドアロンのコンポーネントを書き、effectでつなぎます。",
-      "配信者のガードと、挙手一覧のある配信者のコンポーネントを書きます。問い合わせはRxJSのintervalで行い、コンポーネントが破棄されたら止めます。",
-      "視聴者のコンポーネントでは舞台の状態を見張り、変わったらRoomServiceで切断して新しいトークンで接続します。",
-      "統計の集計はNgZone.runOutsideAngularの中で動かし、値が変わったときだけシグナルに書きます。",
-      "ng buildでビルドし、できたサーバーのバンドルをNodeで動かします。静的なアプリとAPIを別々に公開してもかまいません。"
+      "スタンドアロンのコンポーネントでワークスペースを作り、ブラウザー用に@purpleume/rtc、関数用に@purpleume/serverを入れます。APIキーのシークレットはサーバーの環境変数だけに置きます。",
+      "挙手と舞台の状態を持つストアをメモリーとUpstash Redisの2通りで書き、join、token、hand、me、leave-stageと、配信者のsign-in、stage、token、whip、bring、send-backを1つずつ関数にします。",
+      "ストアの内容からトークンを作ります。客席では視聴専用、舞台ではモデレーション付きで送信（publish）でき、舞台に上がるたびに新しいidentityを使います。",
+      "視聴者のサービスを書きます。視聴専用のトークンで入り、手を挙げ、2秒ごとに状態を尋ね、舞台に呼ばれたら出て新しいトークンで入り直します。",
+      "配信者のサービスを書きます。サインインしてルームに入り、2秒ごとに挙手を読み、カメラで配信を始め、bringとsend-backを呼びます。",
+      "ルームのイベントでバージョンのシグナルを進め、舞台のタイルはcomputed()で作ります。zone.jsなしでもSDKのコールバックから画面が更新されます。",
+      "手元やRenderではserver/index.tsでビルドしたアプリと関数を出し、Vercelでは舞台用にUpstashのデータベースを足して公開します。"
     ],
     "notes": [
-      "SSRを有効にするとAngularはページをサーバーでも描きますが、WebRTCの接続はブラウザーでしか意味がありません。SDKの呼び出しはすべてisPlatformBrowserかafterNextRenderの後ろに置きます。そうしないと、ブラウザーのAPIがなくてサーバーの描画が失敗します。",
-      "シグナルならタイルの並びの更新は軽く済みます。participantJoinedとtrackSubscribedでシグナルを更新し、変わったタイルだけが描き直されます。視聴者も1人ずつプランのルームの人数に数えられます。権限（grant）は接続中に変えられないので、舞台に上がるのは新しいトークンでの新しい接続です。"
+      "権限（grant）は接続のあいだ変わらないので、舞台に上がるのは新しいトークンでの新しい接続で、戻るのはban付きの退出のあとの視聴専用での入り直しです。サービスは世代の番号を持ち、新しい接続が始まったら古い接続のための処理を止めます。",
+      "視聴者も1人ずつルームの参加者に数えられ、舞台には配信者のほかに3人まで上がれます。プランに合わせてルームの人数を見積もり、ゲストを舞台に上げる前にモデレーションのフェイルモードを決めておきます。"
     ]
   }
 }

@@ -2,80 +2,82 @@
   "name": "webhook-ruby",
   "en": {
     "title": "How to handle purpleUMe webhooks in Ruby with Sinatra",
-    "description": "A Sinatra receiver for purpleUMe webhooks: verify the signature on the raw body, de-duplicate event ids in Redis, answer 2xx and hand the work to Sidekiq.",
-    "keywords": ["sinatra webhook receiver", "ruby webhook signature verify", "purpleume webhooks ruby", "sidekiq webhook"],
-    "lede": "purpleUMe tells your server what happens in rooms through signed webhooks: rooms starting and finishing, participants joining and leaving, tracks, moderation flags and usage thresholds. This Sinatra sample receives them the careful way, checking the signature on the exact bytes received, ignoring repeats by event id, and replying at once while Sidekiq does the real work, here an attendance log per room.",
+    "description": "A Sinatra receiver for purpleUMe webhooks: verify the signature on the raw body, drop repeated event ids with a SQLite primary key, answer 2xx and work afterwards.",
+    "keywords": ["sinatra webhook receiver", "ruby webhook signature verify", "purpleume webhooks ruby", "ruby idempotent webhook"],
+    "lede": "purpleUMe tells your server what happens in rooms through signed webhooks: rooms starting and finishing, participants joining and leaving, tracks, moderation flags and usage thresholds. This Sinatra sample receives them the careful way, checking the signature on the exact bytes received, ignoring repeats by event id, and replying at once while a background thread does the real work, here an attendance log per room.",
     "build": [
-      "A POST /webhooks/purpleume route that reads the raw body before any JSON parsing and verifies the signature with the webhook secret.",
-      "De-duplication with Redis SET NX and an expiry, keyed by the event id, so a retried delivery is acknowledged but not processed twice.",
-      "A 2xx response as soon as the event is verified and queued; the route itself never touches the database.",
-      "A Sidekiq job per event type: participant.joined and participant.left write attendance rows, room.finished closes the room's record.",
-      "A catch-up task that calls GET /v1/events after downtime and pushes any missed events through the same jobs."
+      "A POST /webhooks/purpleume route that reads request.body before any JSON parsing and verifies the signature with OpenSSL::HMAC and Rack::Utils.secure_compare.",
+      "De-duplication with an INSERT ... ON CONFLICT DO NOTHING on the event id in SQLite, so a retried delivery is acknowledged with 200 but not processed twice.",
+      "A 200 response as soon as the event is verified, recorded and queued on a Thread::Queue; a worker thread applies it and marks it handled in one transaction.",
+      "participant.joined and participant.left fill attendance rows with the reason and the seconds in the room; room.started and room.finished open and close the room session.",
+      "A catch-up at start that pages through GET /v1/events with Net::HTTP and pushes any missed events through the same table and queue."
     ],
     "flow": [
       { "from": "purpleUMe", "to": "Sinatra app", "label": "signed POST: participant.joined" },
-      { "from": "Sinatra app", "to": "Redis and Sidekiq", "label": "SET NX event id, enqueue job" },
-      { "from": "Sinatra app", "to": "purpleUMe", "label": "204 No Content" },
-      { "from": "Redis and Sidekiq", "to": "purpleUMe", "label": "GET /v1/events after downtime" }
+      { "from": "Sinatra app", "to": "SQLite", "label": "insert event id ON CONFLICT DO NOTHING" },
+      { "from": "Sinatra app", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Sinatra app", "to": "SQLite", "label": "worker thread writes attendance" },
+      { "from": "Sinatra app", "to": "purpleUMe", "label": "GET /v1/events at start" }
     ],
     "apis": [
       { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify each delivery against the raw body with the webhook secret before trusting any field." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record who was in which room and for how long." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the attendance record and compute the room's total time in your app." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record who was in which room, for how long, and why they left." },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Open and close the room session and keep its participant minutes." },
       { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Fetch events your endpoint missed while it was down, then run them through the same de-duplication." },
       { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "Send a test event from the dashboard to check the URL and the signature code." }
     ],
     "steps": [
-      "Create the Sinatra app with puma, redis and sidekiq in the Gemfile, and read the webhook secret and the API key secret from ENV.",
-      "In the route, call request.body.rewind and request.body.read to get the raw bytes; do not use params or a JSON body parser before verification.",
-      "Verify the signature as the webhooks page describes, using the bytes as received; halt 401 on a mismatch and log only the event id, not the body.",
-      "Parse the JSON, then run Redis SET with nx: true and an expiry of a few days on the event id; if the key already existed, return 204 straight away.",
-      "Push a Sidekiq job with the event type and payload and return 204; keep the route under a few milliseconds so retries are not triggered by slow handling.",
-      "Write the jobs so they are safe to run twice anyway (upserts keyed by room and identity), since the Redis key only filters most repeats.",
-      "Add a rake task that pages through GET /v1/events from the last event id you stored and enqueues the same jobs; send webhook.test from the dashboard to check the whole path."
+      "Create the Sinatra app with puma and sqlite3 in the Gemfile, and read the webhook secret and the optional API key secret from ENV in config.ru.",
+      "In the route, call request.body.read to get the raw bytes; do not use params or a JSON body parser before verification, and refuse bodies over 64 KiB.",
+      "Verify the signature as the webhooks page describes, using the bytes as received; halt 400 on a mismatch and log only the reason, not the body.",
+      "Parse the JSON, then insert the event id, type, created time and body with ON CONFLICT DO NOTHING; if no row was inserted, halt 200 straight away.",
+      "Push the event id on a Thread::Queue and return 200; a worker thread started in config.ru pops ids and applies each event in a transaction.",
+      "Write the attendance updates as upserts keyed by the participant session id, since participant.left can arrive before participant.joined.",
+      "At start, page through GET /v1/events from the newest stored event and send them through the same insert; send webhook.test from the dashboard to check the whole path."
     ],
     "notes": [
       "The most common reason signature checks fail in Ruby is reading a body that something else already parsed or re-encoded. Read request.body before any middleware touches it, and verify against those bytes, not against a re-serialized hash.",
-      "Webhook delivery can arrive out of order: participant.left may come before a late participant.joined after a retry. Store event timestamps and let the job decide by time, rather than assuming arrival order."
+      "The queue and its thread live in one process, so run Puma in single mode. With several instances or heavy work per event, move the same primary key to PostgreSQL and the work to a job queue such as Sidekiq; the order stays the same: verify, record, answer, work."
     ]
   },
   "ja": {
     "title": "RubyのSinatraでpurpleUMeのWebhookを受ける方法",
-    "description": "purpleUMeのWebhookを受けるSinatraのアプリです。生の本文で署名を確かめ、イベントIDの重複をRedisで除き、すぐに2xxを返してSidekiqに処理を渡します。",
-    "keywords": ["Sinatra Webhook 受信", "Ruby Webhook 署名 検証", "purpleUMe Webhook Ruby", "Sidekiq Webhook"],
-    "lede": "purpleUMeは、ルームで起きたことを署名付きのWebhookでサーバーに知らせます。ルームの開始と終了、参加者の入退室、トラック、モデレーションの検知、利用量のしきい値です。このSinatraのサンプルは、それを慎重に受けます。受け取ったままのバイト列で署名を確かめ、イベントIDで繰り返しを無視し、すぐに返事をして、実際の処理（ここではルームごとの出席の記録）はSidekiqに任せます。",
+    "description": "purpleUMeのWebhookを受けるSinatraのアプリです。生の本文で署名を確かめ、繰り返されたイベントIDをSQLiteの主キーで除き、すぐに2xxを返してから処理します。",
+    "keywords": ["Sinatra Webhook 受信", "Ruby Webhook 署名 検証", "purpleUMe Webhook Ruby", "Ruby 冪等 Webhook"],
+    "lede": "purpleUMeは、ルームで起きたことを署名付きのWebhookでサーバーに知らせます。ルームの開始と終了、参加者の入退室、トラック、モデレーションの検知、利用量のしきい値です。このSinatraのサンプルは、それを慎重に受けます。受け取ったままのバイト列で署名を確かめ、イベントIDで繰り返しを無視し、すぐに返事をして、実際の処理（ここではルームごとの出席の記録）はバックグラウンドのスレッドに任せます。",
     "build": [
-      "POST /webhooks/purpleumeのルート。JSONを解釈する前に生の本文を読み、Webhookのシークレットで署名を確かめます。",
-      "イベントIDをキーにしたRedisのSET NXと有効期限で重複を除きます。再送された配信は受け取ったと返しますが、2回は処理しません。",
-      "確かめてキューに入れたらすぐに2xxを返します。ルート自身はデータベースに触りません。",
-      "イベントの種類ごとのSidekiqのジョブ。participant.joinedとparticipant.leftで出席の行を書き、room.finishedでルームの記録を閉じます。",
-      "止まっていた間の分は、GET /v1/eventsを呼んで取りこぼしたイベントを同じジョブに流す補完のタスクで拾います。"
+      "POST /webhooks/purpleumeのルート。JSONを解釈する前にrequest.bodyを読み、OpenSSL::HMACとRack::Utils.secure_compareで署名を確かめます。",
+      "SQLiteでイベントIDにINSERT ... ON CONFLICT DO NOTHINGをかけて重複を除きます。再送された配信には200を返しますが、2回は処理しません。",
+      "確かめて記録し、Thread::Queueに入れたらすぐに200を返します。ワーカーのスレッドが反映と処理済みの印を1つのトランザクションで行います。",
+      "participant.joinedとparticipant.leftで、退出の理由とルームにいた秒数を含む出席の行を埋めます。room.startedとroom.finishedでルームのセッションを開け閉めします。",
+      "起動時に、Net::HTTPでGET /v1/eventsをページ送りで読み、取りこぼしたイベントを同じ表とキューに通す補完の処理。"
     ],
     "flow": [
       { "from": "purpleUMe", "to": "Sinatraのアプリ", "label": "署名付きPOST: participant.joined" },
-      { "from": "Sinatraのアプリ", "to": "RedisとSidekiq", "label": "イベントIDでSET NX、ジョブを登録" },
-      { "from": "Sinatraのアプリ", "to": "purpleUMe", "label": "204 No Content" },
-      { "from": "RedisとSidekiq", "to": "purpleUMe", "label": "停止のあとに GET /v1/events" }
+      { "from": "Sinatraのアプリ", "to": "SQLite", "label": "イベントIDをON CONFLICT DO NOTHINGで挿入" },
+      { "from": "Sinatraのアプリ", "to": "purpleUMe", "label": "200 OK" },
+      { "from": "Sinatraのアプリ", "to": "SQLite", "label": "ワーカーのスレッドが出席を書く" },
+      { "from": "Sinatraのアプリ", "to": "purpleUMe", "label": "起動時に GET /v1/events" }
     ],
     "apis": [
       { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "どのフィールドも信用する前に、生の本文とWebhookのシークレットで配信ごとに署名を確かめます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "誰がどのルームにどれだけいたかを記録します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "出席の記録を閉じ、アプリの中でルームの合計時間を出します。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "誰がどのルームにどれだけいて、なぜ退出したかを記録します。" },
+      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームのセッションを開け閉めし、参加者分数を残します。" },
       { "name": "GET /v1/events", "doc": "/docs/api/", "use": "エンドポイントが止まっていた間に取りこぼしたイベントを取り、同じ重複除去に通します。" },
       { "name": "webhook.test", "doc": "/docs/webhooks/", "use": "ダッシュボードから試験のイベントを送り、URLと署名の処理を確かめます。" }
     ],
     "steps": [
-      "Gemfileにpuma・redis・sidekiqを入れたSinatraのアプリを作り、WebhookのシークレットとAPIキーのシークレットはENVから読みます。",
-      "ルートの中でrequest.body.rewindとrequest.body.readを呼んで生のバイト列を取ります。確かめる前にparamsやJSONのボディパーサーは使いません。",
-      "Webhookのページのとおりに、受け取ったままのバイト列で署名を確かめます。合わなければ401でhaltし、ログには本文ではなくイベントIDだけを残します。",
-      "JSONを解釈し、イベントIDでRedisのSETをnx: trueと数日の有効期限付きで実行します。キーがすでにあれば、そのまま204を返します。",
-      "イベントの種類と中身でSidekiqのジョブを登録して204を返します。ルートは数ミリ秒で終わるようにし、処理の遅さで再送が起きないようにします。",
-      "Redisのキーで除けるのは大半の繰り返しだけなので、ジョブは2回動いても安全に書きます（ルームとidentityをキーにしたupsert）。",
-      "最後に保存したイベントIDからGET /v1/eventsをページ送りで読み、同じジョブに入れるrakeタスクを足します。ダッシュボードからwebhook.testを送り、経路全体を確かめます。"
+      "Gemfileにpumaとsqlite3を入れたSinatraのアプリを作り、WebhookのシークレットとAPIキーのシークレット（任意）はconfig.ruでENVから読みます。",
+      "ルートの中でrequest.body.readを呼んで生のバイト列を取ります。確かめる前にparamsやJSONのボディパーサーは使わず、64KiBを超える本文は断ります。",
+      "Webhookのページのとおりに、受け取ったままのバイト列で署名を確かめます。合わなければ400でhaltし、ログには本文ではなく理由だけを残します。",
+      "JSONを解釈し、イベントID・種類・時刻・本文をON CONFLICT DO NOTHINGで挿入します。行が入らなければ、そのまま200でhaltします。",
+      "イベントIDをThread::Queueに入れて200を返します。config.ruで起動したワーカーのスレッドがIDを取り出し、イベントをトランザクションの中で反映します。",
+      "participant.leftがparticipant.joinedより先に届くこともあるので、出席の更新は参加者のセッションIDをキーにしたupsertで書きます。",
+      "起動時に、保存した最新のイベントからGET /v1/eventsをページ送りで読み、同じINSERTに通します。ダッシュボードからwebhook.testを送り、経路全体を確かめます。"
     ],
     "notes": [
       "Rubyで署名の確認が失敗するいちばんの原因は、ほかの何かがすでに解釈したり、エンコードし直したりした本文を読むことです。ミドルウェアが触る前にrequest.bodyを読み、ハッシュをシリアライズし直したものではなく、そのバイト列で確かめてください。",
-      "Webhookは順番どおりに届くとは限りません。再送のあと、遅れたparticipant.joinedより先にparticipant.leftが来ることもあります。イベントの時刻を保存し、届いた順ではなく時刻でジョブに判断させます。"
+      "キューとスレッドは1つのプロセスの中にあるので、Pumaはシングルモードで動かします。インスタンスを増やすときやイベントごとの処理が重いときは、同じ主キーをPostgreSQLに移し、処理をSidekiqなどのジョブキューに移します。確かめる・記録する・返事をする・処理する、の順番は変わりません。"
     ]
   }
 }

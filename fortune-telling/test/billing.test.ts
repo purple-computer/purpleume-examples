@@ -189,7 +189,20 @@ test('ends and closes the room when the minutes are used up', () => {
 test('ends a reading nobody joined after NO_SHOW_MS, without charging', () => {
   assert.deepEqual(decide(reading(), [], T0 + NO_SHOW_MS - 1), { kind: 'none' });
   assert.deepEqual(decide(reading(), [], T0 + NO_SHOW_MS), { kind: 'end', reason: 'no_show', closeRoom: false });
-  assert.deepEqual(decide(reading({ endedAt: T0 + NO_SHOW_MS }), [], T0 + NO_SHOW_MS), { kind: 'settle', minutes: 0, amount: 0 });
+  assert.deepEqual(decide(reading({ endedAt: T0 + NO_SHOW_MS }), [], T0 + NO_SHOW_MS), { kind: 'none' });
+  assert.deepEqual(decide(reading({ endedAt: T0 + NO_SHOW_MS }), [], T0 + NO_SHOW_MS + SETTLE_WAIT_MS), { kind: 'settle', minutes: 0, amount: 0 });
+});
+
+test('ended before any webhook arrived: waits SETTLE_WAIT_MS, then counts the late events', () => {
+  // The reading was ended at 300 s, but no participant event had been delivered yet.
+  const endedAt = T0 + 300_000;
+  assert.deepEqual(decide(reading({ endedAt }), [], endedAt), { kind: 'none' });
+  assert.deepEqual(decide(reading({ endedAt }), [], endedAt + SETTLE_WAIT_MS - 1), { kind: 'none' });
+  // The events arrive within the wait: 300 s together -> 5 minutes.
+  const late = apply([joined('pa_c', 'client', 0), joined('pa_r', 'reader', 0), left('pa_c', 'client', 300, 300), left('pa_r', 'reader', 300, 300)]);
+  assert.deepEqual(decide(reading({ endedAt }), late, endedAt + 5000), { kind: 'settle', minutes: 5, amount: 750 });
+  // Nothing ever arrived: released after the wait.
+  assert.deepEqual(decide(reading({ endedAt }), [], endedAt + SETTLE_WAIT_MS), { kind: 'settle', minutes: 0, amount: 0 });
 });
 
 test('ends when the room has been empty for EMPTY_END_MS', () => {

@@ -1,0 +1,8 @@
+{
+  "name": "tutoring-whiteboard-sveltekit",
+  "file": "src/lib/lesson.svelte.ts",
+  "lang": "typescript",
+  "start": 144,
+  "end": 173,
+  "code": "// Strokes, clears and page turns of the other side, a newcomer asking for\n// the board so far, and the other side's pointer.\n#onMessage(topic: string | undefined, payload: string, from: string | undefined): void {\n  if (topic === POINTER_TOPIC) {\n    const p = from ? decodePointer(payload) : null;\n    if (p) this.pointer = { ...p, n: (this.pointer?.n ?? 0) + 1 };\n    return;\n  }\n  if (topic !== BOARD_TOPIC) return;\n  const m = decode(payload); // checked: it comes from another browser\n  if (!m) return;\n  if (m.t !== 'hello') return this.#apply(m);\n  if (!from) return;\n  // Everyone else answers, to the newcomer only; repeats are skipped by id.\n  const b = this.board;\n  void this.#send([...pack(b.strokes), JSON.stringify({ t: 'page', page: b.page })], from);\n}\n\n#listen(r: Room): void {\n  for (const event of ['participantJoined', 'participantLeft', 'trackSubscribed', 'trackUnsubscribed', 'trackMuted', 'trackPublished', 'trackUnpublished'] as const) {\n    r.on(event, () => this.#refresh());\n  }\n  r.on('message', (ev) => this.#onMessage(ev.topic, ev.payload, ev.from?.identity));\n  // When messages open, and again after they reconnect, ask for the board\n  // drawn meanwhile. Strokes already here are skipped by their id.\n  r.on('messagesState', ({ state }) => {\n    if (state === 'open') void this.#send([JSON.stringify({ t: 'hello' })]);\n  });\n  if (r.messagesState === 'open') void this.#send([JSON.stringify({ t: 'hello' })]);\n}\n"
+}

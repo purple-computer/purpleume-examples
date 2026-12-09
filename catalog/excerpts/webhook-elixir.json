@@ -1,0 +1,8 @@
+{
+  "name": "webhook-elixir",
+  "file": "lib/webhook_elixir_web/controllers/webhook_controller.ex",
+  "lang": "elixir",
+  "start": 9,
+  "end": 36,
+  "code": "# POST /webhooks/purpleume. The signature is checked on the raw bytes, the\n# event id makes a repeated delivery a no-op, and the answer goes out at once:\n# anything that is not a 2xx within 10 seconds is delivered again.\ndef create(conn, _params) do\n  secret = Application.get_env(:webhook_elixir, :webhook_secret, \"\")\n  {raw_body, conn} = raw_body(conn)\n  header = conn |> get_req_header(\"purpleume-signature\") |> List.first(\"\")\n\n  with {:secret, true} <- {:secret, String.starts_with?(secret, \"whsec_\")},\n       :ok <- Signature.verify(raw_body, header, secret),\n       {:ok, event} <- Jason.decode(raw_body),\n       result when result in [:ok, :duplicate] <- Events.accept(event) do\n    if result == :duplicate, do: Logger.info(\"duplicate #{event[\"id\"]} #{event[\"type\"]}\")\n    send_resp(conn, 200, \"\")\n  else\n    {:secret, false} ->\n      Logger.error(\"Set PURPLEUME_WEBHOOK_SECRET to the endpoint's signing secret (whsec_...)\")\n      send_resp(conn, 500, \"\")\n\n    {:error, reason} when reason in [:format, :expired, :mismatch] ->\n      # Never log the body: it is not trusted, and it can hold names.\n      Logger.warning(\"Rejected a delivery: #{reason}\")\n      send_resp(conn, 400, \"\")\n\n    _not_an_event ->\n      send_resp(conn, 400, \"\")\n  end\nend\n"
+}

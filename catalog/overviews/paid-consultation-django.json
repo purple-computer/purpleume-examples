@@ -1,87 +1,167 @@
 {
   "name": "paid-consultation-django",
   "en": {
-    "title": "How to build a paid video consultation app with Django",
-    "description": "A Django booking site for paid video consultations: Stripe Checkout, a room per booking, Python SDK tokens and a Python note-taker that can join the call.",
-    "keywords": ["django video consultation", "django stripe checkout booking", "python paid video call", "django online appointment video"],
-    "lede": "Professionals list their hours on a Django site, clients pay with Stripe Checkout to reserve one, and both meet in a private video room at the booked time. Django holds the calendar and the payment state, the Python server SDK mints the call token, and because Python can also join a room from the server, the same codebase can add a note-taking participant later.",
+    "title": "How to build a paid video consultation with Django and Stripe",
+    "description": "Paid one-to-one calls in Django: slots and bookings as rows, Stripe Checkout with a verified webhook, tokens only for paid bookings, rooms closed at the end.",
+    "keywords": [
+      "django paid video call",
+      "django stripe checkout video",
+      "python video consultation",
+      "django booking video call",
+      "stripe webhook django"
+    ],
+    "lede": "A consultant publishes time slots with a price, a client books one and pays with Stripe Checkout, and both join a one-to-one call from five minutes before the start. Django keeps slots and bookings in its database; the booking becomes paid only from Stripe's signed webhook, the Python server SDK signs tokens that never outlive the slot, and the rooms are closed when the time is over.",
     "build": [
-      "A Professional profile with weekly hours, and Booking rows created from them; a database constraint stops two bookings for one slot.",
-      "A checkout view that creates a Stripe Checkout session with the booking id, and a success page that waits for the webhook rather than trusting the redirect.",
-      "A consultation page that only the booking's two people can open, from ten minutes before the start until the end.",
-      "A token view that mints a token for the booking's room with a ttl that ends with the slot.",
-      "Session times stored from participant.joined and participant.left, shown in the Django admin for refunds and invoices.",
-      "An optional Python participant that joins the room with purpleume[rtc] and sends a transcript as messages for the consultant's notes."
+      "Slot and Booking models, with holding, paying for and releasing a slot each in one transaction.",
+      "A consultant page behind a passcode that publishes slots of 15 to 120 minutes and lists who booked them.",
+      "A booking view that holds the slot and creates a Stripe Checkout Session with the booking id in its metadata.",
+      "A Stripe webhook view that checks the signature on the raw body, applies each event once and frees the slot when Checkout expires.",
+      "A token view that answers only for a paid booking, from five minutes before the start, with a lifetime that ends with the slot.",
+      "Closing ended rooms while the pages ask for their status, from /api/cron/close-rooms and from a management command."
     ],
     "flow": [
-      { "from": "Browser", "to": "Django", "label": "book, pay with Stripe Checkout" },
-      { "from": "Browser", "to": "Django", "label": "GET /consultations/<id>/token/" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
-      { "from": "Python participant", "to": "purpleUMe", "label": "joins the room, sends transcript messages" },
-      { "from": "purpleUMe", "to": "Django", "label": "participant.joined and participant.left" }
+      {
+        "from": "Browser",
+        "to": "Django views",
+        "label": "POST /api/bookings: hold the slot"
+      },
+      {
+        "from": "Django views",
+        "to": "Stripe",
+        "label": "Checkout Session with the booking id"
+      },
+      {
+        "from": "Stripe",
+        "to": "Django views",
+        "label": "checkout.session.completed, signed"
+      },
+      {
+        "from": "Browser",
+        "to": "Django views",
+        "label": "booking page: POST /api/bookings/<id>/token"
+      },
+      {
+        "from": "Django views",
+        "to": "purpleUMe",
+        "label": "rooms.close at the end"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the consultation token in a Django view with the Python SDK after checking the booking and time window." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the consultation template's script, with getToken calling the token view again." },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "Run a Python participant with purpleume[rtc] that hears the call and sends captions with send_transcript, if the consultant wants notes." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Store join and leave times; verify the signature on request.body before parsing." },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the room from a Celery task at the slot's end." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Link from the booking confirmation so clients check camera, microphone and connection first." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign a token for the booking's room with the identity consultant or client, moderation on and a ttl that stops at the end of the slot."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the booking page, with getToken asking the token view again when the SDK reconnects."
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "Close the room of every paid booking whose time is over, so whoever stayed is disconnected."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Both participants' video is checked; the page labels what was hidden and says when moderation is paused."
+      }
     ],
     "steps": [
-      "Install the purpleume server package and stripe, read both secrets from the environment in settings.py, and create the professionals and bookings apps.",
-      "Add the models with a UniqueConstraint on professional and start, and a checkout view that creates the Checkout session and redirects.",
-      "Add the Stripe webhook view with csrf_exempt: verify the signature on request.body, mark the booking paid in a transaction, and schedule a Celery task for the slot's end.",
-      "Add the consultation page and the token view, both checking that request.user is the client or the professional and that the time is inside the window.",
-      "Write the page script with @purpleume/rtc: preview, connect, publish camera and microphone, attach the other person's tracks, and show the remaining time.",
-      "Add the purpleUMe webhook view and the Celery task that closes the room; if you want notes, write a Python participant with purpleume[rtc] that joins with its own token and sends the transcript.",
-      "Deploy Django with Gunicorn, run a Celery worker and beat, and register the Stripe and purpleUMe webhook URLs."
+      "Create the Django project with a consultations app, add purpleume and stripe to requirements.txt, and read the secrets and the consultant passcode from the environment.",
+      "Add the Slot, Booking and StripeEvent models and the functions that hold a slot, mark a booking paid and release it inside transactions.",
+      "Write the consultant views: a passcode sign-in kept in the session, publishing slots that may not overlap, and removing free ones.",
+      "Write the booking view: hold the slot, create the Checkout Session with an idempotency key, and release the slot if Stripe fails.",
+      "Write the webhook view with csrf_exempt: construct_event on request.body, mark the booking paid only for its own session, and save the event id.",
+      "Write the token view with the time rules, the booking page script with its countdown and call, and the close-rooms endpoint and command.",
+      "Serve the static files with WhiteNoise, run Gunicorn from a Dockerfile, deploy with the Render Blueprint or on Railway, and add the Stripe webhook endpoint and a scheduler."
     ],
     "notes": [
-      "The success redirect from Stripe can arrive before or after the webhook, and it can be faked; show a waiting state on the success page and only treat the booking as paid when the webhook has said so.",
-      "A note-taking participant is visible in the room like any other participant, so tell both people when it is present and let the consultant turn it off. Recording or transcribing a paid consultation needs the client's agreement; collect it in the booking form."
+      "The page Stripe sends the client back to only shows the status; the booking becomes paid only from the verified webhook for the session the server created. The hold outlasts the Checkout Session by a minute, so two people cannot pay for the same slot.",
+      "Tokens never outlive the slot, and the token view refuses new ones after the end, so closing the room is enough to end a consultation. Schedule the close-rooms endpoint so rooms close on time when nobody has a page open."
     ]
   },
   "ja": {
-    "title": "Djangoで有料ビデオ相談のアプリを作る方法",
-    "description": "Djangoで有料ビデオ相談の予約サイトを作ります。Stripe Checkout、予約ごとのルーム、PythonのSDKのトークン、通話に入れるPythonのメモ係です。",
-    "keywords": ["Django ビデオ相談", "Django Stripe 予約", "Python 有料 ビデオ通話", "Django オンライン予約"],
-    "lede": "専門家はDjangoのサイトに受付時間を載せ、相談者はStripe Checkoutで支払って1枠を押さえ、予約の時間に非公開のビデオのルームで会います。予定と支払いの状態はDjangoが持ち、接続トークンはPythonのサーバーSDKが作ります。Pythonはサーバーからルームに参加することもできるので、あとからメモを取る参加者を同じコードベースに足せます。",
+    "title": "DjangoとStripeで有料のビデオ相談を作る方法",
+    "description": "Djangoで有料の1対1通話を作ります。枠と予約はモデルの行、Stripe Checkoutと検証したWebhook、支払い済みの予約だけにトークン、終了時にルームを閉じます。",
+    "keywords": [
+      "Django 有料 ビデオ通話",
+      "Django Stripe Checkout ビデオ",
+      "Python ビデオ相談",
+      "Django 予約 ビデオ通話",
+      "Stripe Webhook Django"
+    ],
+    "lede": "相談員は料金つきの時間枠を公開し、相談者は枠を予約してStripe Checkoutで支払い、開始5分前から2人で1対1の通話に入ります。枠と予約はDjangoのデータベースに置きます。予約はStripeの署名つきWebhookでだけ支払い済みになり、PythonのサーバーSDKは枠を越えて使えないトークンに署名し、時間が終わるとルームを閉じます。",
     "build": [
-      "毎週の受付時間を持つProfessionalのプロフィールと、そこから作るBookingの行。データベースの制約で1枠に2件の予約が入らないようにします。",
-      "予約のIDでStripe Checkoutのセッションを作るビューと、リダイレクトを信用せずWebhookを待つ完了のページ。",
-      "予約の2人だけが、開始の10分前から終わりまで開ける相談のページ。",
-      "予約のルームのトークンを、枠の終わりで切れる期限で作るトークンのビュー。",
-      "participant.joinedとparticipant.leftから保存する相談の時刻。返金と請求のためにDjangoの管理画面で見られます。",
-      "必要なら、purpleume[rtc]でルームに入り、文字起こしをメッセージとして送るPythonの参加者。相談員のメモに使います。"
+      "SlotとBookingのモデル。枠の確保・支払い・解放は、それぞれ1つのトランザクションで行います。",
+      "合言葉の奥にある相談員のページ。15〜120分の枠を公開し、誰が予約したかを一覧します。",
+      "枠を確保し、予約のIDをメタデータに入れたStripe Checkout Sessionを作る予約のビュー。",
+      "生の本文で署名を確かめ、各イベントを1回だけ適用し、Checkoutが期限切れなら枠を空けるStripeのWebhookのビュー。",
+      "支払い済みの予約にだけ、開始5分前から、枠の終わりまでの有効期間で答えるトークンのビュー。",
+      "ページが状態を尋ねる間、/api/cron/close-rooms、管理コマンドから、終わった相談のルームを閉じる処理。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Django", "label": "予約しStripe Checkoutで支払う" },
-      { "from": "ブラウザー", "to": "Django", "label": "GET /consultations/<id>/token/" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "Pythonの参加者", "to": "purpleUMe", "label": "ルームに入り文字起こしを送る" },
-      { "from": "purpleUMe", "to": "Django", "label": "participant.joinedとparticipant.left" }
+      {
+        "from": "ブラウザー",
+        "to": "Djangoのビュー",
+        "label": "POST /api/bookings：枠を確保"
+      },
+      {
+        "from": "Djangoのビュー",
+        "to": "Stripe",
+        "label": "予約のIDつきのCheckout Session"
+      },
+      {
+        "from": "Stripe",
+        "to": "Djangoのビュー",
+        "label": "署名つきの checkout.session.completed"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "Djangoのビュー",
+        "label": "予約のページ：POST /api/bookings/<id>/token"
+      },
+      {
+        "from": "Djangoのビュー",
+        "to": "purpleUMe",
+        "label": "終了時に rooms.close"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "予約と時間の範囲を確かめてから、DjangoのビューでPythonのSDKを使って相談のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "相談のテンプレートのスクリプトから入ります。getTokenはトークンのビューをもう一度呼びます。" },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "相談員がメモを望むなら、purpleume[rtc]で通話を聞いてsend_transcriptで字幕を送るPythonの参加者を動かします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "入退室の時刻を保存します。解析の前にrequest.bodyで署名を確かめます。" },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "枠の終わりにCeleryのタスクからルームを閉じます。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "予約の確定のお知らせから案内し、相談者に先にカメラ、マイク、回線を確かめてもらいます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "予約のルームに、識別子consultantかclientでトークンに署名します。モデレーションを有効にし、有効期間は枠の終わりで止めます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "予約のページから参加します。SDKがつなぎ直すときは、getTokenがトークンのビューに尋ね直します。"
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "時間が終わった支払い済みの予約のルームを閉じ、残っている人を切断します。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "2人の映像を確かめます。ページは隠された映像に説明を付け、モデレーションの停止中はそう伝えます。"
+      }
     ],
     "steps": [
-      "purpleUMeのサーバー用パッケージとstripeを入れ、settings.pyで2つのシークレットを環境変数から読み、professionalsとbookingsのアプリを作ります。",
-      "専門家と開始時刻のUniqueConstraintを持つモデルと、Checkoutのセッションを作ってリダイレクトするビューを足します。",
-      "csrf_exemptを付けたStripeのWebhookのビューを足します。request.bodyで署名を確かめ、トランザクションの中で予約を支払い済みにし、枠の終わりにCeleryのタスクを予定します。",
-      "相談のページとトークンのビューを足します。どちらもrequest.userが相談者か専門家か、時間が範囲内かを確かめます。",
-      "@purpleume/rtcでページのスクリプトを書きます。プレビューし、接続し、カメラとマイクを送信（publish）し、相手のトラックをつなぎ、残り時間を出します。",
-      "purpleUMeのWebhookのビューと、ルームを閉じるCeleryのタスクを足します。メモが要るなら、自分のトークンで入って文字起こしを送るPythonの参加者をpurpleume[rtc]で書きます。",
-      "DjangoはGunicornで動かし、Celeryのworkerとbeatも動かし、StripeとpurpleUMeのWebhookのURLを登録します。"
+      "consultationsアプリを持つDjangoのプロジェクトを作り、requirements.txtにpurpleumeとstripeを加え、環境変数からシークレットと相談員の合言葉を読みます。",
+      "Slot・Booking・StripeEventのモデルと、トランザクションの中で枠を確保し、予約を支払い済みにし、解放する関数を作ります。",
+      "相談員のビューを書きます。セッションに置く合言葉のサインイン、重ならない枠の公開、空いている枠の削除です。",
+      "予約のビューを書きます。枠を確保し、冪等キーつきでCheckout Sessionを作り、Stripeが失敗したら枠を解放します。",
+      "csrf_exemptでWebhookのビューを書きます。request.bodyでconstruct_eventを呼び、その予約のセッションのときだけ支払い済みにして、イベントのIDを保存します。",
+      "時間の規則を持つトークンのビュー、カウントダウンと通話のある予約ページのスクリプト、ルームを閉じるエンドポイントとコマンドを書きます。",
+      "静的ファイルはWhiteNoiseで配り、DockerfileでGunicornを動かし、RenderのBlueprintかRailwayで公開し、StripeのWebhookのエンドポイントとスケジューラーを設定します。"
     ],
     "notes": [
-      "Stripeからの完了のリダイレクトはWebhookより先にも後にも届き、偽装もできます。完了のページでは待ちの表示を出し、予約を支払い済みとして扱うのはWebhookが届いてからにします。",
-      "メモを取る参加者もほかの参加者と同じようにルームに見えるので、いるときは2人に知らせ、相談員が止められるようにします。有料の相談を録音したり文字に起こしたりするには相談者の同意が要るので、予約のフォームで取っておきます。"
+      "Stripeが相談者を戻すページは状態を見せるだけです。予約が支払い済みになるのは、サーバーが作ったセッションについての検証済みWebhookからだけです。確保はCheckout Sessionより1分長いので、同じ枠に2人が支払うことはありません。",
+      "トークンは枠を越えず、終了後はトークンのビューが新しいトークンを断るので、ルームを閉じれば相談は終わります。誰もページを開いていなくても時間どおりに閉じるよう、ルームを閉じるエンドポイントを定期的に呼びます。"
     ]
   }
 }

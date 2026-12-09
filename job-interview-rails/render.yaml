@@ -1,0 +1,49 @@
+# Render Blueprint: New > Blueprint in the Render dashboard, pick this
+# repository, and set the Blueprint path to job-interview-rails/render.yaml.
+# Three services: the Rails app, a Key Value (Redis) instance for the
+# interviews, and the Go recorder. The recorder writes to its own disk, which
+# is lost on every deploy: upload the files to your storage when a recording
+# ends (see the README).
+services:
+  - type: web
+    name: job-interview-rails
+    runtime: docker
+    rootDir: job-interview-rails
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: PURPLEUME_API_SECRET
+        sync: false
+      - key: INTERVIEWER_PASSCODE
+        sync: false
+      - key: PURPLEUME_WEBHOOK_SECRET
+        sync: false
+      - key: RECORDER_URL
+        sync: false # https://<the recorder's address on Render>
+      - key: RECORDER_SECRET
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: job-interview-rails-redis
+          property: connectionString
+  - type: keyvalue
+    name: job-interview-rails-redis
+    plan: free
+    # Reachable only from your Render services.
+    ipAllowList: []
+    # The interviews must not be dropped to make room.
+    maxmemoryPolicy: noeviction
+  - type: web
+    name: job-interview-rails-recorder
+    runtime: docker
+    rootDir: job-interview-rails/recorder
+    healthCheckPath: /healthz
+    numInstances: 1
+    envVars:
+      - key: PURPLEUME_API_SECRET
+        sync: false
+      - key: RECORDER_SECRET
+        sync: false # the same value as in job-interview-rails
+      - key: APP_URL
+        sync: false # https://<the app's address on Render>

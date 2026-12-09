@@ -2,78 +2,154 @@
   "name": "token-deno",
   "en": {
     "title": "How to build a purpleUMe token endpoint with Deno",
-    "description": "A Deno.serve handler that issues purpleUMe tokens via POST /v1/tokens or Web Crypto Ed25519, run with narrow permissions and deployed to Deno Deploy.",
-    "keywords": ["deno webrtc token", "deno video call", "deno web crypto ed25519 jwt", "deno deploy video chat"],
-    "lede": "Deno has fetch, Web Crypto with Ed25519 and a permission system built in, which covers everything a purpleUMe token endpoint needs without a server SDK. This sample is a single TypeScript file: Deno.serve routes the request, checks the user, and returns a connection token obtained from POST /v1/tokens or signed with crypto.subtle.",
+    "description": "A Deno.serve server that issues purpleUMe tokens by Web Crypto Ed25519 signing or POST /v1/tokens, run with narrow permission flags.",
+    "keywords": [
+      "deno webrtc token",
+      "deno video call",
+      "deno web crypto ed25519 jwt",
+      "deno.serve token endpoint"
+    ],
+    "lede": "Deno has fetch, Web Crypto with Ed25519 and a permission system built in, which covers everything a purpleUMe token endpoint needs without a server SDK. This sample is a few TypeScript files: Deno.serve routes a sign-in and a token request, and the token is signed with crypto.subtle or obtained from POST /v1/tokens, switched by one setting.",
     "build": [
-      "One main.ts using Deno.serve and URLPattern to route POST /token and serve the static join page.",
-      "Sessions kept in Deno KV, looked up by a cookie, so the token route knows the user without a separate database.",
-      "REST mode with fetch and an AbortSignal timeout, or local mode signing the JWT with crypto.subtle.sign and the Ed25519 algorithm.",
-      "Run with --allow-net limited to the purpleUMe API host and your own port, and --allow-env limited to the secret's variable.",
-      "Deployed to Deno Deploy with the secret set as an environment variable in the project settings."
+      "One Deno.serve handler for the join page, POST /api/session, POST /api/token and GET /healthz, written as a function the tests call without a port.",
+      "A sign-in with a passcode that stores the room, the name and a server-chosen identity in an HttpOnly, SameSite=Strict cookie with an HMAC.",
+      "Local mode: the Ed25519 seed derived from the API key secret, imported once as a PKCS#8 key, and each JWT signed with crypto.subtle.sign.",
+      "REST mode: fetch to POST /v1/tokens with the Bearer secret and AbortSignal.timeout, any failure turned into a 502.",
+      "Tests with deno test that compare the locally signed token with the purpleUMe SDK test vectors byte for byte.",
+      "A deno.json task and a Dockerfile on the distroless Deno image that both run with --allow-net limited to the port and the API host."
     ],
     "flow": [
-      { "from": "Browser", "to": "Deno server", "label": "POST /token with the session cookie" },
-      { "from": "Deno server", "to": "purpleUMe", "label": "fetch POST /v1/tokens (REST mode)" },
-      { "from": "Deno server", "to": "Browser", "label": "Response.json with the token" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" }
+      {
+        "from": "Browser",
+        "to": "Deno server",
+        "label": "POST /api/token with the session cookie"
+      },
+      {
+        "from": "Deno server",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens (REST mode only)"
+      },
+      {
+        "from": "Deno server",
+        "to": "Browser",
+        "label": "token for the session's room and identity"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish camera and microphone"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Call it with fetch and an Authorization Bearer header carrying the API key secret." },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "Derive the Ed25519 key per the concepts page, import it into Web Crypto once, and sign each JWT with crypto.subtle." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page served by the same Deno process, with getToken posting to /token." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Each reconnect fetches a new token, so keep the route fast and the session lookup in KV." }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "Derive the Ed25519 seed from the secret with two HMAC-SHA256 steps and sign the header and claims with crypto.subtle."
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "The alternative path: one fetch with the API key secret as Bearer that returns the token, for TOKEN_MODE=rest."
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/concepts/",
+        "use": "Written out in every token: camera and microphone, subscribe, no messages, since anything left out is allowed."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the page served by the same process, with getToken posting to /api/token again on reconnect."
+      }
     ],
     "steps": [
-      "Write main.ts with Deno.serve; read the secret with Deno.env.get at startup and throw if it is undefined.",
-      "Open Deno KV, store sessions under a key per session id at login, and in the token route read the cookie with getCookies from the standard library and look the session up.",
-      "Choose the room and identity from the session and build the grants for the user's role; viewers get publish false.",
-      "REST mode: fetch the tokens endpoint with method POST, the Bearer header, a JSON body and AbortSignal.timeout; on failure return a 502 Response.",
-      "Local mode: derive the key, import it once with crypto.subtle.importKey for Ed25519 at startup, then build header and claims, base64url-encode them with the standard library's encoding module, and sign with crypto.subtle.sign.",
-      "Serve the join page from the same file, loading the Web SDK in a module script, and call Room.connect with getToken.",
-      "Run locally with deno run and only the permissions the file needs, then deploy with deployctl or by linking the repository to Deno Deploy."
+      "Write token.ts: the key id from the secret, the seed with two HMAC-SHA256 calls, the PKCS#8 import with the Ed25519 algorithm, and the claims JSON in the SDKs' member order.",
+      "Copy the SDK test vectors into testdata/ and write token_test.ts so every vector's token matches byte for byte before anything else is built.",
+      "Write session.ts: seal and open a cookie with an HMAC from crypto.subtle, and compare the passcode in constant time.",
+      "Write main.ts with createHandler(config, page): the sign-in route picks the identity, and the token route reads only the cookie, never the body.",
+      "Add the REST mode with fetch, the Bearer header and AbortSignal.timeout, and test it by replacing globalThis.fetch in main_test.ts.",
+      "Serve public/index.html, which loads the Web SDK from a CDN with an integrity hash and calls Room.connect with getToken.",
+      "Put the permission flags into the start task and the Dockerfile CMD, then deploy the image to Render or Railway with the secret and passcode as variables."
     ],
     "notes": [
-      "Deno's permission flags are a real limit for a process that holds an API key secret: with --allow-net naming only the API host and your listen port, a compromised dependency cannot send the secret elsewhere. Write the exact flags into deno.json tasks so production runs with the same set.",
-      "Deno Deploy runs isolates in many places and does not keep memory between requests, so sessions must live in KV or another shared store, not in a Map. The key import at startup happens once per isolate, which is cheap enough for this route."
+      "Deno's permission flags are a real limit for a process that holds an API key secret: with --allow-net naming only the listen address and api.purpleume.com, and --allow-env naming four variables, code in the process cannot send the secret elsewhere. Write the exact flags once in deno.json and reuse them in the container so production runs with the same set.",
+      "The server keeps no sessions in memory: the cookie carries the session and its HMAC, and the imported key is only a cache. Any number of instances can answer, and local signing makes no network call per token, while REST mode is limited per API key."
     ]
   },
   "ja": {
     "title": "Denoで接続トークンを発行するエンドポイントを作る方法",
-    "description": "fetchでPOST /v1/tokensを呼ぶか、Web CryptoのEd25519で署名して接続トークンを返すDeno.serveのハンドラーです。狭い権限で動かし、Deno Deployに公開できます。",
-    "keywords": ["Deno WebRTC トークン", "Deno ビデオ通話", "Deno Web Crypto Ed25519", "Deno Deploy ビデオチャット"],
-    "lede": "Denoにはfetch、Ed25519の使えるWeb Crypto、権限の仕組みが最初から入っていて、purpleUMeのトークンのエンドポイントに要るものはサーバーSDKなしでそろいます。このサンプルはTypeScriptのファイル1つです。Deno.serveがリクエストを振り分け、ユーザーを確かめ、POST /v1/tokensから受け取るかcrypto.subtleで署名した接続トークンを返します。",
+    "description": "Web CryptoのEd25519で署名するか、POST /v1/tokensで受け取って接続トークンを返すDeno.serveのサーバーです。権限のフラグを絞って動かします。",
+    "keywords": [
+      "Deno WebRTC トークン",
+      "Deno ビデオ通話",
+      "Deno Web Crypto Ed25519",
+      "Deno.serve トークン"
+    ],
+    "lede": "Denoにはfetch、Ed25519の使えるWeb Crypto、権限の仕組みが最初から入っていて、purpleUMeのトークンのエンドポイントに要るものはサーバーSDKなしでそろいます。このサンプルは数個のTypeScriptのファイルです。Deno.serveがサインインとトークンの要求を振り分け、トークンはcrypto.subtleで署名するか、POST /v1/tokensから受け取ります。どちらにするかは設定1つで切り替えます。",
     "build": [
-      "Deno.serveとURLPatternで、POST /tokenと参加用の静的ページを振り分けるmain.tsが1つ。",
-      "セッションはDeno KVに置き、Cookieで引きます。別のデータベースなしで、トークンのルートがユーザーを知ることができます。",
-      "RESTの方法はAbortSignalのタイムアウト付きのfetch、手元の方法はcrypto.subtle.signとEd25519のアルゴリズムでJWTに署名します。",
-      "--allow-netはpurpleUMeのAPIのホストと自分のポートだけ、--allow-envはシークレットの変数だけに絞って動かします。",
-      "Deno Deployに公開し、シークレットはプロジェクトの設定で環境変数に入れます。"
+      "参加用のページ、POST /api/session、POST /api/token、GET /healthzを受けるDeno.serveのハンドラーが1つ。テストからポートを開かずに呼べる関数にしてあります。",
+      "合言葉でサインインすると、ルーム、名前、サーバーが決めたidentityを、HMAC付きのHttpOnlyかつSameSite=StrictのCookieに入れます。",
+      "手元で署名する方法: APIキーのシークレットからEd25519のシードを導き、PKCS#8の鍵として1回だけ取り込み、JWTごとにcrypto.subtle.signで署名します。",
+      "RESTの方法: Bearerのシークレットとタイムアウト付きのfetchでPOST /v1/tokensを呼び、失敗はすべて502にします。",
+      "deno testで、手元で署名したトークンをpurpleUMeのSDKのテストベクターと1バイトずつ比べます。",
+      "deno.jsonのタスクと、distrolessのDenoのイメージで動くDockerfileは、どちらも--allow-netを待ち受けとAPIのホストだけに絞って動かします。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "Denoのサーバー", "label": "セッションのCookie付きで POST /token" },
-      { "from": "Denoのサーバー", "to": "purpleUMe", "label": "fetchで POST /v1/tokens（RESTの方法）" },
-      { "from": "Denoのサーバー", "to": "ブラウザー", "label": "トークンを入れたResponse.json" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" }
+      {
+        "from": "ブラウザー",
+        "to": "Denoのサーバー",
+        "label": "セッションのCookie付きで POST /api/token"
+      },
+      {
+        "from": "Denoのサーバー",
+        "to": "purpleUMe",
+        "label": "POST /v1/tokens（RESTの方法のときだけ）"
+      },
+      {
+        "from": "Denoのサーバー",
+        "to": "ブラウザー",
+        "label": "セッションのルームとidentityのトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイクを送信"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIキーのシークレットを入れたAuthorizationのBearerヘッダーを付けて、fetchで呼びます。" },
-      { "name": "Local token signing", "doc": "/docs/concepts/", "use": "コンセプトのページのとおりにEd25519の鍵を導き、Web Cryptoに1回だけ取り込み、JWTごとにcrypto.subtleで署名します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "同じDenoのプロセスが配るページからルームに入ります。getTokenは /token にPOSTします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "再接続のたびに新しいトークンを取りに来るので、ルートは速く保ち、セッションはKVで引きます。" }
+      {
+        "name": "Local token signing",
+        "doc": "/docs/concepts/",
+        "use": "シークレットから2回のHMAC-SHA256でEd25519のシードを導き、ヘッダーとクレームにcrypto.subtleで署名します。"
+      },
+      {
+        "name": "POST /v1/tokens",
+        "doc": "/docs/api/",
+        "use": "もう1つの方法です。APIキーのシークレットをBearerにしたfetch 1回でトークンを受け取ります（TOKEN_MODE=rest）。"
+      },
+      {
+        "name": "Grants",
+        "doc": "/docs/concepts/",
+        "use": "書かなかったものは許されるので、どのトークンにもカメラとマイク、受信あり、メッセージなしを書き出します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "同じプロセスが配るページからルームに入ります。再接続のときはgetTokenが /api/token にもう一度POSTします。"
+      }
     ],
     "steps": [
-      "Deno.serveでmain.tsを書きます。シークレットは起動時にDeno.env.getで読み、undefinedなら例外にします。",
-      "Deno KVを開き、ログイン時にセッションIDごとのキーでセッションを保存します。トークンのルートでは標準ライブラリのgetCookiesでCookieを読み、セッションを引きます。",
-      "セッションからルームとidentityを決め、ユーザーの役割に合わせて権限（grant）を組みます。視聴者はpublishをfalseにします。",
-      "RESTの方法: methodをPOSTにし、Bearerのヘッダー、JSONの本文、AbortSignal.timeoutを付けてトークンのエンドポイントをfetchします。失敗したら502のResponseを返します。",
-      "手元の方法: 起動時に鍵を導き、crypto.subtle.importKeyでEd25519として1回だけ取り込みます。リクエストごとにヘッダーとクレームを作り、標準ライブラリのencodingでbase64urlにし、crypto.subtle.signで署名します。",
-      "同じファイルから参加用のページを配り、moduleのscriptでWeb SDKを読み込んで、getToken付きでRoom.connectを呼びます。",
-      "手元ではファイルに要る権限だけを付けてdeno runで動かし、deployctlか、リポジトリをDeno Deployにつないで公開します。"
+      "token.tsを書きます。シークレットからキーID、2回のHMAC-SHA256でシード、Ed25519のアルゴリズムでPKCS#8の取り込み、SDKと同じメンバーの順のクレームのJSONを作ります。",
+      "SDKのテストベクターをtestdata/に写し、token_test.tsで全ベクターのトークンが1バイトずつ一致することを、ほかを作る前に確かめます。",
+      "session.tsを書きます。crypto.subtleのHMACでCookieを封じて開き、合言葉は一定時間で比べます。",
+      "main.tsにcreateHandler(config, page)を書きます。サインインのルートがidentityを決め、トークンのルートは本文ではなくCookieだけを読みます。",
+      "fetch、Bearerのヘッダー、AbortSignal.timeoutでRESTの方法を足し、main_test.tsではglobalThis.fetchを差し替えて確かめます。",
+      "public/index.htmlを配ります。CDNからintegrityのハッシュ付きでWeb SDKを読み込み、getToken付きでRoom.connectを呼びます。",
+      "権限のフラグをstartのタスクとDockerfileのCMDに書き、シークレットと合言葉を変数にしてRenderかRailwayにイメージを公開します。"
     ],
     "notes": [
-      "APIキーのシークレットを持つプロセスにとって、Denoの権限のフラグは実際の歯止めになります。--allow-netにAPIのホストと待ち受けのポートだけを書けば、依存パッケージが乗っ取られてもシークレットをよそへ送れません。正確なフラグはdeno.jsonのtasksに書き、本番も同じ組み合わせで動かします。",
-      "Deno Deployは多くの場所でisolateを動かし、リクエストの間でメモリーを残しません。セッションはMapではなくKVなどの共有の保存先に置きます。起動時の鍵の取り込みはisolateごとに1回で、このルートには十分に軽い処理です。"
+      "APIキーのシークレットを持つプロセスにとって、Denoの権限のフラグは実際の歯止めになります。--allow-netに待ち受けのアドレスとapi.purpleume.comだけを、--allow-envに4つの変数だけを書けば、プロセスの中のコードはシークレットをよそへ送れません。正確なフラグはdeno.jsonに1回書き、コンテナでも同じものを使って、本番も同じ組み合わせで動かします。",
+      "サーバーはセッションをメモリーに持ちません。CookieがセッションとそのHMACを運び、取り込んだ鍵はキャッシュにすぎないので、インスタンスはいくつ並べても答えられます。手元の署名はトークンごとの通信がなく、RESTの方法はAPIキーごとの回数の上限を受けます。"
     ]
   }
 }

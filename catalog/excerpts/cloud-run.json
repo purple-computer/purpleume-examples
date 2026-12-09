@@ -1,0 +1,8 @@
+{
+  "name": "cloud-run",
+  "file": "app.mjs",
+  "lang": "javascript",
+  "start": 42,
+  "end": 70,
+  "code": "// Who is calling: the Firebase ID token the client sends as a Bearer.\nlet user;\ntry {\n  user = await verifyUser(bearer(req.headers.authorization));\n} catch {\n  return [401, { error: 'sign in first' }];\n}\n\nconst body = JSON.parse((await readRawBody(req, 4096)).toString('utf8') || '{}');\nconst room = String(body.room ?? '').trim().toLowerCase();\nif (!ROOM_RE.test(room)) return [400, { error: 'room: 3 to 40 lowercase letters, digits or dashes' }];\n\n// Which room: the room's document in Firestore lists who may enter it.\nconst access = await store.roomAccess(room, user.uid);\nif (!access) return [403, { error: 'not a member of this room' }];\n\nconst token = tokens.mint({\n  room,\n  identity: user.uid, // the Firebase uid, the same on every reconnect\n  name: user.name?.slice(0, 128),\n  ttl: TTL,\n  grants: {\n    publish: true,\n    subscribe: true,\n    sources: access.host ? ['camera', 'microphone', 'screen'] : ['camera', 'microphone'],\n    message: true,\n  },\n});\nreturn [200, { token }];\n"
+}

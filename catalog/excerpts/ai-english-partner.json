@@ -1,0 +1,8 @@
+{
+  "name": "ai-english-partner",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 206,
+  "end": 235,
+  "code": "async def _converse(self, heard: bytes, learner: str) -> None:\n    await self._state(\"thinking\")\n    said = (await self.speech.transcribe(heard, RATE)).strip()\n    if not said:\n        return\n    await self._transcript(said, learner)\n    reply, tip = await self.partner.answer(said)\n    if tip:\n        # The tip is shown, not spoken, so the conversation keeps its flow.\n        tip_message = json.dumps({\"said\": said[:500], \"tip\": tip[:500]})\n        await self._send(self.room.send_message(tip_message, topic=\"coach.tip\", to=[learner]))\n    if reply:\n        await self._say(reply)\n\nasync def _say(self, text: str) -> None:\n    \"\"\"Speaks sentence by sentence at the speed of the learner's level.\"\"\"\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        for sentence in sentences(text):\n            pcm = await self.speech.speak(sentence, RATE, speed=self.practice.speed)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        if spoken:  # what the learner heard before any interruption\n            await self._transcript(\" \".join(spoken), None, segment=segment, final=True)\n"
+}

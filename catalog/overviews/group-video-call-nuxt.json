@@ -4,80 +4,80 @@
     "title": "How to build a group video meeting app with Nuxt",
     "description": "A group meeting with Nuxt and purpleUMe: a Vue grid of participants, a speaking highlight, screen share and a Nitro route that mints tokens.",
     "keywords": ["group video call nuxt", "nuxt video meeting app", "vue video conference", "nuxt webrtc", "zoom clone nuxt"],
-    "lede": "People open a meeting link, type their name and land in a grid with everyone else, the current speaker outlined and any shared screen shown large. Nuxt serves the Vue pages and a Nitro server route that mints a connection token per person; purpleUMe carries the video, audio and screen tracks.",
+    "lede": "A host creates a meeting link; people open it, pick a camera and microphone in a lobby and land in a grid with everyone else, the current speaker outlined and any shared screen shown large. Nuxt serves the Vue pages and Nitro server routes that check the link and mint a connection token per person; purpleUMe carries the video, audio and screen tracks. No database.",
     "build": [
-      "A meeting link of the form /m/<room>: the page under pages/m/[room].vue reads the room from the route and asks for a display name.",
-      "A pre-join panel with camera and microphone preview and device pickers.",
-      "A responsive grid that reflows from one to many tiles, with name, muted badge and connection quality on each tile.",
+      "A meeting link of the form /m/<id>: the id is a random part and a MAC of it, so only your server can make one, and the page under pages/m/[id].vue is a 404 for any other.",
+      "A lobby with a camera preview, camera and microphone menus and a name; the server makes the identity and keeps it in a signed, HTTP-only cookie.",
+      "A grid of up to nine tiles per page that changes its columns as people come and go, with name, muted mark and connection quality on each tile.",
       "A speaking outline on whoever is talking, measured in the browser from each participant's audio.",
-      "Screen share that switches the layout to one large screen and a strip of faces.",
-      "Leave and copy-link buttons, and a notice when someone leaves or the meeting is full."
+      "Screen share that switches the layout to one large screen and a strip of cameras.",
+      "Mute, camera, device menus and leave, a banner while the connection is restored, and a sentence when the meeting is full."
     ],
     "flow": [
-      { "from": "Vue page (Nuxt)", "to": "Nitro server route", "label": "POST /api/token with room and name" },
-      { "from": "Nitro server route", "to": "Vue page (Nuxt)", "label": "token for that room" },
+      { "from": "Vue page (Nuxt)", "to": "Nitro server routes", "label": "POST join with a name, then POST token for the meeting id" },
+      { "from": "Nitro server routes", "to": "Vue page (Nuxt)", "label": "signed cookie, then a token for that meeting's room" },
       { "from": "Vue page (Nuxt)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
       { "from": "purpleUMe", "to": "Vue page (Nuxt)", "label": "participant and track events" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in server/api/token.post.ts with sources camera, microphone and screen, and an identity your app maps to the display name." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client-only composable and keep the room object out of Vue's deep reactivity." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen or window from the toolbar; the grid switches to the screen layout on trackPublished." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show a bar icon per tile so people know whose network is struggling." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let viewers on weak connections receive a lower layer of each camera so a full grid still plays." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in server/api/meetings/[id]/token.post.ts for the room of the meeting id and the identity in the cookie, with sources camera, microphone and screen and no messages." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a .client.vue component with the token route as getToken, and keep the room in a shallowRef out of Vue's deep reactivity." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen or window from the toolbar click; the grid switches to the presenter layout while a screen track is in the room." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Show a dot per tile so people know whose network is struggling." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Cameras are published in layers, so viewers on weak connections receive a lower one and a full grid still plays." }
     ],
     "steps": [
-      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and keep the API key secret in private runtimeConfig.",
-      "Write server/api/token.post.ts: validate the room name from the link, mint a token for a generated identity, and return it with the display name.",
-      "Write a useMeeting composable that connects inside onMounted, stores the room with markRaw or shallowRef, and keeps a reactive list of participants and their tracks.",
-      "Render the grid with a Tile component that calls track.attach() on a video element in onMounted and detaches in onBeforeUnmount.",
-      "Measure speaking with the Web Audio API: route each attached audio element through an AnalyserNode and mark the loudest participant above a threshold.",
-      "Add the toolbar: mute, camera, publishScreen, leave; react to trackMuted, trackPublished and participantLeft to update tiles.",
-      "Deploy to Vercel or Render with the matching Nitro preset and the secret set as NUXT_ environment variables."
+      "Create a Nuxt app, add @purpleume/rtc and @purpleume/server, and keep the API key secret and the host passcode in private runtimeConfig.",
+      "Write the routes: POST /api/meetings checks the passcode and makes a signed meeting id; POST /api/meetings/<id>/join keeps a generated identity and the name in a signed cookie.",
+      "Write POST /api/meetings/<id>/token: check the meeting id and that the cookie is for this meeting, then mint a token for the room with camera, microphone and screen.",
+      "Write a useMeeting composable that connects, holds the room in a shallowRef and bumps a counter on participant and track events so computed lists of tiles read the room again.",
+      "Render the tiles with a component that calls track.attach() on a video or audio element when it mounts and detaches it when it unmounts.",
+      "Measure speaking with the Web Audio API: run each microphone track through an AnalyserNode and outline the loudest participant above a threshold after a short delay.",
+      "Deploy to Vercel, or to Render with the Dockerfile and render.yaml, and set PURPLEUME_API_SECRET and HOST_PASSCODE as environment variables."
     ],
     "notes": [
-      "Vue's deep reactivity wraps objects in proxies, which the SDK's room and track objects do not need. Hold them in shallowRef or markRaw and expose only plain data (ids, names, muted flags) to templates; this avoids slow renders and odd errors when a track is attached.",
-      "Room size depends on the plan: Free allows 10 participants per room, Pro 25 and Business 100. Plan the grid for your largest meeting, and handle limitExceeded with a clear message when one more person tries to join."
+      "Vue's deep reactivity wraps objects in proxies, which the SDK's room and track objects do not need. Hold them in shallowRef or markRaw and expose plain data (ids, names, muted flags) to templates; this keeps renders cheap and avoids odd errors when a track is attached.",
+      "Room size depends on the plan: Free allows 10 participants per room, Pro 25 and Business 100. Plan the grid for your largest meeting, and turn limit_exceeded into a clear message when one more person tries to join."
     ]
   },
   "ja": {
     "title": "Nuxtでグループビデオ会議アプリを作る方法",
     "description": "NuxtとpurpleUMeでグループ会議を作ります。Vueの参加者グリッド、話している人の強調、画面共有、トークンを作るNitroのルートで構成します。",
     "keywords": ["グループビデオ通話 Nuxt", "Nuxt ビデオ会議", "Vue ビデオ会議 作り方", "Nuxt WebRTC", "Zoom風 アプリ"],
-    "lede": "会議のリンクを開いて名前を入れると、全員が並ぶグリッドに入ります。話している人は枠で強調され、共有された画面は大きく表示されます。NuxtはVueのページと、1人ずつ接続トークンを作るNitroのサーバールートを提供し、映像・音声・画面のトラックはpurpleUMeが運びます。",
+    "lede": "主催者が会議のリンクを作り、参加者はリンクを開いてロビーでカメラとマイクを選び、全員が並ぶグリッドに入ります。話している人は枠で強調され、共有された画面は大きく表示されます。NuxtはVueのページと、リンクを確かめて1人ずつ接続トークンを作るNitroのサーバールートを提供し、映像・音声・画面のトラックはpurpleUMeが運びます。データベースは使いません。",
     "build": [
-      "/m/<room>の形の会議リンク。pages/m/[room].vueがルートからルーム名を読み、表示名を尋ねます。",
-      "入室前のパネル。カメラとマイクのプレビューと、デバイスの選択があります。",
-      "1人から大人数まで並べ替わるグリッド。各タイルに名前、ミュートの印、回線の状態を出します。",
+      "/m/<id>の形の会議リンク。IDはランダムな部分とそのMACなので作れるのは自分のサーバーだけで、pages/m/[id].vueはそれ以外のIDを404にします。",
+      "入室前のロビー。カメラのプレビュー、カメラとマイクの選択、名前の入力があります。identityはサーバーが作り、署名付きのHTTP-onlyのCookieに持ちます。",
+      "1ページ9人までのグリッド。人数に合わせて列の数が変わり、各タイルに名前、ミュートの印、回線の状態を出します。",
       "話している人の枠。参加者ごとの音声からブラウザーで測ります。",
-      "画面共有。共有が始まると、大きな画面と顔の列のレイアウトに切り替わります。",
-      "退出とリンクのコピーのボタン。誰かが抜けたときや会議が満員のときに知らせます。"
+      "画面共有。共有が始まると、大きな画面とカメラの列のレイアウトに切り替わります。",
+      "ミュート、カメラ、デバイスの選択、退出のボタン。接続を戻している間の表示と、会議が満員のときの説明もあります。"
     ],
     "flow": [
-      { "from": "Vueのページ（Nuxt）", "to": "Nitroのサーバールート", "label": "ルーム名と名前でPOST /api/token" },
-      { "from": "Nitroのサーバールート", "to": "Vueのページ（Nuxt）", "label": "そのルームの接続トークン" },
+      { "from": "Vueのページ（Nuxt）", "to": "Nitroのサーバールート", "label": "名前でjoinをPOSTし、会議IDでtokenをPOST" },
+      { "from": "Nitroのサーバールート", "to": "Vueのページ（Nuxt）", "label": "署名付きCookie、次にその会議のルームのトークン" },
       { "from": "Vueのページ（Nuxt）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
       { "from": "purpleUMe", "to": "Vueのページ（Nuxt）", "label": "参加者とトラックのイベント" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/token.post.tsで、camera・microphone・screenのsourcesを許可したトークンを作ります。表示名はアプリ側の記録に持ちます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアント専用のコンポーザブルから入り、roomのオブジェクトはVueの深いリアクティブの外に置きます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ツールバーから画面やウィンドウを共有します。trackPublishedでグリッドを画面共有のレイアウトに切り替えます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "タイルごとに電波の印を出し、誰の回線が苦しいかわかるようにします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "回線の弱い参加者には各カメラの低い層を届け、グリッドが埋まっても再生が続くようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "server/api/meetings/[id]/token.post.tsで、会議IDのルームとCookieのidentityに、camera・microphone・screenを許可しメッセージは許可しないトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": ".client.vueのコンポーネントから、トークンのルートをgetTokenにして入ります。roomはshallowRefに持ち、Vueの深いリアクティブの外に置きます。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ツールバーのクリックから画面やウィンドウを共有します。画面のトラックがある間、グリッドは発表者のレイアウトになります。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "タイルごとに点を出し、誰の回線が苦しいかわかるようにします。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラは複数の層で送られるので、回線の弱い参加者には低い層が届き、グリッドが埋まっても再生が続きます。" }
     ],
     "steps": [
-      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットは非公開のruntimeConfigに置きます。",
-      "server/api/token.post.tsを書きます。リンクのルーム名を検証し、生成したidentityでトークンを作り、表示名と一緒に返します。",
-      "useMeetingのコンポーザブルを書きます。onMountedで接続し、roomはmarkRawかshallowRefで持ち、参加者とトラックの一覧をリアクティブに保ちます。",
-      "グリッドはTileのコンポーネントで描きます。onMountedでvideo要素にtrack.attach()し、onBeforeUnmountで外します。",
-      "話している人はWeb Audio APIで測ります。つないだaudio要素をそれぞれAnalyserNodeに通し、しきい値を超えた一番大きい参加者に印を付けます。",
-      "ツールバーにミュート、カメラ、publishScreen、退出を置き、trackMuted・trackPublished・participantLeftでタイルを更新します。",
-      "Nitroのプリセットを合わせてVercelかRenderに公開し、シークレットをNUXT_で始まる環境変数に入れます。"
+      "Nuxtのアプリを作って@purpleume/rtcと@purpleume/serverを入れ、APIキーのシークレットと主催者のパスコードは非公開のruntimeConfigに置きます。",
+      "ルートを書きます。POST /api/meetingsはパスコードを確かめて署名付きの会議IDを作り、POST /api/meetings/<id>/joinは作ったidentityと名前を署名付きCookieに入れます。",
+      "POST /api/meetings/<id>/tokenを書きます。会議IDと、Cookieがこの会議のものかを確かめ、camera・microphone・screenを許可したそのルームのトークンを作ります。",
+      "useMeetingのコンポーザブルを書きます。接続したroomをshallowRefに持ち、参加者とトラックのイベントでカウンターを進めて、タイルの一覧のcomputedがroomを読み直すようにします。",
+      "タイルはコンポーネントで描きます。マウント時にvideoやaudioの要素にtrack.attach()し、外れるときにdetachします。",
+      "話している人はWeb Audio APIで測ります。マイクのトラックをそれぞれAnalyserNodeに通し、しきい値を超えた一番大きい参加者に少し待ってから枠を付けます。",
+      "Vercelか、Dockerfileとrender.yamlでRenderに公開し、PURPLEUME_API_SECRETとHOST_PASSCODEを環境変数に入れます。"
     ],
     "notes": [
       "Vueの深いリアクティブはオブジェクトをProxyで包みますが、SDKのroomやtrackには不要です。shallowRefやmarkRawで持ち、テンプレートには普通のデータ（ID、名前、ミュートかどうか）だけを渡すと、描画が重くならず、トラックをつなぐときの不可解なエラーも避けられます。",
-      "1ルームの人数はプランで決まります。Freeは10人、Proは25人、Businessは100人です。一番大きい会議に合わせてグリッドを設計し、満員のときはlimitExceededを受けてわかりやすく知らせます。"
+      "1ルームの人数はプランで決まります。Freeは10人、Proは25人、Businessは100人です。一番大きい会議に合わせてグリッドを設計し、満員のときはlimit_exceededをわかりやすい説明に変えて知らせます。"
     ]
   }
 }

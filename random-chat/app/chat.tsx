@@ -154,7 +154,17 @@ export function Chat() {
     const r = current.current;
     if (!r || !text.trim()) return;
     try {
-      await r.sendMessage(text, { topic: 'chat' });
+      // Right after the channel opens, a send can still fail with
+      // not_connected: try a few more times before giving up.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await r.sendMessage(text, { topic: 'chat' });
+          break;
+        } catch (err) {
+          if (!(err instanceof PurpleumeError && err.code === 'not_connected') || attempt === 3 || current.current !== r) throw err;
+          await sleep(500 * attempt);
+        }
+      }
       setLines((l) => [...l, { from: 'you', text, at: Date.now() }]);
     } catch (err) {
       setNote(`The message was not sent: ${message(err)}`);

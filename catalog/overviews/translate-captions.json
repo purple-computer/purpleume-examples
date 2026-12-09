@@ -11,7 +11,7 @@
       "A table of viewers by chosen language, kept up to date from language messages and participantLeft.",
       "Translation of each final line into every language currently chosen, and only those, so cost follows the audience.",
       "Captions in the original language with `send_transcript`, and translated captions sent with `to` to the viewers of each language.",
-      "A caption overlay under the speaker's video with the speaker's name and a short history the viewer can scroll."
+      "A caption bar under the call with the speaker's name, the translation over the line as said, and a transcript to scroll back."
     ],
     "flow": [
       { "from": "Viewer page", "to": "purpleUMe", "label": "language choice as a message" },
@@ -25,15 +25,15 @@
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send the original-language caption for everyone who reads the speaker's own language." },
       { "name": "message with to", "doc": "/docs/messages/", "use": "Send each translated line only to the identities that chose that language." },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Drop a viewer from the language table when they leave so no translation is made for nobody." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give viewers and the caption participant the message grant; viewers who only watch get publish false." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the people in the call the message grant, so they can send their language, and the caption participant `publish: false`." }
     ],
     "steps": [
-      "Add a language picker to the room page and send the choice on a `lang` topic addressed to the caption participant's identity when the viewer joins and whenever it changes.",
-      "Start the Python caption participant for the room with the message grant and publish false, and build the table of viewers per language from those messages.",
+      "Add a language picker to the room page and send the choice on a `caption.language` topic addressed to the caption participant's identity when the viewer joins, when the caption participant joins, and whenever it changes.",
+      "Start the Python caption participant for the room with the message grant and publish false, and build the table of viewers per language from those messages; when its message connection opens, ask everybody for their language, because messages sent before are missed.",
       "Transcribe each speaker's track on its own; on each final line, note the detected language and the speaker identity.",
       "Send the original line with `send_transcript`, then translate it into each language in the table other than the source.",
-      "Send each translation on a `captions` topic with `to` set to the identities that chose that language, and include the speaker identity and line id.",
-      "On the page, show captions under the matching speaker's video and replace a partial line when the final version with the same id arrives.",
+      "Send each translation on a `caption.translation` topic with `to` set to the identities that chose that language, at most 16 per message, and include the speaker identity and the segment of the line.",
+      "On the page, show each line under the call, and when the translation with the same segment arrives, show it with the line as said in smaller type below.",
       "Remove viewers from the table when they leave, and stop translating into a language when no one in the room is reading it."
     ],
     "notes": [
@@ -52,7 +52,7 @@
       "選ばれた言語ごとの視聴者の表。言語のメッセージとparticipantLeftで最新に保ちます。",
       "確定した行を、今選ばれている言語にだけ翻訳する処理。費用は見ている人に比例します。",
       "元の言語の字幕は`send_transcript`で送り、訳した字幕は言語ごとの視聴者に`to`で送ります。",
-      "話者の映像の下に出す字幕。話者の名前を付け、少し前までさかのぼれるようにします。"
+      "通話の下に出す字幕。話者の名前を付け、訳を元の言葉の上に出し、少し前までさかのぼれる記録も残します。"
     ],
     "flow": [
       { "from": "視聴者のページ", "to": "purpleUMe", "label": "選んだ言語をメッセージで送る" },
@@ -66,15 +66,15 @@
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "話者の言語をそのまま読む人向けに、元の言語の字幕を送ります。" },
       { "name": "message with to", "doc": "/docs/messages/", "use": "訳した行を、その言語を選んだidentityにだけ送ります。" },
       { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "視聴者が抜けたら言語の表から外し、誰も読まない翻訳を作らないようにします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者と字幕係にmessageの権限（grant）を付けます。見るだけの視聴者はpublish falseにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "通話する人には言語を伝えられるようmessageの権限（grant）を付け、字幕係は`publish: false`にします。" }
     ],
     "steps": [
-      "ルームのページに言語の選択欄を付け、入ったときと変えたときに、字幕係のidentity宛てに`lang`トピックで送ります。",
-      "messageの権限とpublish falseでPythonの字幕係をルームに入れ、届いたメッセージから言語ごとの視聴者の表を作ります。",
+      "ルームのページに言語の選択欄を付け、入ったとき、字幕係が入ってきたとき、選択を変えたときに、字幕係のidentity宛てに`caption.language`トピックで送ります。",
+      "messageの権限とpublish falseでPythonの字幕係をルームに入れ、届いたメッセージから言語ごとの視聴者の表を作ります。メッセージの接続が開く前に送られたものは届かないので、開いたときに全員へ言語を尋ねます。",
       "話者のトラックは1本ずつ文字起こしし、確定した行ごとに判定された言語と話者のidentityを記録します。",
       "元の行を`send_transcript`で送り、表にある言語のうち元の言語以外に翻訳します。",
-      "訳は`captions`トピックで、`to`にその言語を選んだidentityを入れて送ります。話者のidentityと行のIDも付けます。",
-      "ページでは、話者の映像の下に字幕を出し、同じIDの確定版が届いたら途中の行を置き換えます。",
+      "訳は`caption.translation`トピックで、`to`にその言語を選んだidentityを1通16人までずつ入れて送ります。話者のidentityと行のsegmentも付けます。",
+      "ページでは通話の下に行を出し、同じsegmentの訳が届いたら、訳を出して元の言葉をその下に小さく添えます。",
       "抜けた視聴者は表から外し、ルームで誰も読んでいない言語への翻訳は止めます。"
     ],
     "notes": [

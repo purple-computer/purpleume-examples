@@ -2,78 +2,78 @@
   "name": "room-to-rtmp",
   "en": {
     "title": "How to send a room to YouTube or any RTMP service through FFmpeg",
-    "description": "A Go participant subscribes to a purpleUMe room, pipes the speakers into FFmpeg, and streams one composed feed to YouTube Live, Twitch or another RTMP ingest.",
+    "description": "A Go participant receives a speaker from a purpleUMe room, encodes it with FFmpeg, and streams it to YouTube Live, Twitch or another RTMP ingest.",
     "keywords": ["webrtc to rtmp", "stream video call to youtube live", "restream room twitch ffmpeg", "go webrtc rtmp"],
-    "lede": "A panel talks in a purpleUMe room, and the public watches on YouTube. A Go program joins the room as a silent participant, hands each speaker's audio and video to an FFmpeg process that lays them out and mixes the sound, and FFmpeg pushes H.264 and AAC over RTMP with the stream key you keep on your server.",
+    "lede": "A talk happens in a purpleUMe room, and the public watches on YouTube. A Go program joins the room as a participant that only receives, hands one speaker's camera and microphone to FFmpeg without decoding them itself, and FFmpeg pushes H.264 and AAC in FLV over RTMP with the stream key you keep on your server. A producer page has Go live and Stop, and everyone in the room gets a message when the stream goes on and off the air.",
     "build": [
-      "A Go worker that starts a broadcast for a room on request and keeps one FFmpeg child process per broadcast.",
-      "A layout in FFmpeg: one speaker full screen, two side by side, or a grid, chosen by the number of video tracks and redrawn when someone joins or leaves.",
-      "Mixed audio from every microphone in the room, with a short delay buffer so voices line up with the picture.",
-      "A producer page with Go live and Stop buttons, a layout picker and the current broadcast state.",
-      "Stream keys stored encrypted on your server per destination, never sent to the browser."
+      "A Go worker that joins the room only while the producer wants to be live and somebody else is in the room, and leaves on Stop or when the room is empty.",
+      "A pipe from the received frames into FFmpeg as Matroska; FFmpeg encodes one picture size at 30 frames a second, a keyframe every two seconds, and AAC at 48 kHz.",
+      "A producer page behind a passcode with Go live and Stop buttons and the current state: waiting, on air, or the last error.",
+      "An On air message on the topic broadcast, sent to the whole room through the REST API when FFmpeg starts and stops.",
+      "The stream key read from the environment, given to FFmpeg only, and replaced in FFmpeg's messages before they reach the log."
     ],
     "flow": [
-      { "from": "Producer page", "to": "Go worker", "label": "Go live: room and destination" },
-      { "from": "Go worker", "to": "purpleUMe", "label": "joins with publish false, subscribes to speakers" },
-      { "from": "Go worker", "to": "RTMP service", "label": "FFmpeg: H.264 and AAC over RTMP" },
-      { "from": "purpleUMe", "to": "Go worker", "label": "participant joined or left: redraw the layout" }
+      { "from": "Producer page", "to": "Go worker", "label": "Go live or Stop, with the passcode" },
+      { "from": "Go worker", "to": "purpleUMe", "label": "joins with publish false, receives the speaker" },
+      { "from": "Go worker", "to": "RTMP service", "label": "FFmpeg: H.264 and AAC in FLV over RTMP" },
+      { "from": "Go worker", "to": "purpleUMe", "label": "broadcast message: on air or off" }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the room as a participant and receive each speaker's audio and video to feed FFmpeg." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a publish-false token for the worker with an identity like broadcast so the room UI can show an On air badge." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Tell the speakers when the broadcast goes live or stops, on a broadcast topic." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Stop FFmpeg and close the RTMP connection when the room ends." },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "Read who is in the room when the worker starts, to build the first layout." }
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join the room as a participant, receive the speaker's video and audio frames, and ask for keyframes." },
+      { "name": "NewTokenMinter / Mint", "doc": "/docs/server-sdks/", "use": "Mint the worker's token with the identity broadcast and explicit grants: receive only, no publishing, no messages." },
+      { "name": "Rooms.SendMessage", "doc": "/docs/messages/", "use": "Tell everyone in the room when the broadcast goes on and off the air, on the topic broadcast." },
+      { "name": "Participants.ListAll", "doc": "/docs/api/", "use": "Join only once somebody else is in the room, so the worker never keeps a room open by itself." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "When the video on air is concealed, stop FFmpeg at once so nothing more of it goes out." }
     ],
     "steps": [
-      "Store each destination (RTMP URL and stream key) on your server, and add a route the producer page calls to start or stop a broadcast.",
-      "Write the Go worker: mint a publish-false token, join the room with the rtc package, and collect the subscribed audio and video tracks.",
-      "Feed the tracks to FFmpeg through pipes or local UDP: decode each input, combine video with xstack or overlay, mix audio with amix, and encode H.264 with a two-second keyframe interval and AAC at 128 kbit/s.",
-      "Push the output to the RTMP URL with the flv muxer, and restart FFmpeg with a new filter graph when a speaker joins or leaves, or keep a fixed grid with placeholder slots to avoid restarts.",
-      "Send a broadcast message when FFmpeg reports its first frame so the speakers see an On air badge, and another when it stops.",
-      "Stop the worker on the producer's Stop or on room.finished, and log the duration for each destination."
+      "Keep the RTMP address with its stream key in the server's environment, and add a passcode for the producer page.",
+      "Mint a receive-only token with the Go SDK, and after Go live poll the participant list until somebody is in the room.",
+      "Join with the rtc package, ask for the largest simulcast layer, and pick the first person whose video arrives, with their microphone.",
+      "Pipe the frames to FFmpeg as Matroska and push H.264 and AAC in FLV to the RTMP address; fill in silence while the microphone sends nothing.",
+      "Send the On air message when FFmpeg starts and when it stops, and start a new FFmpeg after a gap or a lifted moderation flag.",
+      "Leave the room on Stop, or 30 seconds after it is empty, and keep waiting while the producer wants to be live."
     ],
     "notes": [
-      "This path re-encodes everything, so CPU is the main cost: a 1080p grid at 30 fps needs a strong machine or a GPU encoder, while 720p is fine on a modest server. The RTMP service adds its own delay of several seconds, so viewers on YouTube are behind the people in the room; take questions through chat on your own page if you need them quickly.",
-      "Restarting FFmpeg drops the RTMP connection for a moment, and some platforms end the live event if the gap is long. A fixed layout with empty slots avoids restarts at the price of a less tidy picture. The worker is a participant, so it uses one place in the room."
+      "This path encodes again, so CPU is the main cost: 720p at 30 frames a second is fine on a modest server, 1080p needs more. The RTMP service adds its own delay of several seconds, so viewers on YouTube are behind the people in the room.",
+      "When no picture arrives for 5 seconds, FFmpeg ends and closes the RTMP connection; with the next keyframe it connects again, and YouTube and Twitch take a reconnect within their timeout as the same stream. The worker is a participant, so it uses one place in the room."
     ]
   },
   "ja": {
     "title": "ルームをFFmpegでYouTubeなどのRTMPサービスへ流す方法",
-    "description": "Goの参加者がpurpleUMeのルームを受信し、話し手をFFmpegに渡して1つの映像にまとめ、YouTube LiveやTwitchなどのRTMPに送ります。",
-    "keywords": ["WebRTC RTMP 変換", "ビデオ通話 YouTube Live 配信", "Twitch 同時配信 FFmpeg", "Go WebRTC RTMP"],
-    "lede": "パネル討論はpurpleUMeのルームで行い、一般の人はYouTubeで見ます。Goのプログラムが音を出さない参加者としてルームに入り、話し手ごとの音声と映像をFFmpegのプロセスに渡します。FFmpegは画面を並べて音を混ぜ、サーバーに保管したストリームキーでH.264とAACをRTMPで送ります。",
+    "description": "Goの参加者がpurpleUMeのルームから話し手を受信し、FFmpegでエンコードしてYouTube LiveやTwitchなどのRTMPに送ります。",
+    "keywords": ["WebRTC RTMP 変換", "ビデオ通話 YouTube Live 配信", "Twitch 配信 FFmpeg", "Go WebRTC RTMP"],
+    "lede": "講演はpurpleUMeのルームで行い、一般の人はYouTubeで見ます。Goのプログラムが受信だけの参加者としてルームに入り、話し手1人のカメラとマイクを自分ではデコードせずにFFmpegへ渡します。FFmpegはサーバーに置いたストリームキーで、H.264とAACをFLVにしてRTMPで送ります。プロデューサーのページには配信開始と停止があり、配信が始まったときと止まったときにはルームの全員にメッセージが届きます。",
     "build": [
-      "求めに応じてルームの配信を始め、配信ごとにFFmpegの子プロセスを1つ持つGoのワーカー。",
-      "FFmpegの中のレイアウト。1人なら全画面、2人なら左右、それ以上はグリッドにし、人の出入りで描き直します。",
-      "ルームの全マイクを混ぜた音声。声と映像がずれないよう、短い遅延のバッファーを置きます。",
-      "配信開始と停止のボタン、レイアウトの選択、今の配信の状態を出すプロデューサーのページ。",
-      "配信先ごとに暗号化してサーバーに保存したストリームキー。ブラウザーには送りません。"
+      "プロデューサーが配信を望み、ほかの人がルームにいる間だけ入室するGoのワーカー。停止かルームが空になったら退室します。",
+      "受け取ったフレームをMatroskaでFFmpegに渡す仕組み。FFmpegは1つの画面サイズ、毎秒30フレーム、2秒ごとのキーフレーム、48kHzのAACにエンコードします。",
+      "パスコードで守ったプロデューサーのページ。配信開始と停止のボタン、待機中・配信中・最後のエラーといった今の状態を出します。",
+      "FFmpegが動き出したときと止まったときに、REST APIでルーム全体に送るbroadcastのトピックの「配信中」のメッセージ。",
+      "環境変数から読み、FFmpegにだけ渡すストリームキー。FFmpegの出すメッセージからは、ログに書く前に置き換えて消します。"
     ],
     "flow": [
-      { "from": "プロデューサーのページ", "to": "Goのワーカー", "label": "配信開始：ルームと配信先" },
+      { "from": "プロデューサーのページ", "to": "Goのワーカー", "label": "パスコード付きで配信開始・停止" },
       { "from": "Goのワーカー", "to": "purpleUMe", "label": "publish falseで参加し話し手を受信" },
-      { "from": "Goのワーカー", "to": "RTMPのサービス", "label": "FFmpegでH.264とAACをRTMPで送る" },
-      { "from": "purpleUMe", "to": "Goのワーカー", "label": "参加者の出入りでレイアウトを描き直す" }
+      { "from": "Goのワーカー", "to": "RTMPのサービス", "label": "FFmpegでH.264とAACをFLVにしてRTMPで送る" },
+      { "from": "Goのワーカー", "to": "purpleUMe", "label": "broadcastのメッセージ：配信中か停止" }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "参加者としてルームに入り、話し手ごとの音声と映像を受け取ってFFmpegに渡します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "broadcastのようなidentityでpublishがfalseのトークンを作り、通話の画面で「配信中」の印を出せるようにします。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "配信が始まったときと止まったときに、broadcastのトピックで話し手に知らせます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが終わったらFFmpegを止め、RTMPの接続を閉じます。" },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "ワーカーが動き出したときにルームにいる人を読み、最初のレイアウトを作ります。" }
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "参加者としてルームに入り、話し手の映像と音声のフレームを受け取り、キーフレームを求めます。" },
+      { "name": "NewTokenMinter / Mint", "doc": "/docs/server-sdks/", "use": "identityをbroadcastにし、権限を書き出してワーカーのトークンを作ります。受信だけ、送信なし、メッセージなしです。" },
+      { "name": "Rooms.SendMessage", "doc": "/docs/messages/", "use": "配信が始まったときと止まったときに、broadcastのトピックでルームの全員に知らせます。" },
+      { "name": "Participants.ListAll", "doc": "/docs/api/", "use": "ほかの人がルームに入ってから入室し、ワーカーが1人でルームを開いたままにしないようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "配信中の映像が隠されたらすぐFFmpegを止め、それ以上外に出ないようにします。" }
     ],
     "steps": [
-      "配信先（RTMPのURLとストリームキー）をサーバーに保存し、プロデューサーのページから配信を開始・停止するルートを用意します。",
-      "Goのワーカーを書きます。publishがfalseのトークンを作り、rtcパッケージでルームに入り、受信した音声と映像のトラックを集めます。",
-      "トラックをパイプかローカルのUDPでFFmpegに渡します。それぞれをデコードし、映像はxstackかoverlayでまとめ、音声はamixで混ぜ、キーフレーム2秒間隔のH.264と128kbit/sのAACにエンコードします。",
-      "flvのマルチプレクサーでRTMPのURLに送ります。話し手の出入りがあればフィルターを組み直してFFmpegを再起動するか、空きの枠を持つ固定のグリッドにして再起動を避けます。",
-      "FFmpegが最初のフレームを出したらbroadcastのメッセージを送り、話し手の画面に「配信中」を出します。止まったときにも送ります。",
-      "プロデューサーの停止かroom.finishedでワーカーを止め、配信先ごとの配信時間を記録します。"
+      "ストリームキーを含むRTMPのアドレスをサーバーの環境変数に置き、プロデューサーのページのパスコードを決めます。",
+      "Go SDKで受信だけのトークンを作り、配信開始のあとは誰かがルームに入るまで参加者の一覧を確かめます。",
+      "rtcパッケージで入室し、サイマルキャストのいちばん大きい層を求め、最初に映像が届いた人をそのマイクと一緒に選びます。",
+      "フレームをMatroskaでFFmpegに渡し、H.264とAACをFLVにしてRTMPのアドレスへ送ります。マイクが何も送らない間は無音で埋めます。",
+      "FFmpegが動き出したときと止まったときに「配信中」のメッセージを送り、途切れたあとやモデレーションの印が外れたあとは新しいFFmpegを起動します。",
+      "停止か、ルームが空になって30秒たったら退室し、プロデューサーが配信を望む間は待ち続けます。"
     ],
     "notes": [
-      "この経路はすべてを再エンコードするので、主な負担はCPUです。1080p・30fpsのグリッドには強いマシンかGPUのエンコーダーが要り、720pなら控えめなサーバーで足ります。RTMPのサービス側でも数秒の遅れが加わるため、YouTubeの視聴者はルームの人より遅れて見ます。質問をすぐ受けたいなら自社のページのチャットで受けます。",
-      "FFmpegを再起動するとRTMPの接続が一瞬切れ、間が長いとライブ配信を終了してしまうプラットフォームもあります。空きの枠を持つ固定のレイアウトなら、見た目は少し整いませんが再起動を避けられます。ワーカーは参加者なので、ルームの枠を1人分使います。"
+      "この経路はエンコードし直すので、主な負担はCPUです。720p・毎秒30フレームなら控えめなサーバーで足り、1080pにはもっと要ります。RTMPのサービス側でも数秒の遅れが加わるため、YouTubeの視聴者はルームの人より遅れて見ます。",
+      "映像が5秒届かないとFFmpegは終わってRTMPの接続を閉じ、次のキーフレームでつなぎ直します。YouTubeとTwitchは時間内のつなぎ直しを同じ配信として扱います。ワーカーは参加者なので、ルームの枠を1人分使います。"
     ]
   }
 }

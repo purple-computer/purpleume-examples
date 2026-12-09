@@ -50,7 +50,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 4. **One screen at a time.** The Share button is disabled while someone else presents. If two people click in the same moment, every page picks the same presenter (the first identity in sort order), and the other page unpublishes its screen.
 5. **Presenters are decided on the server.** A presenter's token allows `sources: ['camera', 'microphone', 'screen']`, everyone else's `['camera', 'microphone']`. An attendee who edits the page and calls `publishScreen()` gets `forbidden`. The token also carries a "seat" so a reconnect keeps the role.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

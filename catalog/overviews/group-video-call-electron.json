@@ -2,82 +2,82 @@
   "name": "group-video-call-electron",
   "en": {
     "title": "How to build a group video meeting app with Electron",
-    "description": "A desktop group meeting app with Electron and purpleUMe: the Web SDK in the renderer, a window picker for screen share, and tokens from your server.",
-    "keywords": ["group video call electron", "electron video conference app", "desktop meeting app webrtc", "electron screen share desktopcapturer", "electron zoom clone"],
-    "lede": "A desktop app for Windows, macOS and Linux that joins team meetings: a camera grid, a speaking highlight, and screen share with a picker for a window or a whole display. The renderer runs the purpleUMe Web SDK as in a browser, the main process handles the screen picker, OS permissions and meeting links, and your server mints the tokens.",
+    "description": "A desktop group meeting app with Electron and purpleUMe: groupcall:// links that open the app, the Web SDK in the renderer, a window picker and server tokens.",
+    "keywords": ["group video call electron", "electron video conference app", "desktop meeting app webrtc", "electron screen share desktopcapturer", "electron custom protocol deep link"],
+    "lede": "A desktop app for Windows, macOS and Linux that joins team meetings: a link opens the app on the meeting, a lobby checks the camera, and the meeting has a camera grid, a speaking highlight, and screen share with a picker for a window or a whole display. The renderer runs the purpleUMe Web SDK as in a browser; the main process handles links, OS permissions, the screen picker and the calls to your meeting server, which mints the tokens.",
     "build": [
-      "A main window with the meetings list and a call view with the camera grid and speaking highlight.",
-      "A screen picker that lists windows and displays with thumbnails before sharing.",
-      "Meeting links with a custom protocol, so clicking a link in a browser or chat opens the meeting in the app.",
-      "A small always-on-top mini window with the active speaker while you work in other apps.",
-      "Device pickers for camera, microphone and speakers that follow devicesChanged when a headset is plugged in.",
-      "Auto-update so every desktop runs the same call code."
+      "A home view to create a meeting with a host passcode or open a pasted link, and a lobby with a camera preview and device menus.",
+      "Meeting links with a custom groupcall:// scheme, so clicking a link in a browser or chat opens the meeting in the app, also when the app is already running.",
+      "A camera grid that reflows with the number of people, nine tiles a page, with a connection quality dot and a speaking highlight from Web Audio levels.",
+      "A screen picker that lists windows and displays with thumbnails, and a presenter layout with the shared screen large and the cameras in a strip.",
+      "A meeting server in the same folder, as Vercel Functions or a container, that signs meeting ids, attendee tickets and tokens.",
+      "Leaving the room before the window closes, so the others see you go at once."
     ],
     "flow": [
-      { "from": "Electron renderer", "to": "Your server", "label": "fetch a token for the meeting" },
-      { "from": "Your server", "to": "Electron renderer", "label": "token for the meeting room" },
-      { "from": "Electron renderer", "to": "Electron main process", "label": "ask for the screen picker" },
+      { "from": "Electron main process", "to": "Your meeting server", "label": "join with a name, then ask for a token with the ticket" },
+      { "from": "Your meeting server", "to": "Electron main process", "label": "ticket, then the token for the meeting room" },
+      { "from": "Electron main process", "to": "Electron renderer", "label": "meeting link, token, list of screens" },
       { "from": "Electron renderer", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the renderer with getToken calling your server, exactly as a web page would." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the window or display chosen in the picker; the main process answers the display media request." },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Refresh the device pickers when a headset or camera is connected or removed." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server; the desktop app never holds the API key secret." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Point users with call problems at the network test before they file a support ticket." }
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the renderer with getToken asking the main process, exactly as a web page would ask its server." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share the window or display chosen in the picker; the main process answers the display media request with it." },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Refresh the camera and microphone menus when a headset or camera is connected or removed." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on the meeting server for the room of the signed meeting id; the desktop app never holds the API key secret." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Cameras are sent in layers, so small tiles in a large grid receive a small layer." }
     ],
     "steps": [
-      "Create an Electron app with a bundler such as Vite or Electron Forge, add @purpleume/rtc to the renderer, and keep contextIsolation on with a preload script that exposes only the calls the renderer needs.",
-      "Write the token endpoint on your server with a server SDK; the renderer calls it with the user's session, so the API key secret stays on the server.",
-      "Build the call view in the renderer: connect, render tiles, attach tracks, and highlight the speaker using the Web Audio API.",
-      "In the main process, call session.setDisplayMediaRequestHandler and use desktopCapturer.getSources to fill your own picker; return the chosen source to the renderer's publishScreen request.",
-      "On macOS, ask for camera and microphone access with systemPreferences.askForMediaAccess and guide users to the Screen Recording setting before the first share.",
-      "Register a custom protocol with app.setAsDefaultProtocolClient and open the matching meeting when a link arrives, on second-instance for Windows and Linux and open-url for macOS.",
-      "Sign and notarise the builds, publish them with Electron Forge or electron-builder, and enable auto-update."
+      "Create an Electron app with electron as a dev dependency and @purpleume/rtc, serve the renderer and the SDK from a secure app:// scheme, and keep contextIsolation and the sandbox on with a preload script that exposes only the calls the page needs.",
+      "Write the meeting server with @purpleume/server: a passcode route that returns a meeting id with a MAC, a join route that signs a ticket with a server-made identity, and a token route that checks the ticket and mints the token.",
+      "In the main process, keep the tickets in memory and call the meeting server for the page, so the page sees tokens only.",
+      "Register groupcall:// with app.setAsDefaultProtocolClient, take requestSingleInstanceLock, and open the meeting from second-instance on Windows and Linux and from open-url on macOS.",
+      "Build the page: a lobby with getUserMedia, then Room.connect, a tile per participant, attached tracks, the active speaker from AnalyserNode levels, and mute, camera and device menus.",
+      "Call session.setDisplayMediaRequestHandler, fill your picker from desktopCapturer.getSources, and answer the page's publishScreen request with the chosen source, or with none on Cancel.",
+      "Package with Electron Forge or electron-builder with the groupcall scheme and the macOS usage descriptions, sign and notarise the builds, and ship updates with autoUpdater."
     ],
     "notes": [
-      "Electron gives you the browser's WebRTC and the operating system together: the call code is the same as the web version, while screen picking, permissions and links are main-process work. Keep that split clean and the web and desktop apps can share one call module.",
-      "A desktop app is distributed to every user, so treat it like a browser: no API key secret inside, only the user's session and a token endpoint. Screen share audio is not sent. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "Electron gives you the browser's WebRTC and the operating system together: the meeting code is the same as the web version, while links, screen picking and permissions are main-process work. Keeping the server's tickets in the main process means the page holds nothing that outlives a token.",
+      "A desktop app is distributed to every user, so treat it like a browser: no API key secret inside, only a ticket and a server address. A link stays valid until the API key changes; keep meetings in a database if links must expire. Screen share audio is not sent. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
     ]
   },
   "ja": {
     "title": "Electronでグループビデオ会議アプリを作る方法",
-    "description": "ElectronとpurpleUMeでデスクトップのグループ会議アプリを作ります。レンダラーのWeb SDK、画面共有のウィンドウ選択、サーバーのトークン発行で構成します。",
-    "keywords": ["グループビデオ通話 Electron", "Electron ビデオ会議", "デスクトップ 会議アプリ", "Electron 画面共有", "Electron WebRTC"],
-    "lede": "Windows・macOS・Linuxでチーム会議に入るデスクトップアプリです。カメラのグリッド、話し中の強調、ウィンドウか画面全体を選べる画面共有があります。レンダラーはブラウザーと同じようにpurpleUMeのWeb SDKを動かし、メインプロセスは画面の選択、OSの権限、会議のリンクを扱います。接続トークンはサーバーが作ります。",
+    "description": "ElectronとpurpleUMeでデスクトップのグループ会議アプリを作ります。アプリを開くgroupcall://のリンク、レンダラーのWeb SDK、ウィンドウの選択、サーバーのトークン発行で構成します。",
+    "keywords": ["グループビデオ通話 Electron", "Electron ビデオ会議", "デスクトップ 会議アプリ", "Electron 画面共有", "Electron カスタムプロトコル"],
+    "lede": "Windows・macOS・Linuxでチーム会議に入るデスクトップアプリです。リンクを押すとアプリがその会議を開き、ロビーでカメラを確かめ、会議ではカメラのグリッド、話し中の強調、ウィンドウか画面全体を選べる画面共有が使えます。レンダラーはブラウザーと同じようにpurpleUMeのWeb SDKを動かし、メインプロセスはリンク、OSの権限、画面の選択、会議サーバーへの問い合わせを扱います。接続トークンは会議サーバーが作ります。",
     "build": [
-      "会議の一覧があるメインのウィンドウと、カメラのグリッドと話し中の強調がある通話のビュー。",
-      "共有の前に、ウィンドウと画面をサムネイル付きで並べる選択の画面。",
-      "独自のプロトコルの会議リンク。ブラウザーやチャットでリンクを押すと、アプリで会議が開きます。",
-      "他のアプリで作業している間、話している人を出す常に前面の小さなウィンドウ。",
-      "カメラ・マイク・スピーカーの選択。ヘッドセットを挿したときはdevicesChangedに合わせて更新します。",
-      "どのデスクトップでも同じ通話のコードが動くようにする自動更新。"
+      "主催者のパスコードで会議を作るか、貼り付けたリンクを開くホームの画面と、カメラを映して機器を選べるロビー。",
+      "独自のgroupcall://スキームの会議リンク。ブラウザーやチャットでリンクを押すと、アプリが起動中でもアプリで会議が開きます。",
+      "人数に合わせて並び直し、1ページ9枚で並べるカメラのグリッド。接続品質の点と、Web Audioの音量による話し中の強調があります。",
+      "ウィンドウと画面をサムネイル付きで並べる選択の画面と、共有した画面を大きく、カメラを横の列に出す発表者のレイアウト。",
+      "同じフォルダーにあり、Vercelの関数としてもコンテナーとしても動く会議サーバー。会議のID、参加者のチケット、トークンに署名します。",
+      "ウィンドウを閉じる前にルームから出るので、ほかの人にはすぐに退出が伝わります。"
     ],
     "flow": [
-      { "from": "Electronのレンダラー", "to": "あなたのサーバー", "label": "会議のトークンを取得" },
-      { "from": "あなたのサーバー", "to": "Electronのレンダラー", "label": "会議のルームの接続トークン" },
-      { "from": "Electronのレンダラー", "to": "Electronのメインプロセス", "label": "画面の選択を頼む" },
+      { "from": "Electronのメインプロセス", "to": "会議サーバー", "label": "名前で参加し、チケットでトークンを求める" },
+      { "from": "会議サーバー", "to": "Electronのメインプロセス", "label": "チケット、次に会議のルームのトークン" },
+      { "from": "Electronのメインプロセス", "to": "Electronのレンダラー", "label": "会議のリンク、トークン、画面の一覧" },
       { "from": "Electronのレンダラー", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "レンダラーから、getTokenでサーバーを呼んで参加します。Webのページと同じです。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "選択の画面で選んだウィンドウや画面を共有します。画面の取得の要求にはメインプロセスが応えます。" },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "ヘッドセットやカメラをつないだり外したりしたときに、デバイスの選択を更新します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーでトークンを作ります。デスクトップアプリはAPIキーのシークレットを持ちません。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "通話に問題のある利用者には、問い合わせの前にネットワークテストを案内します。" }
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "レンダラーから、getTokenでメインプロセスに頼んで参加します。Webのページがサーバーに頼むのと同じ形です。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "選択の画面で選んだウィンドウや画面を共有します。画面の取得の要求には、メインプロセスがそれで応えます。" },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "ヘッドセットやカメラをつないだり外したりしたときに、カメラとマイクのメニューを更新します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "会議サーバーで、署名付きの会議のIDから決まるルームのトークンを作ります。デスクトップアプリはAPIキーのシークレットを持ちません。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラを複数の層で送るので、大きなグリッドの小さなタイルは小さな層を受け取ります。" }
     ],
     "steps": [
-      "ViteやElectron Forgeなどのバンドラーを使ってElectronのアプリを作り、レンダラーに@purpleume/rtcを入れます。contextIsolationは有効のまま、レンダラーに必要な呼び出しだけを出すpreloadのスクリプトを置きます。",
-      "サーバーSDKでサーバーにトークンのエンドポイントを書きます。レンダラーは利用者のセッションで呼ぶので、APIキーのシークレットはサーバーから出ません。",
-      "レンダラーで通話のビューを作ります。接続してタイルを描き、トラックをつなぎ、Web Audio APIで話している人を強調します。",
-      "メインプロセスでsession.setDisplayMediaRequestHandlerを呼び、desktopCapturer.getSourcesで自前の選択の画面を埋め、選ばれたソースをレンダラーのpublishScreenの要求に返します。",
-      "macOSではsystemPreferences.askForMediaAccessでカメラとマイクの許可を求め、初めての共有の前に「画面収録」の設定へ案内します。",
-      "app.setAsDefaultProtocolClientで独自のプロトコルを登録し、リンクが届いたら該当の会議を開きます。WindowsとLinuxはsecond-instance、macOSはopen-urlで受けます。",
-      "ビルドに署名して公証を受け、Electron Forgeかelectron-builderで配布し、自動更新を有効にします。"
+      "electronを開発用の依存に、@purpleume/rtcを依存に入れてElectronのアプリを作ります。レンダラーとSDKは安全なapp://スキームから配り、contextIsolationとサンドボックスは有効のまま、ページに必要な呼び出しだけを出すpreloadのスクリプトを置きます。",
+      "@purpleume/serverで会議サーバーを書きます。パスコードで守ってMAC付きの会議のIDを返すルート、サーバーが作ったidentityをチケットに署名する参加のルート、チケットを確かめてトークンを作るルートです。",
+      "メインプロセスはチケットをメモリーに持ち、ページの代わりに会議サーバーを呼びます。ページが見るのはトークンだけです。",
+      "app.setAsDefaultProtocolClientでgroupcall://を登録し、requestSingleInstanceLockを取って、WindowsとLinuxはsecond-instance、macOSはopen-urlから会議を開きます。",
+      "ページを作ります。getUserMediaのロビーの後にRoom.connectし、参加者ごとのタイルとトラックをつなぎ、AnalyserNodeの音量で話している人を決め、ミュート・カメラ・機器のメニューをつなぎます。",
+      "session.setDisplayMediaRequestHandlerを設定し、desktopCapturer.getSourcesで選択の画面を埋め、ページのpublishScreenの求めに選ばれた共有元で応えます。「Cancel」なら共有元なしで応えます。",
+      "Electron Forgeかelectron-builderで、groupcallのスキームとmacOSの利用目的の説明を入れてパッケージにし、署名と公証を受け、autoUpdaterで更新を配ります。"
     ],
     "notes": [
-      "ElectronではブラウザーのWebRTCとOSの機能を一緒に使えます。通話のコードはWeb版と同じで、画面の選択・権限・リンクはメインプロセスの仕事です。この分け方を保てば、Webとデスクトップのアプリで1つの通話のモジュールを共有できます。",
-      "デスクトップアプリはすべての利用者に配られるので、ブラウザーと同じように扱います。中にAPIキーのシークレットは入れず、持つのは利用者のセッションとトークンのエンドポイントだけです。画面共有の音声は送られません。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "ElectronではブラウザーのWebRTCとOSの機能を一緒に使えます。会議のコードはWeb版と同じで、リンク・画面の選択・権限はメインプロセスの仕事です。会議サーバーのチケットをメインプロセスに置けば、ページはトークンより長く使えるものを何も持ちません。",
+      "デスクトップアプリはすべての利用者に配られるので、ブラウザーと同じように扱います。中にAPIキーのシークレットは入れず、持つのはチケットとサーバーのアドレスだけです。リンクはAPIキーを変えるまで有効なので、期限を付けたいときは会議をデータベースに置きます。画面共有の音声は送られません。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
     ]
   }
 }

@@ -2,88 +2,196 @@
   "name": "job-interview-rails",
   "en": {
     "title": "How to build a video job interview app with Ruby on Rails",
-    "description": "Run video interviews from a Rails app: invite links, a lobby the interviewer admits from, a scorecard per interviewer, and a Go program that records.",
-    "keywords": ["video interview rails", "ruby on rails webrtc", "rails video call app", "hiring interview platform rails", "rails stimulus video"],
-    "lede": "A recruiter schedules an interview in the Rails app, the candidate opens an invite link, and the interviewers admit them into a video call while each fills in a private scorecard. Rails owns the interviews, the people and the notes; purpleUMe carries the audio and video, and a small Go program you run joins the room to record it.",
+    "description": "Video interviews from a Rails app: a candidate link with its own key, panel chat the candidate never gets, scorecards, and a Go program that records.",
+    "keywords": [
+      "video interview rails",
+      "ruby on rails webrtc",
+      "rails video call app",
+      "hiring interview platform rails",
+      "rails interview recording"
+    ],
+    "lede": "An interviewer schedules an interview in the Rails app and sends the candidate a link. The candidate checks the camera, says whether the interview may be recorded, and joins; interviewers join from their own page, score the candidate beside the video and pass notes in a panel chat the candidate never receives. Rails keeps interviews, scorecards and recordings in Rails.cache and signs each Ed25519 token in Ruby, because there is no Ruby SDK; a Go program you run joins the room to record it and reports the files back.",
     "build": [
-      "An Interview model with a time slot, the candidate's email and the panel of interviewers; the invite link carries a signed id, not the room name.",
-      "A lobby page for the candidate with a camera and microphone check; the app mints their connection token only after an interviewer clicks Admit.",
-      "The call page: the candidate and up to a few interviewers on camera, with screen share for a portfolio or a coding exercise.",
-      "A scorecard per interviewer, saved with ActiveRecord and updated live on the page with Turbo Streams; candidates never receive it.",
-      "Recording by a Go participant program that the app starts when the interview begins and that uploads the file to your storage when it ends.",
-      "An attendance log built from participant.joined and participant.left webhooks, so the recruiter sees who came and for how long."
+      "A stand-in sign-in for interviewers: a name and a shared passcode give an HttpOnly cookie signed with a key derived from the API key secret.",
+      "Scheduling that makes the room name on the server and a candidate link whose key, an HMAC of the interview id, sits after # so it never reaches the server logs.",
+      "A token route that tells the two kinds of people apart: interviewers get message: true for the panel chat, the candidate gets camera and microphone only.",
+      "Panel chat sent with to set to the other interviewers, never without it, and a scorecard per interviewer saved under a lock and averaged on a summary page.",
+      "Consent stored with its time before Start recording asks the Go recorder to join; the recorder writes each track to .mkv and reports the files when the room empties.",
+      "Remove without a ban, and a webhook that marks the recorder joined and the interview finished, verified on request.raw_post and applied once per event id."
     ],
     "flow": [
-      { "from": "Browser (Rails view)", "to": "Rails app", "label": "candidate waits in the lobby; interviewer clicks Admit" },
-      { "from": "Rails app", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
-      { "from": "Rails app", "to": "Browser (Rails view)", "label": "token for the interview room" },
-      { "from": "Browser (Rails view)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Rails app", "label": "participant.joined / participant.left webhooks" }
+      {
+        "from": "Browser (interviewer or candidate)",
+        "to": "Rails app",
+        "label": "POST /api/interviews/:id/token with the cookie or the link's key"
+      },
+      {
+        "from": "Browser (interviewer or candidate)",
+        "to": "purpleUMe",
+        "label": "Room.connect, camera, microphone, panel chat"
+      },
+      {
+        "from": "Rails app",
+        "to": "Go recorder",
+        "label": "POST /record with RECORDER_SECRET"
+      },
+      {
+        "from": "Go recorder",
+        "to": "purpleUMe",
+        "label": "joins subscribe-only and writes every track"
+      },
+      {
+        "from": "Go recorder",
+        "to": "Rails app",
+        "label": "POST /api/recordings with the files"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Rails app",
+        "label": "participant.joined, room.finished"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "A Rails service object asks the REST API for a token with the API key as Bearer, scoped to one interview room." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "A Stimulus controller joins the room with the token and passes getToken so a reconnect fetches a fresh one from a Rails route." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "The candidate or an interviewer shares a screen for a portfolio walkthrough or a live exercise." },
-      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "A Go program joins as a hidden-from-the-UI participant, receives every track and writes the recording." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "A webhook controller verifies the signature on the raw body and writes attendance rows, once per event id." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "When the panel clicks End interview, the app closes the room so nobody stays connected." }
+      {
+        "name": "Connection token (Ed25519 JWT)",
+        "doc": "/docs/concepts/",
+        "use": "Signed in TokensController with Purpleume::Token.mint: the room from the record, the identity from the cookie or the link, and grants with message true only for interviewers."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from the importmap script with getToken, so a reconnect asks the token route again."
+      },
+      {
+        "name": "room.sendMessage with to",
+        "doc": "/docs/messages/",
+        "use": "Send panel lines on the panel topic to the other interviewers only; the box is disabled when there is nobody to send to."
+      },
+      {
+        "name": "Join from the server (Go rtc)",
+        "doc": "/docs/join-from-server/",
+        "use": "The recorder joins as recorder with a subscribe-only token, writes each track to Matroska and leaves 30 seconds after the room empties."
+      },
+      {
+        "name": "Remove a participant",
+        "doc": "/docs/api/",
+        "use": "DELETE /v1/rooms/{room}/participants/{identity} without a ban, so someone removed by mistake can come back."
+      },
+      {
+        "name": "participant.joined / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Mark the recorder joined and the interview finished, after which no more tokens are given."
+      }
     ],
     "steps": [
-      "Generate the Interview, Panelist and Scorecard models and keep the API key secret in Rails credentials; it is read only on the server.",
-      "Write a TokenIssuer service that calls POST /v1/tokens with Net::HTTP or Faraday, or signs the Ed25519 JWT locally as described in the concepts page, with the room, identity, ttl and grants.",
-      "Add the lobby: the candidate's page polls or listens on Action Cable for the Admit decision, and only then requests a token from a TokensController.",
-      "Install @purpleume/rtc through jsbundling or importmap and write a Stimulus controller that connects, attaches tracks to video elements and disconnects on turbo:before-visit.",
-      "Build the scorecard form as a Turbo Frame per interviewer and broadcast changes to the other interviewers with Turbo Streams.",
-      "Start the Go recorder from an Active Job when the first interviewer joins: pass it a token of its own and the room name, and save the file path it reports on the Interview.",
-      "Add a WebhooksController that skips CSRF, verifies the signature on request.raw_post and records joins and leaves.",
-      "Deploy the Rails app with Kamal or Render, run the Go recorder as a separate service, and point the dashboard webhook at the deployed URL."
+      "Keep the API key secret, the interviewer passcode and RECORDER_SECRET in the server's environment, and port the token signing into lib/purpleume/token.rb with the SDKs' test vectors.",
+      "Write Keys: the session cookie and the candidate key, both HMACs with keys derived from the API key secret.",
+      "Write the interview store on Rails.cache, with a per-interview lock taken by write(unless_exist: true).",
+      "Add the token route, scheduling, consent, scorecards and the summary as JSON controllers on ActionController::API.",
+      "Pin @purpleume/rtc with importmap and write the pages: the call, panel chat with to, Remove and the scorecard.",
+      "Run the Go recorder next to the app, start it from the record route, and accept its report with the shared secret.",
+      "Add the webhook controller, deploy both services on Render with Redis or on Railway, and register the webhook."
     ],
     "notes": [
-      "The lobby lives in Rails: a candidate without a token cannot reach the room at all, so admitting someone means issuing their token at that moment. Give interviewers a token that can publish and subscribe, and give the candidate the same grants but a ttl that ends soon after the slot; the SDK asks getToken again if the call runs long and reconnects.",
-      "Recording is done by your Go program as an ordinary participant, so it counts as one more person in the room and its files live wherever you upload them. Tell candidates before the call that it is recorded, decide how long recordings and scorecards are kept, and limit who in the hiring team can open them."
+      "The browser never sends a room or an identity: interviewers are known by their cookie and the candidate by the key of the link, which the server can check without storing it.",
+      "purpleUMe does not record rooms. The recorder is a participant you run; its minutes count like anyone's, and the files stay on its disk until you upload them to your storage. Tell the candidate before the interview and keep their consent with the interview."
     ]
   },
   "ja": {
-    "title": "Ruby on Railsでビデオ面接アプリを作る方法",
-    "description": "Railsアプリでビデオ面接を行います。招待リンク、面接官が入室を許可する待合室、面接官ごとの評価シート、録画するGoのプログラムまで作ります。",
-    "keywords": ["ビデオ面接 Rails", "Ruby on Rails WebRTC", "オンライン面接 作り方", "採用面接 システム", "Rails Stimulus ビデオ通話"],
-    "lede": "採用担当がRailsのアプリで面接を予定し、候補者は招待リンクを開き、面接官が入室を許可するとビデオ通話が始まります。面接官は通話しながら自分だけの評価シートを書きます。面接・人・メモはRailsが持ち、音声と映像はpurpleUMeが運び、録画は自分で動かすGoの小さなプログラムがルームに入って行います。",
+    "title": "Ruby on Railsでビデオ面接のアプリを作る方法",
+    "description": "Railsのアプリでビデオ面接を行います。鍵付きの候補者リンク、候補者に届かない面接官同士のチャット、評価シート、録画するGoのプログラムを備えます。",
+    "keywords": [
+      "ビデオ面接 Rails",
+      "Ruby on Rails WebRTC",
+      "Rails ビデオ通話 アプリ",
+      "採用面接 システム Rails",
+      "Rails 面接 録画"
+    ],
+    "lede": "面接官がRailsのアプリで面接を予定し、候補者にリンクを送ります。候補者はカメラを確かめ、録画してよいかを答えて入ります。面接官は自分のページから入り、映像の横で候補者を評価し、候補者には届かないパネルのチャットでメモを渡します。面接、評価シート、録画はRailsのアプリがRails.cacheに持ち、RubyのSDKは無いのでEd25519の接続トークンはRubyで署名します。録画は手元で動かすGoのプログラムがルームに入って行い、終わるとファイルの一覧をアプリに知らせます。",
     "build": [
-      "日時、候補者のメール、面接官の顔ぶれを持つInterviewモデル。招待リンクに入れるのは署名付きのIDで、ルーム名は入れません。",
-      "候補者用の待合室。カメラとマイクを確かめてもらい、面接官がAdmitを押したときに初めて接続トークンを作ります。",
-      "通話の画面。候補者と数人の面接官がカメラで顔を合わせ、ポートフォリオやコーディング課題は画面共有で見せます。",
-      "面接官ごとの評価シート。ActiveRecordで保存し、Turbo Streamsでほかの面接官の画面にも反映します。候補者には届きません。",
-      "録画はGoの参加者プログラムが担当します。面接の開始時にアプリが起動し、終わったらファイルを自分のストレージに上げます。",
-      "participant.joinedとparticipant.leftのWebhookから出席の記録を作り、誰が何分いたかを採用担当が確かめられます。"
+      "面接官の仮のサインイン。名前と共通のパスコードで、APIキーのシークレットから導いた鍵で署名したHttpOnlyのCookieを渡します。",
+      "ルーム名をサーバーで作る面接の予定と、候補者のリンク。鍵は面接IDのHMACで、#の後ろに置くのでサーバーのログに残りません。",
+      "2種類の人を見分けるトークンのルート。面接官にはパネルのチャット用にmessage: trueを、候補者にはカメラとマイクだけを渡します。",
+      "toに他の面接官を入れて送るパネルのチャット（toなしでは送りません）と、ロックの下で保存し、まとめのページで平均を出す面接官ごとの評価シート。",
+      "録画の同意を時刻付きで保存し、そのあとでStart recordingがGoの録画プログラムを呼びます。録画プログラムはトラックごとに.mkvを書き、ルームが空になるとファイルを知らせます。",
+      "BANなしのRemoveと、録画プログラムの入室と面接の終わりを記録するWebhook。署名はrequest.raw_postで確かめ、同じイベントIDは1回だけ反映します。"
     ],
     "flow": [
-      { "from": "ブラウザー（Railsのビュー）", "to": "Railsアプリ", "label": "候補者が待合室で待ち、面接官がAdmitを押す" },
-      { "from": "Railsアプリ", "to": "purpleUMe", "label": "APIキーで POST /v1/tokens" },
-      { "from": "Railsアプリ", "to": "ブラウザー（Railsのビュー）", "label": "面接ルームの接続トークン" },
-      { "from": "ブラウザー（Railsのビュー）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Railsアプリ", "label": "participant.joined / participant.left のWebhook" }
+      {
+        "from": "ブラウザー（面接官か候補者）",
+        "to": "Railsのアプリ",
+        "label": "Cookieかリンクの鍵でPOST /api/interviews/:id/token"
+      },
+      {
+        "from": "ブラウザー（面接官か候補者）",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラ、マイク、パネルのチャット"
+      },
+      {
+        "from": "Railsのアプリ",
+        "to": "Goの録画プログラム",
+        "label": "RECORDER_SECRET付きでPOST /record"
+      },
+      {
+        "from": "Goの録画プログラム",
+        "to": "purpleUMe",
+        "label": "受信だけで入り、すべてのトラックを書く"
+      },
+      {
+        "from": "Goの録画プログラム",
+        "to": "Railsのアプリ",
+        "label": "ファイルの一覧をPOST /api/recordings"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Railsのアプリ",
+        "label": "participant.joined、room.finished"
+      }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "RailsのサービスオブジェクトがAPIキーをBearerにしてREST APIからトークンをもらいます。範囲は面接ルーム1つだけです。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Stimulusのコントローラーがトークンでルームに入ります。getTokenを渡し、再接続のときはRailsのルートから新しいトークンを取ります。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "候補者や面接官が画面を共有し、ポートフォリオの説明や実技の課題に使います。" },
-      { "name": "Join from the server (Go rtc)", "doc": "/docs/join-from-server/", "use": "Goのプログラムが画面には出さない参加者として入り、すべてのトラックを受け取って録画を書き出します。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Webhookのコントローラーが生の本文で署名を確かめ、イベントIDごとに1回だけ出席の行を書きます。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "面接官がEnd interviewを押したらルームを閉じ、誰も接続したまま残らないようにします。" }
+      {
+        "name": "Connection token (Ed25519 JWT)",
+        "doc": "/docs/concepts/",
+        "use": "TokensControllerでPurpleume::Token.mintを使って署名します。ルームは面接の記録から、identityはCookieかリンクから決め、message trueは面接官だけに付けます。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "importmapのスクリプトから入ります。getTokenを渡すので、再接続のときもトークンのルートに聞き直します。"
+      },
+      {
+        "name": "room.sendMessage with to",
+        "doc": "/docs/messages/",
+        "use": "panelのトピックで他の面接官だけにメモを送ります。送る相手がいないときは入力欄を使えなくします。"
+      },
+      {
+        "name": "Join from the server (Go rtc)",
+        "doc": "/docs/join-from-server/",
+        "use": "録画プログラムは受信だけのトークンでrecorderとして入り、トラックごとにMatroskaへ書き、ルームが空になって30秒後に出ます。"
+      },
+      {
+        "name": "Remove a participant",
+        "doc": "/docs/api/",
+        "use": "DELETE /v1/rooms/{room}/participants/{identity}をBANなしで呼ぶので、間違えて外した人も戻れます。"
+      },
+      {
+        "name": "participant.joined / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "録画プログラムの入室と面接の終わりを記録します。終わった面接にはトークンを出しません。"
+      }
     ],
     "steps": [
-      "Interview、Panelist、Scorecardのモデルを作り、APIキーのシークレットはRailsのcredentialsに置きます。読むのはサーバーだけです。",
-      "TokenIssuerというサービスを書き、Net::HTTPかFaradayでPOST /v1/tokensを呼びます。conceptsのページに沿ってEd25519のJWTを手元で署名してもかまいません。ルーム、identity、ttl、権限（grant）を渡します。",
-      "待合室を作ります。候補者のページはAction CableかポーリングでAdmitの結果を待ち、許可が出てからTokensControllerにトークンを取りに行きます。",
-      "jsbundlingかimportmapで@purpleume/rtcを入れ、Stimulusのコントローラーで接続し、トラックをvideo要素につなぎ、turbo:before-visitで切断します。",
-      "評価シートは面接官ごとのTurbo Frameにし、変更はTurbo Streamsでほかの面接官に流します。",
-      "最初の面接官が入ったらActive JobからGoの録画プログラムを起動します。専用のトークンとルーム名を渡し、返ってきたファイルの場所をInterviewに保存します。",
-      "CSRFの確認を外したWebhooksControllerを足し、request.raw_postで署名を確かめてから入退室を記録します。",
-      "RailsアプリはKamalかRenderで公開し、Goの録画プログラムは別のサービスとして動かします。ダッシュボードのWebhookの宛先を公開先のURLにします。"
+      "APIキーのシークレット、面接官のパスコード、RECORDER_SECRETはサーバーの環境変数に置き、トークンの署名はlib/purpleume/token.rbに移してSDKのテストベクターと突き合わせます。",
+      "Keysを書きます。セッションのCookieと候補者の鍵で、どちらもAPIキーのシークレットから導いた鍵のHMACです。",
+      "Rails.cacheの上に面接の置き場を書きます。面接ごとのロックはwrite(unless_exist: true)で取ります。",
+      "トークンのルート、予定、同意、評価シート、まとめを、ActionController::APIのJSONのコントローラーとして足します。",
+      "importmapで@purpleume/rtcを固定し、通話、toを付けたパネルのチャット、Remove、評価シートのページを書きます。",
+      "Goの録画プログラムをアプリの横で動かし、recordのルートから呼び、共有のシークレットで報告を受け取ります。",
+      "Webhookのコントローラーを足し、両方のサービスをRedis付きのRenderかRailwayで公開して、Webhookを登録します。"
     ],
     "notes": [
-      "待合室はRails側に作ります。トークンのない候補者はルームに入れないので、入室の許可とはその時点でトークンを発行することです。面接官には送信（publish）と受信（subscribe）の両方を許し、候補者にも同じ権限を与えますが、ttlは面接の枠の少し後で切れるようにします。通話が延びたときはSDKがgetTokenをもう一度呼んで再接続します。",
-      "録画は自分のGoプログラムが普通の参加者として行うので、ルームの人数に1人分数えられ、ファイルはアップロードした場所に残ります。録画することは通話の前に候補者へ伝え、録画と評価シートを何日残すか、採用チームの誰が開けるかを決めておきます。"
+      "ブラウザーはルームもidentityも送りません。面接官はCookieで、候補者はリンクの鍵で見分けます。鍵は保存しなくてもサーバーが確かめられます。",
+      "purpleUMeはルームを録画しません。録画プログラムは自分で動かす参加者で、その分も参加の分数に入り、ファイルは自分のストレージに上げるまで録画プログラムのディスクに残ります。面接の前に候補者へ伝え、同意を面接と一緒に残します。"
     ]
   }
 }

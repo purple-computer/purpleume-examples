@@ -2,84 +2,82 @@
   "name": "group-video-call-remix",
   "en": {
     "title": "How to build a group video meeting app with Remix",
-    "description": "A group meeting with Remix and purpleUMe: a loader mints the token, React SDK hooks draw the grid, and a resource route records room webhooks.",
-    "keywords": ["group video call remix", "remix video conference", "remix webrtc", "react video meeting remix", "remix screen share"],
-    "lede": "Members of a workspace start or join a meeting from a list, see the grid of cameras, the active speaker and shared screens. Remix loaders check the session and mint the token on the server, the React SDK's hooks and components render the call, and a resource route keeps the meeting list current from room webhooks.",
+    "description": "A group meeting in Remix (React Router) with purpleUMe: a resource route mints the token, React SDK hooks draw the grid, active speaker and screen share.",
+    "keywords": ["group video call remix", "remix video conference", "remix webrtc", "react router video meeting", "remix screen share"],
+    "lede": "A host creates a meeting link; people open it, pick a camera and microphone in a lobby and join a grid that changes its columns as people come and go. The person talking gets a highlighted tile and anyone can share a screen. React Router's actions sign the attendee into a cookie session and mint the token on the server, and the React SDK's hooks render the call. No database is needed.",
     "build": [
-      "A meetings index that shows which meetings are live right now and how many people are in each.",
-      "A meeting route, app/routes/meetings.$id.tsx, whose loader returns the token and the user's name.",
-      "A grid of camera tiles with a larger tile for the active speaker, computed in the browser from audio levels.",
-      "Screen share that takes over the main area while it is published.",
-      "Live and ended states on the index, written from room.started, room.finished and participant webhooks.",
-      "An end-meeting button for the host that closes the room for everyone."
+      "A home route whose action checks a host passcode and makes a meeting link signed with a key derived from the API key secret.",
+      "A meeting route, app/routes/meeting.tsx, whose loader turns away a made-up link and whose action is the lobby's Join, setting the attendee in a signed cookie session.",
+      "A resource route, POST /api/meetings/:id/token, that checks the session and mints a token with camera, microphone and screen, for RoomProvider's getToken.",
+      "A grid of camera tiles with pages and a highlight on the active speaker, computed in the browser from Web Audio levels.",
+      "Screen share that takes the large area, with the cameras in a strip beside it, while it is published.",
+      "A lobby with a camera preview and device menus that stay current when a headset or webcam is plugged in."
     ],
     "flow": [
-      { "from": "Browser (Remix route)", "to": "Remix loaders and actions", "label": "GET /meetings/:id runs the loader" },
-      { "from": "Remix loaders and actions", "to": "Browser (Remix route)", "label": "token in loader data" },
-      { "from": "Browser (Remix route)", "to": "purpleUMe", "label": "join with the React SDK, publish tracks" },
-      { "from": "purpleUMe", "to": "Remix loaders and actions", "label": "room and participant webhooks" },
-      { "from": "Remix loaders and actions", "to": "purpleUMe", "label": "close the room when the host ends it" }
+      { "from": "Browser (React Router)", "to": "React Router actions", "label": "Join: the name goes to the meeting route's action" },
+      { "from": "React Router actions", "to": "Browser (React Router)", "label": "signed session cookie with a server-made identity" },
+      { "from": "Browser (React Router)", "to": "React Router actions", "label": "getToken: POST /api/meetings/:id/token" },
+      { "from": "Browser (React Router)", "to": "purpleUMe", "label": "join with the React SDK, publish camera, microphone and screen" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the meeting route's loader after reading the session cookie." },
-      { "name": "React SDK hooks", "doc": "/docs/react-sdk/", "use": "Provide the room to the component tree and read participants and tracks with hooks instead of wiring events by hand." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Mark meetings live or ended in a resource route's action, verifying the signature on request.text()." },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "End the meeting for everyone from an action when the host presses End." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the toolbar inside the React tree." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the resource route's action after reading the session cookie, with the room from the signed meeting id." },
+      { "name": "RoomProvider and hooks", "doc": "/docs/react-sdk/", "use": "Provide the room to the component tree and read participants, tracks, camera, microphone and devices with hooks." },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "Share a screen from a click and switch everyone to the presenter layout while a screen track is in the room." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Cameras are sent in layers, so each viewer receives the one that fits its bandwidth." },
+      { "name": "getToken on reconnect", "doc": "/docs/reconnection/", "use": "The SDK asks the resource route for a fresh token when a reconnect needs one." }
     ],
     "steps": [
-      "Create a Remix app, add @purpleume/react, @purpleume/rtc and @purpleume/server, and keep the API key secret in a .server.ts module so it is never bundled for the browser.",
-      "Write the loader in meetings.$id.tsx: require a session, check membership, mint a token for the meeting room, and return it with useLoaderData.",
-      "Render the call in a component that mounts only in the browser, wrap it in the React SDK's room provider, and build tiles from its participant and track hooks.",
-      "Measure audio levels of subscribed audio with the Web Audio API in a small hook and enlarge the loudest tile.",
-      "Add an action on the meeting route for End that checks the host and closes the room through the REST API.",
-      "Add a resource route, app/routes/webhooks.purpleume.ts, whose action verifies the signature, de-duplicates on the event id and updates the meetings table.",
-      "Deploy on Vercel or Render, set the API key secret and webhook secret, and register the webhook URL in the dashboard."
+      "Create a React Router app in framework mode, add @purpleume/react, @purpleume/rtc and @purpleume/server, and read the API key secret only in .server.ts modules so it is never bundled for the browser.",
+      "Make meeting ids from a random part and an HMAC of it, so only your server can make links that pass the check.",
+      "Write the meeting route: the loader 404s an unknown id, the action takes the name and stores a server-made identity in createCookieSessionStorage, and shouldRevalidate keeps the page from reloading under the call.",
+      "Add the resource route for the token: check the meeting id and the session, then mint with the camera, microphone and screen sources and message off.",
+      "Render the call inside RoomProvider with getToken pointed at the resource route, and build tiles from useParticipants and useTracks.",
+      "Measure microphone levels with the Web Audio API in a small hook and highlight the loudest tile after a short delay.",
+      "Deploy on Vercel or Render, and set the API key secret and the host passcode."
     ],
     "notes": [
-      "Remix's loaders are a natural place for tokens: the page cannot render without its data, so a user who lost access gets a redirect from the loader instead of a failed connect. For reconnects the SDK asks getToken again; point it at a resource route that repeats the same checks.",
-      "The live list relies on webhooks, which can arrive more than once or be missed while you deploy. De-duplicate on the event id and, after a restart, catch up with GET /v1/events. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "A meeting id stays valid until you change the API key. If links should expire or be revoked, keep meetings in your database and check them in the token route.",
+      "purpleUMe does not compute the active speaker; the page does, from the audio it already receives. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
     ]
   },
   "ja": {
     "title": "Remixでグループビデオ会議アプリを作る方法",
-    "description": "RemixとpurpleUMeでグループ会議を作ります。ローダーでトークンを作り、React SDKのフックでグリッドを描き、リソースルートでルームのWebhookを記録します。",
-    "keywords": ["グループビデオ通話 Remix", "Remix ビデオ会議", "Remix WebRTC", "React ビデオ会議", "Remix 画面共有"],
-    "lede": "ワークスペースのメンバーは一覧から会議を始めたり入ったりし、カメラのグリッド、話している人、共有された画面を見ます。Remixのローダーがセッションを確かめてサーバーで接続トークンを作り、通話の描画はReact SDKのフックとコンポーネント、会議一覧の更新はルームのWebhookを受けるリソースルートが受け持ちます。",
+    "description": "Remix（React Router）とpurpleUMeでグループ会議を作ります。リソースルートでトークンを作り、React SDKのフックでグリッド、話している人、画面共有を描きます。",
+    "keywords": ["グループビデオ通話 Remix", "Remix ビデオ会議", "Remix WebRTC", "React Router ビデオ会議", "Remix 画面共有"],
+    "lede": "主催者が会議のリンクを作り、参加者はそれを開いてロビーでカメラとマイクを選び、人数に合わせて列の数が変わるグリッドに入ります。話している人のタイルが目立ち、誰でも画面を共有できます。React Routerのアクションが参加者をCookieのセッションに記録してサーバーで接続トークンを作り、通話はReact SDKのフックで描きます。データベースは使いません。",
     "build": [
-      "今開かれている会議と、それぞれの人数がわかる会議の一覧。",
-      "会議のルートapp/routes/meetings.$id.tsx。ローダーがトークンと利用者の名前を返します。",
-      "カメラのタイルのグリッド。音量からブラウザーで決めた話している人のタイルを大きくします。",
-      "画面共有。共有中はメインの枠を画面に譲ります。",
-      "一覧の「開催中」「終了」の表示。room.started、room.finished、参加者のWebhookで書きます。",
-      "主催者が全員の会議を終える「終了」のボタン。"
+      "ホームのルート。アクションが主催者のパスコードを確かめ、APIキーのシークレットから導いた鍵で署名した会議のリンクを作ります。",
+      "会議のルートapp/routes/meeting.tsx。ローダーは作り話のリンクを断り、アクションはロビーの「参加」として参加者を署名つきのCookieのセッションに入れます。",
+      "リソースルートPOST /api/meetings/:id/token。セッションを確かめ、カメラ・マイク・画面を許したトークンをRoomProviderのgetTokenに返します。",
+      "ページ送りのあるカメラのタイルのグリッド。Web Audioの音量からブラウザーで決めた話している人を強調します。",
+      "画面共有。共有中は画面を大きく、カメラを横の列に並べます。",
+      "カメラのプレビューと機器のメニューがあるロビー。ヘッドセットやWebカメラを差すとメニューが変わります。"
     ],
     "flow": [
-      { "from": "ブラウザー（Remixのルート）", "to": "Remixのローダーとアクション", "label": "GET /meetings/:id でローダーが動く" },
-      { "from": "Remixのローダーとアクション", "to": "ブラウザー（Remixのルート）", "label": "ローダーのデータに接続トークン" },
-      { "from": "ブラウザー（Remixのルート）", "to": "purpleUMe", "label": "React SDKで参加し、トラックを送信" },
-      { "from": "purpleUMe", "to": "Remixのローダーとアクション", "label": "ルームと参加者のWebhook" },
-      { "from": "Remixのローダーとアクション", "to": "purpleUMe", "label": "主催者が終えたらルームを閉じる" }
+      { "from": "ブラウザー（React Router）", "to": "React Routerのアクション", "label": "参加：名前を会議のルートのアクションへ" },
+      { "from": "React Routerのアクション", "to": "ブラウザー（React Router）", "label": "サーバーが作ったIDを入れた署名つきCookie" },
+      { "from": "ブラウザー（React Router）", "to": "React Routerのアクション", "label": "getToken：POST /api/meetings/:id/token" },
+      { "from": "ブラウザー（React Router）", "to": "purpleUMe", "label": "React SDKで参加し、カメラ・マイク・画面を送信" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "会議のルートのローダーで、セッションのCookieを読んでからトークンを作ります。" },
-      { "name": "React SDK hooks", "doc": "/docs/react-sdk/", "use": "ルームをコンポーネントのツリーに渡し、参加者とトラックをフックで読みます。イベントを手でつなぐ必要がありません。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "リソースルートのアクションで会議を開催中・終了にします。署名はrequest.text()の生の本文で確かめます。" },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "主催者が「終了」を押したら、アクションから全員の会議を終えます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Reactのツリーの中のツールバーから画面を共有します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "リソースルートのアクションで、セッションのCookieを読んでからトークンを作ります。ルームは署名つきの会議IDから決めます。" },
+      { "name": "RoomProvider and hooks", "doc": "/docs/react-sdk/", "use": "ルームをコンポーネントのツリーに渡し、参加者、トラック、カメラ、マイク、機器をフックで読みます。" },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "クリックから画面を共有し、画面のトラックがある間は全員を発表者のレイアウトにします。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラは複数の層で送られ、見る人それぞれが帯域に合う層を受け取ります。" },
+      { "name": "getToken on reconnect", "doc": "/docs/reconnection/", "use": "再接続に新しいトークンが要るとき、SDKがリソースルートに取りに行きます。" }
     ],
     "steps": [
-      "Remixのアプリを作り、@purpleume/react、@purpleume/rtc、@purpleume/serverを入れます。APIキーのシークレットは.server.tsのモジュールに置き、ブラウザー向けのバンドルに入らないようにします。",
-      "meetings.$id.tsxのローダーを書きます。セッションを必須にしてメンバーかを確かめ、会議のルームのトークンを作ってuseLoaderDataで受け取れるように返します。",
-      "通話はブラウザーでだけマウントするコンポーネントで描きます。React SDKのルームのプロバイダーで包み、参加者とトラックのフックからタイルを作ります。",
-      "受信（subscribe）した音声の音量をWeb Audio APIで測る小さなフックを書き、一番大きいタイルを広げます。",
-      "会議のルートに「終了」のアクションを足し、主催者かを確かめてからREST APIでルームを閉じます。",
-      "リソースルートapp/routes/webhooks.purpleume.tsを足します。アクションで署名を確かめ、イベントIDで重複を除き、会議のテーブルを更新します。",
-      "VercelかRenderに公開し、APIキーのシークレットとWebhookのシークレットを設定して、ダッシュボードにWebhookのURLを登録します。"
+      "React Routerのアプリをフレームワークモードで作り、@purpleume/react、@purpleume/rtc、@purpleume/serverを入れます。APIキーのシークレットは.server.tsのモジュールでだけ読み、ブラウザー向けのバンドルに入らないようにします。",
+      "会議IDを乱数の部分とそのHMACで作り、自分のサーバーだけが確認を通るリンクを作れるようにします。",
+      "会議のルートを書きます。ローダーは知らないIDを404にし、アクションは名前を受け取ってサーバーが作ったIDをcreateCookieSessionStorageに入れます。shouldRevalidateで通話中にページを読み直さないようにします。",
+      "トークンのリソースルートを足します。会議IDとセッションを確かめ、カメラ・マイク・画面のソースを許し、メッセージは許さずに作ります。",
+      "getTokenをリソースルートに向けたRoomProviderの中で通話を描き、useParticipantsとuseTracksからタイルを作ります。",
+      "マイクの音量をWeb Audio APIで測る小さなフックを書き、少し待ってから一番大きい人のタイルを強調します。",
+      "VercelかRenderに公開し、APIキーのシークレットと主催者のパスコードを設定します。"
     ],
     "notes": [
-      "Remixのローダーはトークンを置くのにちょうどよい場所です。データがなければページは描けないので、権限を失った人は接続に失敗するのではなく、ローダーからリダイレクトされます。再接続ではSDKがgetTokenをもう一度呼ぶので、同じ確認を繰り返すリソースルートに向けます。",
-      "開催中の一覧はWebhookに頼っています。Webhookは2回届くことも、デプロイ中に取りこぼすこともあります。イベントIDで重複を除き、再起動の後はGET /v1/eventsで追いつきます。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "会議IDはAPIキーを変えるまで有効です。リンクに期限や取り消しが要るなら、会議をデータベースに置き、トークンのルートで確かめます。",
+      "話している人はpurpleUMeでなくページが、受け取っている音声から決めます。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
     ]
   }
 }

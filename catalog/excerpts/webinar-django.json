@@ -1,0 +1,8 @@
+{
+  "name": "webinar-django",
+  "file": "webinar/views.py",
+  "lang": "python",
+  "start": 86,
+  "end": 112,
+  "code": "@never_cache\n@require_http_methods([\"GET\", \"POST\"])\ndef stage(request):\n    \"\"\"GET: the questions on stage, for a page that joins late.\n    POST {\"key\", \"text\", \"asker\"}: a presenter approves a question. It is\n    saved first, then sent to everyone in the room on the topic \"stage\".\"\"\"\n    person, refused = _person_or_401(request)\n    if refused:\n        return refused\n    if request.method == \"GET\":\n        questions = StageQuestion.objects.filter(room=settings.WEBINAR_ROOM).prefetch_related(\"votes\")\n        return JsonResponse({\"questions\": [q.as_message() for q in questions]})\n    if not person.presenter:\n        return JsonResponse({\"error\": \"only presenters approve questions\"}, status=403)\n\n    body = _json_body(request)\n    key = body.get(\"key\") if isinstance(body.get(\"key\"), str) and QUESTION_KEY.fullmatch(body[\"key\"]) else None\n    text = str(body.get(\"text\", \"\")).strip()[:MAX_QUESTION]\n    asker = str(body.get(\"asker\", \"\")).strip()[:40]\n    if not key or not text:\n        return JsonResponse({\"error\": 'send {\"key\", \"text\", \"asker\"}'}, status=400)\n    question, created = StageQuestion.objects.get_or_create(\n        room=settings.WEBINAR_ROOM, key=key, defaults={\"text\": text, \"asker\": asker, \"approved_by\": person.identity}\n    )\n    if created:\n        _send_to_room(\"stage\", question.as_message())\n    return JsonResponse({\"question\": question.as_message(), \"sent\": created})\n"
+}

@@ -2,82 +2,174 @@
   "name": "webhook-java",
   "en": {
     "title": "How to handle purpleUMe webhooks in Java with Spring Boot",
-    "description": "A Spring Boot controller that takes purpleUMe webhooks as raw bytes, verifies the signature, de-duplicates with a unique database key and replies 2xx quickly.",
-    "keywords": ["spring boot webhook receiver", "java webhook signature raw body", "purpleume webhooks java", "spring webhook idempotency"],
-    "lede": "In a Spring Boot service the database is usually the source of truth, so this sample uses it to make webhook handling safe: a controller receives each purpleUMe webhook as raw bytes, verifies the signature, records the event id under a unique constraint in the same transaction as the work it triggers, and answers within milliseconds. The events feed room history and a moderation alert for staff.",
+    "description": "A Spring Boot controller that takes purpleUMe webhooks as raw bytes, verifies the signature, de-duplicates on a database key and replies 2xx at once.",
+    "keywords": [
+      "spring boot webhook receiver",
+      "java webhook signature raw body",
+      "purpleume webhooks java",
+      "spring webhook idempotency"
+    ],
+    "lede": "In a Spring Boot service the database is usually the source of truth, so this sample uses it to make webhook handling safe: a controller receives each purpleUMe webhook as raw bytes, verifies the signature, records the event id under a primary key in the same transaction as the work it triggers, and answers within milliseconds. The events build a room session history and an attendee list, and a flagged participant is removed from the room after the answer.",
     "build": [
-      "A @PostMapping that takes @RequestBody byte[] and the request headers, so Jackson never sees the body before verification.",
-      "A WebhookVerifier bean that checks the signature with the webhook secret from configuration properties.",
-      "A processed_events table with event_id as primary key; inserting it and applying the event happen in one @Transactional method, so a duplicate rolls back cleanly.",
-      "room.started and room.finished stored as a room session history; participant.joined and participant.left as its attendee list.",
-      "moderation.flagged published as an application event and handled @Async, notifying staff without delaying the 2xx reply.",
-      "Spring Security configured so the webhook path needs no login and no CSRF token, and every other path stays protected."
+      "A @PostMapping that takes @RequestBody byte[] and the Purpleume-Signature header, so Jackson never sees the body before verification.",
+      "A WebhookSignature class that checks every v1 value with HMAC-SHA256 over the timestamp and the raw body, in constant time, within five minutes.",
+      "A processed_events table with the event id as primary key; inserting it with ON CONFLICT DO NOTHING and applying the event happen in one @Transactional method, so a repeat changes nothing.",
+      "room.started and room.finished stored as room sessions with participant minutes; participant.joined and participant.left as attendees with the leave reason, in either order.",
+      "moderation.flagged published as an application event and handled @Async after the commit, removing the participant with a ban without delaying the 2xx reply.",
+      "An ApplicationRunner that reads GET /v1/events at start and feeds missed events through the same transactional method."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Spring Boot service", "label": "signed POST: room.finished" },
-      { "from": "Spring Boot service", "to": "Database", "label": "insert event id and apply, one transaction" },
-      { "from": "Spring Boot service", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "Spring Boot service", "to": "purpleUMe", "label": "GET /v1/events on startup to catch up" }
+      {
+        "from": "purpleUMe",
+        "to": "Spring Boot service",
+        "label": "signed POST: room.finished"
+      },
+      {
+        "from": "Spring Boot service",
+        "to": "Database",
+        "label": "insert event id and apply, one transaction"
+      },
+      {
+        "from": "Spring Boot service",
+        "to": "purpleUMe",
+        "label": "200 OK"
+      },
+      {
+        "from": "Spring Boot service",
+        "to": "purpleUMe",
+        "label": "GET /v1/events on startup to catch up"
+      }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the raw byte array with the webhook secret before deserializing anything." },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Keep a history of room sessions with start and end times in your own tables." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Alert staff when a video track is flagged, from an asynchronous listener." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "On startup, read events after the last stored id and apply any the service missed." },
-      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "Link the staff alert to the incident so they can review it in your admin screen." }
+      {
+        "name": "Webhook signature",
+        "doc": "/docs/webhooks/",
+        "use": "Verify the raw byte array with the webhook secret before deserializing anything."
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Keep a history of room sessions with start and end times and participant minutes in your own tables."
+      },
+      {
+        "name": "participant.joined / participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "Keep the attendee list of each session, keyed by the participant session id."
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/moderation/",
+        "use": "Act on a flagged video from an asynchronous listener after the event is stored."
+      },
+      {
+        "name": "Participants: remove with ban",
+        "doc": "/docs/api/",
+        "use": "Remove the flagged participant and keep that identity out of the room until its token expires."
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "On startup, read events after the newest stored one and apply any the service missed."
+      }
     ],
     "steps": [
-      "Add a PurpleumeWebhookProperties record bound with @ConfigurationProperties for the webhook secret, supplied by environment variable.",
-      "Write the controller method with @RequestBody byte[] body and @RequestHeader values; call the verifier first and return 401 on failure without logging the body.",
-      "Only after verification, read the bytes with ObjectMapper into a small event record with id, type, time and data.",
-      "In a @Transactional service method, insert the event id into processed_events; catch DataIntegrityViolationException as an already-processed event and return 200.",
+      "Add a PurpleumeProperties record bound with @ConfigurationProperties for the webhook secret and the API key secret, supplied by environment variables.",
+      "Write the controller method with @RequestBody byte[] body and @RequestHeader for Purpleume-Signature; verify first and return 400 on failure without logging the body.",
+      "Only after verification, read the bytes with Jackson into a small event record with id, type, created and data as a tree.",
+      "In a @Transactional service method, insert the event id into processed_events with ON CONFLICT DO NOTHING; when no row was inserted, return early and answer 200.",
       "Apply the event in the same transaction: upsert the room session or attendee row; for moderation.flagged publish an application event handled by an @Async @TransactionalEventListener after commit.",
-      "In the SecurityFilterChain, permitAll and ignore CSRF for the webhook path only.",
-      "Add an ApplicationRunner that pages through GET /v1/events from the last stored id at startup, then send webhook.test from the dashboard and check the row appears."
+      "Add an ApplicationRunner that pages through GET /v1/events from the newest stored event at startup, then send webhook.test from the dashboard and check the row appears.",
+      "Package the jar in a container with a disk or volume for the database, and point the dashboard's endpoint at /webhooks/purpleume."
     ],
     "notes": [
-      "Taking byte[] rather than a DTO is the important choice: once Jackson has parsed and the body is re-serialized, whitespace and key order can change and the signature no longer matches. Write a test that posts a captured body with a known signature to protect this.",
-      "Using the database key for de-duplication means the check and the work commit together, so a crash between them cannot leave an event marked done but not applied. Keep heavy work (emails, calls to other services) in after-commit listeners so the reply stays fast."
+      "Taking byte[] rather than a DTO is the important choice: once Jackson has parsed and the body is re-serialized, whitespace and key order can change and the signature no longer matches. A test that posts a body re-encoded with an extra space protects this. If the rest of your app uses Spring Security, leave the webhook path open and out of CSRF protection; the signature is its authentication.",
+      "Using the database key for de-duplication means the check and the work commit together, so a crash between them cannot leave an event marked done but not applied. Keep heavy work (emails, calls to other services) in after-commit listeners so the reply stays fast, and with several instances share one database so that two of them cannot both accept the same retry."
     ]
   },
   "ja": {
     "title": "JavaのSpring BootでpurpleUMeのWebhookを受ける方法",
-    "description": "purpleUMeのWebhookを生のバイト列で受けるSpring Bootのコントローラーです。署名を確かめ、データベースの一意キーで重複を除き、すぐに2xxを返します。",
-    "keywords": ["Spring Boot Webhook 受信", "Java Webhook 署名 生の本文", "purpleUMe Webhook Java", "Spring Webhook 冪等"],
-    "lede": "Spring Bootのサービスでは、たいていデータベースが正本です。このサンプルはそれを使ってWebhookの処理を安全にします。コントローラーがpurpleUMeのWebhookを生のバイト列で受けて署名を確かめ、イベントIDを一意制約の下に記録し、それが引き起こす処理と同じトランザクションで確定させ、数ミリ秒で返事をします。イベントはルームの履歴と、スタッフへのモデレーションの通知に使います。",
+    "description": "purpleUMeのWebhookを生のバイト列で受け、署名を確かめ、データベースのキーで重複を除き、すぐに2xxを返すSpring Bootのコントローラーです。",
+    "keywords": [
+      "Spring Boot Webhook 受信",
+      "Java Webhook 署名 生の本文",
+      "purpleUMe Webhook Java",
+      "Spring Webhook 冪等"
+    ],
+    "lede": "Spring Bootのサービスでは、たいていデータベースが正本です。このサンプルはそれを使ってWebhookの処理を安全にします。コントローラーがpurpleUMeのWebhookを生のバイト列で受けて署名を確かめ、イベントIDを主キーとして、それが引き起こす処理と同じトランザクションで記録し、数ミリ秒で応答します。イベントからルームのセッションの履歴と参加者の一覧を作り、フラグの立った参加者は応答の後でルームから外します。",
     "build": [
-      "@RequestBody byte[]とリクエストヘッダーを受け取る@PostMapping。確かめる前にJacksonが本文を見ることはありません。",
-      "設定プロパティのWebhookのシークレットで署名を確かめるWebhookVerifierのBean。",
-      "event_idを主キーにしたprocessed_eventsの表。挿入とイベントの反映を1つの@Transactionalのメソッドで行い、重複ならきれいにロールバックします。",
-      "room.startedとroom.finishedはルームのセッション履歴、participant.joinedとparticipant.leftはその参加者の一覧として保存します。",
-      "moderation.flaggedはアプリケーションイベントとして発行し、@Asyncで処理します。2xxの返事を遅らせずにスタッフへ知らせます。",
-      "Spring Securityの設定で、WebhookのパスだけはログインとCSRFトークンなしで通し、ほかのパスは保護したままにします。"
+      "@RequestBody byte[]とPurpleume-Signatureのヘッダーを受け取る@PostMapping。署名を確かめる前にJacksonが本文を見ることはありません。",
+      "タイムスタンプと生の本文に対するHMAC-SHA256で、すべてのv1を一定時間で比べ、5分以内かを確かめるWebhookSignatureのクラス。",
+      "イベントIDを主キーにしたprocessed_eventsの表。ON CONFLICT DO NOTHINGでの挿入とイベントの反映を1つの@Transactionalのメソッドで行うので、同じイベントが繰り返し届いても何も変わりません。",
+      "room.startedとroom.finishedは参加者の分数付きでルームのセッションに、participant.joinedとparticipant.leftは退室の理由付きで参加者として保存します。届く順番は問いません。",
+      "moderation.flaggedはアプリケーションイベントとして発行し、コミットの後に@Asyncで処理します。2xxの応答を遅らせずに、その参加者をban付きで外します。",
+      "起動時にGET /v1/eventsを読み、取りこぼしたイベントを同じトランザクションのメソッドに通すApplicationRunner。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Spring Bootのサービス", "label": "署名付きPOST: room.finished" },
-      { "from": "Spring Bootのサービス", "to": "データベース", "label": "イベントIDの挿入と反映を1トランザクションで" },
-      { "from": "Spring Bootのサービス", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "Spring Bootのサービス", "to": "purpleUMe", "label": "起動時に GET /v1/events で補完" }
+      {
+        "from": "purpleUMe",
+        "to": "Spring Bootのサービス",
+        "label": "署名付きPOST: room.finished"
+      },
+      {
+        "from": "Spring Bootのサービス",
+        "to": "データベース",
+        "label": "イベントIDの挿入と反映を1トランザクションで"
+      },
+      {
+        "from": "Spring Bootのサービス",
+        "to": "purpleUMe",
+        "label": "200 OK"
+      },
+      {
+        "from": "Spring Bootのサービス",
+        "to": "purpleUMe",
+        "label": "起動時に GET /v1/events で補完"
+      }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "何かをデシリアライズする前に、生のバイト配列とWebhookのシークレットで署名を確かめます。" },
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "ルームのセッションの開始と終了の時刻を、自分の表に履歴として残します。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "映像のトラックが検知されたら、非同期のリスナーからスタッフに知らせます。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "起動時に、保存した最後のIDより後のイベントを読み、取りこぼした分を反映します。" },
-      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "スタッフへの通知をインシデントに結び付け、自分の管理画面で確認できるようにします。" }
+      {
+        "name": "Webhook signature",
+        "doc": "/docs/webhooks/",
+        "use": "何かをデシリアライズする前に、生のバイト列をWebhookのシークレットで検証します。"
+      },
+      {
+        "name": "room.started / room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "ルームのセッションの開始と終了の時刻、参加者の分数を自分の表に残します。"
+      },
+      {
+        "name": "participant.joined / participant.left",
+        "doc": "/docs/webhooks/",
+        "use": "参加者のセッションIDをキーに、セッションごとの参加者の一覧を残します。"
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/moderation/",
+        "use": "イベントを保存した後、非同期のリスナーでフラグの立った映像に対応します。"
+      },
+      {
+        "name": "Participants: remove with ban",
+        "doc": "/docs/api/",
+        "use": "フラグの立った参加者を外し、そのidentityのトークンが切れるまでルームに戻れなくします。"
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/api/",
+        "use": "起動時に、保存済みで一番新しいイベントより後を読み、取りこぼしを反映します。"
+      }
     ],
     "steps": [
-      "Webhookのシークレット用に@ConfigurationPropertiesで受けるPurpleumeWebhookPropertiesのrecordを足し、値は環境変数から渡します。",
-      "コントローラーのメソッドは@RequestBody byte[] bodyと@RequestHeaderの値を受け取ります。最初に検証を呼び、失敗なら本文をログに残さずに401を返します。",
-      "確かめたあとで初めて、ObjectMapperでバイト列をid・type・time・dataを持つ小さなイベントのrecordに読み込みます。",
-      "@Transactionalのサービスのメソッドで、processed_eventsにイベントIDを挿入します。DataIntegrityViolationExceptionは処理済みのイベントとして受け止め、200を返します。",
-      "同じトランザクションでイベントを反映します。ルームのセッションや参加者の行をupsertし、moderation.flaggedならアプリケーションイベントを発行して、コミット後に@Asyncの@TransactionalEventListenerで処理します。",
-      "SecurityFilterChainで、WebhookのパスだけをpermitAllにしてCSRFの対象から外します。",
-      "起動時に保存した最後のIDからGET /v1/eventsをページ送りで読むApplicationRunnerを足します。ダッシュボードからwebhook.testを送り、行が増えることを確かめます。"
+      "WebhookのシークレットとAPIキーのシークレットを、環境変数から@ConfigurationPropertiesのPurpleumePropertiesのrecordに読み込みます。",
+      "コントローラーのメソッドは@RequestBody byte[] bodyと、Purpleume-Signatureの@RequestHeaderで受けます。最初に検証し、失敗したら本文をログに出さずに400を返します。",
+      "検証の後でだけ、Jacksonでバイト列を読み、id・type・created・木構造のdataを持つ小さなイベントのrecordにします。",
+      "@Transactionalのサービスのメソッドで、ON CONFLICT DO NOTHINGでイベントIDをprocessed_eventsに挿入します。行が入らなかったら、すぐに戻って200を返します。",
+      "同じトランザクションでイベントを反映します。ルームのセッションか参加者の行を挿入か更新し、moderation.flaggedならアプリケーションイベントを発行して、コミット後の@Async @TransactionalEventListenerで処理します。",
+      "起動時に、保存済みで一番新しいイベントからGET /v1/eventsをページごとに読むApplicationRunnerを足し、ダッシュボードからwebhook.testを送って行ができることを確かめます。",
+      "データベース用のディスクかボリュームを付けたコンテナーにjarをまとめ、ダッシュボードのエンドポイントを /webhooks/purpleume に向けます。"
     ],
     "notes": [
-      "DTOではなくbyte[]で受けることが肝心です。Jacksonが解釈した本文をシリアライズし直すと、空白やキーの順番が変わり、署名が合わなくなります。記録しておいた本文と既知の署名をPOSTするテストを書いて、ここを守ります。",
-      "重複の除去にデータベースのキーを使うと、確認と処理が一緒に確定します。間でプロセスが落ちても、処理済みの印だけ付いて反映されていないイベントは残りません。重い処理（メールや別のサービスの呼び出し）はコミット後のリスナーに置き、返事を速く保ちます。"
+      "DTOではなくbyte[]で受けることが大事です。Jacksonが一度読んで書き直した本文は、空白やキーの順番が変わり、署名が合いません。空白を1つ足して書き直した本文を送るテストで、これを守れます。アプリのほかの部分でSpring Securityを使うなら、Webhookのパスは認証なしにしてCSRFの対象から外します。署名がその認証です。",
+      "重複の確認をデータベースのキーで行うと、確認と処理が一緒にコミットされるので、途中で落ちても「済んだことになっているのに反映されていない」イベントが残りません。重い処理（メールや他のサービスの呼び出し）はコミット後のリスナーに置いて応答を速く保ち、インスタンスを複数にするなら1つのデータベースを共有して、同じ再送を2つが受け付けないようにします。"
     ]
   }
 }

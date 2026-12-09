@@ -52,7 +52,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 6. **People who join later.** Messages are not stored. When someone joins, the host's page sends them the current spotlight with `to: identity`, and tries again for a few seconds while `recipients` is 0, because the newcomer's messages may still be opening.
 7. **The token.** `/api/token` makes a new identity, `host-<uuid>` with the right passcode and `guest-<uuid>` without, and signs a token for the room `spotlight-<room>` that allows the camera, the microphone and a screen share. A "seat" (the identity with an HMAC) lets the SDK get a new token for the same identity when it reconnects, so a host stays a host.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

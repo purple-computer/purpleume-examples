@@ -4,84 +4,82 @@
     "title": "How to pull action items from a meeting with a Python participant",
     "description": "A Python participant transcribes each speaker in a purpleUMe meeting and turns the transcript into action items with owners and due dates.",
     "keywords": ["meeting action items ai", "extract action items from transcript", "python meeting bot webrtc", "ai meeting summary tasks"],
-    "lede": "People meet in a room as usual; a Python participant sits in, transcribes each speaker on their own track, and when the meeting ends asks a language model for the action items: what was agreed, who owns it and by when. The list appears in the meeting while it is still running and is saved for everyone afterwards.",
+    "lede": "People meet in a room as usual; a Python participant sits in, transcribes each speaker on their own track, and every few minutes asks a language model for the action items: what was agreed, who owns it and by when. The list appears in the meeting while it is still running, a final list arrives when the host stops it, and both are saved with the transcript.",
     "build": [
-      "A meeting page where people join with camera and microphone and see a side panel for live captions and action items.",
-      "A Python participant that joins without a camera, subscribes to every microphone track and transcribes each one separately, so every line has a speaker.",
-      "A transcript store keyed by room name, with the participant identity and a timestamp on each line.",
-      "An extraction step that sends the transcript to a language model with a fixed output schema: task, owner, due date, and the line it came from.",
-      "A running list refreshed every few minutes during the meeting and sent to the room as a message, plus a final list when the room finishes.",
-      "A saved summary page and a copy sent to your task tool, written by your server after the final list is ready."
+      "A Python participant that joins without publishing, subscribes to every microphone track and transcribes each one separately, so every line has a speaker.",
+      "Captions from the same lines, sent with send_transcript while the meeting goes on.",
+      "An extraction step that sends the transcript to an OpenAI-compatible chat model in JSON mode with a fixed shape: task, owner, due date, and the quote it came from.",
+      "A check of the model's answer that drops items without a task and clears owners who did not speak in the meeting.",
+      "A running list sent to the room on its own topic every two minutes when something new was said, and a final list at the end, each cut to fit one message.",
+      "A small HTTP API for the host to start and stop the listener and download the list and the transcript."
     ],
     "flow": [
-      { "from": "Your server", "to": "Python note participant", "label": "room.started: join this room" },
-      { "from": "purpleUMe", "to": "Python note participant", "label": "each speaker's audio track" },
-      { "from": "Python note participant", "to": "purpleUMe", "label": "captions and action item messages" },
-      { "from": "purpleUMe", "to": "Your server", "label": "room.finished webhook" },
-      { "from": "Python note participant", "to": "Your server", "label": "final action items" }
+      { "from": "Your server", "to": "Python listener", "label": "start in this room" },
+      { "from": "purpleUMe", "to": "Python listener", "label": "each speaker's audio track" },
+      { "from": "Python listener", "to": "LLM API", "label": "utterances to text, transcript to JSON action items" },
+      { "from": "Python listener", "to": "purpleUMe", "label": "captions and the action-items messages" },
+      { "from": "Python listener", "to": "Your server", "label": "action-items.json and transcript.txt" }
     ],
     "apis": [
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "Start the note participant when a meeting opens and run the final extraction when it closes." },
       { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join with publish turned off and subscribe to each microphone track so speakers stay separate." },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send each transcribed line as a caption with the speaker's identity." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Send the running action item list on its own topic so the page can update the side panel." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the note participant's token with publish false and the message grant." },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up on room.finished events your server missed so no meeting is left without its list." }
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "Send each transcribed line as a caption with the speaker's identity." },
+      { "name": "room.send_message", "doc": "/docs/messages/", "use": "Send the running and the final list on the action-items topic so the page can update its side panel." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Receive the lists in the meeting page and replace the panel with the latest one." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the listener's token with publish false, subscribe and the message grant." }
     ],
     "steps": [
-      "Subscribe your server to `room.started` and `room.finished`, verify the signature on the raw body, and de-duplicate on the event id.",
-      "On `room.started`, start the Python note participant for that room with a token for an identity such as `notes`, publish false and the message grant.",
-      "In the participant, open one speech-to-text stream per subscribed microphone track and write each final line with the speaker identity and time.",
-      "Send each line with `send_transcript` so the page shows captions, and every few minutes send the action items found so far on an `actions` topic.",
-      "Write the extraction prompt with a JSON schema for the output; ask the model to quote the transcript line for each item so people can check it.",
-      "On `room.finished`, run the extraction once more on the full transcript, store the result, and let your server post it to the meeting page and your task tool.",
-      "Show the draft list to the meeting host for corrections before it is shared with everyone."
+      "Give the host a button that calls your server; the server checks who is asking and starts the listener in that room with a token for the identity action-items, publish false and the message grant.",
+      "In the listener, join with purpleume[rtc], read each microphone track as 16 kHz PCM, cut it into utterances by loudness and send each one to the speech-to-text API.",
+      "Keep each line with the speaker's name and the time it began, and send it with send_transcript so the page can show captions.",
+      "Write the extraction prompt with the JSON shape of the output, ask the model for the quote of each item, and turn on JSON mode where the server supports it.",
+      "Check the answer before it goes anywhere: drop items without a task, cut long fields, and set an owner who did not speak to null.",
+      "Every two minutes with new lines, send the list on the action-items topic, as many items as fit in 4,096 bytes and a count of the rest.",
+      "When the host stops it or the room empties, make the final list from the whole transcript, send it with final set to true, save it with the transcript, and let the host correct it before it goes to your task tool."
     ],
     "notes": [
-      "Transcribing each track on its own gives you speaker names for free, which is what makes owners in the action items reliable. Mixing the room into one stream and guessing speakers afterwards is the slower and less accurate path.",
-      "Tell everyone in the meeting that a note participant is listening; it appears in the participant list, and the page should name it plainly. Decide how long transcripts are kept and who can read them before you turn this on for every room."
+      "Transcribing each track on its own gives you speaker names without guessing, which is what makes owners in the action items reliable; checking owners against the names that actually spoke keeps a made-up name out of the list.",
+      "Tell everyone in the meeting that a listener is there; it appears in the participant list with the name Action items. Each round sends the transcript so far to the model, so choose the interval by the length of your meetings and the price of the model, and decide how long transcripts are kept."
     ]
   },
   "ja": {
     "title": "Pythonの参加者で会議からアクションアイテムを抜き出す方法",
     "description": "Pythonの参加者がpurpleUMeの会議で話者ごとに文字起こしし、担当者と期限付きのアクションアイテムにまとめます。",
     "keywords": ["会議 アクションアイテム AI", "議事録 タスク 抽出", "Python 会議ボット", "AI 会議 要約"],
-    "lede": "参加者はいつもどおりルームで会議をします。そこにPythonの参加者が同席し、話者ごとのトラックを別々に文字起こしして、会議が終わったら言語モデルにアクションアイテムを出させます。決まったこと、担当者、期限です。一覧は会議中から画面に出し、終了後は全員が見られるように保存します。",
+    "lede": "参加者はいつも通りルームで会議をします。Pythonの参加者が同席して話者ごとのトラックを別々に文字にし、数分ごとに言語モデルへアクションアイテムを尋ねます。何が決まり、誰が担当し、いつまでか、です。一覧は会議の最中にも画面に出て、主催者が止めると最終版が届き、どちらも文字起こしと一緒に保存されます。",
     "build": [
-      "カメラとマイクで入る会議の画面。横に字幕とアクションアイテムのパネルがあります。",
-      "カメラなしで入るPythonの参加者。すべてのマイクのトラックを受信（subscribe）して別々に文字起こしするので、どの行にも話者が付きます。",
-      "ルーム名ごとの文字起こしの保存先。各行に参加者のidentityと時刻を持たせます。",
-      "抽出の処理。文字起こしを言語モデルに渡し、作業・担当者・期限・元になった発言という決まった形で返させます。",
-      "会議中は数分ごとに更新した一覧をメッセージでルームに送り、ルームが終わったら最終版を出します。",
-      "最終版がそろったら、サーバーが保存したまとめのページを作り、タスク管理のツールにも写します。"
+      "何も送信（publish）せずに入り、すべてのマイクのトラックを受信（subscribe）して別々に文字にするPythonの参加者。どの行にも話者が付きます。",
+      "同じ行から作る字幕。会議の間にsend_transcriptで送ります。",
+      "文字起こしをOpenAI互換のチャットのモデルへJSONモードで送り、作業、担当者、期限、元の発言の引用という決まった形で返させる抽出の処理。",
+      "モデルの答えの確認。作業のない項目を捨て、会議で話していない担当者は空にします。",
+      "新しい発言があれば2分ごとに専用のトピックで送る途中の一覧と、最後の最終版。どちらも1通のメッセージに収めます。",
+      "主催者が聞き役を開始・停止し、一覧と文字起こしをダウンロードする小さなHTTPのAPI。"
     ],
     "flow": [
-      { "from": "あなたのサーバー", "to": "Pythonの記録係", "label": "room.started：このルームに入る" },
-      { "from": "purpleUMe", "to": "Pythonの記録係", "label": "話者ごとの音声トラック" },
-      { "from": "Pythonの記録係", "to": "purpleUMe", "label": "字幕とアクションアイテムのメッセージ" },
-      { "from": "purpleUMe", "to": "あなたのサーバー", "label": "room.finished のWebhook" },
-      { "from": "Pythonの記録係", "to": "あなたのサーバー", "label": "最終のアクションアイテム" }
+      { "from": "自分のサーバー", "to": "Pythonの聞き役", "label": "このルームで開始" },
+      { "from": "purpleUMe", "to": "Pythonの聞き役", "label": "話者ごとの音声トラック" },
+      { "from": "Pythonの聞き役", "to": "LLMのAPI", "label": "発話を文字に、文字起こしをJSONのアクションアイテムに" },
+      { "from": "Pythonの聞き役", "to": "purpleUMe", "label": "字幕とaction-itemsのメッセージ" },
+      { "from": "Pythonの聞き役", "to": "自分のサーバー", "label": "action-items.jsonとtranscript.txt" }
     ],
     "apis": [
-      { "name": "room.started / room.finished", "doc": "/docs/webhooks/", "use": "会議が始まったら記録係を起動し、終わったら最後の抽出を走らせます。" },
-      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "送信（publish）なしで入り、マイクのトラックを1本ずつ受信して話者を分けたままにします。" },
-      { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "文字起こしした行を話者のidentity付きの字幕として送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "途中のアクションアイテムを専用のトピックで送り、ページの横のパネルを更新させます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "記録係の接続トークンをpublish falseとmessageの権限（grant）で作ります。" },
-      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "サーバーが取りこぼしたroom.finishedを後から拾い、一覧のない会議が残らないようにします。" }
+      { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "publishを切って入り、マイクのトラックを1本ずつ受信して話者を分けたままにします。" },
+      { "name": "send_transcript", "doc": "/docs/messages/", "use": "文字にした各行を、話者のID付きの字幕として送ります。" },
+      { "name": "room.send_message", "doc": "/docs/messages/", "use": "途中の一覧と最終版をaction-itemsのトピックで送り、ページの横の欄を更新できるようにします。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "会議のページで一覧を受け取り、最新のもので欄を置き換えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "聞き役の接続トークンを、publish false、受信、messageの権限（grant）で作ります。" }
     ],
     "steps": [
-      "サーバーで`room.started`と`room.finished`のWebhookを受け、生の本文で署名を確かめ、イベントIDで重複を除きます。",
-      "`room.started`を受けたら、`notes`などのidentity、publish false、messageの権限を付けたトークンで、そのルームにPythonの記録係を入れます。",
-      "記録係の中では、受信したマイクのトラックごとに音声認識のストリームを1本開き、確定した行を話者のidentityと時刻付きで書き出します。",
-      "各行を`send_transcript`で送って字幕を出し、数分ごとにそれまでに見つかったアクションアイテムを`actions`トピックで送ります。",
-      "抽出のプロンプトには出力のJSONスキーマを付けます。各項目に元の発言を引用させると、人が確かめられます。",
-      "`room.finished`で、文字起こし全体からもう一度抽出し、結果を保存します。サーバーがそれを会議のページとタスク管理のツールに載せます。",
-      "全員に共有する前に、主催者が下書きを直せる画面を用意します。"
+      "主催者にサーバーを呼ぶボタンを用意します。サーバーは誰の操作かを確かめ、action-itemsというIDで、publish false、messageの権限付きの接続トークンを作り、そのルームで聞き役を起こします。",
+      "聞き役はpurpleume[rtc]で入り、マイクのトラックごとに16kHzのPCMを読み、音の大きさで発話に区切って、発話ごとに文字起こしのAPIへ送ります。",
+      "各行を話者の名前と話し始めた時刻付きで持ち、send_transcriptで送ってページに字幕を出せるようにします。",
+      "抽出のプロンプトには出力のJSONの形を書き、項目ごとに元の発言の引用を求めます。サーバーが対応していればJSONモードを使います。",
+      "答えはどこかへ出す前に確かめます。作業のない項目を捨て、長い欄を切り、話していない担当者はnullにします。",
+      "新しい行があれば2分ごとに、action-itemsのトピックで一覧を送ります。4,096バイトに収まるだけの項目と、残りの数を付けます。",
+      "主催者が止めるかルームが空になったら、文字起こし全体から最終版を作ってfinalをtrueにして送り、文字起こしと一緒に保存します。タスク管理のツールに渡す前に主催者が直せるようにします。"
     ],
     "notes": [
-      "トラックごとに文字起こしすれば、話者名は最初から分かっています。アクションアイテムの担当者が信頼できるのはこのためです。ルームの音を1本に混ぜて後から話者を推定するやり方は、遅く、精度も落ちます。",
-      "会議の全員に、記録係が聞いていることを伝えます。記録係は参加者の一覧に出るので、ページでもはっきりそう表示します。文字起こしをどのくらい残し、誰が読めるのかを、すべてのルームで有効にする前に決めておきます。"
+      "トラックごとに文字にすると推測なしで話者の名前が付き、それがアクションアイテムの担当者を確かなものにします。担当者を実際に話した名前と照らし合わせると、作り話の名前が一覧に入りません。",
+      "聞き役がいることを会議の全員に伝えます。参加者の一覧にはAction itemsの名前で出ます。毎回それまでの文字起こしをモデルに送るので、会議の長さとモデルの料金で間隔を決め、文字起こしを残す期間も決めます。"
     ]
   }
 }

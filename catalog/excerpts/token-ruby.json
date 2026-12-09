@@ -1,0 +1,8 @@
+{
+  "name": "token-ruby",
+  "file": "lib/tokens.rb",
+  "lang": "ruby",
+  "start": 21,
+  "end": 52,
+  "code": "# Seconds a token can be used to join. People already in the call stay\n# connected after that; the page's getToken asks again when it reconnects.\nTTL = 600\n\n# What each role may do. Written out in full: anything left out of grants is\n# allowed. The page has no chat, so nobody gets the message grant.\nGRANTS = {\n  \"host\" => { \"publish\" => true, \"subscribe\" => true, \"sources\" => %w[camera microphone screen], \"message\" => false },\n  \"viewer\" => { \"publish\" => false, \"subscribe\" => true, \"sources\" => [], \"message\" => false }\n}.freeze\n\nmodule_function\n\n# Which room: only the rooms of this app. Look up membership in your database here.\ndef may_enter?(user, room, rooms)\n  GRANTS.key?(user.role) && rooms.include?(room)\nend\n\n# A token for this user in this room. mode \"rest\" asks POST /v1/tokens,\n# mode \"local\" signs it here with the key derived from the API key secret.\ndef mint_for(user, room, rooms, secret:, mode:, post: method(:post_json))\n  raise NotAllowed, room unless may_enter?(user, room, rooms)\n\n  # The identity and the grants come from the session, never from the request.\n  claims = { room: room, identity: user.id, name: user.name, ttl: TTL, grants: GRANTS.fetch(user.role) }\n  return PurpleumeToken.mint_token(secret, **claims) if mode == \"local\"\n\n  status, body = post.call(\"#{API_BASE}/v1/tokens\", secret, claims)\n  raise Upstream, \"POST /v1/tokens answered #{status}: #{body.dig(\"error\", \"code\")}\" unless status == 201\n\n  body.fetch(\"token\")\nend\n"
+}

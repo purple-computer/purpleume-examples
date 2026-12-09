@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview rooms</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked byte for byte. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    #links li { margin-bottom: .4rem; word-break: break-all; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    .error { color: #b3261e; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: contain; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    #people li { display: flex; gap: .5rem; align-items: center; margin-bottom: .3rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Interview rooms</h1>
+
+  <!-- Without a link: the recruiter books a slot. -->
+  <section id="book" hidden>
+    <form id="book-form">
+      <label>Recruiter passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+      <label>Minutes <input id="minutes" type="number" min="5" max="240" value="30" required></label>
+      <button id="book-button">Book an interview now</button>
+    </form>
+    <ul id="links"></ul>
+  </section>
+
+  <!-- With a link (#i=...): join the interview. -->
+  <section id="interview" hidden>
+    <form id="join-form">
+      <label>Your name <input id="name" required maxlength="64" autocomplete="name"></label>
+      <button id="join">Join</button>
+    </form>
+    <div class="controls" id="controls" hidden>
+      <button id="screen" type="button" class="secondary">Share screen</button>
+      <button id="leave" type="button" class="secondary">Leave</button>
+    </div>
+    <div id="lead" hidden>
+      <h2>In the room <button id="refresh" type="button" class="secondary">Refresh</button></h2>
+      <ul id="people"></ul>
+    </div>
+    <div id="grid"></div>
+  </section>
+  <p id="status"></p>
+
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const status = (text, error = false) => { $('status').textContent = text; $('status').className = error ? 'error' : ''; };
+    const post = async (path, body) => {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data = res.status === 204 ? {} : await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      return data;
+    };
+
+    // The link is in the fragment, which the browser sends to no server.
+    const link = new URLSearchParams(location.hash.slice(1)).get('i');
+
+    if (!link) {
+      $('book').hidden = false;
+      $('book-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          const b = await post('/interviews', { passcode: $('passcode').value, minutes: Number($('minutes').value) });
+          $('links').replaceChildren(...Object.entries(b.links).map(([role, l]) => {
+            const li = document.createElement('li');
+            li.innerHTML = `<b>${role}</b>: <a target="_blank"></a>`;
+            li.querySelector('a').href = li.querySelector('a').textContent = `${location.origin}/#i=${encodeURIComponent(l)}`;
+            return li;
+          }));
+          status(`Interview ${b.id}, until ${new Date(b.endsAt).toLocaleTimeString()}. Send each person their link.`);
+        } catch (err) { status(err.message, true); }
+      };
+    } else {
+      const id = link.split('.')[0];
+      $('interview').hidden = false;
+      let room, seat, role;
+
+      // The server checks the link and the time, and mints the token with POST /v1/tokens.
+      const getToken = async () => {
+        const t = await post(`/interviews/${id}/token`, { link, name: $('name').value, seat });
+        seat = t.seat; // brings this participant back on a reconnect
+        role = t.role;
+        return t.token;
+      };
+
+      $('join-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          status('Joining...');
+          room = await Room.connect(await getToken(), { getToken });
+          room.on('trackSubscribed', render);
+          room.on('trackUnsubscribed', render);
+          room.on('participantLeft', render);
+          room.on('participantJoined', ({ participant }) => {
+            if (participant.identity.startsWith('candidate-')) status(`${participant.name} (the candidate) has joined.`);
+            render();
+          });
+          room.on('disconnected', ({ reason }) => { status(`Left the interview: ${reason}`, reason !== 'client_initiated'); $('controls').hidden = true; $('grid').replaceChildren(); });
+          if (role !== 'observer') {
+            await room.localParticipant.publishCamera();
+            await room.localParticipant.publishMicrophone();
+          }
+          $('join-form').hidden = true;
+          $('controls').hidden = false;
+          $('screen').hidden = role === 'observer';
+          $('lead').hidden = role !== 'lead';
+          if (role === 'lead') refresh();
+          status(`In the interview as ${role}.`);
+          render();
+        } catch (err) { status(err.code ? `${err.code}: ${err.message}` : err.message, true); }
+      };
+
+      function render() {
+        if (!room) return;
+        const people = [room.localParticipant, ...room.remoteParticipants.values()];
+        $('grid').replaceChildren(...people.map((p) => {
+          const tile = document.createElement('div');
+          tile.className = 'tile';
+          tile.dataset.identity = p.identity;
+          const video = document.createElement('video');
+          video.autoplay = video.muted = video.playsInline = true;
+          const track = p.getPublication('screen')?.track ?? p.getPublication('camera')?.track;
+          track?.attach(video);
+          if (!p.isLocal) p.getPublication('microphone')?.track?.attach(tile.appendChild(document.createElement('audio')));
+          const label = document.createElement('span');
+          label.textContent = p.isLocal ? `${p.name ?? ''} (you)` : (p.name ?? p.identity);
+          tile.append(video, label);
+          return tile;
+        }));
+      }
+
+      // The lead interviewer: who is in the room (REST, through the server), and Remove.
+      async function refresh() {
+        try {
+          const people = await post(`/interviews/${id}/participants`, { link });
+          $('people').replaceChildren(...people.map((p) => {
+            const li = document.createElement('li');
+            li.textContent = `${p.name ?? p.identity} (${p.identity.split('-')[0]}) `;
+            if (p.identity !== room.localParticipant.identity) {
+              const b = document.createElement('button');
+              b.className = 'secondary';
+              b.textContent = 'Remove';
+              b.onclick = async () => { await post(`/interviews/${id}/remove`, { link, identity: p.identity }).catch((err) => status(err.message, true)); refresh(); };
+              li.append(b);
+            }
+            return li;
+          }));
+        } catch (err) { status(err.message, true); }
+      }
+      $('refresh').onclick = refresh;
+
+      $('screen').onclick = async () => {
+        try {
+          if (room.localParticipant.getPublication('screen')) await room.localParticipant.unpublish('screen');
+          else await room.localParticipant.publishScreen();
+          render();
+        } catch (err) { status(err.message, true); }
+      };
+      $('leave').onclick = () => room?.disconnect();
+    }
+  </script>
+</body>
+</html>

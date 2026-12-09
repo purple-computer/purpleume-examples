@@ -1,0 +1,8 @@
+{
+  "name": "job-interview-rails",
+  "file": "app/controllers/api/tokens_controller.rb",
+  "lang": "ruby",
+  "start": 7,
+  "end": 35,
+  "code": "# POST /api/interviews/:id/token { key? }: a token for the interview's room.\n# Signed in: an interviewer. With the key of the candidate's link: the\n# candidate. The page asks again on every reconnect (getToken).\ndef create\n  interview = interviews.get(params[:id])\n  return no_such_interview unless interview\n  return render(json: { error: \"this interview has ended\" }, status: :gone) if interview[\"finished_at\"]\n\n  candidate = interviewer.nil? && keys.candidate_key?(interview[\"id\"], params[:key])\n  unless interviewer || candidate\n    return render(json: { error: \"sign in, or open the link you were sent\" }, status: :forbidden)\n  end\n\n  role = candidate ? \"candidate\" : \"interviewer\"\n  identity = candidate ? \"candidate-#{interview[\"id\"]}\" : interviewer[\"id\"]\n  token = Purpleume::Token.mint(\n    api_secret,\n    room: interview[\"room\"], # from the record, never from the browser\n    identity: identity,\n    name: candidate ? interview[\"candidate_name\"] : interviewer[\"name\"],\n    metadata: JSON.generate(role: role),\n    ttl: TTL,\n    # Written out: a token without grants allows everything. Interviewers\n    # get panel chat (message: true). The candidate cannot send, and panel\n    # lines go with `to` the interviewers, never to them.\n    grants: { publish: true, subscribe: true, sources: %w[camera microphone], message: !candidate }\n  )\n  render json: { token: token, identity: identity, role: role }\nend\n"
+}

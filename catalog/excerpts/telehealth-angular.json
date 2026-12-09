@@ -1,0 +1,8 @@
+{
+  "name": "telehealth-angular",
+  "file": "api/visits/[id]/token.js",
+  "lang": "javascript",
+  "start": 15,
+  "end": 36,
+  "code": "const id = segment(request, 3);\nconst room = roomOf(id);\nif (!room) return json({ error: 'no such visit' }, 404);\nconst patient = patientOf(request, id);\nif (!patient) return json({ error: 'check in first' }, 401);\n\n// The waiting room: no token until the clinician has pressed Admit for\n// this patient, and none after the visit has ended.\nconst visit = await store().get(id);\nif (!visit || visit.patient !== patient.identity) return json({ error: 'not your visit' }, 403);\nif (visit.status === 'ended') return json({ error: 'this visit has ended' }, 410);\nif (visit.status !== 'admitted') return json({ error: 'please wait: the clinician has not admitted you yet' }, 403);\n\nconst token = accessToken().mint({\n  room, // from the signed visit id\n  identity: patient.identity, // from the signed cookie\n  name: patient.name,\n  ttl: TTL,\n  // Written out: a token without grants allows everything.\n  grants: { publish: true, subscribe: true, sources: ['camera', 'microphone'], message: false },\n});\nreturn json({ token });\n"
+}

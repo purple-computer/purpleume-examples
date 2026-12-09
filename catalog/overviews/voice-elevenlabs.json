@@ -23,17 +23,17 @@
     "apis": [
       { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "Join as the agent and publish the ElevenLabs audio as the agent's microphone track." },
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Send what the character says so captions match the voice." },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "Tell the page which character or voice is speaking so it can show a matching avatar." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "Tell the page on an `agent.character` topic which character is speaking, so it can show a matching avatar." },
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the agent's token with an identity per character when one room has several agents." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The caller's page joins, plays each agent's track and draws the avatar from the state message." }
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The caller's page joins, plays each agent's track and draws the avatar from the `agent.character` message." }
     ],
     "steps": [
-      "Add the ElevenLabs Python client to an agent that already hears the caller through `purpleume[rtc]`, with the ElevenLabs key in an environment variable.",
+      "Start from an agent that already hears the caller through `purpleume[rtc]`, and call ElevenLabs' streaming endpoint with httpx, which that package installs; keep the ElevenLabs key in an environment variable.",
       "Pick or create the voice in ElevenLabs and store its voice ID, model and voice settings in configuration; use a cloned voice only with the speaker's written consent.",
-      "Call the streaming endpoint with a PCM output format whose sample rate matches what you write to the track, so no decoding or resampling sits in the hot path.",
-      "Send reply text in phrases as the language model streams it, and write the returned chunks through a real-time paced queue into the agent's audio track.",
+      "Call the streaming endpoint with `output_format=pcm_24000`, the rate you write to the track, so no decoding or resampling sits in the hot path.",
+      "Send reply text in phrases as the language model streams it, with the phrases before it as `previous_text` so the intonation stays connected, and push the returned chunks into the agent's `AudioSource`, which sends them at the speed they play.",
       "When several characters share one room, run one participant per character with its own identity and voice, so the page can tell them apart by participant.",
-      "On barge-in, close the stream, empty the queue and send a listening state; send each phrase with `send_transcript` as it starts.",
+      "On barge-in, close the stream, empty the queue with `AudioSource.clear()` and send a listening state; send each phrase with `send_transcript` as it starts, and the character's name on an `agent.character` topic.",
       "Track the characters used per call in your own logs, so the ElevenLabs usage can be traced back to rooms."
     ],
     "notes": [
@@ -64,17 +64,17 @@
     "apis": [
       { "name": "purpleume[rtc] participant", "doc": "/docs/join-from-server/", "use": "エージェントとして入り、ElevenLabsの音声をエージェントのマイクのトラックとして送ります。" },
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "キャラクターが話した内容を送り、字幕と声をそろえます。" },
-      { "name": "room.sendMessage / message event", "doc": "/docs/messages/", "use": "どのキャラクター（声）が話しているかをページに伝え、合ったアバターを出させます。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "どのキャラクターが話しているかを`agent.character`のトピックでページに伝え、合ったアバターを出させます。" },
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "1つのルームに複数のエージェントがいるときは、キャラクターごとのidentityで接続トークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "利用者のページが入り、各エージェントのトラックを再生し、状態のメッセージからアバターを描きます。" }
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "利用者のページが入り、各エージェントのトラックを再生し、`agent.character`のメッセージからアバターを描きます。" }
     ],
     "steps": [
-      "`purpleume[rtc]`で利用者の声を聞けるエージェントにElevenLabsのPythonクライアントを足し、ElevenLabsのキーは環境変数に置きます。",
+      "`purpleume[rtc]`で利用者の声を聞けるエージェントを土台にし、ElevenLabsのストリーミングのエンドポイントはそのパッケージが入れるhttpxで呼びます。ElevenLabsのキーは環境変数に置きます。",
       "ElevenLabsで声を選ぶか作り、voice ID・モデル・声の設定を設定ファイルに置きます。クローンした声を使うのは、本人の書面の同意がある場合だけにします。",
-      "ストリーミングのエンドポイントを、トラックに書き込む形と同じサンプルレートのPCM出力で呼びます。処理の要所にデコードやリサンプルを挟まずに済みます。",
-      "言語モデルが流す返事をフレーズごとに送り、返ってきたかたまりを実時間のペースのキューを通してエージェントの音声トラックに書き込みます。",
+      "ストリーミングのエンドポイントを`output_format=pcm_24000`で呼びます。トラックに書き込むレートと同じなので、処理の要所にデコードやリサンプルを挟まずに済みます。",
+      "言語モデルが流す返事をフレーズごとに送り、それより前のフレーズを`previous_text`に入れて抑揚をつなげます。返ってきたかたまりはエージェントの`AudioSource`に入れ、再生の速さで送り出させます。",
       "1つのルームに複数のキャラクターがいる場合は、キャラクターごとに別のidentityと声を持つ参加者を1つずつ動かします。ページは参加者でキャラクターを見分けられます。",
-      "割り込まれたらストリームを閉じ、キューを空にし、「聞いている」の状態を送ります。各フレーズは話し始めに`send_transcript`で送ります。",
+      "割り込まれたらストリームを閉じ、`AudioSource.clear()`でキューを空にし、「聞いている」の状態を送ります。各フレーズは話し始めに`send_transcript`で送り、キャラクターの名前は`agent.character`のトピックで送ります。",
       "通話ごとに使ったキャラクターを自分のログに残し、ElevenLabsの利用量をルームまでたどれるようにします。"
     ],
     "notes": [

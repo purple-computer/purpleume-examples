@@ -2,82 +2,184 @@
   "name": "from-chime",
   "en": {
     "title": "How to move a React app from the Amazon Chime SDK to purpleUMe",
-    "description": "Replace CreateMeeting and CreateAttendee calls, the meeting session, video tiles and data messages from the Amazon Chime SDK with purpleUMe in a React app.",
-    "keywords": ["amazon chime sdk alternative", "migrate from chime sdk react", "chime sdk to webrtc sfu", "chime video tiles replacement"],
-    "lede": "A Chime SDK app calls CreateMeeting and CreateAttendee from a backend with AWS credentials, passes both responses to the browser, builds a meeting session and binds video tiles to elements through an observer. With purpleUMe the backend makes one signing call with no AWS dependency, and the browser receives tracks rather than tiles.",
+    "description": "Replace CreateMeeting and CreateAttendee with one locally signed token, capabilities with grants, video tiles with tracks, and data messages with room messages.",
+    "keywords": [
+      "amazon chime sdk alternative",
+      "migrate from chime sdk react",
+      "chime sdk to webrtc sfu",
+      "chime video tiles replacement"
+    ],
+    "lede": "A Chime SDK app calls CreateMeeting and CreateAttendee from a backend with AWS credentials, passes both responses to the browser, builds a meeting session and binds video tiles to elements. This sample keeps the meeting id and the attendee capabilities your join handler chose, translates them into a purpleUMe token signed without any network call, and replaces the tile grid with tracks drawn by @purpleume/react.",
     "build": [
-      "A token route in your existing backend (often a Lambda function) that mints a purpleUMe token, replacing the two Chime API calls and the IAM permissions behind them.",
-      "React components on @purpleume/react in place of the Chime React component library's provider, video grid and tile components.",
-      "Video tiles replaced by track components: one video element per subscribed track, attached with track.attach.",
-      "Real-time data messages moved to room messages on topics.",
-      "Attendee events replaced by participantJoined and participantLeft in the browser and participant webhooks on the server."
+      "A join function that keeps the old CreateAttendee capabilities and translates them with fromChimeAttendee: Send or SendReceive becomes a source (Content is the screen), and a Receive-only attendee becomes a viewer with publish false.",
+      "One token in the answer in place of the Meeting and Attendee objects; the region and the media servers are found from it when the page connects.",
+      "A seat for reconnects, so the SDK's getToken brings back the same identity and a viewer never comes back with sending grants.",
+      "RoomProvider in place of MeetingProvider and meetingManager.join, and a grid from useParticipants and useTracks in place of VideoTileGrid and the tile observer.",
+      "Chat moved from realtimeSendDataMessage to useMessages on the same topic, with payloads checked before they are drawn as text.",
+      "A webhook function that verifies the signature on the raw body and hands the old EventBridge handler a detail with chime:AttendeeJoined, chime:AttendeeDropped and the other event types."
     ],
     "flow": [
-      { "from": "Browser (React app)", "to": "Your backend (Lambda)", "label": "join meeting (was: CreateMeeting, CreateAttendee)" },
-      { "from": "Your backend (Lambda)", "to": "Browser (React app)", "label": "one purpleUMe token" },
-      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect, publish, attach tracks" },
-      { "from": "purpleUMe", "to": "Your backend (Lambda)", "label": "signed webhooks" }
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "POST /api/token (was: CreateMeeting, CreateAttendee)"
+      },
+      {
+        "from": "Your server",
+        "to": "Browser (React app)",
+        "label": "one token from the translated capabilities"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "RoomProvider joins; camera, microphone, screen"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "chat on topic chat (was realtimeSendDataMessage)"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Your server",
+        "label": "signed webhooks, mapped to Chime event types"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces CreateMeeting plus CreateAttendee; the meeting id becomes a room name and the attendee becomes an identity." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Replaces building a meeting session from the two responses and calling start." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Replaces the video tile observer and binding tiles to elements." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Replaces sending and subscribing to real-time data messages by topic." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Replace meeting event notifications; verify the signature on the raw body in your Lambda." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "If the backend is in a language other than Node, Python, Go or PHP, such as Java on Lambda, get tokens from the REST API." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Replaces CreateMeeting plus CreateAttendee: the meeting id becomes the room, the user id the identity, the capabilities the grants."
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider, useParticipants, useTracks, useCamera, useMicrophone, useScreenShare and VideoTrack replace the Chime component library."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "Replaces realtimeSendDataMessage and realtimeSubscribeToReceiveDataMessage; the topic name stays the same."
+      },
+      {
+        "name": "adaptiveStream",
+        "doc": "/docs/simulcast/",
+        "use": "Lowers the layer of small or hidden video, so the page decides how many cameras to show instead of a fixed number of tiles."
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "Checks room, participant and track events before they are mapped to the Chime meeting event types."
+      },
+      {
+        "name": "participants.remove and mute",
+        "doc": "/docs/server-sdks/",
+        "use": "Take the place of DeleteAttendee and of narrowing capabilities during a meeting; a server mute holds until the room closes."
+      }
     ],
     "steps": [
-      "Store the purpleUMe API key secret in your secrets store and give the token function access to it; the Chime IAM policy can go once traffic has moved.",
-      "Rewrite the join function: check the user, derive a room name from your meeting record, and mint a token with the user's identity, a ttl and grants, using the Node or Python server SDK or POST /v1/tokens from Java.",
-      "In React, replace MeetingProvider and the meeting manager with the React SDK's room provider, and the join call with Room.connect and getToken.",
-      "Replace the video tile grid: render a component per subscribed track, attach it to a video element, and use trackMuted and trackUnsubscribed for the empty states.",
-      "Move data messages to room.sendMessage, keeping your topic names.",
-      "Replace media capture pipelines for recording with your own Go or Python recorder participant, and move event handling to a webhook route behind API Gateway.",
-      "Test device switching with devicesChanged and the reconnection states, then move traffic room by room."
+      "Put the purpleUMe API key secret in your secrets store next to the join function; the Chime IAM policy can go once traffic has moved.",
+      "Keep the code that picks the meeting id and the attendee capabilities, pass its result through fromChimeAttendee, and read the list of what it dropped in your logs once.",
+      "Replace the two Chime calls with AccessToken.mint and return one token and a seat instead of the Meeting and Attendee objects.",
+      "Swap MeetingProvider for RoomProvider with getToken, and publish the camera and microphone once the room is connected, except for viewers.",
+      "Replace the tile grid with tiles keyed by identity from useParticipants, screen shares from useTracks, and VideoTrack for each video.",
+      "Move data messages to useMessages on the same topic, and move the EventBridge rule to a webhook endpoint whose handler receives the same detail fields.",
+      "Move whole meetings at a time, since Chime and purpleUMe clients cannot see each other, then remove the Chime calls."
     ],
     "notes": [
-      "Chime meetings must be created before attendees can join, and they live in an AWS region you pick. With purpleUMe that step goes away: the room named in the first token comes into use when people join, and the media region is Fremont, California. If many users are far from there, measure with listRegions and measureRtt before you move them.",
-      "The tile model gave you a fixed number of video slots managed by the SDK. With tracks you decide how many to attach; attach only what is on screen and let simulcast pick lower layers for small tiles to keep CPU and bandwidth in check."
+      "Chime meetings had to be created before anyone joined and were placed in the AWS Region you picked. A purpleUMe room exists only while people are in it and runs in Fremont, California, so there is no meeting id to store and no cleanup job; if many users are far from Fremont, measure with listRegions and measureRtt before moving them.",
+      "Capabilities could allow receiving audio but not video. A purpleUMe token subscribes to all kinds or none, so fromChimeAttendee reports that case; the page then leaves the unwanted tracks unattached. Data messages with a lifetime were kept for late joiners, while room messages are not, so send newcomers the state they need when they arrive."
     ]
   },
   "ja": {
     "title": "ReactアプリをAmazon Chime SDKからpurpleUMeへ移す方法",
-    "description": "Amazon Chime SDKのCreateMeetingとCreateAttendee、ミーティングセッション、ビデオタイル、データメッセージを、ReactアプリでpurpleUMeに置き換えます。",
-    "keywords": ["Amazon Chime SDK 代替", "Chime SDK 移行 React", "Chime SDK WebRTC SFU", "Chime ビデオタイル 置き換え"],
-    "lede": "Chime SDKのアプリは、AWSの認証情報を持つバックエンドからCreateMeetingとCreateAttendeeを呼び、両方の応答をブラウザーに渡し、ミーティングセッションを作って、オブザーバーを通してビデオタイルを要素に結び付けます。purpleUMeならバックエンドはAWSに頼らず署名を1回するだけで、ブラウザーが受け取るのはタイルではなくトラックです。",
+    "description": "CreateMeetingとCreateAttendeeをローカルで署名するトークン1つに、出席者のCapabilitiesを権限に、ビデオタイルをトラックに、データメッセージをルームのメッセージに置き換えます。",
+    "keywords": [
+      "Amazon Chime SDK 代替",
+      "Chime SDK 移行 React",
+      "Chime SDK WebRTC SFU",
+      "Chime ビデオタイル 置き換え"
+    ],
+    "lede": "Chime SDKのアプリは、AWSの認証情報を持つバックエンドからCreateMeetingとCreateAttendeeを呼び、両方の応答をブラウザーに渡し、ミーティングセッションを作ってビデオタイルを要素に結び付けます。このサンプルは、参加の処理が決めていたミーティングIDと出席者のCapabilitiesを残したまま、ネットワークを使わずに署名するpurpleUMeの接続トークンに変換し、タイルのグリッドを@purpleume/reactで描くトラックに替えます。",
     "build": [
-      "今のバックエンド（多くはLambdaの関数）に置く、purpleUMeのトークンを作るルート。2つのChimeのAPI呼び出しと、その裏のIAMの権限が要らなくなります。",
-      "ChimeのReactのコンポーネントライブラリーのプロバイダー、ビデオグリッド、タイルの代わりに、@purpleume/reactで作るReactのコンポーネント。",
-      "ビデオタイルの代わりのトラックのコンポーネント。受信したトラックごとにvideo要素を置き、track.attachでつなぎます。",
-      "リアルタイムのデータメッセージは、トピック付きのルームのメッセージへ移します。",
-      "出席者のイベントは、ブラウザーではparticipantJoinedとparticipantLeft、サーバーでは参加者のWebhookに置き換えます。"
+      "これまでのCreateAttendeeのCapabilitiesを残し、fromChimeAttendeeで変換する参加の関数。SendとSendReceiveはsourcesになり（Contentは画面共有）、Receiveだけの出席者はpublishがfalseの視聴者になります。",
+      "MeetingとAttendeeの2つのオブジェクトの代わりに、トークン1つを返します。リージョンとメディアサーバーは、ページが接続するときにトークンから決まります。",
+      "再接続のための「席」。SDKのgetTokenが同じidentityで戻り、視聴者が送信の権限付きで戻ることはありません。",
+      "MeetingProviderとmeetingManager.joinの代わりにRoomProvider、VideoTileGridとタイルのオブザーバーの代わりにuseParticipantsとuseTracksのグリッド。",
+      "realtimeSendDataMessageのチャットを同じトピックのuseMessagesへ。届いた中身は形を確かめてから文字として表示します。",
+      "生の本文で署名を確かめ、これまでのEventBridgeの処理にchime:AttendeeJoinedやchime:AttendeeDroppedなどの形のdetailを渡すWebhookの関数。"
     ],
     "flow": [
-      { "from": "ブラウザー（Reactアプリ）", "to": "自社のバックエンド（Lambda）", "label": "参加（旧：CreateMeeting、CreateAttendee）" },
-      { "from": "自社のバックエンド（Lambda）", "to": "ブラウザー（Reactアプリ）", "label": "purpleUMeのトークン1つ" },
-      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connect、送信、トラックをつなぐ" },
-      { "from": "purpleUMe", "to": "自社のバックエンド（Lambda）", "label": "署名付きのWebhook" }
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "POST /api/token（旧：CreateMeeting、CreateAttendee）"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "ブラウザー（Reactアプリ）",
+        "label": "変換したCapabilitiesのトークン1つ"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "RoomProviderで参加し、カメラ・マイク・画面を送信"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "トピックchatでチャット（旧：realtimeSendDataMessage）"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "自社のサーバー",
+        "label": "署名付きのWebhookを、Chimeのイベントの種類に直す"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "CreateMeetingとCreateAttendeeの代わりです。ミーティングIDはルーム名に、出席者はidentityになります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "2つの応答からミーティングセッションを作ってstartを呼ぶ処理の代わりです。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "ビデオタイルのオブザーバーと、タイルを要素に結び付ける処理の代わりです。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "トピックでリアルタイムのデータメッセージを送受信していた処理の代わりです。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "ミーティングのイベント通知の代わりです。Lambdaの中で生の本文の署名を確かめます。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "LambdaのJavaのように、Node・Python・Go・PHP以外の言語のバックエンドではREST APIからトークンを取ります。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "CreateMeetingとCreateAttendeeの代わりです。ミーティングIDはルーム、ユーザーIDはidentity、Capabilitiesは権限になります。"
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider、useParticipants、useTracks、useCamera、useMicrophone、useScreenShare、VideoTrackがChimeのコンポーネントライブラリーの代わりです。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "realtimeSendDataMessageとrealtimeSubscribeToReceiveDataMessageの代わりです。トピックの名前は変えません。"
+      },
+      {
+        "name": "adaptiveStream",
+        "doc": "/docs/simulcast/",
+        "use": "小さい映像や見えていない映像を低いレイヤーにします。決まった数のタイルではなく、何人のカメラを出すかをページが決めます。"
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/webhooks/",
+        "use": "ルーム・参加者・トラックのイベントを確かめてから、Chimeのミーティングのイベントの種類に直します。"
+      },
+      {
+        "name": "participants.remove and mute",
+        "doc": "/docs/server-sdks/",
+        "use": "DeleteAttendeeと、ミーティング中にCapabilitiesを狭める処理の代わりです。サーバーからのミュートはルームが閉じるまで続きます。"
+      }
     ],
     "steps": [
-      "purpleUMeのAPIキーのシークレットをシークレットの保管先に入れ、トークンの関数から読めるようにします。ChimeのIAMのポリシーは、利用者が移った後で外せます。",
-      "参加の関数を書き直します。ユーザーを確かめ、ミーティングの記録からルーム名を決め、identity、ttl、権限（grant）でトークンを作ります。NodeかPythonのサーバーSDKを使うか、JavaならPOST /v1/tokensを呼びます。",
-      "ReactではMeetingProviderとミーティングマネージャーをReact SDKのルームのプロバイダーに、参加の呼び出しをRoom.connectとgetTokenに替えます。",
-      "ビデオタイルのグリッドを置き換えます。受信したトラックごとにコンポーネントを描いてvideo要素につなぎ、空の状態はtrackMutedとtrackUnsubscribedで出します。",
-      "データメッセージはトピックの名前を変えずにroom.sendMessageへ移します。",
-      "録画のためのメディアキャプチャーのパイプラインは、自分で動かすGoかPythonの録画の参加者に置き換え、イベントの処理はAPI Gatewayの裏のWebhookのルートへ移します。",
-      "devicesChangedでの機器の切り替えと再接続の状態を試し、ルームごとに利用者を移します。"
+      "purpleUMeのAPIキーのシークレットを、参加の関数から読めるシークレットの保管先に入れます。ChimeのIAMのポリシーは、利用者が移った後で外せます。",
+      "ミーティングIDと出席者のCapabilitiesを決めるコードは残し、その結果をfromChimeAttendeeに通します。落とした項目の一覧をログで一度確かめます。",
+      "2つのChimeの呼び出しをAccessToken.mintに替え、MeetingとAttendeeの代わりにトークン1つと席を返します。",
+      "MeetingProviderをgetToken付きのRoomProviderに替え、接続できたらカメラとマイクを送信（publish）します。視聴者は送信しません。",
+      "タイルのグリッドを、useParticipantsのidentityごとのタイル、useTracksの画面共有、映像ごとのVideoTrackに替えます。",
+      "データメッセージは同じトピックのuseMessagesへ移し、EventBridgeのルールは、同じdetailの項目を受け取るWebhookの受け口に替えます。",
+      "ChimeとpurpleUMeのクライアントは互いに見えないので、ミーティング単位でまとめて移し、最後にChimeの呼び出しを外します。"
     ],
     "notes": [
-      "Chimeでは出席者が入る前にミーティングを作る必要があり、ミーティングは選んだAWSのリージョンで動きます。purpleUMeではその手順がなくなり、最初のトークンに書いたルームが、人が入った時点で使われ始めます。メディアのリージョンはカリフォルニア州Fremontです。そこから遠い利用者が多いなら、移す前にlistRegionsとmeasureRttで測ります。",
-      "タイルの方式では、SDKが管理する決まった数の映像の枠がありました。トラックの方式では、いくつつなぐかを自分で決めます。画面に見えているものだけをつなぎ、小さなタイルにはサイマルキャストで低い層を選ばせて、CPUと帯域を抑えます。"
+      "Chimeのミーティングは参加の前に作る必要があり、選んだAWSのリージョンに置かれました。purpleUMeのルームは人がいる間だけあり、米国カリフォルニア州のFremontで動きます。保存するミーティングIDも後片付けの処理もありません。Fremontから遠い利用者が多いときは、移す前にlistRegionsとmeasureRttで測ってください。",
+      "Capabilitiesでは音声だけ受信して映像は受信しない、という指定ができました。purpleUMeのトークンの受信（subscribe）はすべての種類か無しかなので、fromChimeAttendeeはその場合を報告し、ページは要らないトラックをつながないままにします。寿命付きのデータメッセージは後から来た人にも届きましたが、ルームのメッセージは残らないので、新しく来た人には必要な状態をその時に送ります。"
     ]
   }
 }

@@ -1,3 +1,4 @@
+import dataclasses
 import datetime as dt
 import os
 
@@ -111,7 +112,12 @@ def test_stale_rooms_by_prefix_and_age():
 
 def test_sweep_prints_without_apply_and_closes_with_it(fake, logged, monkeypatch, capsys):
     monkeypatch.setattr(app, "client", lambda: fake)
-    fake.rooms.open = {"class-1": room("class-1", 60 * 24 * 365), "class-2": room("class-2", 0)}
+    # sweep.py reads the clock, so these rooms are made relative to it, not to NOW.
+    now = dt.datetime.now(dt.timezone.utc)
+    fake.rooms.open = {
+        "class-1": dataclasses.replace(room("class-1", 0), created_at=now - dt.timedelta(minutes=200)),
+        "class-2": dataclasses.replace(room("class-2", 0), created_at=now - dt.timedelta(minutes=5)),
+    }
     assert sweep.main(["--prefix", "class-", "--older-than", "120"]) == 0
     assert "would close class-1" in capsys.readouterr().out
     assert fake.rooms.closed == []

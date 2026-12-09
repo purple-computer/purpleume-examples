@@ -2,82 +2,184 @@
   "name": "from-jitsi",
   "en": {
     "title": "How to move a React app from a self-hosted Jitsi to purpleUMe",
-    "description": "Stop running Prosody, Jicofo and the videobridge: move a React app that embeds Jitsi Meet or uses lib-jitsi-meet to purpleUMe rooms and tokens.",
-    "keywords": ["jitsi alternative", "migrate from self-hosted jitsi", "jitsi meet react replacement", "replace jitsi videobridge"],
-    "lede": "A self-hosted Jitsi is several servers to patch and scale: Prosody for signaling, Jicofo for conferences, one or more videobridges for media, often Jibri for recording, plus TURN. A React app on it either embeds Jitsi Meet through the iframe API or builds its own UI on lib-jitsi-meet. Moving to purpleUMe hands the media servers over and leaves you with a token route and your own UI.",
+    "description": "Stop running Prosody, Jicofo and the videobridge: translate the Jitsi JWT claims into a purpleUMe token and move moderator mute and kick to your server.",
+    "keywords": [
+      "jitsi alternative",
+      "migrate from self-hosted jitsi",
+      "jitsi meet react replacement",
+      "replace jitsi videobridge"
+    ],
+    "lede": "A self-hosted Jitsi is several servers to patch and scale: Prosody, Jicofo, videobridges, often Jibri and TURN. This sample keeps the JWT claims your app signed for Prosody, translates them into a purpleUMe token, replaces the Jitsi Meet iframe with a call UI on @purpleume/react, and moves the moderator's mute and kick to a server function that calls the REST API.",
     "build": [
-      "A React call UI on @purpleume/react, replacing the embedded Jitsi Meet page or the lib-jitsi-meet conference code.",
-      "A token route that mints purpleUMe tokens, replacing Jitsi's JWT authentication on Prosody (or open rooms with no auth at all).",
-      "Moderator features rebuilt on your server: removing and banning participants and muting tracks through the REST API.",
-      "Lobby and breakout features rebuilt by the app: admission before a token is minted, and several rooms for breakouts.",
-      "The old servers shut down after the switch, including the videobridges, Jibri and your TURN servers."
+      "A token function that keeps the old Jitsi claims and translates them with fromJitsiClaims: room, user id, name, the moderator flag into metadata, screen-sharing into the screen source, and a list of dropped claims such as recording and email.",
+      "One room per token: a Jitsi token for every room (*) is refused, and the token reaches the page in a JSON answer, never in a meeting URL.",
+      "A moderator role from a passcode that stands in for your sign-in, carried in the identity and brought back on reconnect by a signed seat.",
+      "A moderator menu on each tile (Mute, Stop video, Allow, Kick out) that posts to a server function, which checks the moderator's seat and calls participants.mute or participants.remove.",
+      "A notice on the muted person's page from mutedByServer, since their own Unmute cannot lift a server mute.",
+      "Chat on a chat topic with useMessages in place of the XMPP chat, and a moderator badge read from the token metadata."
     ],
     "flow": [
-      { "from": "Browser (React app)", "to": "Your server", "label": "asks to join (was: iframe to your Jitsi domain)" },
-      { "from": "Your server", "to": "Browser (React app)", "label": "purpleUMe token once the person is admitted" },
-      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect, publish, subscribe" },
-      { "from": "Your server", "to": "purpleUMe", "label": "remove with ban, mute a track" }
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "POST /api/token (was: iframe with ?jwt=)"
+      },
+      {
+        "from": "Your server",
+        "to": "Browser (React app)",
+        "label": "token from the translated claims, and a seat"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "purpleUMe",
+        "label": "RoomProvider joins; camera, microphone, chat"
+      },
+      {
+        "from": "Browser (React app)",
+        "to": "Your server",
+        "label": "moderator: mute or kick, with the seat"
+      },
+      {
+        "from": "Your server",
+        "to": "purpleUMe",
+        "label": "participants.mute or participants.remove"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Replaces the Jitsi JWT signed with your app secret; the room claim replaces the room name in the Jitsi URL." },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Build the call UI that Jitsi Meet used to provide." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Replaces creating a JitsiConnection and joining a conference with lib-jitsi-meet." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carries chat, raised hands and reactions that Jitsi handled over its XMPP layer." },
-      { "name": "Participants remove and mute", "doc": "/docs/api/", "use": "Moderator kick and mute done from your server after checking who asked." },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "Replace Jibri with a Go or Python recorder participant that writes files you convert with FFmpeg." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Replaces the HS256 JWT for Prosody: the same room and user, with the role in metadata and screen sharing in the sources grant."
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider, useParticipants, useCamera, useMicrophone, useScreenShare and VideoTrack draw the call that Jitsi Meet drew in its iframe."
+      },
+      {
+        "name": "participants.mute",
+        "doc": "/docs/api/",
+        "use": "The moderator's Mute and Stop video by source; it holds until the room closes, and Allow lifts it from the server."
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "The moderator's Kick out; the removed page sees the disconnect reason kicked."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "Carries the chat on the chat topic, which Jitsi sent over XMPP."
+      },
+      {
+        "name": "Join from the server",
+        "doc": "/docs/join-from-server/",
+        "use": "Where Jibri and Jigasi go: a Go or Python participant that records, streams or transcribes."
+      }
     ],
     "steps": [
-      "List what users rely on in your Jitsi: lobby, breakout rooms, moderator controls, recording, screen sharing, chat, reactions. Each one maps to an SDK call, a server route or something the app builds.",
-      "Add a token route to your app server; if you used Jitsi JWT auth, reuse the same user check and room naming, and mint a purpleUMe token instead.",
-      "Build the call UI with @purpleume/react: prejoin with device selection, a participant grid, mute, camera, screen share, chat on a chat topic, and raised hands on a hands topic.",
-      "Rebuild the lobby: the page asks your server to join, the server holds the request until a host admits it, then mints the token, so the waiting happens on your server.",
-      "Rebuild breakouts as separate rooms: the host's action mints tokens for the breakout rooms and the clients reconnect to them, then back to the main room.",
-      "Replace Jibri with a recorder participant, and keep the old Jitsi running for a while so links already shared still work.",
-      "Redirect old meeting URLs to your new page, then shut down the videobridges, Prosody, Jicofo and TURN."
+      "List what your users rely on in Jitsi: moderator controls, screen sharing, chat, lobby, breakout rooms, recording. Each one maps to a token grant, a server function, messages or a program you run.",
+      "Keep the code that builds the Jitsi claims, pass its result through fromJitsiClaims, and read the dropped list in your logs once.",
+      "Sign the purpleUMe token with AccessToken.mint and return it in a JSON answer with a seat, instead of a meeting URL carrying the JWT.",
+      "Replace the iframe with RoomProvider and your own tiles and toolbar; publish the camera and microphone once the room is connected.",
+      "Add the moderator menu, post its actions to a server function that checks the seat, and call participants.mute and participants.remove there.",
+      "Move the chat to useMessages on a chat topic, and rebuild the lobby as a token minted only after a host admits someone.",
+      "Redirect old meeting URLs to the new page, then shut down the videobridges, Prosody, Jicofo, Jibri and TURN."
     ],
     "notes": [
-      "Self-hosting gave you control of where the media servers ran. With purpleUMe the media region is Fremont, California, so check from where your users join with listRegions and measureRtt, and compare quality with the old setup before switching everyone.",
-      "Jitsi Meet comes with a full UI and many small features. List the ones people use, not all that exist, and build those first; anything not in the product, such as background effects, needs to be built in the app or left out."
+      "In Jitsi the moderator's client sent mute and kick over XMPP and Prosody checked the role. Here a page has no such power: only your server holds the API key, so the moderator role is whatever your server decides, and a server mute stays until the room closes or your server lifts it, even if the person rejoins.",
+      "Self-hosting let you place videobridges near your users. Rooms now run in Fremont, California, so measure with listRegions and measureRtt from where people join and compare quality before you switch everyone. Jitsi Meet also brought many small features; build the ones people use, and leave out those, such as background effects, that the page would have to build itself."
     ]
   },
   "ja": {
-    "title": "Reactアプリを自前運用のJitsiからpurpleUMeへ移す方法",
-    "description": "Prosody、Jicofo、ビデオブリッジの運用をやめ、Jitsi Meetを埋め込むかlib-jitsi-meetを使うReactアプリをpurpleUMeのルームとトークンへ移します。",
-    "keywords": ["Jitsi 代替", "Jitsi 自前運用 移行", "Jitsi Meet React 置き換え", "Jitsi Videobridge 置き換え"],
-    "lede": "自前で運用するJitsiは、パッチを当てて増強するサーバーが何台もあります。シグナリングのProsody、会議を管理するJicofo、メディアを運ぶ1台以上のビデオブリッジ、録画によく使うJibri、それにTURNです。その上のReactアプリは、iframe APIでJitsi Meetを埋め込むか、lib-jitsi-meetで独自の画面を作っています。purpleUMeに移すとメディアのサーバーは手放せ、残るのはトークンのルートと自分の画面です。",
+    "title": "Reactアプリを自前のJitsiからpurpleUMeへ移す方法",
+    "description": "Prosody・Jicofo・videobridgeの運用をやめ、JitsiのJWTのクレームをpurpleUMeの接続トークンに変換し、モデレーターのミュートと退出を自社のサーバーへ移します。",
+    "keywords": [
+      "Jitsi 代替",
+      "自前 Jitsi 移行",
+      "Jitsi Meet React 置き換え",
+      "Jitsi videobridge 置き換え"
+    ],
+    "lede": "自前のJitsiは、パッチと増設が要るサーバーの集まりです。Prosody、Jicofo、videobridge、そして多くの場合JibriとTURNです。このサンプルは、アプリがProsody向けに署名していたJWTのクレームを残してpurpleUMeの接続トークンに変換し、Jitsi Meetのiframeを@purpleume/reactで作る通話の画面に替え、モデレーターのミュートと退出をREST APIを呼ぶサーバーの関数へ移します。",
     "build": [
-      "埋め込んだJitsi Meetのページやlib-jitsi-meetの会議のコードの代わりに、@purpleume/reactで作るReactの通話画面。",
-      "ProsodyでのJitsiのJWT認証（または認証なしの開いたルーム）の代わりに、purpleUMeのトークンを作るルート。",
-      "司会者の機能はサーバーに作り直します。REST APIで参加者を外す、banする、トラックをミュートする、です。",
-      "ロビーとブレイクアウトはアプリで作ります。トークンを作る前に入室を承認し、ブレイクアウトは複数のルームにします。",
-      "切り替えた後で、ビデオブリッジ、Jibri、TURNサーバーを含む古いサーバーを止めます。"
+      "これまでのJitsiのクレームを残し、fromJitsiClaimsで変換するトークンの関数。ルーム、ユーザーID、名前、モデレーターのフラグはメタデータに、screen-sharingは画面共有のsourcesに。recordingやemailのように落とした項目は一覧で返ります。",
+      "トークン1つにルーム1つ。すべてのルーム（*）を許すJitsiのトークンは断り、トークンはミーティングのURLではなくJSONの応答でページに渡します。",
+      "サインインの代わりの合言葉で決めるモデレーターの役割。役割はidentityに入り、再接続のときは署名付きの「席」で同じidentityに戻ります。",
+      "各タイルのモデレーターのメニュー（Mute、Stop video、Allow、Kick out）。サーバーの関数に送り、関数はモデレーターの席を確かめてからparticipants.muteかparticipants.removeを呼びます。",
+      "ミュートされた人のページには、mutedByServerからお知らせを出します。サーバーからのミュートは本人のUnmuteでは外れません。",
+      "XMPPのチャットの代わりにuseMessagesのトピックchatのチャット。モデレーターの印はトークンのメタデータから読みます。"
     ],
     "flow": [
-      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー", "label": "参加を求める（旧：自前のJitsiのドメインのiframe）" },
-      { "from": "自社のサーバー", "to": "ブラウザー（Reactアプリ）", "label": "入室を承認したらpurpleUMeのトークン" },
-      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connect、送信、受信" },
-      { "from": "自社のサーバー", "to": "purpleUMe", "label": "ban付きで外す、トラックをミュート" }
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "POST /api/token（旧：?jwt=付きのiframe）"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "ブラウザー（Reactアプリ）",
+        "label": "変換したクレームのトークンと席"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "RoomProviderで参加し、カメラ・マイク・チャット"
+      },
+      {
+        "from": "ブラウザー（Reactアプリ）",
+        "to": "自社のサーバー",
+        "label": "モデレーター：席を付けてミュートか退出"
+      },
+      {
+        "from": "自社のサーバー",
+        "to": "purpleUMe",
+        "label": "participants.muteかparticipants.remove"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリのシークレットで署名したJitsiのJWTの代わりです。JitsiのURLのルーム名は、トークンのroomの項目になります。" },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Jitsi Meetが用意していた通話の画面を自分で作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "lib-jitsi-meetでJitsiConnectionを作って会議に入る処理の代わりです。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "JitsiがXMPPの層で扱っていたチャット、挙手、リアクションを運びます。" },
-      { "name": "Participants remove and mute", "doc": "/docs/api/", "use": "司会者による退出とミュートを、誰が頼んだかを確かめてからサーバーで行います。" },
-      { "name": "Join from the server", "doc": "/docs/join-from-server/", "use": "Jibriの代わりに、ファイルを書くGoかPythonの録画の参加者を動かし、FFmpegで変換します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Prosody向けのHS256のJWTの代わりです。同じルームとユーザーで、役割はメタデータに、画面共有はsourcesの権限（grant）に入ります。"
+      },
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProvider、useParticipants、useCamera、useMicrophone、useScreenShare、VideoTrackで、Jitsi Meetがiframeの中で描いていた通話を描きます。"
+      },
+      {
+        "name": "participants.mute",
+        "doc": "/docs/api/",
+        "use": "モデレーターのMuteとStop videoをソースごとに行います。ルームが閉じるまで続き、Allowでサーバーから外します。"
+      },
+      {
+        "name": "participants.remove",
+        "doc": "/docs/api/",
+        "use": "モデレーターのKick outです。退出させられたページには切断の理由kickedが届きます。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/messages/",
+        "use": "JitsiがXMPPで送っていたチャットを、トピックchatで運びます。"
+      },
+      {
+        "name": "Join from the server",
+        "doc": "/docs/join-from-server/",
+        "use": "JibriとJigasiの移り先です。録画、配信、文字起こしをするGoかPythonの参加者を自分で動かします。"
+      }
     ],
     "steps": [
-      "利用者がJitsiで頼っている機能を書き出します。ロビー、ブレイクアウトルーム、司会者の操作、録画、画面共有、チャット、リアクションです。それぞれがSDKの呼び出し、サーバーのルート、アプリで作るもののどれかに対応します。",
-      "アプリのサーバーにトークンのルートを足します。JitsiのJWT認証を使っていたなら、同じユーザーの確認とルームの名付けを使い回し、代わりにpurpleUMeのトークンを作ります。",
-      "@purpleume/reactで通話の画面を作ります。機器を選べる参加前の画面、参加者のグリッド、ミュート、カメラ、画面共有、chatのトピックのチャット、handsのトピックの挙手です。",
-      "ロビーを作り直します。ページがサーバーに参加を求め、サーバーはホストが承認するまで待たせてからトークンを作ります。待たせる場所はサーバーです。",
-      "ブレイクアウトは別々のルームとして作ります。ホストの操作でブレイクアウトのルームのトークンを作り、クライアントがそちらに接続し直し、終わればメインのルームに戻ります。",
-      "Jibriは録画の参加者に置き換えます。すでに共有したリンクが使えるよう、古いJitsiはしばらく動かしておきます。",
-      "古い会議のURLを新しいページに転送し、ビデオブリッジ、Prosody、Jicofo、TURNを止めます。"
+      "利用者がJitsiで頼っている機能を書き出します。モデレーターの操作、画面共有、チャット、ロビー、ブレイクアウト、録画です。それぞれトークンの権限、サーバーの関数、メッセージ、自分で動かすプログラムのどれかに当てはまります。",
+      "Jitsiのクレームを組み立てるコードは残し、その結果をfromJitsiClaimsに通します。落とした項目の一覧をログで一度確かめます。",
+      "AccessToken.mintでpurpleUMeのトークンに署名し、JWT付きのミーティングのURLではなく、席と一緒にJSONの応答で返します。",
+      "iframeをRoomProviderと自分のタイル・ツールバーに替え、接続できたらカメラとマイクを送信（publish）します。",
+      "モデレーターのメニューを付け、その操作を席を確かめるサーバーの関数に送り、そこでparticipants.muteとparticipants.removeを呼びます。",
+      "チャットはトピックchatのuseMessagesへ移し、ロビーは、主催者が入室を認めてから初めてトークンを作る形で作り直します。",
+      "古いミーティングのURLを新しいページへ転送し、videobridge、Prosody、Jicofo、Jibri、TURNを止めます。"
     ],
     "notes": [
-      "自前の運用では、メディアのサーバーをどこで動かすかを自分で決められました。purpleUMeのメディアのリージョンはカリフォルニア州Fremontなので、利用者がどこから入るかをlistRegionsとmeasureRttで確かめ、全員を切り替える前に古い構成と品質を比べます。",
-      "Jitsi Meetには画面一式と小さな機能がたくさん付いています。存在するものすべてではなく、利用者が実際に使うものを書き出し、それから作ります。背景の効果のように製品にないものは、アプリで作るか、やめるかを決めます。"
+      "Jitsiではモデレーターのクライアントがミュートや退出をXMPPで送り、Prosodyが役割を確かめていました。ここではページにその力はなく、APIキーを持つのは自社のサーバーだけです。誰がモデレーターかはサーバーが決め、サーバーからのミュートは、本人が入り直してもルームが閉じるかサーバーが外すまで続きます。",
+      "自前で動かしていたときは、videobridgeを利用者の近くに置けました。これからのルームは米国カリフォルニア州のFremontで動くので、利用者が参加する場所からlistRegionsとmeasureRttで測り、全員を切り替える前に品質を比べてください。Jitsi Meetには細かな機能がたくさんあります。使われているものから作り、背景の効果のようにページで作る必要があるものは外すか自分で作ります。"
     ]
   }
 }

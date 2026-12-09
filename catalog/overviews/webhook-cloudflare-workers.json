@@ -4,80 +4,82 @@
     "title": "How to handle purpleUMe webhooks on Cloudflare Workers",
     "description": "A Worker that verifies purpleUMe webhooks with Web Crypto, records event ids in D1 with INSERT OR IGNORE, and moves the work to a Cloudflare Queue consumer.",
     "keywords": ["cloudflare workers webhook", "workers d1 idempotency", "cloudflare queues webhook", "purpleume webhooks workers"],
-    "lede": "A Worker answers webhooks close to wherever they are sent from and costs nothing while idle, which makes it a natural receiver for purpleUMe events. This sample verifies each delivery with Web Crypto, records the event id in D1 so repeats are skipped, and sends the event to a Cloudflare Queue whose consumer stores moderation events for an admin page and tracks whether moderation is currently available.",
+    "lede": "A Worker answers webhooks close to wherever they are sent from and costs nothing while idle, which makes it a natural receiver for purpleUMe events. This sample verifies each delivery with Web Crypto on the raw body, records the event id in D1 so repeats are skipped, answers 200 at once, and lets a Cloudflare Queue consumer store moderation flags and track whether moderation is currently available. A cron trigger reads GET /v1/events for anything the webhook missed.",
     "build": [
-      "A fetch handler for POST /webhooks/purpleume that reads request.arrayBuffer and verifies the signature with the webhook secret stored as a Worker secret.",
-      "De-duplication with a D1 table and INSERT OR IGNORE on the event id; zero changes means the event was seen before.",
-      "env.EVENTS.send to a Cloudflare Queue, so the handler returns 200 without waiting for the work.",
-      "A queue consumer in the same Worker that stores moderation.flagged events in D1 for an admin list of flagged tracks.",
-      "moderation.unavailable and moderation.recovered toggling a status row, which your app shows as a banner to staff.",
-      "usage.free_tier_threshold sending an email through your mail provider's HTTP API."
+      "A fetch handler for POST /webhooks/purpleume that reads request.arrayBuffer and verifies every v1 in the signature header with the webhook secret stored as a Worker secret.",
+      "De-duplication with a D1 table and INSERT OR IGNORE on the event id; zero changes means the event was seen before, and it still gets a 200.",
+      "env.EVENTS.send to a Cloudflare Queue, so the handler returns 200 without waiting for the work; if the queue refuses, the id is deleted again so the retry counts.",
+      "A queue consumer in the same Worker that stores moderation.flagged events in D1 for staff, acknowledging each message after its work.",
+      "moderation.unavailable and moderation.recovered updating one status row per region, where an older event never overwrites a newer one.",
+      "A scheduled handler every 10 minutes that pages through GET /v1/events and sends missed events through the same insert-and-queue step."
     ],
     "flow": [
       { "from": "purpleUMe", "to": "Worker", "label": "signed POST: moderation.flagged" },
       { "from": "Worker", "to": "D1 and Queue", "label": "INSERT OR IGNORE id, then send to Queue" },
       { "from": "Worker", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "D1 and Queue", "to": "Worker", "label": "queue consumer batch: store and act" }
+      { "from": "D1 and Queue", "to": "Worker", "label": "queue consumer batch: store and ack" },
+      { "from": "Worker", "to": "purpleUMe", "label": "cron: GET /v1/events since a day before the newest" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the raw ArrayBuffer with crypto.subtle and the webhook secret from env." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Store which room, participant and category were flagged for staff review." },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Show staff when moderation checks are paused and when they resume." },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "Email the owner when usage nears the free allowance." },
-      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "Fill in details for the admin list from GET /v1/moderation/incidents." }
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "Verify the raw ArrayBuffer with crypto.subtle and the webhook secret from env, accepting either v1 during a secret rotation." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Store which room, participant, track and category were flagged, keyed on the event id." },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "Keep one row per region that tells staff whether moderation checks are running." },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "Catch up from the cron trigger on events of an outage or a disabled endpoint." },
+      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "Fill in details for a staff page from GET /v1/moderation/incidents with the stored incident id." }
     ],
     "steps": [
-      "Create the Worker, bind a D1 database and a Queue in wrangler.toml with a producer and a consumer in the same Worker, and add the webhook secret with wrangler secret put.",
-      "In fetch, accept only POST on the webhook path, read the body with request.arrayBuffer, and verify it as the webhooks page describes using crypto.subtle; return 401 on a mismatch.",
-      "Parse the JSON, run INSERT OR IGNORE into processed_events with the event id through env.DB.prepare(...).bind(...).run(), and check meta.changes; on zero, return 200 without queueing.",
-      "Send the event with env.EVENTS.send and return 200.",
-      "Export a queue handler that loops over the batch, switches on type, writes moderation rows and the availability status to D1, and calls message.ack after each succeeds so failures are retried by the queue.",
-      "Add a scheduled handler with a cron trigger that reads GET /v1/events since the last id and feeds missing events through the same insert-and-queue step.",
-      "Deploy with wrangler deploy, set the webhook URL in the dashboard, and send webhook.test while watching wrangler tail."
+      "Create the Worker, bind a D1 database and a Queue in wrangler.jsonc with a producer and a consumer in the same Worker, add a cron trigger, and write the tables as a D1 migration.",
+      "Store the webhook secret and an API key secret with wrangler secret put, and put test values in .dev.vars for local runs.",
+      "In fetch, accept only POST on the webhook path, read the body with request.arrayBuffer, and verify it as the webhooks page describes using crypto.subtle; return 400 on a mismatch or a timestamp more than 5 minutes off.",
+      "Run INSERT OR IGNORE into processed_events with the event id through env.DB.prepare(...).bind(...).run() and check meta.changes; on zero, return 200 without queueing, otherwise send the event with env.EVENTS.send and return 200.",
+      "Export a queue handler that loops over the batch, switches on type, writes moderation rows and the availability status to D1, and calls message.ack or message.retry for each message.",
+      "Export a scheduled handler that reads GET /v1/events from a day before the newest recorded event, follows nextCursor, and feeds each event through the same insert-and-queue step.",
+      "Test in workerd with the Vitest integration and a local D1 database, then deploy with wrangler deploy, set the webhook URL in the dashboard and send webhook.test while watching wrangler tail."
     ],
     "notes": [
-      "Workers KV is eventually consistent, so two deliveries of the same event in quick succession can both see the key missing. D1 runs the insert against one database and its unique key decides, which is why this sample uses D1 for de-duplication and KV for nothing here.",
-      "ctx.waitUntil can also run work after the response, but if that work throws, nothing retries it. A Queue gives retries and a dead-letter queue, which matters for moderation records that staff rely on."
+      "Workers KV is eventually consistent, so two deliveries of the same event in quick succession can both see the key missing. D1 runs the insert against one database and its primary key decides, which is why this sample uses D1 for de-duplication.",
+      "ctx.waitUntil can also run work after the response, but if that work throws, nothing retries it. A Queue gives retries and a dead-letter queue, which matters for moderation records that staff rely on; the consumer's writes are keyed so a retried message leaves the same rows."
     ]
   },
   "ja": {
     "title": "Cloudflare WorkersでpurpleUMeのWebhookを受ける方法",
     "description": "Web CryptoでpurpleUMeのWebhookを確かめ、D1のINSERT OR IGNOREでイベントIDを記録し、処理をCloudflare Queuesのコンシューマーに渡すWorkerです。",
     "keywords": ["Cloudflare Workers Webhook", "Workers D1 冪等", "Cloudflare Queues Webhook", "purpleUMe Webhook Workers"],
-    "lede": "Workerは、送り元の近くでWebhookに答え、待っている間は費用がかからないので、purpleUMeのイベントの受け口に向いています。このサンプルは、配信ごとにWeb Cryptoで署名を確かめ、繰り返しを飛ばせるようにイベントIDをD1に記録し、イベントをCloudflare Queuesに送ります。キューのコンシューマーは、管理画面用にモデレーションのイベントを保存し、モデレーションがいま動いているかを追います。",
+    "lede": "Workerは送り元の近くでWebhookに答え、待っている間は費用がかからないので、purpleUMeのイベントの受け口に向いています。このサンプルは配信ごとに生の本文でWeb Cryptoの署名を確かめ、繰り返しを飛ばせるようにイベントIDをD1に記録し、すぐに200を返します。モデレーションの検知の保存と、モデレーションがいま動いているかの記録はCloudflare Queuesのコンシューマーが受け持ちます。Webhookが取りこぼしたものは、cronのトリガーがGET /v1/eventsから拾います。",
     "build": [
-      "POST /webhooks/purpleumeを受けるfetchハンドラー。request.arrayBufferで読み、Workerのシークレットに入れたWebhookのシークレットで署名を確かめます。",
-      "D1の表とイベントIDのINSERT OR IGNOREで重複を除きます。変更が0件なら、すでに見たイベントです。",
-      "env.EVENTS.sendでCloudflare Queuesに送り、処理を待たずに200を返します。",
-      "同じWorkerの中のキューのコンシューマー。moderation.flaggedのイベントをD1に保存し、検知されたトラックの一覧を管理画面に出します。",
-      "moderation.unavailableとmoderation.recoveredで状態の行を切り替え、アプリがスタッフ向けの帯として表示します。",
-      "usage.free_tier_thresholdでは、メール配信サービスのHTTP APIからメールを送ります。"
+      "POST /webhooks/purpleumeを受けるfetchハンドラー。request.arrayBufferで読み、Workerのシークレットに入れたWebhookのシークレットで、署名のヘッダーのv1をすべて確かめます。",
+      "D1の表とイベントIDのINSERT OR IGNOREで重複を除きます。変更が0件ならすでに見たイベントで、その場合も200を返します。",
+      "env.EVENTS.sendでCloudflare Queuesに送り、処理を待たずに200を返します。キューが受け付けなかったときはIDを消し直し、再送を処理できるようにします。",
+      "同じWorkerの中のキューのコンシューマー。moderation.flaggedのイベントをスタッフ向けにD1へ保存し、処理が済んだメッセージから1件ずつ確認（ack）します。",
+      "moderation.unavailableとmoderation.recoveredで、地域ごとに1行の状態を更新します。古いイベントが新しいものを上書きすることはありません。",
+      "10分ごとのscheduledハンドラー。GET /v1/eventsをページごとに読み、抜けたイベントを同じ記録とキューの手順に流します。"
     ],
     "flow": [
       { "from": "purpleUMe", "to": "Worker", "label": "署名付きPOST: moderation.flagged" },
       { "from": "Worker", "to": "D1とQueue", "label": "INSERT OR IGNOREでIDを記録し、Queueへ送る" },
       { "from": "Worker", "to": "purpleUMe", "label": "200 OK" },
-      { "from": "D1とQueue", "to": "Worker", "label": "コンシューマーのバッチで保存と対応" }
+      { "from": "D1とQueue", "to": "Worker", "label": "コンシューマーのバッチで保存して確認" },
+      { "from": "Worker", "to": "purpleUMe", "label": "cron: 最新の1日前からGET /v1/events" }
     ],
     "apis": [
-      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "生のArrayBufferを、crypto.subtleとenvのWebhookのシークレットで確かめます。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "どのルームのどの参加者がどのカテゴリーで検知されたかを、スタッフの確認用に保存します。" },
-      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "モデレーションの検査が止まったときと戻ったときを、スタッフに見せます。" },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "利用量が無料枠に近づいたら、持ち主にメールを送ります。" },
-      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "GET /v1/moderation/incidentsから、管理画面の一覧に詳しい情報を足します。" }
+      { "name": "Webhook signature", "doc": "/docs/webhooks/", "use": "生のArrayBufferをcrypto.subtleとenvのWebhookのシークレットで確かめます。シークレットの切り替え中は、どちらのv1でも受け付けます。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "どのルームのどの参加者のどのトラックが、どのカテゴリーで検知されたかを、イベントIDをキーに保存します。" },
+      { "name": "moderation.unavailable / moderation.recovered", "doc": "/docs/webhooks/", "use": "モデレーションの検査が動いているかを、地域ごとに1行でスタッフに伝えます。" },
+      { "name": "GET /v1/events", "doc": "/docs/api/", "use": "障害の間や、無効になっていたエンドポイントのイベントを、cronのトリガーから拾い直します。" },
+      { "name": "Moderation incidents", "doc": "/docs/moderation/", "use": "保存したincidentのIDでGET /v1/moderation/incidentsを引き、スタッフの画面に詳しい情報を足します。" }
     ],
     "steps": [
-      "Workerを作り、wrangler.tomlでD1のデータベースとQueueを結び付け、同じWorkerにプロデューサーとコンシューマーを置きます。Webhookのシークレットはwrangler secret putで足します。",
-      "fetchでは、WebhookのパスへのPOSTだけを受け、request.arrayBufferで本文を読み、Webhookのページのとおりにcrypto.subtleで確かめます。合わなければ401を返します。",
-      "JSONを解釈し、env.DB.prepare(...).bind(...).run()でprocessed_eventsにイベントIDをINSERT OR IGNOREし、meta.changesを見ます。0ならキューに入れずに200を返します。",
-      "env.EVENTS.sendでイベントを送り、200を返します。",
-      "queueハンドラーをexportします。バッチをループし、種類で振り分けてモデレーションの行と稼働状況をD1に書き、成功するごとにmessage.ackを呼びます。失敗したものはキューが再試行します。",
-      "cronのトリガーを持つscheduledハンドラーを足し、最後のIDからGET /v1/eventsを読んで、抜けたイベントを同じ記録とキューの手順に流します。",
-      "wrangler deployで公開し、ダッシュボードにWebhookのURLを設定して、wrangler tailを見ながらwebhook.testを送ります。"
+      "Workerを作り、wrangler.jsoncでD1のデータベースとQueueを結び付け、同じWorkerにプロデューサーとコンシューマーを置き、cronのトリガーを足します。表はD1のマイグレーションに書きます。",
+      "WebhookのシークレットとAPIキーのシークレットはwrangler secret putで保存し、手元で動かすときは.dev.varsに試験用の値を置きます。",
+      "fetchでは、WebhookのパスへのPOSTだけを受け、request.arrayBufferで本文を読み、Webhookのページのとおりにcrypto.subtleで確かめます。合わないときや時刻が5分より離れているときは400を返します。",
+      "env.DB.prepare(...).bind(...).run()でprocessed_eventsにイベントIDをINSERT OR IGNOREし、meta.changesを見ます。0ならキューに入れずに200を返し、そうでなければenv.EVENTS.sendでイベントを送って200を返します。",
+      "queueハンドラーをexportします。バッチをループし、種類で振り分けてモデレーションの行と稼働状況をD1に書き、メッセージごとにmessage.ackかmessage.retryを呼びます。",
+      "scheduledハンドラーをexportします。記録した最新のイベントの1日前からGET /v1/eventsを読み、nextCursorをたどって、各イベントを同じ記録とキューの手順に流します。",
+      "Vitestの統合と手元のD1でworkerdの中で試し、wrangler deployで公開し、ダッシュボードにWebhookのURLを設定して、wrangler tailを見ながらwebhook.testを送ります。"
     ],
     "notes": [
-      "Workers KVは結果整合なので、同じイベントが立て続けに2回届くと、どちらもキーがないと判断することがあります。D1は1つのデータベースに対して挿入し、一意キーが決着を付けます。このサンプルが重複の除去にD1を使い、KVを使わないのはそのためです。",
-      "ctx.waitUntilでも応答のあとに処理を動かせますが、その処理が例外を投げても誰も再試行しません。Queueなら再試行とデッドレターキューがあり、スタッフが頼りにするモデレーションの記録ではこの差が効きます。"
+      "Workers KVは結果整合なので、同じイベントが立て続けに2回届くと、どちらもキーがないと判断することがあります。D1は1つのデータベースに対して挿入し、主キーが決着を付けます。このサンプルが重複の除去にD1を使うのはそのためです。",
+      "ctx.waitUntilでも応答のあとに処理を動かせますが、その処理が例外を投げても誰も再試行しません。Queueなら再試行とデッドレターキューがあり、スタッフが頼りにするモデレーションの記録ではこの差が効きます。コンシューマーの書き込みはキーを決めてあるので、再試行されたメッセージでも同じ行になります。"
     ]
   }
 }

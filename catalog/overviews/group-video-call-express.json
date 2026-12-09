@@ -2,84 +2,84 @@
   "name": "group-video-call-express",
   "en": {
     "title": "How to build a group video meeting app with Express",
-    "description": "A group meeting with Express and purpleUMe: invite links, a token route with the Node server SDK, a raw-body webhook route and a plain JS grid.",
-    "keywords": ["group video call express", "node express video conference", "express webrtc meeting", "node video chat app", "express webhook raw body"],
-    "lede": "A host creates a meeting, shares an invite link, and guests join a grid of cameras with a speaking highlight and screen share. Express serves a small front end built with Vite and a handful of JSON routes: create a meeting, mint a token, end the meeting, and receive webhooks. The browser does the media with the Web SDK; Node.js does not join the room itself.",
+    "description": "A group meeting on one Express server with purpleUMe: signed meeting links, a lobby, a token route with the Node server SDK, and a plain JavaScript grid.",
+    "keywords": ["group video call express", "node express video conference", "express webrtc meeting", "node video chat app", "express video meeting no bundler"],
+    "lede": "A host creates a meeting link, people open it, choose a camera and microphone in a lobby, and join a grid of cameras with a speaking highlight and screen share. Express serves a handful of JSON routes and static pages that import the browser SDK as one ES module, so there is no build step. The browser does the media with the Web SDK; Node.js only signs links, cookies and tokens.",
     "build": [
-      "POST /meetings creates a meeting with a random room name and returns an invite link with a short code.",
-      "A join page that asks for a name, then shows a camera grid that reflows as people arrive.",
-      "A speaking highlight computed in each browser from the audio it receives.",
-      "Screen share for anyone holding the invite, shown large with the cameras below.",
-      "An End meeting button for the host that closes the room and sends everyone to a goodbye page.",
-      "A meeting log written from participant webhooks: who joined, when, and for how long."
+      "POST /api/meetings, behind a host passcode, returns a meeting link whose id carries a MAC, so the server needs no database to recognise its own links.",
+      "A lobby page that previews the camera, lists cameras and microphones, and asks for a name before joining.",
+      "A join route that makes the identity on the server and keeps it, with the meeting and the name, in a signed HTTP-only cookie.",
+      "A camera grid that reflows with the square root of the number of people, nine tiles a page, with a connection quality dot on each tile.",
+      "A speaking highlight computed in each browser from Web Audio levels of every microphone, with a short delay before it moves.",
+      "Screen share for anyone in the meeting, shown large with the cameras in a strip beside it, one presenter at a time."
     ],
     "flow": [
-      { "from": "Browser (Vite front end)", "to": "Express server", "label": "POST /meetings/:code/token" },
-      { "from": "Express server", "to": "Browser (Vite front end)", "label": "token for the meeting room" },
-      { "from": "Browser (Vite front end)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" },
-      { "from": "purpleUMe", "to": "Express server", "label": "participant webhooks" },
-      { "from": "Express server", "to": "purpleUMe", "label": "close the room when the host ends it" }
+      { "from": "Browser (static page)", "to": "Express server", "label": "POST /api/meetings/:id/join with a name" },
+      { "from": "Express server", "to": "Browser (static page)", "label": "signed cookie with the identity" },
+      { "from": "Browser (static page)", "to": "Express server", "label": "POST /api/meetings/:id/token" },
+      { "from": "Express server", "to": "Browser (static page)", "label": "token for the meeting room" },
+      { "from": "Browser (static page)", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone, screen" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token in the token route for the meeting room found by invite code, with a ttl of a few hours." },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "Close the meeting's room when the host presses End, so every guest is disconnected at once." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the front end and pass getToken pointing at the same token route." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Write the meeting log from a route mounted with express.raw so the signature is checked on the exact bytes." },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "Send guests to the goodbye page when the room is closed by the host." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a ten-minute token in the token route for the room derived from the meeting id and the identity from the cookie." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page and pass getToken pointing at the same route, so a reconnect gets a fresh token." },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen from the click on Share screen; the others switch to the presenter layout." },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Refresh the camera and microphone menus in the call when a device is plugged in or removed." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Cameras are sent in layers, so a large grid does not force everyone to receive full resolution." }
     ],
     "steps": [
-      "Create an Express app with express-session and @purpleume/server, and a Vite project for the front end with @purpleume/rtc; serve the Vite build with express.static.",
-      "Write POST /meetings: generate a random room name, store it with the host session and invite code, and return the link. The room itself starts when the first person joins with a token for that name.",
-      "Write POST /meetings/:code/token: look up the meeting, mint a token for a new identity, and remember the guest's name for the log.",
-      "Build the front end: connect, create a tile per participant, attach tracks, measure speaking with the Web Audio API, and wire mute and publishScreen buttons.",
-      "Mount the webhook route with express.raw({ type: 'application/json' }) before express.json, verify the signature, skip known event ids, and write the log.",
-      "Write POST /meetings/:code/end for the host session only; close the room, and let each browser leave on the disconnected event.",
-      "Deploy on Render or any Node host behind HTTPS, set the API key secret and the webhook secret, and register the webhook URL."
+      "Create an Express app with @purpleume/server, serve the pages with express.static, and serve node_modules/@purpleume/rtc/dist/index.js as /rtc.js so the page can import it without a bundler.",
+      "Write POST /api/meetings: check the host passcode in constant time, make ten random characters and an HMAC of them with a key derived from the API key secret, and return the link /m/<id>.",
+      "Write POST /api/meetings/:id/join: check the id, clean the name, make a random identity and set it in a signed, HTTP-only, SameSite cookie.",
+      "Write POST /api/meetings/:id/token: check the id and that the cookie is for this meeting, then mint a token with camera, microphone and screen in sources and message off.",
+      "Build the lobby: preview with getUserMedia, list devices with enumerateDevices, and after Room.connect publish the chosen camera and microphone by deviceId.",
+      "Build the call: draw a tile per participant on every participant and track event, attach audio to hidden elements, compute the active speaker from AnalyserNode levels, and wire mute, camera, screen share and the device menus.",
+      "Deploy the container on Render or Railway behind HTTPS, set the API key secret, the host passcode and TRUST_PROXY=1 so the cookie is marked Secure."
     ],
     "notes": [
-      "The webhook route is where Express apps most often go wrong: if express.json runs first, the body is parsed and re-serialised and the signature no longer matches. Mount express.raw on that one path and parse the JSON yourself after verifying.",
-      "Node.js cannot be a participant in the room, so anything that needs to hear or see the call on the server, such as a recorder or a captioning bot, would be a separate Go or Python program. For a meeting app the browser is enough. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "Without a bundler, the page imports the SDK from a route the server maps to the package file. That keeps the Express app to a few files, and the same modules for the grid and the speaker rules are imported by the page and by node --test.",
+      "The server keeps no state: links and cookies are verified with keys derived from the API key secret, so the app can run as several instances. A link stays valid until the key changes; keep meetings in a database if links must expire. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
     ]
   },
   "ja": {
     "title": "Expressでグループビデオ会議アプリを作る方法",
-    "description": "ExpressとpurpleUMeでグループ会議を作ります。招待リンク、NodeのサーバーSDKでのトークン発行、生の本文で受けるWebhook、素のJSのグリッドで構成します。",
-    "keywords": ["グループビデオ通話 Express", "Node Express ビデオ会議", "Express WebRTC", "Node ビデオチャット", "Express Webhook"],
-    "lede": "主催者が会議を作って招待リンクを共有し、ゲストは話し中の強調と画面共有のあるカメラのグリッドに入ります。ExpressはViteで作った小さなフロントエンドと、会議の作成・接続トークンの発行・会議の終了・Webhookの受信という少数のJSONのルートを提供します。メディアはブラウザーがWeb SDKで扱い、Node.js自身はルームに入りません。",
+    "description": "1つのExpressサーバーとpurpleUMeでグループ会議を作ります。署名付きの会議リンク、ロビー、NodeのサーバーSDKによるトークン発行、素のJavaScriptのグリッドで構成します。",
+    "keywords": ["グループビデオ通話 Express", "Node Express ビデオ会議", "Express WebRTC", "Node ビデオチャット", "Express バンドラーなし"],
+    "lede": "主催者が会議のリンクを作り、参加者はそれを開いてロビーでカメラとマイクを選び、話し中の強調と画面共有のあるカメラのグリッドに入ります。Expressは少数のJSONのルートと静的なページを配り、ページはブラウザー用のSDKを1つのESモジュールとして読み込むので、ビルドの手順がありません。メディアはブラウザーがWeb SDKで扱い、Node.jsはリンク・Cookie・接続トークンへの署名だけを受け持ちます。",
     "build": [
-      "POST /meetingsでランダムなルーム名の会議を作り、短いコード付きの招待リンクを返します。",
-      "名前を尋ねる参加ページ。入ると、人が増えるたびに並び直すカメラのグリッドが出ます。",
-      "各ブラウザーが受け取った音声から計算する話し中の強調。",
-      "招待リンクを持つ人なら誰でも使える画面共有。画面を大きく、カメラをその下に出します。",
-      "主催者の「会議を終了」ボタン。ルームを閉じ、全員をお別れのページに送ります。",
-      "参加者のWebhookから書く会議の記録。誰が、いつ入り、どれだけいたかです。"
+      "主催者のパスコードで守られたPOST /api/meetings。会議のIDにMACが付くので、サーバーはデータベースなしで自分のリンクを見分けられます。",
+      "カメラを映して確かめ、カメラとマイクの一覧から選び、名前を入れてから参加するロビーのページ。",
+      "サーバーでidentityを作り、会議と名前と一緒に署名付きのHTTP-onlyのCookieに入れる参加のルート。",
+      "人数の平方根に合わせて列を変え、1ページ9枚で並べるカメラのグリッド。タイルごとに接続品質の点を出します。",
+      "各ブラウザーが全員のマイクのWeb Audioの音量から計算する話し中の強調。移るまでに少し待ちます。",
+      "会議の誰でも使える画面共有。画面を大きく、カメラを横の列に出し、共有できるのは一度に1人です。"
     ],
     "flow": [
-      { "from": "ブラウザー（Viteのフロントエンド）", "to": "Expressのサーバー", "label": "POST /meetings/:code/token" },
-      { "from": "Expressのサーバー", "to": "ブラウザー（Viteのフロントエンド）", "label": "会議のルームの接続トークン" },
-      { "from": "ブラウザー（Viteのフロントエンド）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" },
-      { "from": "purpleUMe", "to": "Expressのサーバー", "label": "参加者のWebhook" },
-      { "from": "Expressのサーバー", "to": "purpleUMe", "label": "主催者が終えたらルームを閉じる" }
+      { "from": "ブラウザー（静的なページ）", "to": "Expressのサーバー", "label": "名前を付けてPOST /api/meetings/:id/join" },
+      { "from": "Expressのサーバー", "to": "ブラウザー（静的なページ）", "label": "identity入りの署名付きCookie" },
+      { "from": "ブラウザー（静的なページ）", "to": "Expressのサーバー", "label": "POST /api/meetings/:id/token" },
+      { "from": "Expressのサーバー", "to": "ブラウザー（静的なページ）", "label": "会議のルームの接続トークン" },
+      { "from": "ブラウザー（静的なページ）", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・画面を送信" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンのルートで、招待コードから探した会議のルームに、数時間のttlでトークンを作ります。" },
-      { "name": "rooms close", "doc": "/docs/api/", "use": "主催者が「終了」を押したら会議のルームを閉じ、ゲスト全員を一度に切断します。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "フロントエンドから参加し、getTokenは同じトークンのルートに向けます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "express.rawで受けるルートから会議の記録を書きます。署名は受け取ったままのバイト列で確かめます。" },
-      { "name": "disconnected", "doc": "/docs/web-sdk/", "use": "主催者がルームを閉じたら、ゲストをお別れのページに送ります。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンのルートで、会議のIDから決めたルームとCookieのidentityに、10分のトークンを署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページから参加し、getTokenを同じルートに向けて、再接続のときも新しいトークンを受け取ります。" },
+      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "「Share screen」のクリックから画面を共有し、ほかの人の表示を発表者のレイアウトに切り替えます。" },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "機器をつないだり外したりしたときに、通話中のカメラとマイクのメニューを更新します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "カメラを複数の層で送るので、大きなグリッドでも全員が最大の解像度を受け取らずに済みます。" }
     ],
     "steps": [
-      "express-sessionと@purpleume/serverを使うExpressのアプリと、@purpleume/rtcを使うフロントエンドのViteのプロジェクトを作り、Viteのビルドはexpress.staticで配ります。",
-      "POST /meetingsを書きます。ランダムなルーム名を決め、主催者のセッション・招待コードと一緒に保存して、リンクを返します。ルームそのものは、その名前のトークンで最初の1人が入ったときに始まります。",
-      "POST /meetings/:code/tokenを書きます。会議を探し、新しいidentityでトークンを作り、記録用にゲストの名前を覚えます。",
-      "フロントエンドを作ります。接続し、参加者ごとにタイルを作ってトラックをつなぎ、Web Audio APIで話し中を測り、ミュートとpublishScreenのボタンをつなぎます。",
-      "Webhookのルートはexpress.jsonより前にexpress.raw({ type: 'application/json' })で取り付け、署名を確かめ、既知のイベントIDを飛ばして記録を書きます。",
-      "主催者のセッションだけが呼べるPOST /meetings/:code/endを書いてルームを閉じ、各ブラウザーはdisconnectedのイベントで退出します。",
-      "RenderなどNodeが動くホストにHTTPSで公開し、APIキーのシークレットとWebhookのシークレットを設定して、WebhookのURLを登録します。"
+      "@purpleume/serverを使うExpressのアプリを作り、ページはexpress.staticで配ります。node_modules/@purpleume/rtc/dist/index.jsを/rtc.jsとして配り、ページがバンドラーなしで読み込めるようにします。",
+      "POST /api/meetingsを書きます。主催者のパスコードを一定時間で比べ、ランダムな10文字と、APIキーのシークレットから導いた鍵によるそのHMACを作り、/m/<id>のリンクを返します。",
+      "POST /api/meetings/:id/joinを書きます。IDを確かめて名前を整え、ランダムなidentityを作って、署名付きでHTTP-only・SameSiteのCookieに入れます。",
+      "POST /api/meetings/:id/tokenを書きます。IDと、Cookieがこの会議のものかを確かめ、sourcesにカメラ・マイク・画面を入れてmessageを切ったトークンを作ります。",
+      "ロビーを作ります。getUserMediaで映して確かめ、enumerateDevicesで機器を並べ、Room.connectの後に選ばれたカメラとマイクをdeviceIdで送信（publish）します。",
+      "通話の画面を作ります。参加者とトラックのイベントのたびに参加者ごとのタイルを描き、音声は隠したaudio要素につなぎ、AnalyserNodeの音量で話している人を決め、ミュート・カメラ・画面共有・機器のメニューをつなぎます。",
+      "コンテナーをRenderかRailwayにHTTPSで公開し、APIキーのシークレット、主催者のパスコード、CookieにSecureを付けるためのTRUST_PROXY=1を設定します。"
     ],
     "notes": [
-      "ExpressのアプリでつまずきやすいのはWebhookのルートです。express.jsonが先に動くと本文が解析されて組み立て直され、署名が合わなくなります。そのパスだけにexpress.rawを付け、確かめた後で自分でJSONを解析します。",
-      "Node.jsはルームの参加者にはなれないので、サーバー側で通話を聞いたり見たりするもの（録画や字幕のボットなど）は、GoかPythonの別のプログラムになります。会議アプリならブラウザーだけで足ります。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "バンドラーを使わないので、ページはサーバーがパッケージのファイルに対応付けたルートからSDKを読み込みます。Expressのアプリは数ファイルで済み、グリッドと話者の決まりのモジュールは、ページとnode --testの両方が同じファイルを読み込みます。",
+      "サーバーは状態を持ちません。リンクとCookieはAPIキーのシークレットから導いた鍵で確かめるので、複数のインスタンスで動かせます。リンクは鍵を変えるまで有効なので、期限を付けたいときは会議をデータベースに置きます。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "hotel-concierge",
+  "file": "app/api/guest/[code]/token/route.ts",
+  "lang": "typescript",
+  "start": 13,
+  "end": 33,
+  "code": "const visitor = visitorOf(request);\nif (visitor?.role !== 'guest') return json({ error: 'ask for the concierge first' }, 401);\nconst req = await requestById(visitor.request);\n// The code on the card must still belong to a current stay: after\n// checkout, the card in the room reaches nobody.\nif (!req || req.code !== code || !(await stayOf(code))) return json({ error: 'this request has ended' }, 410);\nif (req.status === 'done') return json({ error: 'this request has ended' }, 410);\n// The queue is this check: no room name and no token until the concierge answers.\nif (req.status !== 'answered' || !req.room) return json({ error: 'the concierge has not answered yet' }, 409);\n\nconst token = accessToken().mint({\n  room: req.room, // one room per call, made when the concierge answered\n  identity: guestIdentity(req.id),\n  name: `Room ${req.hotelRoom}`,\n  ttl: TTL,\n  // A voice call carries the microphone only, so the camera cannot be\n  // turned on by mistake. The guest receives the desk's notes without\n  // the message grant.\n  grants: { publish: true, subscribe: true, sources: req.video ? ['camera', 'microphone'] : ['microphone'], message: false },\n});\nreturn json({ token, video: req.video });\n"
+}

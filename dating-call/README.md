@@ -65,7 +65,7 @@ On your computer the calls are kept in memory, so they are gone when the server 
 Copy the [`components/`](components/) folder into your React app and install the SDK:
 
 ```sh
-npm install @purpleume/react@0.1.0-beta.2 @purpleume/rtc@0.1.0-beta.3
+npm install @purpleume/react@0.1.0-beta.3 @purpleume/rtc@0.1.0-beta.4
 ```
 
 The components need React 18.2 or later and a bundler that understands CSS Modules (Next.js and Vite do). They are Client Components (`'use client'`). Change the words and the colours in them as you like.

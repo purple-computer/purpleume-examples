@@ -2,86 +2,185 @@
   "name": "random-chat-angular",
   "en": {
     "title": "How to build a random video chat app with Angular",
-    "description": "A random one-to-one video chat in Angular on purpleUMe: an injectable call service with signals, a Node match API, Next, Report and video moderation.",
-    "keywords": ["random video chat angular", "angular webrtc video chat", "omegle clone angular", "angular video call app", "angular signals webrtc"],
-    "lede": "An Angular single-page app pairs strangers for video conversations: press Start, meet someone, chat, press Next for someone else. The Web SDK is wrapped in an injectable service that exposes the call as signals, the matching and tokens come from a small Node API next to the app, and purpleUMe moderates every camera.",
+    "description": "A random one-to-one video chat in Angular on purpleUMe: a ChatService on signals, matching functions next to the app, Next, Report and video moderation.",
+    "keywords": [
+      "random video chat angular",
+      "angular webrtc video chat",
+      "omegle clone angular",
+      "angular video call app",
+      "angular signals webrtc"
+    ],
+    "lede": "An Angular single-page app pairs strangers for video conversations: accept the rules, press Start, meet someone, chat, press Next for someone else. An injectable ChatService wraps the Web SDK and exposes the search and the call as signals, the queue and the tokens come from small functions deployed with the app, and purpleUMe moderates every camera.",
     "build": [
-      "A standalone StartComponent with the rules, a camera preview and a Start button, routed with the Angular router.",
-      "A CallService provided in root that owns the Room, exposes participants, state and chat lines as signals, and disconnects on route change.",
-      "A Node API (Express or Fastify) with a match endpoint that pairs waiting visitors through Redis and mints one token per person.",
-      "Text chat beside the video, sent as room messages on a chat topic and rendered with the new control flow syntax.",
-      "Next and Report buttons, with Report removing the partner with ban through the API.",
-      "Blur shown on flagged video, with an overlay explaining it, and a webhook that removes repeat offenders."
+      "A rules page and a lazily loaded /chat route behind a functional canActivate guard that sends visitors back until they accept the rules.",
+      "A ChatService provided by the chat component that searches, owns the Room, exposes the phase, both tiles and chat lines as signals, and leaves when the view is destroyed.",
+      "Functions in api/ that pair waiting visitors (in memory on one server, in Upstash Redis on Vercel) and mint one token per person for a new room.",
+      "Text chat beside the video, sent as room messages on a chat topic and rendered with the built-in control flow.",
+      "Next, which leaves and queues again, and Report, which removes the partner with ban through the REST API and keeps them out of matching for a day.",
+      "Captions on video that purpleUMe blurs or hides, a notice while moderation is paused, and a webhook that removes and bans flagged people."
     ],
     "flow": [
-      { "from": "Angular app", "to": "Match API (Node)", "label": "POST /match via HttpClient" },
-      { "from": "Match API (Node)", "to": "Angular app", "label": "room and token" },
-      { "from": "Angular app", "to": "purpleUMe", "label": "Room.connect, publish, chat messages" },
-      { "from": "purpleUMe", "to": "Match API (Node)", "label": "moderation.flagged" },
-      { "from": "Match API (Node)", "to": "purpleUMe", "label": "remove with ban" }
+      {
+        "from": "Angular app",
+        "to": "Functions in api/",
+        "label": "HttpClient POST /api/match"
+      },
+      {
+        "from": "Functions in api/",
+        "to": "Angular app",
+        "label": "token for a new room"
+      },
+      {
+        "from": "Angular app",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish, chat messages"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Functions in api/",
+        "label": "moderation.flagged"
+      },
+      {
+        "from": "Functions in api/",
+        "to": "purpleUMe",
+        "label": "remove with ban"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per matched visitor in the Node API, with the message grant and a short ttl." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from CallService, passing getToken that calls the API through HttpClient." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on a chat topic and push incoming ones into a signal." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported partner from the API's report endpoint." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Count flags per identity in the API and ban repeat offenders from the queue." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose blur or block per category for a random chat." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint one token per matched visitor in the match function, with the message grant, moderation on and a ten-minute ttl."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Join from ChatService, passing a getToken that asks the token function for the current match's room through HttpClient."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send chat lines on a chat topic, retrying a first send that answers not_connected, and push incoming ones into a signal."
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "Remove a reported or flagged partner from the room until their token expires."
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "Verify the signature on the raw body, handle each event id once, and remove and ban the flagged identity."
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "Choose blur or block per category and the fail mode for a random chat."
+      }
     ],
     "steps": [
-      "Create the Angular workspace with standalone components, add @purpleume/rtc, and create a separate Node API project with @purpleume/server and Redis.",
-      "Write the API's match endpoint: keep waiting visitors in a Redis list, pair the first two, avoid recent partners and banned identities, and mint tokens.",
-      "Write CallService: connect, publish camera and microphone, map room events to signals, and expose next() and report() methods.",
-      "Build CallComponent: read the signals, attach video tracks in an effect when they arrive, and use DestroyRef to disconnect when the component is destroyed.",
-      "Add chat with sendMessage and the message event, and the Report button that calls the API's report endpoint.",
-      "Add the webhook endpoint to the API: verify the signature on the raw body, de-duplicate on the event id, and remove and ban flagged identities.",
-      "Build the Angular app as static files and serve them from a CDN, deploy the API on a Node host, and configure CORS so only your app's origin can call it."
+      "Create the Angular app with standalone components and the router, add @purpleume/rtc, and add @purpleume/server and @upstash/redis for the functions in api/.",
+      "Write the match function: give each visitor a random id in an HTTP-only cookie, derive the identity from it with an HMAC, pair the first two waiting people while skipping recent partners and banned visitors, and mint tokens.",
+      "Write ChatService: poll the match function, connect with getToken, publish camera and microphone, map room events to signals, and implement next(), stop() and report().",
+      "Build the chat component with ChatService in its providers, a tile component that attaches tracks with a small directive, and a chat box component.",
+      "Add the report function, which looks up the visitor's current partner on the server, bans them from matching and removes them with ban.",
+      "Add the webhook function: verify the signature on the raw body, de-duplicate on the event id, and remove and ban flagged identities.",
+      "Deploy to Vercel with an Upstash Redis database for the queue, or to Render as one Docker service that serves the built app and the same functions."
     ],
     "notes": [
-      "Angular apps are often deployed as static files, so the server side lives in a separate API; keep the API key there and let the browser only ever see a token for one room. Put the match API behind the same domain or set CORS narrowly.",
-      "Video elements and Room objects live outside Angular's change detection; attach tracks in an effect or after view init, and run event handlers that update signals without relying on zone.js. Decide your rules, reports and ban lengths before launch; moderation covers video only and does not estimate age."
+      "The functions in api/ are plain JavaScript modules with JSDoc types, so Vercel runs them as functions and a small Node server imports the same files for your computer and for Render. The API key secret stays in their environment; Angular's environment files are compiled into the bundle and must not hold it.",
+      "SDK callbacks run outside Angular's change detection; setting signals from them refreshes the templates without zone.js. Decide your rules, report review and ban lengths before launch; moderation covers video only and does not estimate age."
     ]
   },
   "ja": {
     "title": "Angularでランダムビデオチャットを作る方法",
-    "description": "AngularとpurpleUMeで1対1のランダムビデオチャットを作ります。signalsを持つ注入可能な通話のサービス、Nodeのマッチング、Next・通報・モデレーション付きです。",
-    "keywords": ["ランダムビデオチャット Angular", "Angular WebRTC", "Angular ビデオ通話", "Angular signals ビデオ"],
-    "lede": "AngularのSPAが知らない人同士をビデオでつなぎます。Startを押して相手と会い、チャットし、Nextで別の人に替わります。Web SDKは通話をsignalsで公開する注入可能なサービスで包み、マッチングと接続トークンはアプリの横の小さなNodeのAPIから取ります。カメラの映像はすべてpurpleUMeがモデレーションします。",
+    "description": "AngularとpurpleUMeで1対1のランダムビデオチャットを作ります。signalsのChatService、アプリと一緒に置くマッチングの関数、Next・通報・モデレーション付きです。",
+    "keywords": [
+      "ランダムビデオチャット Angular",
+      "Angular WebRTC",
+      "Angular ビデオ通話",
+      "Angular signals ビデオ"
+    ],
+    "lede": "AngularのSPAで知らない人同士をビデオでつなぎます。ルールに同意してStartを押すと相手とつながり、チャットをして、Nextで別の人に替わります。Web SDKは検索と通話をsignalsで見せる注入可能なChatServiceで包み、待ち行列と接続トークンはアプリと一緒にデプロイする小さな関数が受け持ちます。カメラの映像はすべてpurpleUMeがモデレーションします。",
     "build": [
-      "ルール、カメラのプレビュー、Startボタンを持つスタンドアロンのStartComponent。Angularのルーターでつなぎます。",
-      "rootで提供するCallService。Roomを持ち、参加者、状態、チャットの行をsignalsで公開し、画面が替わったら切断します。",
-      "待っている訪問者をRedisで組にし、1人に1つトークンを作るマッチングのエンドポイントを持つNodeのAPI（ExpressかFastify）。",
-      "映像の横のテキストチャット。chatのトピックでルームのメッセージとして送り、新しい制御フローの書き方で表示します。",
-      "NextとReportのボタン。ReportはAPIを通して相手をban付きで外します。",
-      "引っかかった映像にはぼかしと説明の重ね表示を出し、繰り返す人はWebhookで外します。"
+      "ルールのページと、遅延読み込みの/chatのルート。関数型のcanActivateのガードで、ルールに同意するまでルールのページへ戻します。",
+      "チャットのコンポーネントが提供するChatService。相手を探し、Roomを持ち、状態・両方のタイル・チャットの行をsignalsで見せ、画面が破棄されると退出します。",
+      "api/の関数。待っている訪問者を組にし（1台のサーバーならメモリ、VercelならUpstash Redis）、新しいルームの接続トークンを1人に1つ発行します。",
+      "映像の横のテキストチャット。chatのトピックでルームのメッセージとして送り、組み込みの制御フローで表示します。",
+      "退出して並び直すNextと、相手をREST APIでban付きで外し、1日マッチングから外すReport。",
+      "purpleUMeがぼかしたり隠したりした映像への説明、モデレーションが止まっている間の表示、引っかかった人を外してbanするWebhook。"
     ],
     "flow": [
-      { "from": "Angularのアプリ", "to": "マッチングのAPI（Node）", "label": "HttpClientでPOST /match" },
-      { "from": "マッチングのAPI（Node）", "to": "Angularのアプリ", "label": "ルームとトークン" },
-      { "from": "Angularのアプリ", "to": "purpleUMe", "label": "Room.connect、送信、チャット" },
-      { "from": "purpleUMe", "to": "マッチングのAPI（Node）", "label": "moderation.flagged" },
-      { "from": "マッチングのAPI（Node）", "to": "purpleUMe", "label": "ban付きで外す" }
+      {
+        "from": "Angularのアプリ",
+        "to": "api/の関数",
+        "label": "HttpClientでPOST /api/match"
+      },
+      {
+        "from": "api/の関数",
+        "to": "Angularのアプリ",
+        "label": "新しいルームのトークン"
+      },
+      {
+        "from": "Angularのアプリ",
+        "to": "purpleUMe",
+        "label": "Room.connect、送信、チャット"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "api/の関数",
+        "label": "moderation.flagged"
+      },
+      {
+        "from": "api/の関数",
+        "to": "purpleUMe",
+        "label": "ban付きで外す"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "NodeのAPIで組になった訪問者ごとに、messageの権限と短い期限のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "CallServiceから入ります。getTokenはHttpClientでAPIを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送り、届いたものはsignalに入れます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "APIの通報のエンドポイントから、通報された相手を外します。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "APIでidentityごとに引っかかった回数を数え、繰り返す人を待ち行列から締め出します。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "ランダムチャットに合わせて、カテゴリーごとにぼかしかブロックを選びます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "マッチングの関数で、組になった訪問者ごとに、messageの権限（grant）とモデレーションを付けた10分の接続トークンを発行します。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "ChatServiceから参加します。getTokenはHttpClientでトークンの関数を呼び、今の相手とのルームのトークンを受け取ります。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "chatのトピックでチャットを送ります。最初の送信がnot_connectedになったら一度だけ送り直し、届いたものはsignalに入れます。"
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "通報された相手やモデレーションで引っかかった相手を、そのトークンが切れるまでルームから外します。"
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "生の本文で署名を確かめ、イベントIDごとに一度だけ処理し、引っかかったidentityを外してbanします。"
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "ランダムチャットに合わせて、カテゴリーごとのぼかしかブロック、止まったときの扱い（fail mode）を選びます。"
+      }
     ],
     "steps": [
-      "スタンドアロンのコンポーネントでAngularのワークスペースを作って@purpleume/rtcを入れ、別のNodeのAPIのプロジェクトに@purpleume/serverとRedisを入れます。",
-      "APIのマッチングのエンドポイントを書きます。待っている訪問者をRedisのリストに置き、先頭の2人を組にし、直前の相手とbanされた人を避けて、トークンを作ります。",
-      "CallServiceを書きます。接続し、カメラとマイクを送信（publish）し、ルームのイベントをsignalsに写し、next()とreport()のメソッドを公開します。",
-      "CallComponentを作ります。signalsを読み、映像のトラックが届いたらeffectでつなぎ、DestroyRefでコンポーネントが壊れるときに切断します。",
-      "sendMessageとmessageイベントでチャットを足し、APIの通報のエンドポイントを呼ぶReportボタンを付けます。",
-      "APIにWebhookのエンドポイントを足します。生の本文で署名を確かめ、イベントIDで重複を除き、引っかかったidentityを外してbanします。",
-      "Angularのアプリは静的ファイルとしてビルドしてCDNから配り、APIはNodeのホストに公開し、CORSで自分のアプリのオリジンだけが呼べるようにします。"
+      "スタンドアロンのコンポーネントとルーターでAngularのアプリを作り、@purpleume/rtcを入れます。api/の関数のために@purpleume/serverと@upstash/redisも入れます。",
+      "マッチングの関数を書きます。訪問者にHTTP-onlyのクッキーでランダムなIDを渡し、そこからHMACでidentityを作り、直前の相手とbanされた人を避けて、待っている先頭の2人を組にし、トークンを発行します。",
+      "ChatServiceを書きます。マッチングの関数を繰り返し呼び、getToken付きで接続し、カメラとマイクを送信（publish）し、ルームのイベントをsignalsに写し、next()・stop()・report()を作ります。",
+      "providersにChatServiceを持つチャットのコンポーネント、小さなディレクティブでトラックをつなぐタイルのコンポーネント、チャット欄のコンポーネントを作ります。",
+      "通報の関数を足します。訪問者の今の相手をサーバー側で調べ、マッチングからbanし、ban付きでルームから外します。",
+      "Webhookの関数を足します。生の本文で署名を確かめ、イベントIDで重複を除き、引っかかったidentityを外してbanします。",
+      "Vercelには待ち行列用のUpstash Redisと一緒にデプロイします。Renderには、ビルドしたアプリと同じ関数を配る1つのDockerのサービスとしてデプロイします。"
     ],
     "notes": [
-      "Angularのアプリは静的ファイルとして公開することが多いので、サーバーの側は別のAPIに置きます。APIキーはそこに置き、ブラウザーが見るのは1つのルームのトークンだけにします。マッチングのAPIは同じドメインの後ろに置くか、CORSを狭く設定します。",
-      "video要素とRoomのオブジェクトはAngularの変更検知の外にあります。トラックはeffectかビューの初期化の後につなぎ、signalsを更新するイベントの処理はzone.jsに頼らずに書きます。ルール、通報、banの長さは公開前に決めておきます。モデレーションは映像だけが対象で、年齢は推定しません。"
+      "api/の関数はJSDocで型を付けた素のJavaScriptのモジュールなので、Vercelはそのまま関数として動かし、手元とRenderでは小さなNodeのサーバーが同じファイルを読み込みます。APIキーのsecretはその環境変数にだけ置きます。Angularのenvironmentのファイルはバンドルに入るので、そこには置きません。",
+      "SDKのコールバックはAngularの変更検知の外で動きますが、そこからsignalsを更新すればzone.jsなしでテンプレートが更新されます。ルール、通報の確認、banの長さは公開前に決めておきます。モデレーションは映像だけが対象で、年齢は推定しません。"
     ]
   }
 }

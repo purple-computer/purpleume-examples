@@ -136,6 +136,12 @@ class SentencesTest(unittest.TestCase):
         got = asyncio.run(collect(sentences(pieces("Sure. The weather", " is fine today. Bring", " an umbrella anyway"))))
         self.assertEqual(got, ["Sure. The weather is fine today.", "Bring an umbrella anyway"])
 
+    def test_a_piece_ending_in_a_short_sentence_and_a_space_keeps_the_space(self):
+        got = asyncio.run(collect(sentences(pieces("Here we go. ", "What would you like to talk about today?"))))
+        self.assertEqual(got, ["Here we go. What would you like to talk about today?"])
+        got = asyncio.run(collect(sentences(pieces("Okay. ", "Yes. ", "Let us begin with the first question."))))
+        self.assertEqual(got, ["Okay. Yes. Let us begin with the first question."])
+
     def test_japanese(self):
         got = asyncio.run(collect(sentences(pieces("今日は晴れです。午後から", "雨が降るかもしれません。傘を"))))
         self.assertEqual(got, ["今日は晴れです。午後から雨が降るかもしれません。", "傘を"])

@@ -2,82 +2,82 @@
   "name": "tutoring-whiteboard-sveltekit",
   "en": {
     "title": "How to build a tutoring app with a shared whiteboard in SvelteKit",
-    "description": "A SvelteKit lesson room: a load function that checks the booking and mints a token, a canvas action for drawing, strokes as room messages, and saved boards.",
+    "description": "A SvelteKit lesson room: +server.ts routes sign lesson links and tokens, a runes class holds the board, and strokes travel as purpleUMe room messages.",
     "keywords": ["tutoring app sveltekit", "svelte whiteboard video call", "sveltekit online lesson", "shared whiteboard svelte webrtc"],
-    "lede": "Tutor and student meet on a lesson page where the video sits beside a whiteboard both can draw on. The page's server load function checks the booking and hands over a token; a Svelte action turns the canvas into a drawing surface whose strokes travel as purpleUMe room messages, and a form action saves the board.",
+    "lede": "A tutor types a passcode, gets a lesson with a tutor link and a student link, and both meet on a page where the two cameras sit beside a whiteboard. Two +server.ts routes check the passcode and sign the links and tokens; in the browser a Lesson class in a .svelte.ts module keeps the room and the board in runes, and every finished stroke reaches the other side as one purpleUMe room message. A student who reloads gets the board back from the tutor.",
     "build": [
-      "A lesson route at src/routes/lessons/[id] whose page shows both cameras and the board.",
-      "Drawing tools (pen, marker, eraser, colours) and an Undo that removes the user's last stroke on both screens.",
-      "A pointer the tutor can switch on to point at a part of the board.",
-      "A board saved to Postgres, both on a timer and through an explicit Save button.",
-      "A lesson ended state when either participant leaves, with a link to the saved board for review.",
-      "A review page that redraws a past lesson's board read-only from the saved strokes."
+      "A start page whose button posts the tutor passcode to POST /api/lesson and receives a signed tutor link and student link for a new lesson room, valid for three hours.",
+      "A /lesson page with ssr = false in +page.ts, because the lesson link sits in the URL hash; a malformed link goes back to the start page, and the server checks the signature and expiry when it mints the token.",
+      "A Lesson class whose $state.raw fields hold the participants, the board and the other side's pointer, created by a component that leaves the room in the cleanup returned from onMount.",
+      "A Whiteboard component with pen, highlighter, eraser, five colours, pages, a live pointer and Download PNG, redrawn by an $effect when the board changes.",
+      "A catch-up: a newcomer or a student who reloads asks for the board, and the other side answers with every stroke and the current page, addressed to that participant only.",
+      "A read-only board while the SDK is reconnecting, so nobody draws a stroke the other side would miss."
     ],
     "flow": [
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "load: booking check, token, saved strokes" },
+      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "passcode, lesson links, token for a link" },
       { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
-      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "stroke, undo and pointer messages" },
-      { "from": "Browser (Svelte page)", "to": "SvelteKit server", "label": "?/save form action with strokes" }
+      { "from": "Browser (Svelte page)", "to": "purpleUMe", "label": "stroke, page and pointer messages" },
+      { "from": "purpleUMe", "to": "Browser (Svelte page)", "label": "the other side's strokes and the catch-up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in +page.server.ts load once the session belongs to this lesson's tutor or student." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect in onMount with the token from page data, and give getToken a small endpoint for reconnects." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send stroke, undo and pointer events on separate topics so the receiver can treat them differently." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Apply incoming strokes and undos to the board state and redraw the canvas." },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave the room when the component is destroyed or the lesson ends." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in src/routes/api/token/+server.ts for the room and role of a signed lesson link, with the message grant." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the Lesson class with messages turned on, and a getToken that posts the seat back to the same route so a reconnect keeps the identity." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send finished strokes, page turns and clears on a board topic, the catch-up with to set to the newcomer, and throttled pointer positions on a pointer topic." },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "Ask for the board when messages open, and again after a reconnect; repeated strokes are skipped by id." },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave in the onMount cleanup, so a client-side navigation away from the lesson ends the call." }
     ],
     "steps": [
-      "Create the SvelteKit project, install @purpleume/rtc and @purpleume/server, and read the API key secret from $env/dynamic/private so the value can change per deployment.",
-      "In src/hooks.server.ts, load the session into event.locals; in src/routes/lessons/[id]/+page.server.ts, check that locals.user is part of the lesson, then return the token and the saved strokes from load.",
-      "Hold the board in Svelte 5 $state: an array of strokes with ids and authors, and the stroke being drawn; derive what to draw with $derived.",
-      "Write a use:board action that attaches pointer listeners to the canvas, builds the current stroke and calls a callback on pointerup that sends it as a message.",
-      "Connect in onMount, attach remote tracks to video elements, apply incoming stroke and undo messages, and disconnect in the cleanup function.",
-      "Add a save form action in the same +page.server.ts that writes new strokes to Postgres keyed on stroke id, and call it with use:enhance from the Save button and a timer.",
-      "Deploy with adapter-node on a server that can reach Postgres, set the secret and the database URL as environment variables, and run it behind your reverse proxy."
+      "Create a SvelteKit project with @purpleume/rtc and @purpleume/server, declare PURPLEUME_API_SECRET and TUTOR_PASSCODE in src/env.ts, and import them only from $app/env/private in server files.",
+      "Write src/lib/server/lessons.ts without SvelteKit imports: open a lesson with an HMAC-signed tutor link and student link, check a link, and mint a token whose identity starts with the role.",
+      "Wrap it in two +server.ts routes that count requests per getClientAddress(), answer with json() and no-store, and say which variable to set when the secret is missing.",
+      "Write the board as plain functions in src/lib/board.ts: strokes with ids, packing under the 4,096-byte message limit, and a decoder that rejects anything malformed from the other browser.",
+      "Write src/lib/lesson.svelte.ts: Room.connect with messages, the message and messagesState handlers, the catch-up, and sendInOrder, which retries a not_connected refusal right after messages open.",
+      "Add the lesson page with ssr = false, a Whiteboard component whose pointer handlers collect a stroke in a plain array, and an {@attach} on each video element.",
+      "Deploy on Vercel, where vite.config.ts picks adapter-vercel, or as the Dockerfile on Render with ADDRESS_HEADER set so the request limit sees the client's address."
     ],
     "notes": [
-      "A load function is a natural gate for a lesson: the page cannot render without a token, and a user who is not part of the lesson gets an error before any client code runs. The token's ttl can match the lesson length plus a margin.",
-      "Undo sends the id of the stroke to remove rather than a new picture, which keeps every message small and lets a late joiner rebuild the board from the saved list. The board is not stored by purpleUMe; the Postgres table is its only copy."
+      "The lesson link travels in the URL hash, which no server receives, so the page that reads it must run in the browser: ssr = false keeps SvelteKit from rendering it on the server, and the token request carries the link in its body. The student's link goes from the start page to the tutor's lesson page in history state, so it never appears in an address.",
+      "The board lives in the two browsers and purpleUMe does not keep it. If both people leave, it is gone; store the strokes from a +server.ts route if students need to review a lesson later. One-to-one is this app's choice: anyone holding the student link can join, up to the room size of your plan."
     ]
   },
   "ja": {
     "title": "SvelteKitでホワイトボード付きの家庭教師アプリを作る方法",
-    "description": "SvelteKitの授業の部屋を作ります。予約を確かめてトークンを出すload関数、描画用のキャンバスのaction、メッセージで送る線、保存される板です。",
+    "description": "SvelteKitの授業の部屋です。+server.tsが授業のリンクとトークンに署名し、runesのクラスが板を持ち、線はpurpleUMeのルームのメッセージで行き来します。",
     "keywords": ["家庭教師 アプリ SvelteKit", "Svelte ホワイトボード ビデオ通話", "SvelteKit オンライン授業", "共有ホワイトボード WebRTC"],
-    "lede": "先生と生徒は、映像の隣に2人とも書き込めるホワイトボードがある授業の画面で会います。ページのサーバー側のload関数が予約を確かめてトークンを渡し、Svelteのactionでキャンバスを描画面にします。線はpurpleUMeのルームのメッセージで行き来し、板はフォームのactionで保存します。",
+    "lede": "先生が合言葉を入れると、先生用と生徒用のリンクが付いた授業ができ、2人は映像の隣にホワイトボードがある画面で会います。2つの+server.tsが合言葉を確かめてリンクと接続トークンに署名します。ブラウザーでは.svelte.tsのLessonクラスがルームと板をrunesで持ち、描き終えた線は1本ずつpurpleUMeのルームのメッセージで相手に届きます。読み込み直した生徒には、先生の画面から板が戻ります。",
     "build": [
-      "src/routes/lessons/[id]の授業のルート。ページには2人のカメラと板を出します。",
-      "描く道具（ペン、マーカー、消しゴム、色）と、自分の直前の線を両方の画面から消すUndo。",
-      "板の一部を指し示すために先生が点けられるポインター。",
-      "タイマーとSaveボタンの両方でPostgresに保存される板。",
-      "どちらかが抜けたら授業終了の表示にし、保存した板への見直し用のリンクを出します。",
-      "保存した線から過去の授業の板を読み取り専用で描き直す、見直しのページ。"
+      "先生の合言葉をPOST /api/lessonへ送り、新しい授業のルームの署名つきリンク（先生用と生徒用、3時間有効）を受け取るスタート画面。",
+      "授業のリンクはURLのハッシュにあるので、+page.tsでssr = falseにした/lessonの画面。形のおかしいリンクはスタート画面へ戻し、署名と期限はトークンを作るときにサーバーが確かめます。",
+      "参加者、板、相手のポインターを$state.rawに持つLessonクラス。これを作るコンポーネントは、onMountが返す後片付けでルームを出ます。",
+      "ペン、蛍光ペン、消しゴム、5色、ページ、相手のポインター、PNGの保存があるWhiteboardコンポーネント。板が変わると$effectが描き直します。",
+      "後から入った人や読み込み直した生徒が板を尋ねると、相手がすべての線と今のページを、その参加者だけに宛てて返す追いつきの仕組み。",
+      "SDKが再接続している間は板を読み取り専用にし、相手に届かない線を描かせない作り。"
     ],
     "flow": [
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "load：予約の確認、トークン、保存済みの線" },
+      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "合言葉、授業のリンク、リンクに対するトークン" },
       { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "線、Undo、ポインターのメッセージ" },
-      { "from": "ブラウザー（Svelteのページ）", "to": "SvelteKitのサーバー", "label": "?/save のフォームactionで線を送る" }
+      { "from": "ブラウザー（Svelteのページ）", "to": "purpleUMe", "label": "線、ページ、ポインターのメッセージ" },
+      { "from": "purpleUMe", "to": "ブラウザー（Svelteのページ）", "label": "相手の線と追いつきの返事" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "+page.server.tsのloadで、セッションがこの授業の先生か生徒のものだと確かめてからトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ページのデータにあるトークンでonMountの中で接続し、再接続用にgetTokenへ小さなエンドポイントを渡します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "線、Undo、ポインターを別々のトピックで送り、受け取る側で扱いを分けます。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "届いた線とUndoを板の状態に当てはめ、キャンバスを描き直します。" },
-      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "コンポーネントが破棄されたときや授業が終わったときにルームを出ます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "src/routes/api/token/+server.tsで、署名つきの授業のリンクが示すルームと役割のトークンを、メッセージの権限（grant）つきで作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Lessonクラスからメッセージを有効にして入ります。getTokenは同じルートへ席の情報を送り直すので、再接続しても同じ参加者のままです。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "描き終えた線、ページの切り替え、消去をboardのトピックで送り、追いつきの返事はtoで新しく来た人に宛て、ポインターは間引いてpointerのトピックで送ります。" },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "メッセージが開いたときと再接続の後に板を尋ねます。同じ線はIDで読み飛ばします。" },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "onMountの後片付けで出るので、クライアント側の画面遷移で授業から離れると通話も終わります。" }
     ],
     "steps": [
-      "SvelteKitのプロジェクトを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットは$env/dynamic/privateから読み、デプロイごとに値を変えられるようにします。",
-      "src/hooks.server.tsでセッションをevent.localsに載せ、src/routes/lessons/[id]/+page.server.tsでlocals.userが授業の当事者かを確かめてから、loadでトークンと保存済みの線を返します。",
-      "板はSvelte 5の$stateに置きます。IDと書いた人の付いた線の配列と、描いている途中の線です。描く内容は$derivedで導きます。",
-      "use:boardのactionを書き、キャンバスにポインターのリスナーを付けて今の線を組み立て、pointerupでメッセージとして送るコールバックを呼びます。",
-      "onMountで接続し、相手のトラックをvideo要素につなぎ、届いた線とUndoのメッセージを反映し、後片付けの関数で切断します。",
-      "同じ+page.server.tsにsaveのフォームactionを足し、新しい線を線のIDをキーにPostgresへ書き込みます。Saveボタンとタイマーからuse:enhance経由で呼びます。",
-      "Postgresに届くサーバーにadapter-nodeでデプロイし、シークレットとデータベースのURLを環境変数に入れて、リバースプロキシの後ろで動かします。"
+      "SvelteKitのプロジェクトに@purpleume/rtcと@purpleume/serverを入れ、src/env.tsでPURPLEUME_API_SECRETとTUTOR_PASSCODEを宣言し、サーバー側のファイルで$app/env/privateからだけ読みます。",
+      "SvelteKitに依存しないsrc/lib/server/lessons.tsを書きます。HMACで署名した先生用と生徒用のリンクで授業を開き、リンクを確かめ、役割で始まるidentityのトークンを作ります。",
+      "それを2つの+server.tsで包みます。getClientAddress()ごとにリクエストを数え、json()とno-storeで返し、シークレットが無いときはどの変数を設定するかを返します。",
+      "板はsrc/lib/board.tsに関数として書きます。IDの付いた線、4,096バイトのメッセージの上限に収まる詰め方、相手のブラウザーから来た形のおかしいものを捨てる読み取りです。",
+      "src/lib/lesson.svelte.tsを書きます。メッセージを有効にしたRoom.connect、messageとmessagesStateの処理、追いつき、メッセージが開いた直後のnot_connectedを送り直すsendInOrderです。",
+      "ssr = falseの授業の画面、線を普通の配列に集めるポインターの処理を持つWhiteboardコンポーネント、各video要素の{@attach}を足します。",
+      "Vercelではvite.config.tsがadapter-vercelを選びます。RenderではDockerfileで動かし、リクエストの上限がクライアントのアドレスを数えられるようにADDRESS_HEADERを設定します。"
     ],
     "notes": [
-      "授業の入口としてload関数はよく合います。トークンがなければページは描かれず、授業に関係のない人はクライアントのコードが動く前にエラーになります。トークンの期限は授業の長さに少し余裕を足した値にできます。",
-      "Undoは新しい絵ではなく消す線のIDを送るので、どのメッセージも小さく、遅れて入った人も保存した一覧から板を組み立て直せます。板はpurpleUMeには保存されず、Postgresの表が唯一の控えです。"
+      "授業のリンクはどのサーバーにも送られないURLのハッシュにあるので、それを読む画面はブラウザーで動かします。ssr = falseでSvelteKitにサーバー側で描かせず、トークンの要求ではリンクを本文に入れて送ります。生徒用のリンクはスタート画面から先生の授業の画面へ履歴のstateで渡すので、アドレスには出ません。",
+      "板は2人のブラウザーの中だけにあり、purpleUMeは保存しません。2人とも出ると消えるので、授業を後で見直したいなら+server.tsのルートから線を保存します。1対1はこのアプリの決まりで、生徒用のリンクを持つ人は、プランのルームの人数まで入れます。"
     ]
   }
 }

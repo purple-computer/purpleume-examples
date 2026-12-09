@@ -53,7 +53,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 
 When you only need the three switches and want the SDK to look after the capture, `publishMicrophone({ echoCancellation: false, noiseSuppression: false, autoGainControl: false, deviceId })` takes the same options; to change them, `unpublish('microphone')` and publish again.
 
-The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.3` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
+The SDK comes from jsDelivr through an import map, pinned to `@purpleume/rtc@0.1.0-beta.4` with its SHA-384 hash; see the [`vanilla-cdn`](../vanilla-cdn/) example for how to move to a new version.
 
 ## Before you go live
 

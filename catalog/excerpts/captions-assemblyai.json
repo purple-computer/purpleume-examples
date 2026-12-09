@@ -1,0 +1,8 @@
+{
+  "name": "captions-assemblyai",
+  "file": "captioner.py",
+  "lang": "python",
+  "start": 77,
+  "end": 108,
+  "code": "async def caption(self, track: rtc.RemoteAudioTrack) -> None:\n    \"\"\"Streams the track to AssemblyAI until it ends, and captions the turns.\"\"\"\n    session = await self.open_session(self.config)\n    turns = asyncio.create_task(self._lines(session))\n    stream = track.stream(RATE)  # 16 kHz mono PCM, as declared in the URL\n    piece = int(SEND_EVERY * RATE) * 2\n    batch = bytearray()\n    try:\n        while not turns.done():\n            try:\n                batch += (await asyncio.wait_for(anext(stream), SEND_EVERY)).data\n            except asyncio.TimeoutError:\n                batch += bytes(piece)  # muted: silence, so that a turn can end\n            except StopAsyncIteration:\n                break\n            if len(batch) >= piece:\n                await session.send_audio(bytes(batch))\n                batch.clear()\n    finally:\n        stream.close()\n        await session.terminate()  # AssemblyAI sends the last turn, then closes\n        try:\n            await asyncio.wait_for(turns, 5)\n        except asyncio.TimeoutError:\n            await session.close()\n\nasync def _lines(self, session: Session) -> None:\n    async for turn in session.turns():\n        if turn.text:\n            segment = \"%s-%d\" % (self.identity, turn.order)\n            language = turn.language or self.config.language\n            await self.send(segment, turn.text[:MAX_LINE], turn.final, self.identity, language)\n"
+}
