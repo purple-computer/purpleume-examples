@@ -72,9 +72,12 @@ Rooms and tokens
   Python, Go and PHP server SDKs have the same. Anything you omit from grants is allowed;
   a viewer is `publish: false`. `maxResolution` in the token: `audio`, `720p`, `1080p`
   (Business plan and up), `2160p` (Enterprise).
-- Without an SDK (Ruby, Java, Kotlin, C#, Rust, Deno, Bun, Elixir, Workers): call
+- Bun and Deno run the Node SDK unchanged (`bun add @purpleume/server`; Deno
+  `npm:@purpleume/server@<version>`). Deno 2.9+ refuses npm versions published less than
+  24 hours earlier, so pin the previous version right after a release.
+- Without an SDK (Ruby, Java, Kotlin, C#, Rust, Elixir, Workers): call
   `POST /v1/tokens` with the API key as Bearer, or sign the JWT locally following
-  /docs/concepts/. Server SDKs exist for Node, Python, Go and PHP only.
+  /docs/concepts/#signing-yourself. Server SDKs exist for Node, Python, Go and PHP.
 - Room size by plan: Free 10 participants per room (100 at a time per project), Pro 25,
   Business 100. The page states the free allowance; do not write amounts.
 - The region is Fremont, California (never write San Jose).
