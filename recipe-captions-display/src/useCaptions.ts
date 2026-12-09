@@ -13,7 +13,7 @@ export function useCaptions(): CaptionState {
 
   // useRoomEvent listens from the moment of joining, so the first captions are
   // not missed, and keeps listening after a reconnect. RoomProvider has
-  // options={{ messages: true }}; without it no message arrives.
+  // the messages option set to true; without it no message arrives.
   useRoomEvent('message', (m) => {
     // Only transcript messages from your server or your captioning
     // participant; parseTranscript drops everything else.
