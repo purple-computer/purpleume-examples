@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       folders: ${{ steps.list.outputs.folders }}
+      folders1: ${{ steps.list.outputs.folders1 }}
+      folders2: ${{ steps.list.outputs.folders2 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -51,75 +53,25 @@ jobs:
           node catalog/build.mjs --check
           node catalog/check-overviews.mjs
 
-  sample:
+  # A matrix holds at most 256 jobs, so the folders are checked in two parts.
+  sample-1:
     needs: changed
-    if: needs.changed.outputs.folders != '[]'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        folder: ${{ fromJSON(needs.changed.outputs.folders) }}
-    name: ${{ matrix.folder }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version: stable
-          cache: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: '8.3'
-          extensions: sodium, mbstring, intl, pdo_sqlite, redis
-          tools: composer:v2
-      - if: hashFiles(format('{0}/pubspec.yaml', matrix.folder)) != ''
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-      - if: matrix.folder == 'token-without-sdk' || hashFiles(format('{0}/Gemfile', matrix.folder)) != ''
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: '3.4'
-      - if: hashFiles(format('{0}/pom.xml', matrix.folder), format('{0}/build.gradle', matrix.folder), format('{0}/build.gradle.kts', matrix.folder)) != ''
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-      - if: hashFiles(format('{0}/mix.exs', matrix.folder)) != ''
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
-        with:
-          otp-version: '27'
-          elixir-version: '1.18'
-      - if: hashFiles(format('{0}/deno.json', matrix.folder), format('{0}/deno.jsonc', matrix.folder)) != ''
-        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: v2.x
-      - if: hashFiles(format('{0}/bun.lock', matrix.folder), format('{0}/bunfig.toml', matrix.folder)) != ''
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - if: matrix.folder == 'token-without-sdk' || hashFiles(format('{0}/**/*.csproj', matrix.folder)) != ''
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: '8.0.x'
-      - run: bash .github/scripts/check-sample.sh "${{ matrix.folder }}"
-        env:
-          RESULT_DIR: ${{ runner.temp }}/results
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: result-${{ matrix.folder }}
-          path: ${{ runner.temp }}/results/${{ matrix.folder }}.json
-          if-no-files-found: ignore
-          retention-days: 7
+    if: needs.changed.outputs.folders1 != '[]'
+    uses: ./.github/workflows/sample-check.yml
+    with:
+      folders: ${{ needs.changed.outputs.folders1 }}
+
+  sample-2:
+    needs: changed
+    if: needs.changed.outputs.folders2 != '[]'
+    uses: ./.github/workflows/sample-check.yml
+    with:
+      folders: ${{ needs.changed.outputs.folders2 }}
 
   # One file with every folder's result. A folder whose job did not write a
   # result (cancelled, or the job failed before the check) is not in it.
   results:
-    needs: [changed, sample]
+    needs: [changed, sample-1, sample-2]
     if: always() && needs.changed.outputs.folders != '[]'
     runs-on: ubuntu-latest
     steps:
