@@ -48,7 +48,7 @@ type watcher struct {
 }
 
 // purpleume:excerpt start
-// onEvent subscribes to the best video in the room and nothing else
+// onEvent subscribes to one video in the room (a screen share, else the first camera) and nothing else
 // (Subscribe: rtc.SubscribeNone), and moves to another when it ends.
 func (w *watcher) onEvent(room *rtc.Room, ev rtc.Event) {
 	switch ev := ev.(type) {
