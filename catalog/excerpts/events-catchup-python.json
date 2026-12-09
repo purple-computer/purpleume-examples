@@ -1,0 +1,8 @@
+{
+  "name": "events-catchup-python",
+  "file": "catchup.py",
+  "lang": "python",
+  "start": 70,
+  "end": 95,
+  "code": "def catch_up(client: Client, store: Any, since: Optional[int] = None, handle: Optional[Callable[[Event, str], None]] = None,\n             now: Optional[float] = None) -> Result:\n    \"\"\"Reads every event created at or after since, page by page, and handles\n    the ones not handled yet, in the order the API returns them.\"\"\"\n    now = time.time() if now is None else now\n    result = Result(since=start_time(store, now) if since is None else since)\n    since_at = dt.datetime.fromtimestamp(result.since, tz=dt.timezone.utc)  # the SDK takes an aware datetime\n    cursor: Optional[str] = None\n    while True:\n        # Oldest first. next_cursor is None on the last page; within this run,\n        # the cursor of each page leads to the next one.\n        page = client.events.list(since=since_at, cursor=cursor, limit=200)\n        result.pages += 1\n        for event in page.data:\n            result.listed += 1\n            if handle_once(store, event, \"catch-up\", handle):\n                result.handled += 1\n                result.by_type[event.type] += 1\n            # Read and handled, now or before: the next run can start after it.\n            store.advance(event.created)\n        if page.next_cursor is None:\n            break\n        cursor = page.next_cursor\n    # Ids older than the next start are never asked for again.\n    store.forget(start_time(store, now) - LOOKBACK)\n    return result\n"
+}

@@ -3,81 +3,173 @@
   "en": {
     "title": "How to show moderation state on video tiles in plain JavaScript",
     "description": "Listen to purpleUMe moderation events with the Web SDK and mark each video tile as checked, blurred or blocked, with no framework.",
-    "keywords": ["webrtc moderation ui javascript", "blur flagged video tile", "purpleume moderation events", "video moderation web sdk"],
-    "lede": "When moderation is on, viewers should understand why a tile is blurred or blank instead of thinking the call broke. This recipe is a page in plain JavaScript and the Web SDK: it keeps one tile per video track, listens to the SDK's moderation events, and updates each tile's label, overlay and buttons from them.",
+    "keywords": [
+      "webrtc moderation ui javascript",
+      "blur flagged video tile",
+      "purpleume moderation events",
+      "video moderation web sdk"
+    ],
+    "lede": "When moderation is on, viewers should understand why a tile is blurred or blank instead of thinking the call broke. This recipe is one HTML page in plain JavaScript with the Web SDK: it reads each video publication's moderation state, keeps the category and action from the SDK's moderation events, and puts a caption, a card or a badge over each tile.",
     "build": [
-      "A grid of tiles built with document.createElement, one per subscribed video track, kept in a Map keyed by track.",
-      "A small badge on each tile that reflects the track's moderation status reported by the SDK.",
-      "An overlay for blurred video that says the video was blurred by moderation, over the blur the SDK applies on the receiving side.",
-      "A placeholder for blocked tracks with the participant's name, so the grid keeps its shape.",
-      "A notice for the sender when their own camera is flagged, so they know why others cannot see them.",
-      "Cleanup on trackUnsubscribed and participantLeft so no stale badges remain."
+      "A grid of tiles built with document.createElement, one per participant's camera, keyed by identity rather than by name.",
+      "A small badge on each tile for Checked, Not checked by moderation right now, or paused, from publication.moderation.",
+      "A caption over blurred video (Blurred: violence), on top of the blur the SDK applies on the receiving side, so the words stay sharp.",
+      "A card over hidden video for block and disconnect, with the category, where the SDK already shows black.",
+      "A banner for the sender when their own camera is flagged, saying what the others see.",
+      "A side panel with every moderation, trackModerationStatus and moderationStatus event, and a status line that says whether your own video is checked."
     ],
     "flow": [
-      { "from": "Your server", "to": "Browser", "label": "token" },
-      { "from": "Browser", "to": "purpleUMe", "label": "Room.connect, subscribe video" },
-      { "from": "purpleUMe", "to": "Browser", "label": "trackModerationStatus per track" },
-      { "from": "purpleUMe", "to": "Browser", "label": "moderation event: blur or block" }
+      {
+        "from": "Your server",
+        "to": "Browser",
+        "label": "token with moderation: true"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "Room.connect, publish and subscribe video"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "publication.moderation: clear"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "moderation event: flagged, category, action"
+      }
     ],
     "apis": [
-      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "Update the badge on the tile of the track the event names." },
-      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "React to an action on a track (notify, blur, block, disconnect) by changing the overlay or the placeholder." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Create the video element for each tile; the SDK blurs it itself when the action is blur." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Choose per category which action the project uses, which decides what the tiles will show." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Remove tiles and show the reason when a participant was disconnected by moderation or kicked." }
+      {
+        "name": "moderation",
+        "doc": "/docs/web-sdk/",
+        "use": "Flagged and clear verdicts with category and action, kept per track sid; also paused and resumed."
+      },
+      {
+        "name": "trackModerationStatus",
+        "doc": "/docs/web-sdk/",
+        "use": "One track is not analysed, analysed again, or no longer moderated; the tile is redrawn."
+      },
+      {
+        "name": "moderationStatus",
+        "doc": "/docs/web-sdk/",
+        "use": "Moderation went down or came back for the room; every tile and the status line are redrawn."
+      },
+      {
+        "name": "TrackPublication.moderation",
+        "doc": "/docs/web-sdk/",
+        "use": "The state each tile starts from: off, clear, flagged, unavailable or paused, with moderationPause."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Signs the token with moderation: true, so this participant's video is moderated even when the project default is off."
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "The action per category decides whether a tile gets a caption, a card or a badge."
+      }
     ],
     "steps": [
-      "Turn on moderation for the project and choose actions for sexual, violence and dangerous; while testing, notify or blur lets you watch the events without anyone being cut off.",
-      "Load @purpleume/rtc as an ES module in a plain HTML page and connect with a token from your server.",
-      "On trackSubscribed for video, call track.attach(), wrap the element in a tile div with a badge span, and store the tile in a Map.",
-      "Register room.on('trackModerationStatus') and set the badge text and a CSS class from the status the event reports.",
-      "Register room.on('moderation') and, by action, add a 'blurred by moderation' caption, swap in a placeholder for block, or show a notice when the flagged track is your own.",
-      "On trackUnsubscribed and participantLeft, remove the tile from the DOM and from the Map; if the reason says the person was removed, show it for a few seconds.",
-      "Style states with CSS classes only, so the same markup works in light and dark themes."
+      "Choose an action for sexual, violence and dangerous in the dashboard; while testing, notify or blur lets you watch the events without anyone being cut off.",
+      "Write a token function that signs a token with AccessToken.mint and moderation: true, or leave that out to follow the project setting.",
+      "Load @purpleume/rtc from a CDN in a plain HTML page with an import map, and connect with the token.",
+      "On trackSubscribed for video, call track.attach() and put the element in a tile; draw the overlay from publication.moderation.",
+      "Register room.on(\"moderation\"): keep the category and action of a flagged track by its sid, drop them on clear, and redraw that participant's tile.",
+      "Register trackModerationStatus and moderationStatus, add each to the side panel, and redraw the tiles they concern.",
+      "Show a banner when your own camera is flagged, and read localParticipant.videoModerated and unmoderatedReason for the status line."
     ],
     "notes": [
-      "Without a framework, the risk is losing track of which element belongs to which track. Keep one Map from track to tile and do every update through it; never search the DOM by participant name, since two people can have the same name.",
-      "Moderation checks video only; it does not check audio or chat, and it does not estimate age. The badge describes what the service did to a track, so word it as a status ('blurred by moderation') and not as an accusation against the person."
+      "A publication knows that it is flagged but not for what: the category and action arrive only with the moderation event. A track flagged before you joined therefore has no category in the page; show a neutral card such as Hidden by moderation.",
+      "The SDK blurs or blacks out the video element with a CSS filter; put words in a separate element on top instead of filtering again. Moderation checks video only, not audio or chat, and it does not estimate age. Word the caption as a status, not as an accusation against the person."
     ]
   },
   "ja": {
     "title": "素のJavaScriptで映像タイルにモデレーションの状態を出す方法",
     "description": "Web SDKでpurpleUMeのモデレーションのイベントを受け、フレームワークなしで各タイルを確認済み・ぼかし・ブロックと表示します。",
-    "keywords": ["モデレーション 表示 JavaScript", "映像 ぼかし タイル", "purpleUMe Web SDK", "ビデオ通話 モデレーション UI"],
-    "lede": "モデレーションを有効にしたら、タイルがぼけたり消えたりした理由が見る人に分かるようにしておきます。そうしないと通話が壊れたと思われます。このレシピは素のJavaScriptとWeb SDKのページで、映像のトラックごとにタイルを1つ持ち、SDKのモデレーションのイベントを受けて、タイルの表示、重ねる説明、ボタンを更新します。",
+    "keywords": [
+      "モデレーション 表示 JavaScript",
+      "映像 ぼかし タイル",
+      "purpleUMe Web SDK",
+      "ビデオ通話 モデレーション UI"
+    ],
+    "lede": "モデレーションを有効にしたら、タイルがぼけたり消えたりした理由が見る人に分かるようにしておきます。そうしないと通話が壊れたと思われます。このレシピは素のJavaScriptとWeb SDKのHTML1枚で、映像のトラックごとのモデレーションの状態を読み、SDKのモデレーションのイベントからカテゴリーとアクションを覚えて、タイルに説明・カード・バッジを重ねます。",
     "build": [
-      "受信した映像のトラックごとにdocument.createElementで作るタイルの並び。トラックをキーにしたMapで持ちます。",
-      "SDKが知らせるトラックのモデレーションの状態を映す、タイルの小さなバッジ。",
-      "ぼかされた映像に重ねる「モデレーションでぼかしています」の説明。ぼかし自体は受信側のSDKがかけます。",
-      "ブロックされたトラックの代わりに名前を出すプレースホルダー。並びの形を崩しません。",
-      "送っている本人のカメラが引っかかったときのお知らせ。ほかの人に見えていない理由が分かります。",
-      "trackUnsubscribedとparticipantLeftでの後片付け。古いバッジが残りません。"
+      "参加者のカメラごとにdocument.createElementで作るタイルの並び。名前ではなくidentityで探します。",
+      "publication.moderationから出す「確認済み」「いまは確認されていません」「一時停止中」の小さなバッジ。",
+      "ぼかされた映像に重ねる「Blurred: violence」の説明。ぼかしは受信側のSDKがかけ、文字は別の要素なのでくっきり見えます。",
+      "blockとdisconnectのときに重ねるカテゴリー付きのカード。SDKはそこを黒く表示しています。",
+      "送っている本人のカメラが引っかかったときのバナー。ほかの人にどう見えているかを伝えます。",
+      "moderation・trackModerationStatus・moderationStatusのイベントを並べる横の欄と、自分の映像が確認されているかを示す状態の行。"
     ],
     "flow": [
-      { "from": "自分のサーバー", "to": "ブラウザー", "label": "接続トークン" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "Room.connect、映像を受信" },
-      { "from": "purpleUMe", "to": "ブラウザー", "label": "トラックごとの trackModerationStatus" },
-      { "from": "purpleUMe", "to": "ブラウザー", "label": "moderation イベント（ぼかし・ブロック）" }
+      {
+        "from": "自分のサーバー",
+        "to": "ブラウザー",
+        "label": "moderation: true の接続トークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "Room.connect、映像の送信と受信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "publication.moderation: clear"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "moderation イベント（flagged、カテゴリー、アクション）"
+      }
     ],
     "apis": [
-      { "name": "trackModerationStatus", "doc": "/docs/web-sdk/", "use": "イベントが指すトラックのタイルのバッジを書き換えます。" },
-      { "name": "moderation", "doc": "/docs/web-sdk/", "use": "トラックへの動作（notify・blur・block・disconnect）に応じて、説明やプレースホルダーを切り替えます。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "タイルごとのvideo要素を作ります。動作がblurのときはSDKが自分でぼかします。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーごとにプロジェクトの動作を選びます。タイルに何が出るかはここで決まります。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "タイルを消し、モデレーションでの切断や退室させられたときは理由を出します。" }
+      {
+        "name": "moderation",
+        "doc": "/docs/web-sdk/",
+        "use": "カテゴリーとアクション付きのflaggedとclearの判定です。トラックのsidごとに覚えます。pausedとresumedも届きます。"
+      },
+      {
+        "name": "trackModerationStatus",
+        "doc": "/docs/web-sdk/",
+        "use": "1つのトラックが解析されていない、再び解析された、モデレーションの対象から外れた、を知らせます。タイルを描き直します。"
+      },
+      {
+        "name": "moderationStatus",
+        "doc": "/docs/web-sdk/",
+        "use": "ルーム全体でモデレーションが止まった・戻ったことを知らせます。すべてのタイルと状態の行を描き直します。"
+      },
+      {
+        "name": "TrackPublication.moderation",
+        "doc": "/docs/web-sdk/",
+        "use": "タイルの出発点になる状態です。off・clear・flagged・unavailable・pausedと、moderationPauseがあります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "moderation: true付きでトークンに署名し、プロジェクトの既定がオフでもこの参加者の映像を確認させます。"
+      },
+      {
+        "name": "Moderation settings",
+        "doc": "/docs/moderation/",
+        "use": "カテゴリーごとのアクションで、タイルに出るのが説明・カード・バッジのどれかが決まります。"
+      }
     ],
     "steps": [
-      "プロジェクトのモデレーションを有効にし、sexual・violence・dangerousの動作を選びます。試すときはnotifyかblurにするとイベントの様子を見やすくなります。",
-      "素のHTMLのページで@purpleume/rtcをESモジュールとして読み込み、自分のサーバーから受け取ったトークンで接続します。",
-      "映像のtrackSubscribedでtrack.attach()を呼び、要素をバッジ用のspanと一緒にタイルのdivで包み、Mapに入れます。",
-      "room.on('trackModerationStatus')を登録し、イベントが知らせる状態からバッジの文字とCSSのクラスを決めます。",
-      "room.on('moderation')を登録し、動作ごとに「モデレーションでぼかしています」の説明を付ける、blockならプレースホルダーに差し替える、自分のトラックならお知らせを出す、と分けます。",
-      "trackUnsubscribedとparticipantLeftでタイルをDOMとMapから消します。外された理由が分かるときは数秒表示します。",
-      "状態の見た目はCSSのクラスだけで切り替え、同じマークアップでライトとダークのどちらでも使えるようにします。"
+      "ダッシュボードでsexual・violence・dangerousのアクションを選びます。試している間はnotifyかblurにすると、誰も切断されずにイベントを確かめられます。",
+      "AccessToken.mintとmoderation: trueでトークンに署名する関数を書きます。プロジェクトの設定に従うなら、moderationは書きません。",
+      "素のHTMLのページでインポートマップを使ってCDNから@purpleume/rtcを読み込み、トークンで接続します。",
+      "映像のtrackSubscribedでtrack.attach()を呼んで要素をタイルに入れ、publication.moderationから重ねる表示を描きます。",
+      "room.on(\"moderation\")を登録し、flaggedのトラックのカテゴリーとアクションをsidで覚え、clearで消して、その参加者のタイルを描き直します。",
+      "trackModerationStatusとmoderationStatusを登録し、それぞれ横の欄に足して、関係するタイルを描き直します。",
+      "自分のカメラが引っかかったらバナーを出し、状態の行にはlocalParticipant.videoModeratedとunmoderatedReasonを使います。"
     ],
     "notes": [
-      "フレームワークがないと、どの要素がどのトラックのものか分からなくなりがちです。トラックからタイルへのMapを1つ持ち、更新は必ずそれを通します。同じ名前の人がいることがあるので、参加者名でDOMを探してはいけません。",
-      "モデレーションが見るのは映像だけで、音声やチャットは見ず、年齢も推定しません。バッジはサービスがトラックに何をしたかを表すものなので、相手を責める言い方ではなく「モデレーションでぼかしています」のような状態の言葉にします。"
+      "トラックは自分が引っかかっていることは知っていますが、何のためかは知りません。カテゴリーとアクションはmoderationのイベントでだけ届きます。入る前に引っかかったトラックにはページの中にカテゴリーがないので、「モデレーションで非表示」のような落ち着いたカードを出します。",
+      "SDKは映像の要素にCSSのfilterでぼかしや黒塗りをかけます。重ねてfilterをかけず、文字は上に置いた別の要素に書きます。モデレーションが確認するのは映像だけで、音声やチャットは対象外です。年齢の推定もしません。説明は状態として書き、その人を責める言い方にしないようにします。"
     ]
   }
 }

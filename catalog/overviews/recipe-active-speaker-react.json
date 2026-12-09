@@ -2,80 +2,90 @@
   "name": "recipe-active-speaker-react",
   "en": {
     "title": "How to highlight the active speaker in React",
-    "description": "Each React client measures its own microphone and sends a speaking flag as a room message; every tile reads it from context to show who is talking.",
-    "keywords": ["react active speaker", "react who is speaking webrtc", "speaking indicator react hook", "react video call speaker highlight"],
-    "lede": "A React meeting app shows a speaking ring and sorts the people list so current speakers come first. Instead of analysing every remote track on every device, each client measures only its own microphone and announces speaking or quiet as a room message; everyone else just renders what they receive.",
+    "description": "Each React client meters its own microphone and sends a speaking flag as a room message; every tile reads it from context to show who is talking.",
+    "keywords": [
+      "react active speaker",
+      "react who is speaking webrtc",
+      "speaking indicator react hook",
+      "react video call speaker highlight"
+    ],
+    "lede": "A React meeting page shows a speaking ring, puts the main speaker in a large tile and sorts the people list so current speakers come first. Instead of analysing every remote track on every device, each client meters only its own microphone and announces speaking or quiet as a room message; everyone else renders what they receive.",
     "build": [
-      "A useSpeaking hook that measures the local microphone and reports a stable speaking flag.",
-      "A speaking message sent on a speaking topic only when the flag changes, not on every frame.",
-      "A SpeakersProvider context that keeps the set of people speaking now and when each last spoke.",
-      "A ring on each tile, and a people list sorted by most recent speech.",
-      "A stage component that shows whoever spoke last, keeping them for two seconds of silence before giving way.",
-      "Speaking flags are cleared for anyone who mutes or leaves, so no ring is left on."
+      "A useSpeaking hook that meters a clone of the local microphone track and reports a flag that turns on after 150 ms of voice and off after 600 ms of quiet.",
+      "A speaking message sent on a speaking topic only when the flag changes, and directly to a newcomer who joins mid-sentence.",
+      "A SpeakersProvider context with the set of people speaking now and when each last spoke, kept in one reducer.",
+      "A ring on each tile, a Speaking line, and a people list sorted by most recent speech.",
+      "A main tile that keeps its speaker for two seconds of silence before the next speaker takes it.",
+      "Flags cleared for anyone who mutes or leaves, and a hint when you talk into a muted microphone."
     ],
     "flow": [
-      { "from": "Speaker's React app", "to": "Speaker's React app", "label": "useSpeaking measures the local microphone" },
+      { "from": "Speaker's React app", "to": "Speaker's React app", "label": "useSpeaking meters the local microphone" },
       { "from": "Speaker's React app", "to": "purpleUMe", "label": "sendMessage on the speaking topic" },
-      { "from": "purpleUMe", "to": "Other React apps", "label": "message event: identity is speaking or quiet" },
-      { "from": "purpleUMe", "to": "Other React apps", "label": "trackMuted, participantLeft clear the flag" }
+      { "from": "purpleUMe", "to": "Other React apps", "label": "message event: speaking or quiet, with from" },
+      { "from": "purpleUMe", "to": "Other React apps", "label": "participantLeft and a muted microphone clear the flag" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Provide the room to the component tree and get the local microphone track and participants from the SDK's hooks." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a small speaking or quiet payload on a speaking topic when the local flag changes." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Update the SpeakersProvider state from other people's speaking messages." },
-      { "name": "trackMuted / participantLeft", "doc": "/docs/web-sdk/", "use": "Clear a participant's speaking flag when they mute or leave, in case their last quiet message never came." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Include the message grant in every token so clients can announce their speaking state." }
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "Get the browser track of your own microphone to meter, and whether it is muted." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a small speaking or quiet payload on the speaking topic when the local flag changes." },
+      { "name": "useRoomEvent('message')", "doc": "/docs/messages/", "use": "Update the provider's state from other people's flags, trusting only the server-set from." },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "Render the tiles and clear the flag of anyone whose microphone is muted or gone." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with the message grant so each client may announce its own flag." }
     ],
     "steps": [
-      "Mint tokens with the message grant, wrap the meeting in the SDK's room provider, and add a SpeakersProvider below it.",
-      "Write useSpeaking: take the local microphone's MediaStreamTrack, feed it to an AnalyserNode, compute RMS in requestAnimationFrame, and keep the raw level in a ref.",
-      "Turn the level into a flag with hysteresis (on after 150 ms above the threshold, off after 600 ms below) and store only the flag in state.",
-      "In an effect that depends on the flag, call room.sendMessage on the speaking topic with true or false.",
-      "In SpeakersProvider, listen for message events on that topic and keep a map from identity to speaking state and last-spoke time; also clear entries on trackMuted and participantLeft.",
-      "Read the map in Tile and PeopleList through context, and memoise tiles so a flag change re-renders only the tile it belongs to."
+      "Mint tokens with message true and wrap the call in RoomProvider with options messages true.",
+      "Write useSpeaking: clone the microphone's mediaStreamTrack, feed it to an AnalyserNode, read the RMS level every 50 ms, and run a detector with start and stop delays.",
+      "In SpeakersProvider, send speaking or quiet with room.sendMessage on the speaking topic when the flag changes, and to a newcomer on participantJoined.",
+      "Handle the message event: ignore other topics and messages without from, and dispatch the flag into a reducer that keeps the same state for an unchanged flag.",
+      "Clear flags on participantLeft and for participants whose microphone is muted or missing.",
+      "Render rings from the context, sort the people list by last speech, and choose the main tile with a two-second hold."
     ],
     "notes": [
-      "Measuring only the local microphone keeps the work per device constant however many people are in the room, and the messages are tiny because they are sent only on change. The trade-off is trust: a modified client could claim to speak. For a meeting that is fine; for something like a debate timer, measure on the viewers' side instead.",
-      "Messages need the message grant and are not available in the Flutter SDK, so a Flutter client in the same room would see rings from others but could not send its own. Keep the threshold in one shared constant so every client behaves alike."
+      "Metering only the local microphone keeps the cost flat: each device runs one analyser whatever the size of the call, and the network carries one short message per change. Metering a clone of the track lets the page notice that you are talking while muted, while the flag sent to others stays false.",
+      "Speech has short gaps between words, so the stop delay matters more than the exact threshold. A page that drops while speaking cannot send quiet; the flag clears when its microphone shows as muted or it leaves, or add a timeout if rings must never linger."
     ]
   },
   "ja": {
-    "title": "Reactで話している人を目立たせる方法",
-    "description": "Reactのクライアントがそれぞれ自分のマイクだけを測り、話しているかどうかをルームのメッセージで送ります。各タイルはコンテキストから読んで表示します。",
-    "keywords": ["React アクティブスピーカー", "React 話者 表示 WebRTC", "React フック 音量", "React ビデオ会議 話者"],
-    "lede": "Reactの会議アプリで、話している人に枠を付け、参加者の一覧を今話している順に並べます。すべての端末で相手のトラックをすべて解析するのではなく、各クライアントは自分のマイクだけを測り、話している・静かになったをルームのメッセージで知らせます。ほかの人は受け取ったものを描くだけです。",
+    "title": "Reactで話している人を強調表示する方法",
+    "description": "各Reactクライアントが自分のマイクの音量だけを測り、話しているかどうかをルームのメッセージで送ります。各タイルはそれをコンテキストから読んで表示します。",
+    "keywords": [
+      "React アクティブスピーカー",
+      "React 話している人 WebRTC",
+      "発話インジケーター React フック",
+      "React ビデオ通話 話者 強調"
+    ],
+    "lede": "Reactの会議ページで、話している人のタイルに枠を付け、主な話者を大きなタイルに出し、参加者の一覧を話した順に並べます。すべての端末で相手全員の音声を解析するのではなく、各クライアントは自分のマイクだけを測り、話し始めと話し終わりをルームのメッセージで知らせます。ほかの人は受け取った内容を描くだけです。",
     "build": [
-      "自分のマイクを測り、安定した「話している」フラグを返すuseSpeakingフック。",
-      "毎フレームではなく、フラグが変わったときだけspeakingトピックでメッセージを送ります。",
-      "今話している人と、各人が最後に話した時刻を持つSpeakersProviderのコンテキスト。",
-      "タイルの枠と、最近話した順に並ぶ参加者の一覧。",
-      "最後に話した人を出すメインの枠。2秒黙るまでは次の人に譲りません。",
-      "ミュートした人や退出した人のフラグは消し、枠が残らないようにします。"
+      "自分のマイクのトラックの複製を測るuseSpeakingフック。声が150ミリ秒続くとオン、600ミリ秒静かだとオフになるフラグを返します。",
+      "フラグが変わったときだけspeakingのトピックで送るメッセージ。話している途中で入ってきた人には、その人だけに直接送ります。",
+      "いま話している人の集合と、各人が最後に話した時刻を1つのreducerで持つSpeakersProviderのコンテキスト。",
+      "各タイルの枠、「Speaking:」の行、最近話した順に並ぶ参加者の一覧。",
+      "話者が黙っても2秒間は大きなタイルに残し、そのあとで次の話者に替える仕組み。",
+      "ミュートした人や出ていった人のフラグは消し、ミュートのまま話していると本人に知らせます。"
     ],
     "flow": [
       { "from": "話す人のReactアプリ", "to": "話す人のReactアプリ", "label": "useSpeakingが自分のマイクを測る" },
-      { "from": "話す人のReactアプリ", "to": "purpleUMe", "label": "speakingトピックでsendMessage" },
-      { "from": "purpleUMe", "to": "ほかの人のReactアプリ", "label": "messageイベント：誰が話している・静か" },
-      { "from": "purpleUMe", "to": "ほかの人のReactアプリ", "label": "trackMuted・participantLeftでフラグを消す" }
+      { "from": "話す人のReactアプリ", "to": "purpleUMe", "label": "speakingのトピックでsendMessage" },
+      { "from": "purpleUMe", "to": "ほかの人のReactアプリ", "label": "messageイベント：話し中か静かか、fromつき" },
+      { "from": "purpleUMe", "to": "ほかの人のReactアプリ", "label": "participantLeftやミュートでフラグを消す" }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "コンポーネントのツリーにルームを渡し、SDKのフックから自分のマイクのトラックと参加者を取ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "自分のフラグが変わったとき、speakingトピックで小さなデータを送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "ほかの人のspeakingのメッセージでSpeakersProviderの状態を更新します。" },
-      { "name": "trackMuted / participantLeft", "doc": "/docs/web-sdk/", "use": "最後の「静か」が届かなかった場合に備え、ミュートや退出でその人のフラグを消します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "話している状態を送れるよう、すべてのトークンにmessageの権限（grant）を入れます。" }
+      { "name": "useMicrophone", "doc": "/docs/react-sdk/", "use": "測るための自分のマイクのブラウザーのトラックと、ミュート中かどうかを受け取ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "自分のフラグが変わったら、speakingのトピックで小さなメッセージを送ります。" },
+      { "name": "useRoomEvent('message')", "doc": "/docs/messages/", "use": "ほかの人のフラグでコンテキストの状態を更新します。送り主はサーバーが付けるfromだけを信じます。" },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "タイルを描き、マイクがミュートかない参加者のフラグを消します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "各クライアントが自分のフラグを送れるよう、messageの権限（grant）を付けたトークンを作ります。" }
     ],
     "steps": [
-      "messageの権限を付けてトークンを発行し、会議の画面をSDKのルームのプロバイダーで包み、その下にSpeakersProviderを置きます。",
-      "useSpeakingを書きます。自分のマイクのMediaStreamTrackをAnalyserNodeに通し、requestAnimationFrameでRMSを計算して、生の音量はrefに持ちます。",
-      "音量をヒステリシス付きでフラグにします（しきい値を150ミリ秒超えたら話している、600ミリ秒下回ったら静か）。stateに入れるのはフラグだけです。",
-      "フラグに依存するエフェクトで、speakingトピックにtrueかfalseを付けてroom.sendMessageを呼びます。",
-      "SpeakersProviderではそのトピックのmessageイベントを受け、identityから「話している状態」と「最後に話した時刻」への対応表を持ちます。trackMutedとparticipantLeftでも項目を消します。",
-      "TileとPeopleListはコンテキストからこの表を読みます。タイルはメモ化し、フラグが変わったときはそのタイルだけが描き直されるようにします。"
+      "messageをtrueにしたトークンを作り、通話をoptionsのmessagesをtrueにしたRoomProviderで包みます。",
+      "useSpeakingを書きます。マイクのmediaStreamTrackを複製してAnalyserNodeにつなぎ、50ミリ秒ごとにRMSの音量を読んで、始まりと終わりに遅れを持たせた判定にかけます。",
+      "SpeakersProviderで、フラグが変わったらroom.sendMessageでspeakingのトピックに送り、participantJoinedでは新しく来た人に直接送ります。",
+      "messageイベントを処理します。ほかのトピックとfromのないメッセージは無視し、フラグをreducerに渡します。変わらないフラグなら状態はそのままにします。",
+      "participantLeftのときと、マイクがミュートかない参加者については、フラグを消します。",
+      "コンテキストから枠を描き、参加者の一覧を最後に話した順に並べ、大きなタイルは2秒の猶予を付けて選びます。"
     ],
     "notes": [
-      "自分のマイクだけを測るので、ルームの人数が増えても端末ごとの負担は変わらず、メッセージも変化したときだけなので小さく済みます。その代わり、書き換えたクライアントが話していると偽ることはできます。会議ならそれで構いませんが、ディベートのタイマーのような用途なら、見る側で測る方式にします。",
-      "メッセージにはmessageの権限が必要で、Flutter SDKでは使えません。同じルームにFlutterのクライアントがいると、ほかの人の枠は見えても自分の状態は送れません。しきい値は共有の定数1つにまとめ、どのクライアントも同じように動くようにします。"
+      "自分のマイクだけを測るので、通話の人数が増えても各端末の解析は1つで済み、ネットワークに流れるのも変化ごとの短いメッセージ1つです。トラックの複製を測るため、ミュート中に話していることにも気づけますが、ほかの人に送るフラグはミュート中ずっとfalseのままです。",
+      "話し声には言葉の間の短い切れ目があるので、しきい値の値より、オフにするまでの遅れのほうが効きます。話している途中で接続が切れたページは「静か」を送れません。マイクがミュート表示になるか、出ていくとフラグは消えますが、枠を残したくない場合はタイムアウトも加えます。"
     ]
   }
 }

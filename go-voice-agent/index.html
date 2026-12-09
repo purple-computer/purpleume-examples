@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call the Go voice agent</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; padding: 0 1rem; }
+    button, input { font: inherit; padding: 0.4rem 0.8rem; }
+    #transcript { list-style: none; padding: 0; }
+    #transcript li { border-radius: 0.5rem; margin: 0.5rem 0; padding: 0.4rem 0.8rem; background: #eef; }
+    #transcript li.you { background: #eee; }
+    audio { display: none; }
+  </style>
+  <!-- The browser SDK is a single ES module without imports. It comes from the
+       npm package @purpleume/rtc through a CDN; the browser checks its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+</head>
+<body>
+  <h1>Call the Go voice agent</h1>
+  <form id="start">
+    <label>Passcode <input id="passcode" type="password" autocomplete="current-password" required></label>
+    <button id="join">Call</button>
+    <button id="leave" type="button" hidden>Hang up</button>
+    <button id="unmute" type="button" hidden>Play sound</button>
+  </form>
+  <p id="status" role="status">Not connected</p>
+  <p>Agent: <strong id="agent">not in the room</strong></p>
+  <ul id="transcript"></ul>
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+    let call; // { room, identity, agent, mode }, decided by the server
+
+    async function post(body) {
+      const res = await fetch('/api/call', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value, ...body }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      return json;
+    }
+    // When the SDK has to reconnect: a new token for the same call.
+    const getToken = async () => (await post({ room: call.room, identity: call.identity })).token;
+
+    function reset() {
+      document.querySelectorAll('audio').forEach((el) => el.remove());
+      $('join').disabled = false;
+      $('leave').hidden = true;
+      $('unmute').hidden = true;
+      $('agent').textContent = 'not in the room';
+    }
+
+    $('start').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Calling...');
+      try {
+        call = await post({}); // the server starts an agent in a new room
+        room = await Room.connect(call.token, { getToken, messages: true });
+        $('leave').hidden = false;
+        show(call.mode === 'echo' ? 'Connected. Say something: the agent says it back.' : 'Connected. Say something.');
+        room.on('trackSubscribed', ({ track }) => document.body.append(track.attach()));
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        // Anybody who may send messages can use any topic: trust only the agent.
+        room.on('message', ({ payload, topic, from }) => {
+          if (from?.identity !== call.agent) return;
+          let body;
+          try { body = JSON.parse(payload); } catch { return; }
+          if (topic === 'agent.state' && typeof body.state === 'string') $('agent').textContent = body.state;
+          if (topic === 'transcript' && typeof body.text === 'string') {
+            const line = document.createElement('li');
+            const mine = body.speaker === call.identity;
+            line.className = mine ? 'you' : 'agent';
+            line.textContent = `${mine ? 'You' : 'Agent'}: ${body.text}`; // text, never HTML
+            $('transcript').append(line);
+          }
+        });
+        room.on('participantLeft', ({ participant }) => {
+          if (participant.identity === call.agent) $('agent').textContent = 'not in the room';
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show('Connected.'));
+        room.on('disconnected', ({ reason }) => { reset(); show(`The call ended: ${reason}`); });
+        room.on('playbackBlocked', () => { $('unmute').hidden = false; });
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset();
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+    $('leave').onclick = () => room.disconnect();
+    $('unmute').onclick = async () => {
+      await room.resumePlayback();
+      $('unmute').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

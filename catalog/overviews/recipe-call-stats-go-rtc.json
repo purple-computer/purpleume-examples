@@ -6,33 +6,33 @@
     "keywords": ["go webrtc stats", "pion stats report rtt", "go packet loss bitrate", "purpleume go rtc"],
     "lede": "A Go program that sits in a room as a participant and reports how its media connection is doing. It joins with the rtc package of the purpleUMe Go SDK, reads the WebRTC statistics report on a ticker, and turns the candidate pair and RTP stream entries into round-trip time, packet loss and bitrates that a recorder, a relay or a probe can log or expose.",
     "build": [
-      "A Go service that mints its own token with the server SDK and joins a room as a hidden, subscribe-only participant.",
+      "A Go service that mints its own token with the server SDK and joins a room as a subscribe-only participant called stats-probe, only while somebody else is in the room.",
       "A ticker that reads room.Stats() every five seconds and walks the report for the selected candidate pair and the inbound and outbound RTP streams.",
-      "Derived values: RTT from the candidate pair, packet loss from packets lost against packets received between two samples, and bitrates from byte deltas.",
-      "A /metrics endpoint with Prometheus gauges per room, so the same numbers appear on your dashboards.",
-      "A log line when RTT or loss crosses a threshold, with the room name and the time."
+      "Derived values: RTT from the selected candidate pair, packet loss from packets lost against packets received between two samples, jitter, and bitrates from byte deltas.",
+      "A /metrics endpoint in the Prometheus text format with gauges labelled by room, and the same interval as JSON on /stats.",
+      "A log line for every interval, and a warning when RTT or loss crosses a threshold."
     ],
     "flow": [
-      { "from": "Go program", "to": "purpleUMe", "label": "rtc.Connect with a self-minted token" },
+      { "from": "Go program", "to": "purpleUMe", "label": "lists participants, then rtc.Connect with a self-minted token" },
       { "from": "purpleUMe", "to": "Go program", "label": "subscribed audio and video tracks" },
       { "from": "Go program", "to": "Go program", "label": "ticker: room.Stats() report" },
       { "from": "Prometheus", "to": "Go program", "label": "scrapes /metrics" }
     ],
     "apis": [
-      { "name": "AccessToken.Mint", "doc": "/docs/server-sdks/", "use": "Mint a token in the same Go process with publish false for a listen-only participant." },
+      { "name": "AccessToken.Mint", "doc": "/docs/server-sdks/", "use": "Mint a token in the same Go process with publish false and no sources for a listen-only participant." },
       { "name": "rtc.Connect", "doc": "/docs/join-from-server/", "use": "Join the room from Go as a participant and receive its tracks." },
-      { "name": "room.Stats()", "doc": "/docs/join-from-server/", "use": "Return the WebRTC stats report of the connection, or nil before there is one." },
+      { "name": "room.Stats()", "doc": "/docs/join-from-server/", "use": "Return pion's WebRTC stats report of the connection, or nil while there is none." },
       { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "Reset the previous sample after a reconnect so deltas are not computed across two connections." },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "Label metrics with the number of participants in the room at the time." }
+      { "name": "Participants list", "doc": "/docs/api/", "use": "Join only once somebody else is in the room, so the probe never keeps a room open by itself." }
     ],
     "steps": [
-      "Create a Go module, add the purpleUMe Go SDK, and read the API key secret from an environment variable.",
-      "Mint a token for the room with publish false and a long enough ttl, then call rtc.Connect with a context you cancel on shutdown.",
+      "Create a Go module, add the purpleUMe Go SDK and its rtc package, and read the API key secret and the room name from environment variables.",
+      "Poll the participants list of the room every few seconds; a room that is not open answers not_found, and the probe waits.",
+      "When somebody is in, mint a token with publish false, subscribe true and no sources, and call rtc.Connect with a context you cancel on shutdown and a GetToken that mints a fresh one.",
       "Start a time.Ticker of five seconds; on each tick call room.Stats() and skip the tick if it returns nil.",
-      "Loop over the report entries: from the nominated ICE candidate pair take the current round-trip time; from inbound RTP streams sum packets received, packets lost and bytes received; from outbound streams sum bytes sent.",
-      "Keep the previous totals and compute per-interval loss and bitrates from the differences; clear them when a Reconnected event arrives.",
-      "Register Prometheus gauges with the room as a label and serve /metrics with net/http.",
-      "On SIGTERM cancel the context and call room.Close so the participant leaves cleanly."
+      "Walk the report: from the candidate pair the transport entry names as selected take the current round-trip time and whether a candidate is a relay; from inbound RTP streams sum packets received, packets lost and bytes received; from outbound streams sum bytes sent.",
+      "Keep the previous totals and compute per-interval loss and bitrates from the differences; skip an interval whose counters went backwards and clear the totals when a Reconnected event arrives.",
+      "Serve the latest interval on /metrics in the Prometheus text format with the room as a label, and leave the room once nobody else has been in it for 30 seconds."
     ],
     "notes": [
       "Unlike the client SDKs, the Go participant returns the raw statistics report rather than a summary, so the arithmetic is yours. The counters are cumulative since the connection started; always work with the difference between two samples, and treat a counter that goes backwards as a new connection.",
@@ -45,33 +45,33 @@
     "keywords": ["Go WebRTC 統計", "pion StatsReport", "Go パケットロス", "purpleUMe Go rtc"],
     "lede": "ルームに参加者として入り、自分のメディアの接続状態を報告するGoのプログラムです。purpleUMeのGo SDKのrtcパッケージで入り、一定間隔でWebRTCの統計レポートを読みます。候補ペアとRTPストリームの項目から往復時間、パケットロス、ビットレートを求め、録画やリレー、監視用のプローブがログに書いたり公開したりできるようにします。",
     "build": [
-      "サーバーSDKで自分のトークンを作り、画面に出ない受信（subscribe）専用の参加者としてルームに入るGoのサービス。",
+      "サーバーSDKで自分の接続トークンを作り、ほかの誰かがいるあいだだけ、stats-probeという受信（subscribe）専用の参加者としてルームに入るGoのサービス。",
       "5秒ごとにroom.Stats()を読み、選ばれた候補ペアと受信・送信のRTPストリームの項目をたどる処理。",
-      "求める値。RTTは候補ペアから、パケットロスは2回の取得のあいだの失われたパケット数と受け取ったパケット数から、ビットレートはバイト数の差から出します。",
-      "ルームごとのPrometheusのゲージを持つ/metrics。同じ数字をダッシュボードに出せます。",
-      "RTTやロスがしきい値を超えたときに、ルーム名と時刻を付けて書くログ。"
+      "求める値。RTTは選ばれた候補ペアから、パケットロスは2回の取得のあいだの失われたパケット数と受け取ったパケット数から、ジッターも合わせて、ビットレートはバイト数の差から出します。",
+      "ルームをラベルにしたゲージをPrometheusのテキスト形式で出す/metricsと、同じ区間をJSONで返す/stats。",
+      "区間ごとのログの行と、RTTやロスがしきい値を超えたときの警告。"
     ],
     "flow": [
-      { "from": "Goのプログラム", "to": "purpleUMe", "label": "自分で作ったトークンでrtc.Connect" },
+      { "from": "Goのプログラム", "to": "purpleUMe", "label": "参加者を確かめてから、自分で作ったトークンでrtc.Connect" },
       { "from": "purpleUMe", "to": "Goのプログラム", "label": "受信した音声と映像のトラック" },
       { "from": "Goのプログラム", "to": "Goのプログラム", "label": "Tickerでroom.Stats()のレポート" },
       { "from": "Prometheus", "to": "Goのプログラム", "label": "/metricsを収集" }
     ],
     "apis": [
-      { "name": "AccessToken.Mint", "doc": "/docs/server-sdks/", "use": "同じGoのプロセスで、publishをfalseにした聞くだけの参加者のトークンを作ります。" },
+      { "name": "AccessToken.Mint", "doc": "/docs/server-sdks/", "use": "同じGoのプロセスで、publishをfalseにしてソースを空にした、聞くだけの参加者のトークンを作ります。" },
       { "name": "rtc.Connect", "doc": "/docs/join-from-server/", "use": "Goから参加者としてルームに入り、トラックを受け取ります。" },
-      { "name": "room.Stats()", "doc": "/docs/join-from-server/", "use": "接続のWebRTC統計レポートを返します。接続ができる前はnilです。" },
+      { "name": "room.Stats()", "doc": "/docs/join-from-server/", "use": "接続のWebRTC統計レポート（pionのStatsReport）を返します。接続がないあいだはnilです。" },
       { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "再接続の後は前回の値を捨て、2つの接続をまたいで差を取らないようにします。" },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "その時点のルームの参加者数をメトリクスのラベルに付けます。" }
+      { "name": "Participants list", "doc": "/docs/api/", "use": "ほかの誰かがルームにいるときだけ入り、プローブがひとりでルームを開けたままにしないようにします。" }
     ],
     "steps": [
-      "Goのモジュールを作ってpurpleUMeのGo SDKを入れ、APIキーのシークレットは環境変数から読みます。",
-      "publishをfalseにして十分なttlでルームのトークンを作り、終了時にキャンセルするcontextでrtc.Connectを呼びます。",
+      "Goのモジュールを作ってpurpleUMeのGo SDKとrtcパッケージを入れ、APIキーのシークレットとルーム名は環境変数から読みます。",
+      "数秒ごとにルームの参加者の一覧を問い合わせます。開いていないルームはnot_foundを返すので、そのあいだは待ちます。",
+      "誰かが入ったら、publishをfalse、subscribeをtrue、ソースを空にしたトークンを作り、終了時にキャンセルするcontextと新しいトークンを作るGetTokenを付けてrtc.Connectを呼びます。",
       "5秒のtime.Tickerを回し、そのたびにroom.Stats()を呼びます。nilならその回は飛ばします。",
-      "レポートの項目をたどります。選ばれたICEの候補ペアからは現在の往復時間を、受信のRTPストリームからは受け取ったパケット数・失われたパケット数・受け取ったバイト数の合計を、送信のストリームからは送ったバイト数の合計を取ります。",
-      "前回の合計を持っておき、差から区間ごとのロスとビットレートを出します。Reconnectedのイベントが来たら前回の値を消します。",
-      "ルームをラベルにしたPrometheusのゲージを登録し、net/httpで/metricsを出します。",
-      "SIGTERMでcontextをキャンセルしてroom.Closeを呼び、参加者として行儀よく退出します。"
+      "レポートの項目をたどります。トランスポートの項目が選んだ候補ペアからは現在の往復時間と、候補がリレーかどうかを、受信のRTPストリームからは受け取ったパケット数・失われたパケット数・受け取ったバイト数の合計を、送信のストリームからは送ったバイト数の合計を取ります。",
+      "前回の合計を持っておき、差から区間ごとのロスとビットレートを出します。カウンターが減った区間は飛ばし、Reconnectedのイベントが来たら前回の値を消します。",
+      "最新の区間をルームのラベル付きでPrometheusのテキスト形式の/metricsに出し、ほかの誰もいない状態が30秒続いたらルームを出ます。"
     ],
     "notes": [
       "クライアントのSDKと違い、Goの参加者は要約ではなく生の統計レポートを返すので、計算はアプリ側です。カウンターは接続が始まってからの累計なので、必ず2回の取得の差で考え、値が減ったら新しい接続とみなします。",

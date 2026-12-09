@@ -2,84 +2,82 @@
   "name": "town-hall",
   "en": {
     "title": "How to build a company town hall with Next.js",
-    "description": "A Next.js town hall on purpleUMe: leaders publish on stage, employees watch with viewer tokens and send questions that a moderator puts on screen.",
+    "description": "A Next.js town hall on purpleUMe: leaders publish on stage, employees watch with viewer tokens and send questions that a host puts on screen.",
     "keywords": ["company town hall app", "all hands video nextjs", "internal live stream questions", "employee q&a video"],
-    "lede": "Leadership speaks on a stage of a few cameras and slides, and the rest of the company watches. Employees send questions in text, vote on each other's, and a moderator picks which one is asked next. Roles live in the token: speakers can publish, everyone else gets a viewer token, and the Next.js server decides which is which from your company sign-in.",
+    "lede": "Leadership speaks on a stage of a few cameras and slides, and the rest of the company watches. Employees type questions that reach only the people on stage, and a host picks one and puts it on everyone's screen. Roles live in the token: speakers can publish, everyone else gets a viewer token that can send messages, and the Next.js server decides which is which from the sign-in.",
     "build": [
-      "A stage of up to a handful of speakers with camera, microphone and slides shared from a laptop.",
-      "A watch page for employees, signed in with the company identity provider, that receives the stage without publishing anything.",
-      "A question box with upvotes, and an anonymous option the moderator can turn on or off.",
-      "A moderator panel that approves questions and puts the chosen one on everyone's screen.",
-      "Bringing an employee on stage for a follow-up: the server gives them a publishing token for that moment.",
-      "Attendance counts during and after the event from participant webhooks."
+      "A stage of a few speakers with camera, microphone and slides shared from a laptop as a screen track.",
+      "A watch page for employees that receives the stage without publishing anything, with a button for when the browser blocks autoplay.",
+      "A question box that sends each question to the speakers' identities only, so other employees do not see it.",
+      "A host inbox listing the questions with the asker's name, and a button that puts one on everyone's screen.",
+      "The question on screen sent by the server, so an employee cannot put their own text there.",
+      "A count of how many people are watching, from the participants in the room."
     ],
     "flow": [
       { "from": "Employee browser", "to": "Next.js server", "label": "sign in, ask for a token" },
-      { "from": "Next.js server", "to": "Employee browser", "label": "viewer token (publish: false)" },
-      { "from": "Employee browser", "to": "purpleUMe", "label": "watch the stage, send questions" },
+      { "from": "Next.js server", "to": "Employee browser", "label": "viewer token (publish: false, message: true)" },
+      { "from": "Employee browser", "to": "purpleUMe", "label": "watch the stage, send questions to the hosts" },
       { "from": "Next.js server", "to": "purpleUMe", "label": "post the chosen question to the room" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint publishing tokens for speakers and viewer tokens with publish false for everyone else." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send questions and votes from viewers on a questions topic, with to set so they reach only the moderators." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the approved question to the whole room from the server, so viewers see only what the moderator chose." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share slides from a speaker's laptop as a screen track." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Serve each employee the layer their connection allows, from office networks to home Wi-Fi." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Count attendance and record who watched for how long." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint publishing tokens with camera, microphone and screen for speakers, and viewer tokens with publish false and the message grant for everyone else." },
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "Send questions on a question topic with to set to the speakers' identities, and list them in the host inbox." },
+      { "name": "rooms.sendMessage", "doc": "/docs/messages/", "use": "Send the chosen question to the whole room from the server; it arrives without a sender, which is what the pages check." },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "Share slides from a speaker's laptop as a screen track, shown large above the speakers." },
+      { "name": "usePlaybackBlocked", "doc": "/docs/react-sdk/", "use": "Offer a click to play the sound when the browser refuses to start audio by itself." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Serve each employee the layer their connection allows, from office networks to home Wi-Fi." }
     ],
     "steps": [
-      "Connect the Next.js app to your identity provider and keep a list of speakers and moderators per event.",
-      "Write the token Route Handler: speakers get publish, camera, microphone and screen; moderators and employees get publish false and the message grant.",
-      "Build the stage layout for speakers and the watch page for employees; on the watch page, never call publish, and handle playbackBlocked with a Click to play button.",
-      "Add the question box: viewers send questions with room.sendMessage to the moderator identities; the moderator panel lists them with vote counts.",
-      "When the moderator approves a question, a Server Action stores it and sends it to the room from the server with a questions-approved topic.",
-      "For an employee follow-up, mint that person a new token with publish allowed, have their page reconnect with it, and swap them back to a viewer token afterwards.",
-      "Record attendance from the participant webhooks and show the count on the moderator panel."
+      "Connect the Next.js app to your company sign-in and decide who speaks: here a host passcode and an employee passcode stand in for it.",
+      "Make identities on the server with a prefix for speakers, and keep the role and identity in a signed cookie.",
+      "Write the token Route Handler: speakers get publish with camera, microphone and screen; employees get publish false and the message grant.",
+      "Build the stage from the participants whose identity has the speaker prefix, with the first screen track large, and handle blocked autoplay with a button.",
+      "Add the question box: employees send with to set to the speakers' identities; the host inbox lists what arrives from non-speaker identities.",
+      "Write a host-only Route Handler that sends the chosen question to the room with the REST API, and show on the pages only messages on that topic that have no sender."
     ],
     "notes": [
       "Room size depends on the plan: Business rooms hold up to 100 participants, and every viewer counts. For a larger company, run the town hall in several rooms with the same speakers, or bring the stage into extra rooms with a Go or Python program that joins as a participant and forwards it; WHEP playback is another option for viewers who only watch.",
-      "Since nobody but speakers can publish, the room stays quiet even with many people. Keep anonymous questions anonymous in your database too, and decide in advance whether the session is recorded: purpleUMe does not record on its side, so a recording would come from your own participant program."
+      "Messages are not stored: a host who joins late does not see earlier questions, and someone who joins after a question went up does not see it. Keep questions and votes in your database if the event needs them. purpleUMe does not record, so a recording would come from your own participant program."
     ]
   },
   "ja": {
     "title": "Next.jsで全社集会（タウンホール）を作る方法",
     "description": "purpleUMeとNext.jsの全社集会です。経営陣が登壇して送信し、社員は視聴用のトークンで見ながら質問を送り、司会が選んだ質問を画面に出します。",
     "keywords": ["全社集会 オンライン", "タウンホール ミーティング 配信", "社内 配信 質問", "Next.js 社内イベント"],
-    "lede": "経営陣が数台のカメラとスライドで登壇し、ほかの社員は視聴します。社員は文字で質問を送り、ほかの人の質問に票を入れ、司会が次にどれを取り上げるかを選びます。役割はトークンに入っていて、登壇者は送信でき、それ以外の人には視聴用のトークンが渡ります。どちらにするかは、社内のログインをもとにNext.jsのサーバーが決めます。",
+    "lede": "経営陣が数台のカメラとスライドで登壇し、ほかの社員は視聴します。社員が文字で送った質問は登壇者にだけ届き、司会がその中から1つを選んで全員の画面に出します。役割はトークンに入っていて、登壇者は送信でき、それ以外の人にはメッセージだけ送れる視聴用のトークンが渡ります。どちらにするかは、ログインをもとにNext.jsのサーバーが決めます。",
     "build": [
-      "数人の登壇者がカメラ・マイクと、ノートPCから共有するスライドで話すステージ。",
-      "社内のIDプロバイダーでログインした社員が、何も送信せずにステージを受信する視聴ページ。",
-      "票の入れられる質問の入力欄。匿名の選択肢は司会がオン・オフできます。",
-      "質問を承認し、選んだ1つを全員の画面に出す司会の画面。",
-      "追加の質問で社員を登壇させる仕組み。その間だけ、サーバーが送信できるトークンを渡します。",
-      "参加者のWebhookから数える、開催中と終了後の参加人数。"
+      "数人の登壇者がカメラ・マイクと、ノートPCから画面のトラックとして共有するスライドで話すステージ。",
+      "何も送信せずにステージを受信する社員の視聴ページ。ブラウザーが自動再生を止めたときのボタン付きです。",
+      "質問を登壇者のidentityにだけ送る入力欄。ほかの社員には見えません。",
+      "質問を送った人の名前とともに並べる司会の受信箱と、1つを全員の画面に出すボタン。",
+      "サーバーから送る画面の質問。社員が自分の文を画面に出すことはできません。",
+      "ルームの参加者から数える視聴中の人数。"
     ],
     "flow": [
       { "from": "社員のブラウザー", "to": "Next.jsのサーバー", "label": "ログインしてトークンを要求" },
-      { "from": "Next.jsのサーバー", "to": "社員のブラウザー", "label": "視聴用のトークン（publish: false）" },
-      { "from": "社員のブラウザー", "to": "purpleUMe", "label": "ステージを視聴、質問を送る" },
+      { "from": "Next.jsのサーバー", "to": "社員のブラウザー", "label": "視聴用のトークン（publish: false、message: true）" },
+      { "from": "社員のブラウザー", "to": "purpleUMe", "label": "ステージを視聴し、司会に質問を送る" },
       { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "選んだ質問をルームに送る" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "登壇者には送信できるトークンを、それ以外の人にはpublishをfalseにした視聴用のトークンを作ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者の質問と票を質問のトピックで送ります。toを付けて司会にだけ届けます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "承認した質問をサーバーからルーム全体に送ります。視聴者には司会が選んだものだけが見えます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "登壇者のノートPCからスライドを画面のトラックとして共有します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "社内のネットワークから自宅のWi-Fiまで、社員ごとに回線に合った層を届けます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "参加人数を数え、誰がどれだけ視聴したかを記録します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "登壇者にはカメラ・マイク・画面を送信できるトークンを、それ以外の人にはpublishをfalseにしてmessageの権限を付けた視聴用のトークンを作ります。" },
+      { "name": "useMessages", "doc": "/docs/react-sdk/", "use": "質問のトピックでtoを登壇者のidentityにして送り、司会の受信箱に並べます。" },
+      { "name": "rooms.sendMessage", "doc": "/docs/messages/", "use": "選んだ質問をサーバーからルーム全体に送ります。送り手のないメッセージとして届き、ページはそれを確かめます。" },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "登壇者のノートPCからスライドを画面のトラックとして共有し、登壇者の上に大きく出します。" },
+      { "name": "usePlaybackBlocked", "doc": "/docs/react-sdk/", "use": "ブラウザーが自分で音声を始めないときに、クリックして再生するボタンを出します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "社内のネットワークから自宅のWi-Fiまで、社員ごとに回線に合った層を届けます。" }
     ],
     "steps": [
-      "Next.jsのアプリを社内のIDプロバイダーにつなぎ、イベントごとの登壇者と司会の一覧を持ちます。",
-      "トークンのRoute Handlerを書きます。登壇者にはpublishとカメラ・マイク・画面を、司会と社員にはpublishをfalseにしてmessageの権限を付けます。",
-      "登壇者のステージの配置と社員の視聴ページを作ります。視聴ページでは一度もpublishを呼ばず、playbackBlockedには「クリックして再生」のボタンで応じます。",
-      "質問の入力欄を足します。視聴者はroom.sendMessageで司会のidentityに質問を送り、司会の画面は票の数とともに並べます。",
-      "司会が質問を承認したらServer Actionで保存し、承認済みのトピックでサーバーからルームに送ります。",
-      "社員に追加で話してもらうときは、送信を許したトークンを新しく作ってそのページで接続し直してもらい、終わったら視聴用のトークンに戻します。",
-      "参加者のWebhookで出席を記録し、人数を司会の画面に出します。"
+      "Next.jsのアプリを社内のログインにつなぎ、誰が登壇するかを決めます。ここでは登壇者用と社員用の合言葉がその代わりです。",
+      "identityはサーバーで作り、登壇者には決まった接頭辞を付けます。役割とidentityは署名付きCookieに入れます。",
+      "トークンのRoute Handlerを書きます。登壇者にはpublishとカメラ・マイク・画面を、社員にはpublishをfalseにしてmessageの権限を付けます。",
+      "identityに登壇者の接頭辞がある参加者からステージを作り、最初の画面のトラックを大きく出します。自動再生が止められたときはボタンで再生します。",
+      "質問の入力欄を足します。社員はtoを登壇者のidentityにして送り、司会の受信箱は登壇者以外のidentityから届いたものを並べます。",
+      "司会だけが呼べるRoute Handlerを書き、選んだ質問をREST APIでルームに送ります。ページは、そのトピックで送り手のないメッセージだけを画面に出します。"
     ],
     "notes": [
       "ルームの人数はプランで決まり、Businessのルームは100人までで、視聴者も1人ずつ数えます。もっと大きな会社なら、同じ登壇者で複数のルームを開くか、参加者として入るGoやPythonのプログラムでステージを別のルームへ中継します。見るだけの人にはWHEPでの視聴という手もあります。",
-      "登壇者のほかは誰も送信できないので、人数が多くてもルームは静かです。匿名の質問はデータベースの中でも匿名のまま扱い、録画するかどうかは前もって決めておきます。purpleUMeの側では録画しないので、録画は自前の参加者のプログラムで行います。"
+      "メッセージは保存されません。あとから入った司会はそれまでの質問を見られず、質問を出したあとに入った人にはその質問が見えません。必要ならイベントの質問と票をデータベースに持ちます。purpleUMeの側では録画しないので、録画は自前の参加者のプログラムで行います。"
     ]
   }
 }

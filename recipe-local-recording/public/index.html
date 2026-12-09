@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Record in the browser</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button.stop { background: #b3261e; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    /* Shown to everyone in the room while someone records. */
+    #notice { padding: .4rem .8rem; border-radius: 6px; background: #fbe9e7; color: #b3261e; font-weight: 600; }
+    #notice::before { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-right: .5rem; border-radius: 50%; background: #b3261e; }
+    #download a { font-weight: 600; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Record in the browser</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="record-me">Record me</button>
+    <button class="secondary" id="record-call">Record call</button>
+    <button class="stop" id="stop" hidden>Stop recording</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <p id="notice" role="status" hidden></p>
+  <p id="download"></p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { TOPIC, cell, fileName, fit, noticePayload, pickMimeType, readNotice } from './recorder.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    let rec; // the recording in progress: { recorder, startedAt, addAudio, removeAudio }
+    let audio; // one AudioContext, made inside a click so it runs
+    const remoteAudio = new Map(); // track sid -> remote audio Track
+    const recorders = new Map(); // identity -> name, of the others who record now
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(participant) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+      if (!tile) {
+        tile = Object.assign(document.createElement('div'), { className: 'tile' });
+        tile.dataset.identity = participant.identity;
+        const label = participant.isLocal ? `${participant.name ?? 'You'} (you)` : participant.name ?? participant.identity;
+        tile.append(Object.assign(document.createElement('span'), { className: 'name', textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    // Your own camera and microphone, as the SDK captured them.
+    function selfStream() {
+      const lp = room.localParticipant;
+      const tracks = ['camera', 'microphone'].map((s) => lp.getPublication(s)?.track.mediaStreamTrack).filter(Boolean);
+      return { stream: new MediaStream(tracks), addAudio() {}, removeAudio() {}, cleanup() {} };
+    }
+
+    // purpleume:excerpt start
+    // The whole call: every video on the page drawn into a canvas grid, and
+    // every voice (yours and the others') mixed into one Web Audio track.
+    function callStream() {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+      const ctx = canvas.getContext('2d');
+      // A timer rather than requestAnimationFrame: background tabs slow it down instead of stopping it.
+      const timer = setInterval(() => {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const videos = [...document.querySelectorAll('#grid video')].filter((v) => v.videoWidth > 0);
+        videos.forEach((v, i) => {
+          const r = fit(v.videoWidth, v.videoHeight, cell(i, videos.length, canvas.width, canvas.height));
+          ctx.drawImage(v, r.x, r.y, r.w, r.h);
+        });
+      }, 1000 / 30);
+
+      const mix = audio.createMediaStreamDestination();
+      const sources = new Map(); // MediaStreamTrack id -> source node
+      const addAudio = (track) => {
+        if (sources.has(track.id)) return;
+        const node = audio.createMediaStreamSource(new MediaStream([track]));
+        node.connect(mix);
+        sources.set(track.id, node);
+      };
+      const removeAudio = (track) => { sources.get(track.id)?.disconnect(); sources.delete(track.id); };
+      const mic = room.localParticipant.getPublication('microphone')?.track.mediaStreamTrack;
+      if (mic) addAudio(mic);
+      for (const t of remoteAudio.values()) addAudio(t.mediaStreamTrack);
+
+      const video = canvas.captureStream(30).getVideoTracks()[0];
+      const stream = new MediaStream([video, ...mix.stream.getAudioTracks()]);
+      const cleanup = () => { clearInterval(timer); video.stop(); for (const n of sources.values()) n.disconnect(); };
+      return { stream, addAudio, removeAudio, cleanup };
+    }
+    // purpleume:excerpt end
+
+    async function startRecording(what) {
+      audio ??= new AudioContext();
+      audio.resume();
+      const source = what === 'call' ? callStream() : selfStream();
+      const mimeType = pickMimeType((t) => MediaRecorder.isTypeSupported(t));
+      const recorder = new MediaRecorder(source.stream, mimeType ? { mimeType } : {});
+      const chunks = [];
+      const startedAt = new Date();
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        source.cleanup();
+        const type = recorder.mimeType || mimeType || 'video/webm';
+        const blob = new Blob(chunks, { type });
+        const link = Object.assign(document.createElement('a'), {
+          href: URL.createObjectURL(blob),
+          download: fileName(startedAt, type),
+          textContent: `Download the recording (${(blob.size / 1e6).toFixed(1)} MB)`,
+        });
+        $('download').replaceChildren(link);
+      };
+      // A chunk every second, so a crash loses at most that much of what was collected.
+      recorder.start(1000);
+      rec = { recorder, startedAt, addAudio: source.addAudio, removeAudio: source.removeAudio };
+      $('record-me').hidden = $('record-call').hidden = true;
+      $('stop').hidden = false;
+      renderNotice();
+      // Everyone sees that you record.
+      await room.sendMessage(noticePayload(true), { topic: TOPIC }).catch((err) => show(`Could not tell the others: ${err.message}`));
+    }
+
+    async function stopRecording() {
+      if (!rec) return;
+      if (rec.recorder.state !== 'inactive') rec.recorder.stop();
+      rec = undefined;
+      $('record-me').hidden = $('record-call').hidden = false;
+      $('stop').hidden = true;
+      renderNotice();
+      if (room?.state === 'connected') await room.sendMessage(noticePayload(false), { topic: TOPIC }).catch(() => {});
+    }
+
+    function renderNotice() {
+      const names = [...recorders.values()];
+      if (rec) names.unshift('you');
+      $('notice').hidden = names.length === 0;
+      $('notice').textContent = `Recording: ${names.join(', ')}`;
+    }
+
+    // Messages are not stored: tell someone who joins while you record. Their
+    // messages may still be opening, so try a few times.
+    async function tellNewcomer(identity) {
+      for (let i = 0; i < 5 && rec; i++) {
+        const sent = await room.sendMessage(noticePayload(true), { topic: TOPIC, to: identity }).catch(() => null);
+        if (sent?.recipients) return;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+
+    function reset(text) {
+      stopRecording();
+      room = undefined;
+      seat = undefined;
+      remoteAudio.clear();
+      recorders.clear();
+      renderNotice();
+      $('grid').replaceChildren();
+      $('controls').hidden = true;
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+
+        room.on('trackSubscribed', ({ participant, publication, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') return tileFor(participant).prepend(el);
+          el.hidden = true;
+          document.body.append(el);
+          remoteAudio.set(publication.sid, track);
+          rec?.addAudio(track.mediaStreamTrack); // someone new while recording the call
+        });
+        room.on('trackUnsubscribed', ({ publication, track }) => {
+          if (track.kind === 'audio') { remoteAudio.delete(publication.sid); rec?.removeAudio(track.mediaStreamTrack); }
+          track.detach().forEach((el) => el.remove());
+        });
+        // Your microphone was captured again: the mix needs the new track.
+        room.on('trackRestarted', ({ publication, track }) => {
+          if (publication.source === 'microphone') rec?.addAudio(track.mediaStreamTrack);
+        });
+        room.on('participantJoined', ({ participant }) => tellNewcomer(participant.identity));
+        room.on('participantLeft', ({ participant }) => {
+          recorders.delete(participant.identity);
+          renderNotice();
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('message', (msg) => {
+          const recording = readNotice(msg);
+          if (recording === undefined || !msg.from) return;
+          if (recording) recorders.set(msg.from.identity, msg.participant?.name ?? msg.from.identity);
+          else recorders.delete(msg.from.identity);
+          renderNotice();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant).prepend(camera.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('record-me').onclick = () => startRecording('me');
+    $('record-call').onclick = () => startRecording('call');
+    $('stop').onclick = () => stopRecording();
+    $('leave').onclick = async () => { await stopRecording(); await room.disconnect(); };
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

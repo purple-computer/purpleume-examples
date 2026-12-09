@@ -1,0 +1,8 @@
+{
+  "name": "agent-qwen",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 186,
+  "end": 214,
+  "code": "async def _converse(self, heard: bytes, speaker: str) -> None:\n    await self._state(\"thinking\")\n    text, detected = await self.speech.transcribe(heard, RATE)\n    text = text.strip()\n    if not text:\n        return\n    # The voice follows the language the customer spoke last.\n    language, voice = self.config.speech.voice(detected or self.language)\n    if language != self.language:\n        self.language = language\n        await self._send(self.room.send_message(json.dumps({\"language\": language}), topic=\"agent.language\"))\n    await self._transcript(text, speaker, language)\n    self._history.append({\"role\": \"user\", \"content\": text})\n    spoken: List[str] = []\n    segment = self._next_segment()\n    try:\n        async for sentence in sentences(self.qwen.chat(self._history[-HISTORY:])):\n            pcm = await self.speech.speak(sentence, voice, RATE)\n            if not spoken:\n                await self._state(\"speaking\")\n            spoken.append(sentence)\n            await self.voice.push(pcm)  # queued: it plays while the next sentence is made\n            await self._transcript(join(spoken, language), None, language, segment=segment, final=False)\n        await self.voice.drain()\n    finally:\n        answer = join(spoken, language)  # what the customer heard before any interruption\n        if answer:\n            self._history.append({\"role\": \"assistant\", \"content\": answer})\n            await self._transcript(answer, None, language, segment=segment, final=True)\n"
+}

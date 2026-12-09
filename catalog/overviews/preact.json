@@ -2,82 +2,82 @@
   "name": "preact",
   "en": {
     "title": "How to build a small video call page with Preact",
-    "description": "A lightweight Preact video call page: a few kilobytes of UI around the Web SDK, served as static files, with tokens from a small edge function calling the REST API.",
+    "description": "A light Preact page that people open from a link to join a call, with signals, a network check before joining, and a token function that calls the REST API.",
     "keywords": ["preact video call", "preact webrtc", "lightweight video chat page", "preact signals video call"],
-    "lede": "A single page someone opens from a link to join a call: a support call, a quick check-in, a link in an email. Preact keeps the UI layer small so the page loads fast on a phone, the Web SDK does the media, and a short edge function asks purpleUMe for a token.",
+    "lede": "A single page someone opens from a link to join a call: a support call, a quick check-in, a link in an email. Preact and signals keep the name screen small so it loads fast on a phone, the Web SDK downloads only when the visitor presses Join, and a short function asks purpleUMe's REST API for a token.",
     "build": [
-      "One static page, built with Vite and Preact, that reads the room name from the link and asks only for a display name.",
+      "One page, built with Vite and Preact, that reads the room name from the link and asks only for a display name.",
+      "A network check on the name screen that measures the round trip to the region's edges and says how the call will feel.",
       "A video area that switches between one-to-one and a small grid depending on how many people are in the room.",
-      "Mute buttons and a Leave button, with state kept in @preact/signals so toggles update only the button that changed.",
-      "An edge function (Cloudflare Workers, Netlify or Vercel Edge) that calls POST /v1/tokens with the API key and returns the token.",
-      "A message on the page when the browser blocks autoplay, with a button that starts playback.",
-      "A network check before joining that measures the round-trip time to the region."
+      "Mute buttons and a Leave button, with state kept in @preact/signals so a toggle re-renders only the button that changed.",
+      "A Play sound button when the browser blocks the other person's audio, which mobile Safari does before a tap.",
+      "A token function that calls POST /v1/tokens with the API key using fetch and Web Crypto only, so the same file runs on Vercel, on edge runtimes and in a small Node server."
     ],
     "flow": [
-      { "from": "Browser (Preact page)", "to": "Edge function", "label": "GET /token?room=...&name=..." },
-      { "from": "Edge function", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
-      { "from": "Edge function", "to": "Browser (Preact page)", "label": "connection token" },
+      { "from": "Browser (Preact page)", "to": "Token function", "label": "POST /api/token with room and name" },
+      { "from": "Token function", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
+      { "from": "Token function", "to": "Browser (Preact page)", "label": "connection token" },
       { "from": "Browser (Preact page)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Ask for a token from the edge function, where a Node server SDK is not available." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the token and getToken pointing at the same edge function." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Tap to start sound button when the browser refuses to autoplay audio." },
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "Measure the connection on the name screen and warn before joining on a poor network." },
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Ask for a token from the function with fetch, so it needs no server SDK and runs where Node APIs are missing." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join with the token, after importing the SDK on Join, with getToken pointing at the same function." },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Show a Play sound button that calls room.resumePlayback straight from the click." },
+      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "Measure the round trip to the edges on the name screen, from the small @purpleume/rtc/rtt entry point." },
       { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "Switch the layout between one-to-one and a grid as people come and go." }
     ],
     "steps": [
-      "Create a Vite project with the Preact preset and install @purpleume/rtc and @preact/signals.",
-      "Write the edge function: validate the room and name, call POST /v1/tokens with the API key as Bearer, and return only the token; store the key as a secret of the edge platform.",
-      "Build the name screen: read the room from the URL, run listRegions and measureRtt, and show the result next to the Join button.",
-      "Build the call view with hooks: connect in useEffect, return room.disconnect as cleanup, and keep the list of remote tracks in a signal.",
-      "Render each track into a video element obtained with useRef and attach it in an effect; detach when the track is unsubscribed.",
-      "Handle playbackBlocked with a button that resumes audio on a user gesture, which mobile Safari needs.",
-      "Deploy the static files and the edge function together on the same host, so the page and the token endpoint share an origin."
+      "Create a Vite project, set jsxImportSource to preact in tsconfig.json, and install preact, @preact/signals and @purpleume/rtc.",
+      "Write the token function: validate the room and name, call POST /v1/tokens with the API key as Bearer, and return only the token; keep the key in the platform's secrets.",
+      "Build the name screen: read the room from the URL, run listRegions and measureRtt from @purpleume/rtc/rtt, and show the shortest round trip next to the Join button.",
+      "On Join, import the call view with import(); the call view imports @purpleume/rtc, so the SDK downloads only then.",
+      "Build the call view with hooks: connect in useEffect, return a cleanup that disconnects, and keep the tiles and the mute states in signals.",
+      "Render each track into a video or audio element obtained with useRef and attach it in an effect; detach in the effect's cleanup.",
+      "Handle playbackBlocked with a button that calls resumePlayback inside the click, and pick the one-to-one or grid layout from the number of tiles."
     ],
     "notes": [
-      "The point of Preact here is the page weight, so check what else you bundle: avoid pulling in preact/compat and React component libraries unless you need them. The Web SDK is the largest piece of the page; load it with a dynamic import when the visitor presses Join, so the name screen appears before it downloads.",
-      "Edge runtimes cannot run the Node server SDK, which is why this sample uses the REST endpoint for tokens. Keep the call one hop: the edge function does not need to store anything, but it should refuse room names outside the pattern your links use, so a guessed name cannot open arbitrary rooms on your project."
+      "The point of Preact here is the page weight, so check what else you bundle: skip preact/compat and React component libraries unless you need them. The Web SDK is the largest piece of the page; the name screen of this sample is about 13 kB gzipped because the SDK arrives with a dynamic import when the visitor presses Join.",
+      "Calling POST /v1/tokens keeps the token function free of Node APIs, at the cost of one request to purpleUMe per token. It should still refuse room names outside the pattern your links use, and hand tokens only to visitors your links or sign-in allow, so a guessed name cannot open rooms on your project."
     ]
   },
   "ja": {
-    "title": "Preactで小さなビデオ通話ページを作る方法",
-    "description": "Preactで軽いビデオ通話のページを作ります。静的ファイルとして配信し、接続トークンはREST APIを呼ぶ小さなエッジ関数から受け取ります。",
-    "keywords": ["Preact ビデオ通話", "Preact WebRTC", "軽量 ビデオチャット ページ", "エッジ関数 トークン"],
-    "lede": "リンクから開いてすぐ通話に入る1枚のページです。サポートの通話、ちょっとした打ち合わせ、メールに書いたリンクなどに使います。Preactで画面の部分を小さく保ち、スマートフォンでも早く表示されるようにします。映像と音声はWeb SDKが扱い、トークンは短いエッジ関数がpurpleUMeに頼んで受け取ります。",
+    "title": "Preactで小さなビデオ通話のページを作る方法",
+    "description": "リンクから開いて通話に入る、Preactの軽いページです。シグナル、参加前の回線の確認、REST APIを呼ぶトークンの関数を備えます。",
+    "keywords": ["Preact ビデオ通話", "Preact WebRTC", "軽量 ビデオチャット ページ", "Preact シグナル 通話"],
+    "lede": "リンクから開いて通話に入る1枚のページです。サポートの通話、ちょっとした打ち合わせ、メールに書いたリンクなどに使えます。Preactとシグナルで名前の画面を小さく保つのでスマートフォンでも早く開き、Web SDKは参加を押したときに初めて読み込みます。短い関数がpurpleUMeのREST APIにトークンを求めます。",
     "build": [
-      "ViteとPreactで作る静的なページ1枚。ルーム名はリンクから読み、聞くのは表示名だけです。",
-      "ルームの人数に応じて、1対1の表示と小さなグリッドを切り替える映像の領域。",
-      "ミュートと退出のボタン。状態は@preact/signalsに置き、切り替えたボタンだけが更新されます。",
-      "APIキーでPOST /v1/tokensを呼び、トークンを返すエッジ関数（Cloudflare Workers、Netlify、Vercel Edgeなど）。",
-      "ブラウザーが自動再生を止めたときのお知らせと、再生を始めるボタン。",
-      "参加の前に、リージョンまでの往復時間を測るネットワークの確認。"
+      "ViteとPreactで作る1枚のページ。リンクからルーム名を読み、聞くのは表示名だけです。",
+      "名前の画面で、地域のエッジまでの往復時間を測り、通話の感触を伝える回線の確認。",
+      "ルームの人数に応じて1対1と小さなグリッドを切り替える映像の領域。",
+      "ミュートと退出のボタン。状態は@preact/signalsに持つので、切り替えたボタンだけが描き直されます。",
+      "ブラウザーが相手の音声を止めたときに出る「音を出す」ボタン。モバイルのSafariはタップの前は音を止めます。",
+      "fetchとWeb CryptoだけでPOST /v1/tokensをAPIキーで呼ぶトークンの関数。同じファイルがVercel、エッジのランタイム、小さなNodeのサーバーで動きます。"
     ],
     "flow": [
-      { "from": "ブラウザー（Preactのページ）", "to": "エッジ関数", "label": "GET /token?room=...&name=..." },
-      { "from": "エッジ関数", "to": "purpleUMe", "label": "APIキーで POST /v1/tokens" },
-      { "from": "エッジ関数", "to": "ブラウザー（Preactのページ）", "label": "接続トークン" },
+      { "from": "ブラウザー（Preactのページ）", "to": "トークン関数", "label": "ルーム名と名前でPOST /api/token" },
+      { "from": "トークン関数", "to": "purpleUMe", "label": "APIキーでPOST /v1/tokens" },
+      { "from": "トークン関数", "to": "ブラウザー（Preactのページ）", "label": "接続トークン" },
       { "from": "ブラウザー（Preactのページ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "NodeのサーバーSDKが使えないエッジ関数から、トークンを発行してもらいます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンでルームに入ります。getTokenも同じエッジ関数を呼ぶようにします。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "ブラウザーが音声の自動再生を拒んだら、タップして音を出すボタンを出します。" },
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "名前を入れる画面で回線を測り、通信状態が悪ければ参加前に知らせます。" },
-      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "人の出入りに合わせて、1対1とグリッドの表示を切り替えます。" }
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "関数からfetchでトークンを求めます。サーバーSDKがいらないので、NodeのAPIがない環境でも動きます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "参加のときにSDKを読み込んでからトークンで入ります。getTokenは同じ関数を指します。" },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "クリックの中でそのままroom.resumePlaybackを呼ぶ「音を出す」ボタンを出します。" },
+      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "名前の画面で、小さな@purpleume/rtc/rttの入り口からエッジまでの往復時間を測ります。" },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/web-sdk/", "use": "人の出入りに合わせて、1対1とグリッドの配置を切り替えます。" }
     ],
     "steps": [
-      "ViteのPreactテンプレートでプロジェクトを作り、@purpleume/rtcと@preact/signalsを入れます。",
-      "エッジ関数を書きます。ルーム名と名前を確かめ、APIキーをBearerにしてPOST /v1/tokensを呼び、トークンだけを返します。キーはエッジのプラットフォームのシークレットに保存します。",
-      "名前を入れる画面を作ります。URLからルーム名を読み、listRegionsとmeasureRttを実行して、結果を参加ボタンの横に出します。",
-      "通話の画面をフックで作ります。useEffectで接続し、後片付けとしてroom.disconnectを返し、相手のトラックの一覧はシグナルに持ちます。",
-      "トラックごとにuseRefで受け取ったvideo要素にeffectの中でattachし、受信が終わったら外します。",
-      "playbackBlockedには、ユーザーの操作で音声を再開するボタンで応えます。モバイルのSafariではこれが必要です。",
-      "静的ファイルとエッジ関数を同じホスティングに置き、ページとトークンのエンドポイントを同じオリジンにします。"
+      "Viteのプロジェクトを作り、tsconfig.jsonでjsxImportSourceをpreactにして、preact、@preact/signals、@purpleume/rtcを入れます。",
+      "トークンの関数を書きます。ルーム名と名前を確かめ、APIキーをBearerにしてPOST /v1/tokensを呼び、トークンだけを返します。キーはプラットフォームのシークレットに置きます。",
+      "名前の画面を作ります。URLからルーム名を読み、@purpleume/rtc/rttのlistRegionsとmeasureRttを動かして、いちばん短い往復時間を参加のボタンの隣に出します。",
+      "参加を押したらimport()で通話の画面を読み込みます。通話の画面が@purpleume/rtcを読み込むので、SDKはそのとき初めて届きます。",
+      "通話の画面をフックで作ります。useEffectで接続し、切断する後片付けを返し、タイルとミュートの状態はシグナルに持ちます。",
+      "トラックごとにuseRefで得たvideoかaudioの要素へエフェクトの中でattachし、エフェクトの後片付けでdetachします。",
+      "playbackBlockedではクリックの中でresumePlaybackを呼ぶボタンを出し、タイルの数から1対1かグリッドかを選びます。"
     ],
     "notes": [
-      "ここでPreactを使う理由はページの軽さなので、ほかに何をバンドルしているかを確かめます。必要が無ければpreact/compatやReact向けの部品ライブラリーは入れません。ページで一番大きいのはWeb SDKです。参加ボタンを押したときに動的importで読み込めば、SDKのダウンロードより先に名前の画面を出せます。",
-      "エッジのランタイムではNodeのサーバーSDKが動かないので、このサンプルはトークンをRESTのエンドポイントで受け取ります。エッジ関数は何も保存しなくてかまいませんが、リンクで使っている形以外のルーム名は断ります。そうしないと、推測したルーム名でプロジェクトの好きなルームを開けてしまいます。"
+      "ここでPreactを選ぶ理由はページの重さなので、ほかに何をバンドルするかを確かめます。必要がなければpreact/compatやReactの部品集は入れません。いちばん大きいのはWeb SDKです。このサンプルの名前の画面はgzipで約13 kBで、SDKは参加を押したときに動的なimportで届きます。",
+      "POST /v1/tokensを呼ぶことで、トークンの関数はNodeのAPIに頼らずに済みますが、トークン1つごとにpurpleUMeへの要求が1回増えます。それでも、リンクで使う形に合わないルーム名は断り、リンクやログインで許した訪問者にだけトークンを渡します。当てずっぽうの名前でプロジェクトのルームが開かれないようにするためです。"
     ]
   }
 }

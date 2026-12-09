@@ -1,0 +1,8 @@
+{
+  "name": "recipe-usage-api-node",
+  "file": "api/usage.js",
+  "lang": "javascript",
+  "start": 36,
+  "end": 68,
+  "code": "const FREE_TIER_FIELDS = ['plan', 'periodStart', 'periodEnd', 'usedUsd', 'allowanceUsd', 'baseAllowanceUsd',\n  'allowanceExceeded', 'billableUsd', 'spendingLimitUsd', 'spendingLimitReached'];\nconst cache = new Map(); // \"from|to|granularity\" -> { at, report }\n\n/** GET /v1/usage for the range, from the cache when it is less than 5 minutes old. */\nexport async function readUsage({ from, to, granularity }, now = Date.now()) {\n  const key = `${from}|${to}|${granularity}`;\n  const hit = cache.get(key);\n  if (hit && now - hit.at < CACHE_MS) return hit.report;\n  // Both dates are inclusive, in UTC. Today's row grows until the day ends.\n  const report = await purpleume().usage.get({ from, to, granularity });\n  if (cache.size > 100) cache.clear();\n  cache.set(key, { at: now, report });\n  return report;\n}\n\n/** The answer for the page: rows, totals, and the free allowance of this period. */\nexport function shape(report) {\n  const free = report.freeTier;\n  return {\n    from: report.from,\n    to: report.to,\n    granularity: report.granularity,\n    rows: report.data.map((r) => ({ period: r.period, participantMinutes: r.participantMinutes, moderationMinutes: r.moderationMinutes })),\n    totals: report.totals,\n    // The account's current billing period, all its projects together.\n    // Amounts are US dollars as strings (\"12.34\"), as the API sends them; the\n    // beta credit is alphaCreditUsd in the API.\n    freeTier: free\n      ? { ...Object.fromEntries(FREE_TIER_FIELDS.map((k) => [k, free[k] ?? null])), betaCreditUsd: free.alphaCreditUsd ?? null }\n      : null,\n  };\n}\n"
+}

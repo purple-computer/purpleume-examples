@@ -1,0 +1,8 @@
+{
+  "name": "ai-icebreaker",
+  "file": "icebreaker.py",
+  "lang": "python",
+  "start": 184,
+  "end": 217,
+  "code": "async def mint() -> str:\n    return mint_token(tokens, room_name)\n\ndef on_event(room: rtc.Room, event: rtc.Event) -> None:\n    # Every microphone in the room, also of someone who joins later.\n    if isinstance(event, rtc.TrackSubscribed) and isinstance(event.track, rtc.RemoteAudioTrack):\n        listening.append(asyncio.create_task(listen(event.track)))\n\ndef on_message(room: rtc.Room, message: rtc.Message) -> None:\n    # Next and the thumbs come from the pair's pages. The server fills in\n    # the sender, so a message without one (your backend) is not a click.\n    if message.sender is None or message.sender.identity == IDENTITY:\n        return\n    if message.topic == NEXT_TOPIC:\n        log.info(\"%s: next from %s\", room_name, message.sender.identity)\n        nexts.put_nowait(message.sender.identity)\n    elif message.topic == VOTE_TOPIC:\n        line = call.vote(message.payload, message.sender.identity)\n        if line is not None:\n            with open(config.votes_file, \"a\", encoding=\"utf-8\") as f:\n                f.write(json.dumps(line, ensure_ascii=False) + \"\\n\")\n\nroom = await rtc.connect(\n    await mint(), subscribe=\"audio\", messages=True, on_event=on_event, on_message=on_message, get_token=mint\n)\n\nasync def send_prompt() -> None:\n    text = await generator.prompt(call.interests, call.used) if generator else prompts.pick(call.interests, call.used)\n    if text is None:\n        return\n    await room.send_message(call.card(text), topic=TOPIC)\n    call.used.append(text)\n    call.pacer.sent_one(call.clock())\n    log.info(\"%s: prompt %d sent\", room_name, call.pacer.sent)\n"
+}

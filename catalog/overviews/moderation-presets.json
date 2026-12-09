@@ -2,134 +2,145 @@
   "name": "moderation-presets",
   "en": {
     "title": "How to keep moderation presets per kind of app with Node.js",
-    "description": "A Node.js script and small service that apply purpleUMe moderation settings for a random chat, a broadcast or a class with PATCH /v1/moderation/settings.",
+    "description": "A Node.js admin page and CI check that apply purpleUMe moderation presets for a random chat, a broadcast or a class with PATCH /v1/moderation/settings.",
     "keywords": [
       "moderation settings api",
       "video moderation presets",
       "node moderation configuration",
       "PATCH moderation settings"
     ],
-    "lede": "A random chat between strangers, a broadcast to many viewers and a class of known students need different reactions to the same flagged video. This sample keeps those choices as named presets in your repository and applies them to each purpleUMe project with PATCH /v1/moderation/settings, so the settings are reviewed like code instead of clicked by hand.",
+    "lede": "A random chat between strangers, a broadcast to many viewers and a class of known students need different reactions to the same flagged video. This sample keeps those choices as named presets in your repository, shows what applying each one would change in a purpleUMe project, and sends only those fields with PATCH /v1/moderation/settings, so the settings are reviewed like code instead of clicked by hand.",
     "build": [
-      "Three preset files: random-chat, broadcast and class, each listing an action per category and the mode.",
-      "A command that applies one preset to one project, shows the difference from what was last applied there, and asks before sending.",
-      "A check mode for CI that fails when the mapping, the preset files and the last applied record disagree.",
-      "A mapping from your environments (staging, production, each customer project) to the preset they should use.",
-      "A log of every change: who ran it, which project, and the settings before and after.",
-      "A record per project of the preset and version last applied, kept next to the presets so the repository shows what each project runs."
+      "Three presets in one module: random-chat, broadcast and class, each with an action and a threshold per category, the fail mode, the sources and the mode.",
+      "An admin page with a card per preset that lists every field applying it would change, before and after, against the project's live settings.",
+      "An apply button that sends one PATCH with only the differing members, and in actions and thresholds only the differing categories.",
+      "A 409 when someone changed one of those fields in the dashboard after the page loaded, so another admin's choice is never overwritten silently.",
+      "A command for a scheduled CI job that exits 1 when the project has drifted from its preset, and applies it with --apply.",
+      "One JSON log line per apply with the preset and each field before and after."
     ],
     "flow": [
       {
-        "from": "Your terminal or CI",
-        "to": "Node.js presets tool",
-        "label": "apply random-chat to production"
+        "from": "Admin page or CI job",
+        "to": "Node.js presets service",
+        "label": "apply class"
       },
       {
-        "from": "Node.js presets tool",
+        "from": "Node.js presets service",
         "to": "purpleUMe",
-        "label": "PATCH /v1/moderation/settings"
+        "label": "GET /v1/moderation/settings"
+      },
+      {
+        "from": "Node.js presets service",
+        "to": "purpleUMe",
+        "label": "PATCH with the differing fields"
       },
       {
         "from": "purpleUMe",
-        "to": "Node.js presets tool",
-        "label": "success or error response"
+        "to": "Node.js presets service",
+        "label": "the new settings"
       },
       {
-        "from": "Node.js presets tool",
-        "to": "Your terminal or CI",
-        "label": "diff and applied record"
+        "from": "Node.js presets service",
+        "to": "Admin page or CI job",
+        "label": "each field before and after"
       }
     ],
     "apis": [
       {
-        "name": "PATCH /v1/moderation/settings",
-        "doc": "/docs/api/",
-        "use": "Write the chosen actions and mode for a project from a preset file."
+        "name": "moderation.getSettings",
+        "doc": "/docs/server-sdks/",
+        "use": "Reads the live settings (GET /v1/moderation/settings) to compare each preset with them, filling in notify and 0.8 for categories never set."
+      },
+      {
+        "name": "moderation.updateSettings",
+        "doc": "/docs/server-sdks/",
+        "use": "Sends PATCH /v1/moderation/settings with only the fields that differ from the chosen preset."
       },
       {
         "name": "Moderation settings",
         "doc": "/docs/moderation/",
-        "use": "The categories, actions and modes the presets are written in."
-      },
-      {
-        "name": "GET /v1/moderation/incidents",
-        "doc": "/docs/api/",
-        "use": "Look at recent incidents per project before tightening or loosening a preset."
+        "use": "The categories, actions, thresholds, fail modes and modes the presets are written in."
       },
       {
         "name": "moderation.flagged",
         "doc": "/docs/webhooks/",
-        "use": "Where your app reacts to flags under the notify action, since notify alone removes no one."
+        "use": "Where your app reacts to flags under the notify action, which removes no one by itself."
       }
     ],
     "steps": [
-      "Create a Node.js package with a presets folder; write each preset as JSON with an action for sexual, violence and dangerous, and the mode (auto or fixed).",
-      "Write a small client that calls the moderation settings endpoints with the API key secret of the target project, read from an environment variable per project.",
-      "Add a diff step: load the record of what was last applied to the project, compare it with the preset, and print each change as before and after.",
-      "Add the apply command: show the diff, ask for confirmation unless --yes is given, send PATCH /v1/moderation/settings, stop on an error response, and update the applied record only on success.",
-      "Add a --check mode that exits non-zero when a project's applied record does not match the preset the mapping names, and run it in CI for every project; re-apply on a schedule if people can also change settings in the dashboard.",
-      "Append each change to a log file or table with the user, the project and both versions of the settings."
+      "Write the presets as a plain JavaScript object: for each kind of app, enabled, mode, an action and a threshold for sexual, violence and dangerous, the sources and the fail mode. Leave the processing options out; they are a decision about data, not about the kind of app.",
+      "Add a view function that fills in the documented defaults of the live settings, and a diff that compares them with a preset field by field.",
+      "Add a function behind an admin check that returns the live settings and the diff of each preset, and render one card per preset in a small page.",
+      "On apply, read the live settings again, build the PATCH body from the differing fields only, and answer 409 when a field about to change no longer has the value the page showed.",
+      "Log the preset and each field before and after, and return the new settings to the page.",
+      "Add a command that prints the diff for one preset and exits 1 when there is any, and run it on a schedule in CI with each project's key.",
+      "Deploy the page on Vercel or Railway with the API key secret and an admin passcode in the environment, and replace the passcode with your own admin sign-in."
     ],
     "notes": [
-      "A reasonable starting point: a random chat between strangers uses block or disconnect for sexual, and blur for violence and dangerous; a broadcast uses block, since one flagged frame reaches every viewer; a class of known students uses blur or notify and leaves the decision to the teacher. Your own policy decides the final values, and incidents from the API show how often each action fires.",
-      "Settings apply per project, not per room. If one app needs two policies, for example public rooms and private rooms, give each its own project and API key, and let your token server pick the project. Moderation covers video only; chat and audio rules belong to your app."
+      "The starting values: random chat removes the publisher on a sexual flag and holds video back while it cannot be checked; broadcast blocks, since one flagged frame reaches every viewer; class blocks sexual, notifies the teacher about the rest and keeps video flowing during an outage. During the beta violence and dangerous are less reliable than sexual, which is why they mostly notify. Your own policy decides the final values.",
+      "Settings apply per project, not per room. If one app needs two policies, give each its own project and API key and let your token server pick the project. Fixed mode needs a paid plan, and the API refuses it on the Free plan. Moderation covers video only; chat and audio rules belong to your app."
     ]
   },
   "ja": {
     "title": "Node.jsでアプリの種類ごとのモデレーション設定を管理する方法",
-    "description": "ランダムチャット・配信・授業向けのモデレーション設定を、PATCH /v1/moderation/settingsでプロジェクトに当てるNode.jsのツールです。",
+    "description": "ランダムチャット・配信・授業向けのモデレーションのプリセットを、PATCH /v1/moderation/settingsでプロジェクトに当てるNode.jsの管理画面とCIのチェックです。",
     "keywords": [
       "モデレーション 設定 API",
       "モデレーション プリセット",
       "Node.js 設定 管理",
       "映像モデレーション 設定"
     ],
-    "lede": "知らない人同士のランダムチャット、大勢に向けた配信、顔見知りの生徒が集まる授業では、同じ映像が引っかかっても望ましい対応が違います。このサンプルはその選択を名前付きのプリセットとしてリポジトリに置き、PATCH /v1/moderation/settingsでpurpleUMeのプロジェクトごとに当てます。設定を画面で手作業で変えるのではなく、コードと同じようにレビューできます。",
+    "lede": "知らない人同士のランダムチャット、大勢に向けた配信、顔見知りの生徒が集まる授業では、同じ映像が引っかかっても望ましい対応が違います。このサンプルはその選択を名前付きのプリセットとしてリポジトリに置き、当てるとpurpleUMeのプロジェクトの何が変わるかを見せ、違う項目だけをPATCH /v1/moderation/settingsで送ります。設定を画面で手作業で変えるのではなく、コードと同じようにレビューできます。",
     "build": [
-      "random-chat・broadcast・classの3つのプリセットのファイル。カテゴリーごとの動作とモードを書きます。",
-      "1つのプリセットを1つのプロジェクトに当てるコマンド。前回そのプロジェクトに当てた内容との差を見せ、送る前に確認します。",
-      "CI向けの確かめるだけのモード。対応表・プリセット・当てた記録が食い違っていたら失敗します。",
-      "環境（ステージング、本番、顧客ごとのプロジェクト）と、使うべきプリセットの対応表。",
-      "変更ごとの記録。誰が実行したか、どのプロジェクトか、変更前後の設定を残します。",
-      "プロジェクトごとに、最後に当てたプリセットと版を記録します。プリセットの横に置くので、どのプロジェクトが何で動いているかがリポジトリで分かります。"
+      "1つのモジュールに3つのプリセット。random-chat・broadcast・classのそれぞれに、カテゴリーごとの動作としきい値、fail mode、対象のソース、モードを書きます。",
+      "プリセットごとのカードを並べた管理画面。プロジェクトの今の設定と比べ、当てると変わる項目を変更前と変更後で示します。",
+      "当てるボタン。違うメンバーだけ、actionsとthresholdsは違うカテゴリーだけを1回のPATCHで送ります。",
+      "画面を開いた後にダッシュボードでその項目を誰かが変えていたら409を返し、ほかの管理者の選択を黙って上書きしません。",
+      "定期的に走らせるCI向けのコマンド。プロジェクトがプリセットからずれていれば1で終わり、--applyを付けると当てます。",
+      "当てるたびに、プリセット名と各項目の前後を1行のJSONで記録します。"
     ],
     "flow": [
       {
-        "from": "手元の端末またはCI",
-        "to": "Node.jsのプリセットツール",
-        "label": "本番に random-chat を当てる"
+        "from": "管理画面またはCI",
+        "to": "Node.jsのプリセットサービス",
+        "label": "class を当てる"
       },
       {
-        "from": "Node.jsのプリセットツール",
+        "from": "Node.jsのプリセットサービス",
         "to": "purpleUMe",
-        "label": "PATCH /v1/moderation/settings"
+        "label": "GET /v1/moderation/settings"
+      },
+      {
+        "from": "Node.jsのプリセットサービス",
+        "to": "purpleUMe",
+        "label": "違う項目だけの PATCH"
       },
       {
         "from": "purpleUMe",
-        "to": "Node.jsのプリセットツール",
-        "label": "成功またはエラーの応答"
+        "to": "Node.jsのプリセットサービス",
+        "label": "新しい設定"
       },
       {
-        "from": "Node.jsのプリセットツール",
-        "to": "手元の端末またはCI",
-        "label": "差分と当てた記録"
+        "from": "Node.jsのプリセットサービス",
+        "to": "管理画面またはCI",
+        "label": "各項目の前後"
       }
     ],
     "apis": [
       {
-        "name": "PATCH /v1/moderation/settings",
-        "doc": "/docs/api/",
-        "use": "プリセットのファイルから、選んだ動作とモードをプロジェクトに書き込みます。"
+        "name": "moderation.getSettings",
+        "doc": "/docs/server-sdks/",
+        "use": "今の設定（GET /v1/moderation/settings）を読み、各プリセットと比べます。一度も設定していないカテゴリーはnotifyと0.8として扱います。"
+      },
+      {
+        "name": "moderation.updateSettings",
+        "doc": "/docs/server-sdks/",
+        "use": "選んだプリセットと違う項目だけをPATCH /v1/moderation/settingsで送ります。"
       },
       {
         "name": "Moderation settings",
         "doc": "/docs/moderation/",
-        "use": "プリセットを書くときのカテゴリー・動作・モードの意味を確かめます。"
-      },
-      {
-        "name": "GET /v1/moderation/incidents",
-        "doc": "/docs/api/",
-        "use": "プリセットを強めたり緩めたりする前に、プロジェクトごとの最近のインシデントを見ます。"
+        "use": "プリセットを書くときのカテゴリー・動作・しきい値・fail mode・モードの意味を確かめます。"
       },
       {
         "name": "moderation.flagged",
@@ -138,16 +149,17 @@
       }
     ],
     "steps": [
-      "Node.jsのパッケージを作り、presetsフォルダーに各プリセットをJSONで書きます。sexual・violence・dangerousごとの動作と、モード（autoかfixed）です。",
-      "対象のプロジェクトのAPIキーのシークレットでモデレーション設定のエンドポイントを呼ぶ、小さなクライアントを書きます。シークレットはプロジェクトごとの環境変数から読みます。",
-      "差分の手順を足します。そのプロジェクトに前回当てた記録を読み、プリセットと比べ、変わる項目を変更前と変更後で表示します。",
-      "applyのコマンドを足します。差分を見せ、--yesがなければ確認を取り、PATCH /v1/moderation/settingsを送ります。エラーが返れば止め、成功したときだけ当てた記録を更新します。",
-      "対応表が指すプリセットとプロジェクトの記録が合わなければ0以外で終わる--checkのモードを作り、すべてのプロジェクトについてCIで実行します。ダッシュボードからも設定を変えられる運用なら、定期的に当て直します。",
-      "変更のたびに、実行した人・プロジェクト・前後の設定を記録のファイルか表に追記します。"
+      "プリセットをJavaScriptのオブジェクトとして書きます。アプリの種類ごとに、enabled、モード、sexual・violence・dangerousの動作としきい値、対象のソース、fail modeです。処理の場所に関する項目はデータの扱いの判断なので、プリセットには入れません。",
+      "今の設定に、docsにある既定値を補うview関数と、プリセットと項目ごとに比べるdiffを作ります。",
+      "管理者の確認の後ろに、今の設定と各プリセットの差を返す関数を置き、小さなページにプリセットごとのカードを並べます。",
+      "当てるときは今の設定を読み直し、違う項目だけでPATCHの本文を作ります。変える項目の値が画面で見せた値と違っていれば409を返します。",
+      "プリセット名と各項目の前後を記録し、新しい設定を画面に返します。",
+      "1つのプリセットとの差を表示し、差があれば1で終わるコマンドを作り、プロジェクトごとのキーでCIから定期的に実行します。",
+      "APIキーのシークレットと管理用の合言葉を環境変数に入れてVercelかRailwayに置き、合言葉は自社の管理者のサインインに置き換えます。"
     ],
     "notes": [
-      "出発点の一例です。知らない人同士のランダムチャットはsexualにblockかdisconnect、violenceとdangerousにblurを使います。配信では1つのフレームがすべての視聴者に届くのでblockにします。顔見知りの生徒の授業はblurかnotifyにして、判断は先生に任せます。最終的な値は自社の方針で決め、APIのインシデントで各動作がどのくらい起きているかを確かめます。",
-      "設定はルームではなくプロジェクトにかかります。公開ルームと非公開ルームのように1つのアプリで2つの方針が要るなら、それぞれにプロジェクトとAPIキーを分け、トークンを発行するサーバーがどちらを使うか選びます。モデレーションが見るのは映像だけで、チャットと音声のルールはアプリ側で決めます。"
+      "最初の値の考え方です。ランダムチャットはsexualの判定で送信者をルームから外し、確かめられない間は映像を止めます。配信では1つのフレームがすべての視聴者に届くのでblockにします。授業はsexualをblockにし、ほかは先生に知らせるだけにして、モデレーションが止まっても授業を続けます。ベータの間はviolenceとdangerousの精度がsexualより低いので、多くをnotifyにしています。最終的な値は自社の方針で決めます。",
+      "設定はルームではなくプロジェクトにかかります。1つのアプリで2つの方針が要るなら、それぞれにプロジェクトとAPIキーを分け、トークンを発行するサーバーがどちらを使うか選びます。fixedモードは有料プランが必要で、FreeプランではAPIが拒否します。モデレーションが見るのは映像だけで、チャットと音声のルールはアプリ側で決めます。"
     ]
   }
 }

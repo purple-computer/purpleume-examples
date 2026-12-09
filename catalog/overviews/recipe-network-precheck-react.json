@@ -4,80 +4,76 @@
     "title": "How to build a pre-call device and network check in React",
     "description": "A React screen that tests the camera, the microphone and the route to purpleUMe before anyone joins, using listRegions, measureRtt and getUserMedia.",
     "keywords": ["react pre-call check", "webrtc network test react", "camera microphone test before call", "react device check video call"],
-    "lede": "Most failed calls are decided before the call starts: a blocked camera, the wrong microphone, a network that drops UDP. This recipe adds a check screen to a React app that tests all three and lets the user fix them, and only then mounts the purpleUMe room.",
+    "lede": "Many failed calls are decided before the call starts: a blocked camera, the wrong microphone, a slow network. This recipe puts a check screen in front of a React call that tests all three, says what is wrong in plain words, and starts the call with the camera and microphone the person picked.",
     "build": [
-      "A camera preview with a device picker, so the user sees which camera is in use and can switch before joining.",
-      "A microphone level meter drawn from the Web Audio API, with a hint when the level stays flat for several seconds.",
-      "A network row that measures the round trip to each available purpleUMe region with listRegions and measureRtt, without a token.",
-      "Clear results per row: passed, warning (high round trip or jitter) or failed, with what to do next.",
-      "A Join button that mounts RoomProvider with the devices the user picked, so the call starts with the same camera and microphone.",
-      "After joining, a small quality badge fed by connection statistics, for users who passed the check but still have trouble."
+      "A camera preview with a device picker, so the person sees which camera is in use and can switch before joining.",
+      "A microphone level meter drawn from the Web Audio API, which says when it has picked up sound.",
+      "A table of round trip and jitter to each available purpleUMe region, measured with listRegions and measureRtt, without a token.",
+      "A verdict of good, fair or poor for the network, and a list of warnings for whatever failed.",
+      "A Join button that turns into Join anyway when something is wrong, so the check advises and never blocks.",
+      "A call that starts with the devices picked in the check."
     ],
     "flow": [
-      { "from": "React check screen", "to": "purpleUMe", "label": "listRegions and measureRtt (no token)" },
-      { "from": "React check screen", "to": "Your token endpoint", "label": "user presses Join" },
-      { "from": "Your token endpoint", "to": "React check screen", "label": "connection token" },
+      { "from": "React check screen", "to": "purpleUMe", "label": "listRegions and measureRtt (no token, not billed)" },
+      { "from": "React check screen", "to": "Your server", "label": "POST /api/token on Join" },
+      { "from": "Your server", "to": "React check screen", "label": "connection token" },
       { "from": "React check screen", "to": "purpleUMe", "label": "RoomProvider joins with the chosen devices" }
     ],
     "apis": [
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "Measure round trip and jitter to each available region from the check screen; these need no token and are not billed." },
-      { "name": "useMediaDevices", "doc": "/docs/react-sdk/", "use": "List cameras and microphones for the pickers and react when a headset is plugged in." },
-      { "name": "useCamera / useMicrophone", "doc": "/docs/react-sdk/", "use": "Start the picked devices with start({ deviceId }) once the user is in the room." },
-      { "name": "useRoomStats", "doc": "/docs/react-sdk/", "use": "Show round-trip time and packet loss during the call as a quality badge." },
-      { "name": "Network test page", "doc": "/network-test/", "use": "A ready page to send users to when the check fails and support needs numbers." }
+      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "Measure round trip and jitter to each available region from the check screen; imported from the small @purpleume/rtc/rtt entry point." },
+      { "name": "useCamera / useMicrophone", "doc": "/docs/react-sdk/", "use": "Pass the picked `deviceId` as the defaults, so `start()` in the call captures the same devices." },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Mounted only after Join, so the check screen loads no room and holds no connection." },
+      { "name": "Network test page", "doc": "/network-test/", "use": "A page to send people to when the call still struggles after joining." }
     ],
     "steps": [
-      "Add @purpleume/rtc and @purpleume/react; import listRegions and measureRtt from the small @purpleume/rtc/rtt entry point so the check screen does not load the room code.",
-      "Build a DeviceCheck component: call getUserMedia once to get permission and labels, show the camera in a video element, and feed the microphone into an AnalyserNode for the level meter.",
-      "Build a NetworkCheck component: fetch the available regions, run measureRtt against each pingUrl in parallel, and grade the lowest round trip against thresholds you choose.",
-      "Keep the results in one useReducer state (camera, microphone, network) so the Join button can be enabled only when nothing has failed, and warnings are shown but do not block.",
-      "Stop the preview tracks before joining, so the camera light does not stay on twice, and pass the chosen deviceId values to the call page.",
-      "On the call page, wrap the call in RoomProvider with getToken, then start the camera and microphone with the stored device ids.",
-      "Add a quality badge with useRoomStats and a link to the network test page in the failure message."
+      "Import listRegions and measureRtt from @purpleume/rtc/rtt, the entry point without the room code.",
+      "Start a camera preview with getUserMedia, and once permission is given, fill the camera and microphone pickers from enumerateDevices.",
+      "Feed a second getUserMedia stream for audio into an AnalyserNode and turn each frame of samples into a loudness for a meter.",
+      "List the available regions, run measureRtt against each pingUrl in parallel, keep a failed region's error, and grade the lowest round trip and its jitter.",
+      "Turn the camera, microphone and network results into a short list of warnings, and change the button's words rather than disabling it.",
+      "On Join, unmount the check so its preview streams stop, then mount RoomProvider and start useCamera and useMicrophone with the picked device ids."
     ],
     "notes": [
-      "A browser only shows device labels after permission is granted, so ask once on the check screen and fill the pickers from useMediaDevices afterwards. Safari and Firefox name devices differently; store the deviceId, not the label, and fall back to the default device when the stored one is gone.",
-      "measureRtt times HTTPS requests, not the media path, so a good result does not prove that UDP is open. Treat it as a guide for slow networks, and use getStats after joining to see whether the call runs over udp, tcp or relay."
+      "A browser shows device names only after a device has been allowed, so the pickers fill in after the preview starts. Store the deviceId, not the name, if you remember the choice for next time, and fall back to the default device when the stored one is gone.",
+      "measureRtt times HTTPS requests to a ping endpoint, not the media path, so a good result does not prove that UDP is open. Treat it as a guide for slow networks; after joining, room statistics say whether media runs over udp, tcp or a relay."
     ]
   },
   "ja": {
     "title": "Reactで通話前のカメラ・マイク・ネットワーク確認を作る方法",
     "description": "Reactの画面で、入室の前にカメラ、マイク、purpleUMeまでの経路を確かめます。listRegions・measureRtt・getUserMediaを使います。",
     "keywords": ["React 通話前チェック", "WebRTC ネットワークテスト", "カメラ マイク テスト", "ビデオ通話 接続確認"],
-    "lede": "うまくいかない通話の多くは、始まる前に決まっています。カメラが許可されていない、マイクを取り違えている、ネットワークがUDPを通さない、といった原因です。このレシピでは、Reactのアプリに3つをまとめて確かめる画面を足し、利用者が直してからpurpleUMeのルームに入るようにします。",
+    "lede": "うまくいかない通話の多くは、始まる前に決まっています。カメラが許可されていない、マイクを取り違えている、回線が遅い、といった原因です。このレシピでは、Reactの通話の手前に3つをまとめて確かめる画面を置き、何がおかしいかを言葉で伝え、利用者が選んだカメラとマイクで通話を始めます。",
     "build": [
       "カメラのプレビューと機器の選択。どのカメラが使われているかを見せ、入室の前に切り替えられます。",
-      "Web Audio APIで描くマイクの音量メーター。数秒たっても動かないときはヒントを出します。",
-      "ネットワークの行。listRegionsとmeasureRttで、使えるリージョンごとの往復時間を接続トークンなしで測ります。",
-      "行ごとの結果表示。合格・注意（往復時間やジッターが大きい）・不合格と、次に何をすればよいかを出します。",
-      "Joinボタン。選んだ機器のままRoomProviderを表示し、確かめたカメラとマイクで通話を始めます。",
-      "入室後は接続の統計から小さな品質バッジを出し、確認を通ったのに調子が悪い人の手がかりにします。"
+      "Web Audio APIで描くマイクの音量メーター。音を拾ったら知らせます。",
+      "使えるリージョンごとの往復時間とジッターの表。listRegionsとmeasureRttで、接続トークンなしで測ります。",
+      "ネットワークの判定（good・fair・poor）と、うまくいかなかった項目の注意書き。",
+      "何か問題があるとJoin anywayに変わるJoinボタン。確認は助言にとどめ、入室を止めません。",
+      "確認で選んだ機器で始まる通話。"
     ],
     "flow": [
-      { "from": "Reactの確認画面", "to": "purpleUMe", "label": "listRegionsとmeasureRtt（トークン不要）" },
-      { "from": "Reactの確認画面", "to": "トークンのエンドポイント", "label": "Joinを押す" },
-      { "from": "トークンのエンドポイント", "to": "Reactの確認画面", "label": "接続トークン" },
+      { "from": "Reactの確認画面", "to": "purpleUMe", "label": "listRegionsとmeasureRtt（トークン不要・課金なし）" },
+      { "from": "Reactの確認画面", "to": "自分のサーバー", "label": "JoinでPOST /api/token" },
+      { "from": "自分のサーバー", "to": "Reactの確認画面", "label": "接続トークン" },
       { "from": "Reactの確認画面", "to": "purpleUMe", "label": "選んだ機器でRoomProviderが入室" }
     ],
     "apis": [
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "確認画面から、使えるリージョンごとの往復時間とジッターを測ります。トークンは要らず、課金もされません。" },
-      { "name": "useMediaDevices", "doc": "/docs/react-sdk/", "use": "カメラとマイクの一覧を選択欄に出し、ヘッドセットの抜き差しにも追従します。" },
-      { "name": "useCamera / useMicrophone", "doc": "/docs/react-sdk/", "use": "入室したら、選んだ機器をstart({ deviceId })で使い始めます。" },
-      { "name": "useRoomStats", "doc": "/docs/react-sdk/", "use": "通話中の往復時間とパケットロスを品質バッジに出します。" },
-      { "name": "Network test page", "doc": "/network-test/", "use": "確認が不合格のとき、サポートが数値を受け取るために案内するページです。" }
+      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "確認画面から、使えるリージョンごとの往復時間とジッターを測ります。小さな入口の@purpleume/rtc/rttから読み込みます。" },
+      { "name": "useCamera / useMicrophone", "doc": "/docs/react-sdk/", "use": "選んだ`deviceId`を既定値として渡し、通話の中の`start()`で同じ機器を使うようにします。" },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Joinの後にだけ表示します。確認画面はルームを読み込まず、接続も持ちません。" },
+      { "name": "Network test page", "doc": "/network-test/", "use": "入室後も調子が悪いときに案内するページです。" }
     ],
     "steps": [
-      "@purpleume/rtcと@purpleume/reactを入れます。listRegionsとmeasureRttは小さな入口の@purpleume/rtc/rttから読み込み、確認画面にルームのコードを載せないようにします。",
-      "DeviceCheckコンポーネントを作ります。getUserMediaを1回呼んで許可と機器名を得て、カメラをvideo要素に映し、マイクをAnalyserNodeにつないで音量メーターにします。",
-      "NetworkCheckコンポーネントを作ります。使えるリージョンを取り、各pingUrlにmeasureRttを並行して走らせ、いちばん良い結果を自分で決めたしきい値で判定します。",
-      "結果（カメラ・マイク・ネットワーク）は1つのuseReducerの状態にまとめます。不合格が無いときだけJoinを押せるようにし、注意は表示するだけで止めません。",
-      "入室の前にプレビューのトラックを止め、カメラが二重に使われないようにします。選んだdeviceIdは通話の画面へ渡します。",
-      "通話の画面ではgetToken付きのRoomProviderで包み、保存したdeviceIdでカメラとマイクを始めます。",
-      "useRoomStatsで品質バッジを付け、不合格のメッセージにはネットワークテストのページへの案内を入れます。"
+      "listRegionsとmeasureRttは、ルームのコードを含まない入口の@purpleume/rtc/rttから読み込みます。",
+      "getUserMediaでカメラのプレビューを始め、許可が出たらenumerateDevicesでカメラとマイクの選択欄を埋めます。",
+      "音声用にもう1本getUserMediaを取り、AnalyserNodeにつなぎます。フレームごとのサンプルを音量に直してメーターに出します。",
+      "使えるリージョンを並べ、各pingUrlにmeasureRttを並行して走らせます。失敗したリージョンはエラーを残し、いちばん良い往復時間とそのジッターで判定します。",
+      "カメラ・マイク・ネットワークの結果を短い注意書きにまとめ、ボタンは無効にせず文言を変えます。",
+      "Joinでは確認画面をアンマウントしてプレビューを止め、RoomProviderを表示して、選んだdeviceIdでuseCameraとuseMicrophoneを始めます。"
     ],
     "notes": [
-      "ブラウザーは許可が出るまで機器の名前を見せないので、確認画面で一度だけ許可を求め、その後でuseMediaDevicesから選択欄を埋めます。SafariとFirefoxでは機器の名前の付け方が違うので、保存するのは名前ではなくdeviceIdにし、無くなっていたら既定の機器に戻します。",
-      "measureRttが測るのはHTTPSの往復で、メディアの経路ではありません。良い結果でもUDPが通るとは限らないので、遅い回線を見分ける目安として使い、入室後にgetStatsで通話がudp・tcp・relayのどれで流れているかを確かめます。"
+      "ブラウザーは機器を許可するまで名前を見せないので、選択欄が埋まるのはプレビューが始まった後です。次回のために選択を覚えるなら、名前ではなくdeviceIdを保存し、無くなっていたら既定の機器に戻します。",
+      "measureRttが測るのはpingの口へのHTTPSの往復で、メディアの経路ではありません。良い結果でもUDPが通るとは限らないので、遅い回線を見分ける目安として使います。入室後はルームの統計で、メディアがudp・tcp・relayのどれで流れているかが分かります。"
     ]
   }
 }

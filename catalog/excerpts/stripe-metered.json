@@ -1,0 +1,8 @@
+{
+  "name": "stripe-metered",
+  "file": "lib/billing.js",
+  "lang": "javascript",
+  "start": 53,
+  "end": 75,
+  "code": "/**\n * Reports one participant.left to Stripe. Returns what happened; throws on\n * errors worth retrying (Stripe down, a network failure).\n */\nexport async function reportStay(event) {\n  const r = meterEventFor(event, { customers: accounts(), eventName: meterEventName(), unit: meterUnit() });\n  if (r.skip) return { status: 'skipped', reason: r.skip };\n  try {\n    await stripe().billing.meterEvents.create(r.meterEvent);\n  } catch (err) {\n    // 4xx from Stripe (a customer that does not exist, an identifier already\n    // used, a timestamp too old): retrying will not change it. Log the event\n    // id so it can be looked at, and do not make purpleUMe retry.\n    if (err?.type === 'StripeInvalidRequestError') {\n      console.error(JSON.stringify({ event: 'meter_event_refused', id: event.id, code: err.code ?? null, message: err.message }));\n      return { status: 'refused', reason: err.message };\n    }\n    throw err;\n  }\n  const { value } = r.meterEvent.payload;\n  console.log(JSON.stringify({ event: 'meter_event_sent', id: event.id, account: r.account, value, unit: meterUnit() }));\n  return { status: 'sent', account: r.account, value: Number(value) };\n}\n"
+}

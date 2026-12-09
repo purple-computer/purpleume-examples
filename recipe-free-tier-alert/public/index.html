@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usage alerts</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 48rem; padding: 0 1rem; color: #1d1b2e; }
+    form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+    label { display: grid; font-size: .9rem; }
+    input, button { font: inherit; padding: .35rem .7rem; }
+    #banner { margin: 1.5rem 0; padding: 1rem; border-radius: 8px; background: #fff4d6; border: 1px solid #e0b84a; }
+    #banner.full { background: #ffe1e1; border-color: #d65c5c; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Usage alerts</h1>
+  <p>purpleUMe sends <code>usage.free_tier_threshold</code> at 80 and 100 percent of the free allowance, or of a paid plan's spending limit. The latest one stays here until someone acknowledges it.</p>
+  <form id="open">
+    <label>Admin passcode <input id="passcode" type="password" required autocomplete="off"></label>
+    <button>Show</button>
+  </form>
+  <p id="status" role="status"></p>
+  <div id="banner" hidden>
+    <p id="text"></p>
+    <button id="ack">Acknowledge</button>
+  </div>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    // The passcode goes in a header, never in the URL.
+    async function call(method) {
+      const res = await fetch('/api/alert', { method, headers: { authorization: `Bearer ${$('passcode').value}` } });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      return body.alert;
+    }
+
+    function render(alert) {
+      $('banner').hidden = !alert;
+      show(alert ? '' : 'No open alert.');
+      if (!alert) return;
+      $('banner').classList.toggle('full', alert.percent >= 100);
+      $('text').textContent = `${alert.text} (received ${new Date(alert.created * 1000).toLocaleString()})`;
+    }
+
+    $('open').onsubmit = async (e) => {
+      e.preventDefault();
+      try { render(await call('GET')); } catch (err) { show(err.message); }
+    };
+    $('ack').onclick = async () => {
+      try { render(await call('POST')); } catch (err) { show(err.message); }
+    };
+  </script>
+</body>
+</html>

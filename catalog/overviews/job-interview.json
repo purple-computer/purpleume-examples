@@ -3,38 +3,83 @@
   "en": {
     "title": "How to build a video job interview app with Next.js",
     "description": "Hold video interviews with Next.js and purpleUMe: private evaluation notes for interviewers, and recording by a Go participant program you run.",
-    "keywords": ["video interview app nextjs", "job interview video platform", "hiring video call recording", "interview scorecard app"],
+    "keywords": [
+      "video interview app nextjs",
+      "job interview video platform",
+      "hiring video call recording",
+      "interview scorecard app"
+    ],
     "lede": "A candidate opens their interview link and talks with one or more interviewers, who write scores and notes beside the video that the candidate never sees. When the candidate agrees, a Go program you run joins the room as a participant and records it. Next.js holds the schedule, the scorecards and the tokens.",
     "build": [
       "An interview page for the candidate with a device check and a clear notice of whether the interview is recorded.",
       "An interviewer page with the video on one side and a scorecard on the other: criteria, scores and free notes saved as they type.",
       "Interviewer-only chat for passing questions between panel members, invisible to the candidate.",
-      "Recording that starts only after the candidate's consent and writes the audio and video to your storage.",
-      "A summary screen after the call that collects all interviewers' scores and links the recording.",
+      "Recording that starts only after the candidate's consent is stored, with a Recording badge on every screen while the recorder is in the room.",
+      "A summary screen after the call that averages all interviewers' scores, shows their notes and lists the recorded files.",
       "Removal of a participant who joined by mistake, from the interviewer page."
     ],
     "flow": [
-      { "from": "Interviewer browser", "to": "Next.js app", "label": "start the interview, candidate consented" },
-      { "from": "Next.js app", "to": "Go recorder", "label": "join the room and record" },
-      { "from": "Go recorder", "to": "purpleUMe", "label": "join with subscribe only" },
-      { "from": "purpleUMe", "to": "Go recorder", "label": "candidate and interviewer tracks" },
-      { "from": "Go recorder", "to": "Next.js app", "label": "recording file ready" }
+      {
+        "from": "Interviewer browser",
+        "to": "Next.js app",
+        "label": "start the interview, candidate consented"
+      },
+      {
+        "from": "Next.js app",
+        "to": "Go recorder",
+        "label": "join the room and record"
+      },
+      {
+        "from": "Go recorder",
+        "to": "purpleUMe",
+        "label": "join with subscribe only"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Go recorder",
+        "label": "candidate and interviewer tracks"
+      },
+      {
+        "from": "Go recorder",
+        "to": "Next.js app",
+        "label": "recording file ready"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint candidate, interviewer and recorder tokens; the recorder gets publish false so it never appears in the call." },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Run the recorder as a participant that subscribes to every track and writes them to files." },
-      { "name": "room.sendMessage with to", "doc": "/docs/messages/", "use": "Send panel chat only to interviewer identities so the candidate never receives it." },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "Remove someone who joined the wrong interview." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Close the interview record and tell the recorder to finish its files." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the candidate's token without the message grant and interviewer tokens with it, always for the interview's own room."
+      },
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "Run the recorder as a participant that mints its own subscribe-only token, receives every track and writes each one to a file."
+      },
+      {
+        "name": "room.sendMessage with to",
+        "doc": "/docs/messages/",
+        "use": "Send panel chat only to interviewer identities so the candidate never receives it."
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "Remove someone who joined the wrong interview."
+      },
+      {
+        "name": "room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "Mark the interview finished so no more tokens are given for it; participant.joined of the recorder marks the recording as running."
+      }
     ],
     "steps": [
-      "Create a Next.js App Router project with @purpleume/rtc and @purpleume/server; model interviews, panel members, scorecards and recordings.",
-      "Write the token route handler: candidate links get publish rights for camera and microphone; interviewer tokens are minted only for signed-in panel members.",
-      "Build the interviewer page as a client component with the video, a scorecard form saved by server actions, and panel chat sent with to set to the other interviewers.",
-      "Write the recorder in Go with the rtc package: it joins with a subscribe-only token, writes each subscribed track to a file, and uploads the files to your storage when the room ends.",
-      "Run the recorder on a server you control and start it from Next.js through a small HTTP endpoint or a job queue once the candidate's consent is stored.",
-      "Handle room.finished in a webhook route: mark the interview done and attach the recording when the recorder reports the upload.",
-      "Build the summary page from the scorecards and the recording link, visible to panel members only."
+      "Create a Next.js App Router project with @purpleume/react and @purpleume/server; store interviews, scorecards and recording state in a key-value store such as Upstash Redis.",
+      "Write the token route handler: the candidate proves the key of their link and gets camera and microphone without messages; interviewer tokens are minted only for signed-in panel members.",
+      "Build the interviewer page as a client component with the video, a scorecard saved through a route handler a moment after each change, and panel chat sent with to set to the other interviewers.",
+      "Write the recorder in Go with the rtc package: an HTTP endpoint starts it for a room, it joins with a subscribe-only token, writes each subscribed track to a file and leaves when the room is empty.",
+      "Run the recorder on a server you control and call it from Next.js with a shared secret once the candidate's consent is stored; it reports the files back to a route of the app.",
+      "Handle room.finished in a webhook route, verifying the signature on the raw body, and mark the interview done.",
+      "Build the summary page from the scorecards and the recorded files, visible to panel members only."
     ],
     "notes": [
       "purpleUMe does not record rooms by itself, so recording is your Go participant. It joins like any participant, which means it counts toward the room size and its token should allow subscribe only. Keep the recorder off Vercel: it is a long-running process and needs a server or container.",
@@ -44,38 +89,83 @@
   "ja": {
     "title": "Next.jsでビデオ面接のアプリを作る方法",
     "description": "Next.jsとpurpleUMeでビデオ面接を作ります。面接官だけが見る評価メモと、自分で動かすGoの参加者プログラムによる録画を付けます。",
-    "keywords": ["ビデオ面接 アプリ 作り方", "オンライン面接 録画", "採用面接 評価シート", "Next.js 面接 WebRTC"],
+    "keywords": [
+      "ビデオ面接 アプリ 作り方",
+      "オンライン面接 録画",
+      "採用面接 評価シート",
+      "Next.js 面接 WebRTC"
+    ],
     "lede": "応募者は面接のリンクを開いて1人か複数の面接官と話し、面接官は映像の横で応募者には見えない点数とメモを書きます。応募者が同意したときは、自分で動かすGoのプログラムが参加者としてルームに入り、録画します。日程、評価シート、接続トークンはNext.jsが持ちます。",
     "build": [
       "応募者用の面接ページ。機器の確認と、録画するかどうかのはっきりした表示があります。",
       "面接官のページ。片側に映像、もう片側に評価シート（評価項目、点数、自由メモ）を置き、入力しながら保存します。",
       "面接官同士で質問を回すチャット。応募者には見えません。",
-      "応募者の同意の後でだけ始まり、音声と映像を自社の保存先に書く録画。",
-      "面接の後に面接官全員の点数をまとめ、録画へのリンクを付けた結果の画面。",
+      "応募者の同意が保存された後でだけ始まる録画。録画プログラムがルームにいる間は、全員の画面に録画中の表示が出ます。",
+      "面接の後に面接官全員の点数を平均し、メモを並べ、録画したファイルを一覧にする結果の画面。",
       "間違えて入った参加者を、面接官のページから外す操作。"
     ],
     "flow": [
-      { "from": "面接官のブラウザー", "to": "Next.jsのアプリ", "label": "同意済みで面接を始める" },
-      { "from": "Next.jsのアプリ", "to": "Goの録画プログラム", "label": "ルームに入って録画する" },
-      { "from": "Goの録画プログラム", "to": "purpleUMe", "label": "受信だけで参加" },
-      { "from": "purpleUMe", "to": "Goの録画プログラム", "label": "応募者と面接官のトラック" },
-      { "from": "Goの録画プログラム", "to": "Next.jsのアプリ", "label": "録画ファイルの完成を知らせる" }
+      {
+        "from": "面接官のブラウザー",
+        "to": "Next.jsのアプリ",
+        "label": "同意済みで面接を始める"
+      },
+      {
+        "from": "Next.jsのアプリ",
+        "to": "Goの録画プログラム",
+        "label": "ルームに入って録画する"
+      },
+      {
+        "from": "Goの録画プログラム",
+        "to": "purpleUMe",
+        "label": "受信だけで参加"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Goの録画プログラム",
+        "label": "応募者と面接官のトラック"
+      },
+      {
+        "from": "Goの録画プログラム",
+        "to": "Next.jsのアプリ",
+        "label": "録画ファイルの完成を知らせる"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "応募者、面接官、録画用のトークンを作ります。録画用はpublish falseにして、通話に映らないようにします。" },
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "録画プログラムを参加者として動かし、すべてのトラックを受信（subscribe）してファイルに書きます。" },
-      { "name": "room.sendMessage with to", "doc": "/docs/messages/", "use": "面接官同士のチャットは面接官のidentityにだけ送り、応募者には届けません。" },
-      { "name": "Participants remove", "doc": "/docs/api/", "use": "別の面接に入ってしまった人を外します。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "面接の記録を閉じ、録画プログラムにファイルを仕上げるよう伝えます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "応募者のトークンはmessageの権限（grant）なし、面接官のトークンはありで、どちらも面接ごとのルームに限って作ります。"
+      },
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "録画プログラムを参加者として動かします。受信だけのトークンを自分で作り、すべてのトラックを受信（subscribe）して1本ずつファイルに書きます。"
+      },
+      {
+        "name": "room.sendMessage with to",
+        "doc": "/docs/messages/",
+        "use": "面接官同士のチャットは面接官のidentityにだけ送り、応募者には届けません。"
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "別の面接に入ってしまった人を外します。"
+      },
+      {
+        "name": "room.finished",
+        "doc": "/docs/webhooks/",
+        "use": "面接を終了にして、それ以降のトークンを出さないようにします。録画プログラムのparticipant.joinedで録画中に切り替えます。"
+      }
     ],
     "steps": [
-      "App RouterのNext.jsプロジェクトに@purpleume/rtcと@purpleume/serverを入れ、面接、面接官、評価シート、録画の表を作ります。",
-      "トークンのルートハンドラーを書きます。応募者のリンクにはカメラとマイクの送信の権限を付け、面接官のトークンはログインした面接官にだけ作ります。",
-      "面接官のページをクライアントコンポーネントで作ります。映像、サーバーアクションで保存する評価シート、toをほかの面接官にしたチャットを置きます。",
-      "Goのrtcパッケージで録画プログラムを書きます。受信だけのトークンで参加し、受信したトラックをそれぞれファイルに書き、ルームが終わったら保存先にアップロードします。",
-      "録画プログラムは自分で管理するサーバーで動かし、応募者の同意を保存した後に、Next.jsから小さなHTTPのエンドポイントかジョブのキューで起動します。",
-      "Webhookのルートでroom.finishedを受け、面接を終了にし、録画プログラムからアップロードの報告が来たら録画を結び付けます。",
-      "評価シートと録画のリンクから、面接官だけが見られる結果のページを作ります。"
+      "App RouterのNext.jsプロジェクトに@purpleume/reactと@purpleume/serverを入れ、面接、評価シート、録画の状態をUpstash Redisのようなキーバリューストアに持ちます。",
+      "トークンのルートハンドラーを書きます。応募者はリンクの鍵を示すとカメラとマイクのトークン（メッセージなし）を受け取り、面接官のトークンはログインした面接官にだけ作ります。",
+      "面接官のページをクライアントコンポーネントで作ります。映像、変更のたびに少し待ってルートハンドラーで保存する評価シート、toをほかの面接官にしたチャットを置きます。",
+      "Goのrtcパッケージで録画プログラムを書きます。HTTPのエンドポイントでルームを指定して起動し、受信だけのトークンで参加して、受信したトラックをそれぞれファイルに書き、ルームが空になったら抜けます。",
+      "録画プログラムは自分で管理するサーバーで動かし、応募者の同意を保存した後に、共有の秘密を付けてNext.jsから呼び出します。書いたファイルはアプリのルートに報告させます。",
+      "Webhookのルートで生のbodyの署名を確かめてroom.finishedを受け、面接を終了にします。",
+      "評価シートと録画したファイルから、面接官だけが見られる結果のページを作ります。"
     ],
     "notes": [
       "purpleUMeはルームを自分では録画しないので、録画はGoの参加者が受け持ちます。ほかの参加者と同じように入るため、ルームの人数に数えられ、トークンは受信だけにします。録画プログラムは長く動き続けるので、Vercelではなくサーバーかコンテナーに置きます。",

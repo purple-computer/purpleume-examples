@@ -1,0 +1,8 @@
+{
+  "name": "random-chat-express",
+  "file": "app.mjs",
+  "lang": "javascript",
+  "start": 122,
+  "end": 144,
+  "code": "// POST /api/match: held open until a partner turns up (long polling), then\n// both waiting requests are answered with the same new room and a token\n// each. The browser never picks the room or the identity.\napp.post('/api/match', async (req, res) => {\n  const id = visitor(req, res, true);\n  const gone = new AbortController();\n  res.on('close', () => gone.abort());\n\n  const result = await queue.match(id, ipOf(req), holdMs, gone.signal);\n  if (res.writableEnded || gone.signal.aborted) return;\n  if (result.status === 'banned') return res.status(403).json({ status: 'banned' });\n  if (result.status === 'waiting') return res.json({ status: 'waiting' });\n  res.json({ status: 'matched', room: result.room, token: mint(result.room, id) });\n});\n\n// POST /api/token: a new token for the visitor's current call only. The SDK\n// asks for it (getToken) when it reconnects after the first token expired.\napp.post('/api/token', (req, res) => {\n  const id = visitor(req, res, false);\n  const call = id && queue.call(id);\n  if (!call?.active) return res.status(404).json({ error: 'no match' });\n  res.json({ token: mint(call.room, id) });\n});\n"
+}

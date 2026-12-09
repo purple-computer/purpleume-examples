@@ -2,82 +2,175 @@
   "name": "rest-node",
   "en": {
     "title": "How to manage purpleUMe rooms and participants from Node.js",
-    "description": "An Express admin console in Node.js that lists live rooms and participants with the purpleUMe REST API, mutes tracks, removes or bans people and closes rooms.",
-    "keywords": ["purpleume rest api node", "node.js video room admin", "express webrtc admin console", "remove participant api node", "list rooms rest node"],
-    "lede": "Support staff need a page that shows which rooms are live, who is in each one, and buttons to act. This Node.js sample is that page: an Express server calls the purpleUMe REST API with the API key, renders rooms and participants, and turns clicks into mute, remove, ban and close requests. The API key stays in the Express process; the browser only talks to your own routes.",
+    "description": "An operator console in Node.js that lists live rooms and participants with the purpleUMe REST API, mutes, removes, bans, announces, closes rooms and looks in.",
+    "keywords": [
+      "purpleume rest api node",
+      "node.js video room admin",
+      "express webrtc admin console",
+      "remove participant api node",
+      "list rooms rest node"
+    ],
+    "lede": "Support staff need a page that shows which rooms are live, who is in each one, and buttons to act. This Node.js sample is that page: small functions call the purpleUMe REST API through @purpleume/server with the API key, and turn clicks into mute, remove, ban, announcement and close requests. The API key stays on the server; the browser only talks to your own routes, with a passcode.",
     "build": [
-      "A rooms page that lists live rooms with their participant counts, refreshed every few seconds from the server.",
-      "A room detail page listing participants and their published tracks, with Mute, Remove and Ban buttons per person.",
-      "A Close room button that ends the room for everyone, for example when a session runs past its booked time.",
-      "A Join as staff link on each live room that mints a token so staff can enter and look without appearing on camera.",
-      "An audit log table that records which staff member did what to whom, kept in your own database.",
-      "Staff login in front of all of it, since every button here acts on real users."
+      "A rooms table that lists live rooms with their participant counts, refreshed every five seconds from the server.",
+      "A room detail listing participants and their tracks, with Mute mic, Unmute, Remove and Ban buttons per person.",
+      "An announcement box that sends a message to everyone in the room, and a Close room button that ends it for everyone.",
+      "A Look in button that mints a watch-only token, so staff can see every camera without appearing on camera.",
+      "An audit line for each action with the room, the identity and the address, ready to move into your database.",
+      "A passcode check and a request limit in front of every route, standing in for your staff sign-in."
     ],
     "flow": [
-      { "from": "Staff browser", "to": "Express server", "label": "POST /admin/rooms/:room/remove" },
-      { "from": "Express server", "to": "purpleUMe REST API", "label": "remove participant with ban (Bearer API key)" },
-      { "from": "purpleUMe REST API", "to": "Express server", "label": "result or error code" },
-      { "from": "Express server", "to": "Staff browser", "label": "updated participant list" }
+      {
+        "from": "Staff browser",
+        "to": "Your Node.js server",
+        "label": "button click with the passcode"
+      },
+      {
+        "from": "Your Node.js server",
+        "to": "purpleUMe",
+        "label": "REST call with the API key"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Room participants",
+        "label": "muted, kicked, message or room_closed"
+      },
+      {
+        "from": "Your Node.js server",
+        "to": "Staff browser",
+        "label": "204, or the API error code"
+      }
     ],
     "apis": [
-      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "Show live rooms, load one room for its detail page, and end a room for everyone." },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "Show who is in a room and take someone out, optionally keeping them out." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Silence a participant's microphone from the console without removing them." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token for a staff member who wants to join a room and see it." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "On the participant's side, the reason kicked tells the app to show a removal message instead of a network error." }
+      {
+        "name": "Rooms: list, get, close",
+        "doc": "/docs/api/",
+        "use": "rooms.listAll, rooms.get and rooms.close show live rooms, load one room and end it for everyone."
+      },
+      {
+        "name": "Participants: list, remove, remove with ban",
+        "doc": "/docs/api/",
+        "use": "participants.listAll and participants.remove, with ban: true to keep the identity out of the room."
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "participants.mute with muted and sources silences a microphone until the room closes, and lifts it again."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "An announcement on the topic announcements, received by pages that connected with messages: true."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "A ten-minute token with publish false for a staff member who looks into a room."
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "On the participant's side, the reason kicked or room_closed lets the page say what happened."
+      }
     ],
     "steps": [
-      "Create an Express app with @purpleume/server, read the API key secret from process.env, and refuse to start if it is missing.",
-      "Write a small apiFetch helper around the built-in fetch that adds the Bearer API key, parses JSON and turns error responses into exceptions carrying the error code.",
-      "Add GET /admin/rooms and GET /admin/rooms/:room that call the rooms and participants endpoints and render the results with your template engine or as JSON for a small front end.",
-      "Add POST routes for mute, remove, ban and close; each one checks the staff session, calls the REST API, writes an audit row and redirects back to the room page.",
-      "Add a Join as staff link that mints a token with AccessToken.mint for that room with publish: false, so staff can watch without being seen on camera.",
-      "Put the whole /admin path behind your login middleware and CSRF protection for the forms.",
-      "Deploy the Express app on a server or container you run, with the API key in its environment and the admin path not reachable from the public site if you can arrange it."
+      "Create a PurpleumeClient and an AccessToken from PURPLEUME_API_SECRET on the server, and an adminOnly wrapper that checks the passcode, limits requests and passes purpleUMe's error codes on.",
+      "Add GET /api/rooms with rooms.listAll, and with ?room= rooms.get and participants.listAll, passing not_found on as 404.",
+      "Add POST /api/participant for remove, ban, mute and unmute, and POST /api/room for close and the announcement; validate the room and identity first and write an audit line after each call.",
+      "Add POST /api/staff-token that mints a token with publish false, and a watch page that joins with it and shows every camera.",
+      "Build the console page: the passcode in sessionStorage sent as a Bearer header, the rooms table, the detail, and the buttons.",
+      "Run the same functions on Vercel as files in api/, and on Railway or your own host from a small server.mjs with a Dockerfile.",
+      "Test every route with a fake fetch: the passcode before any REST call, the exact REST paths and bodies, bad input and errors."
     ],
     "notes": [
-      "Node.js is a good fit for this console because it is all request and response: no media passes through the server. If staff later want to hear or record a room from the server side, that part needs a Go or Python program joining as a participant, since Node.js has no server-side participant.",
-      "Removing someone does not stop them from asking your app for a new token. A ban keeps them out of that room; for a site-wide block, also mark the user in your own database so your token route refuses them. Decide what Close means for your product too: the room ends for everyone currently in it."
+      "Node.js fits this console because it is all request and response: no media passes through the server. To hear or record a room from the server side, that part needs a Go or Python program joining as a participant, since Node.js has no server-side participant.",
+      "Removing someone does not stop them from asking your app for a new token. A ban keeps the identity out of that room until its tokens expire; for a site-wide block, also mark the user in your own database so your token route refuses them. Closing ends the room for everyone in it, and the name can be opened again by anyone with a valid token."
     ]
   },
   "ja": {
     "title": "Node.jsでpurpleUMeのルームと参加者を管理する方法",
-    "description": "Node.jsのExpressで管理画面を作ります。purpleUMeのREST APIで開いているルームと参加者を一覧し、ミュート、退出、ban、ルームの終了を行います。",
-    "keywords": ["purpleUMe REST API Node.js", "Node.js ビデオルーム 管理画面", "Express WebRTC 管理", "参加者 強制退出 API"],
-    "lede": "サポートの担当者には、どのルームが開いていて、それぞれに誰がいるかが見え、その場で操作できる画面が必要です。このNode.jsのサンプルがその画面です。ExpressのサーバーがAPIキーでpurpleUMeのREST APIを呼び、ルームと参加者を表示し、ボタンの操作をミュート・退出・ban・終了の要求に変えます。APIキーはExpressのプロセスの中だけにあり、ブラウザーが話すのは自分のルートだけです。",
+    "description": "Node.jsの管理画面です。purpleUMeのREST APIで開いているルームと参加者を一覧し、ミュート、退出、ban、告知、ルームの終了、のぞき見を行います。",
+    "keywords": [
+      "purpleUMe REST API Node.js",
+      "Node.js ビデオルーム 管理画面",
+      "Express WebRTC 管理",
+      "参加者 強制退出 API"
+    ],
+    "lede": "サポートの担当者には、どのルームが開いていて誰が入っているかを見て、その場で対応できる画面が要ります。このNode.jsのサンプルがその画面です。小さな関数が@purpleume/serverでAPIキーを使ってpurpleUMeのREST APIを呼び、クリックをミュート・退出・ban・告知・終了の要求に変えます。APIキーはサーバーに留まり、ブラウザーは合言葉を付けて自社のルートとだけ話します。",
     "build": [
-      "開いているルームと参加者の人数を一覧するページ。数秒ごとにサーバーから取り直します。",
-      "ルームの詳細ページ。参加者と送信（publish）しているトラックを並べ、1人ずつにミュート・退出・banのボタンを付けます。",
-      "全員の通話を終わらせるルームの終了ボタン。予約した時間を過ぎたセッションなどに使います。",
-      "進行中のルームごとに付ける「担当者として入る」リンク。接続トークンを作り、カメラに映らずに様子を見られます。",
-      "どの担当者が誰に何をしたかを残す監査ログの表。自分のデータベースに置きます。",
-      "これら全体の前に置く担当者のログイン。どのボタンも本物の利用者に効くからです。"
+      "開いているルームと参加者数の表。サーバーから5秒ごとに更新します。",
+      "ルームの詳細。参加者とそのトラックを並べ、1人ずつマイクのミュート・解除・退出・banのボタンを付けます。",
+      "ルームの全員にメッセージを送る告知の欄と、全員まとめて終わらせるルームの終了のボタン。",
+      "視聴だけのトークンを発行する「のぞく」ボタン。スタッフはカメラに映らずに全員の映像を見られます。",
+      "操作ごとにルーム・identity・送信元を書く監査の行。そのまま自社のデータベースに移せます。",
+      "すべてのルートの前に置く合言葉の確認と要求数の制限。スタッフのサインインの代わりです。"
     ],
     "flow": [
-      { "from": "担当者のブラウザー", "to": "Expressのサーバー", "label": "POST /admin/rooms/:room/remove" },
-      { "from": "Expressのサーバー", "to": "purpleUMeのREST API", "label": "ban付きで参加者を外す（APIキーをBearerで）" },
-      { "from": "purpleUMeのREST API", "to": "Expressのサーバー", "label": "結果かエラーコード" },
-      { "from": "Expressのサーバー", "to": "担当者のブラウザー", "label": "更新した参加者の一覧" }
+      {
+        "from": "スタッフのブラウザー",
+        "to": "Node.jsのサーバー",
+        "label": "合言葉を付けたボタンの操作"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "purpleUMe",
+        "label": "APIキーでREST呼び出し"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ルームの参加者",
+        "label": "ミュート、kicked、メッセージ、room_closed"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "スタッフのブラウザー",
+        "label": "204、またはAPIのエラーコード"
+      }
     ],
     "apis": [
-      { "name": "Rooms: list, get, close", "doc": "/docs/api/", "use": "進行中のルームを表示し、詳細ページ用に1つのルームを読み、全員分の通話を終わらせます。" },
-      { "name": "Participants: list, remove, remove with ban", "doc": "/docs/api/", "use": "ルームにいる人を表示し、外します。必要なら戻れないようにします。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "外さずに、参加者のマイクを管理画面から止めます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルームに入って様子を見たい担当者のために、期限の短いトークンを作ります。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "外された側のアプリでは、reasonがkickedなら通信の失敗ではなく退出させられた旨を表示します。" }
+      {
+        "name": "Rooms: list, get, close",
+        "doc": "/docs/api/",
+        "use": "rooms.listAll・rooms.get・rooms.closeで、開いているルームを出し、1つを読み、全員まとめて終わらせます。"
+      },
+      {
+        "name": "Participants: list, remove, remove with ban",
+        "doc": "/docs/api/",
+        "use": "participants.listAllとparticipants.remove。ban: trueでそのidentityをルームに入れなくします。"
+      },
+      {
+        "name": "Mute a track",
+        "doc": "/docs/api/",
+        "use": "mutedとsourcesを付けたparticipants.muteで、ルームが閉じるまでマイクを止め、また解除します。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "announcementsのトピックで告知を送ります。messages: trueで接続した画面が受け取ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ルームをのぞくスタッフ向けに、publishがfalseの10分のトークンを発行します。"
+      },
+      {
+        "name": "disconnected",
+        "doc": "/docs/web-sdk/",
+        "use": "参加者の側では、理由kickedやroom_closedで何が起きたかを画面に出せます。"
+      }
     ],
     "steps": [
-      "@purpleume/serverを入れたExpressのアプリを作り、APIキーのシークレットをprocess.envから読みます。無ければ起動しないようにします。",
-      "組み込みのfetchを包むapiFetchという小さな関数を書きます。APIキーをBearerで付け、JSONを読み、エラーの応答はエラーコード付きの例外にします。",
-      "GET /admin/roomsとGET /admin/rooms/:roomを作り、ルームと参加者のエンドポイントを呼んだ結果をテンプレートで表示します。小さなフロントエンドにJSONで渡してもかまいません。",
-      "ミュート・退出・ban・終了のPOSTのルートを足します。どれも担当者のセッションを確かめ、REST APIを呼び、監査ログに書いてからルームのページに戻します。",
-      "担当者として入るリンクを付けます。AccessToken.mintでそのルームのpublish: falseのトークンを作るので、担当者はカメラに映らずに見られます。",
-      "/admin以下の全体をログインのミドルウェアの後ろに置き、フォームにはCSRFの対策を入れます。",
-      "Expressのアプリは自分のサーバーかコンテナーで動かし、APIキーは環境変数に入れます。できれば/adminは公開サイトから届かない場所に置きます。"
+      "サーバーでPURPLEUME_API_SECRETからPurpleumeClientとAccessTokenを作り、合言葉の確認・要求数の制限・purpleUMeのエラーコードの受け渡しをまとめたadminOnlyを書きます。",
+      "rooms.listAllを呼ぶGET /api/roomsを足し、?room=のときはrooms.getとparticipants.listAllを呼び、not_foundは404で返します。",
+      "remove・ban・mute・unmuteのPOST /api/participantと、終了と告知のPOST /api/roomを足します。先にルームとidentityを確かめ、呼び出しの後に監査の行を書きます。",
+      "publishがfalseのトークンを発行するPOST /api/staff-tokenと、それで参加して全員の映像を出すのぞき見の画面を足します。",
+      "管理画面を作ります。合言葉はsessionStorageに置いてBearerのヘッダーで送り、ルームの表、詳細、ボタンを並べます。",
+      "同じ関数を、Vercelではapi/のファイルとして、Railwayや自社のホストでは小さなserver.mjsとDockerfileで動かします。",
+      "偽のfetchですべてのルートを試します。REST呼び出しの前の合言葉、RESTのパスと本文、不正な入力とエラーです。"
     ],
     "notes": [
-      "この管理画面は要求と応答だけで、映像も音声もサーバーを通らないので、Node.jsでそのまま作れます。後でサーバー側でルームの音を聞いたり録画したりしたくなったら、その部分はGoかPythonのプログラムを参加者として入れます。Node.jsにはサーバー側の参加者がないからです。",
-      "外しても、その人がアプリに新しいトークンを求めることは止められません。banはそのルームに戻さないだけなので、サイト全体で止めるなら自分のデータベースでも利用者に印を付け、トークンを作るルートで断ります。ルームの終了が何を意味するかも決めておきます。そのとき中にいる全員の通話が終わります。"
+      "この管理画面は要求と応答だけで、サーバーをメディアが通らないので、Node.jsに向いています。サーバー側でルームの音を聞いたり録ったりするなら、その部分は参加者として入るGoかPythonのプログラムが要ります。Node.jsにはサーバー側の参加者がありません。",
+      "退出させても、その人がアプリに新しいトークンを求めることは止まりません。banはトークンが切れるまでそのidentityをそのルームに入れません。サイト全体で止めるなら、自社のデータベースにも印を付け、トークンのルートで断ります。終了はその場の全員のルームを終わらせ、有効なトークンがあれば同じ名前でまた始められます。"
     ]
   }
 }

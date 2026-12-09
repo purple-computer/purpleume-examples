@@ -3,77 +3,173 @@
   "en": {
     "title": "How to relay tracks from one room to another with a Go participant",
     "description": "Write a Go program that joins two purpleUMe rooms, subscribes to the speakers in one and publishes their audio and video into the other.",
-    "keywords": ["relay webrtc room go", "forward tracks between rooms", "overflow room video", "go webrtc participant relay"],
-    "lede": "A town hall stage room holds the speakers, and the audience sits in several overflow rooms where they can chat and ask questions among their own group. A Go program joins the stage as a listener and joins each overflow room as a publisher, forwarding the speakers' tracks so every audience room sees the stage.",
+    "keywords": [
+      "relay webrtc room go",
+      "forward tracks between rooms",
+      "overflow room video",
+      "go webrtc participant relay"
+    ],
+    "lede": "A town hall stage room holds the speakers, and the audience sits in several audience rooms where each group sees and hears its own members. A Go program joins the stage as a listener and enters each audience room once per speaker, publishing that speaker's tracks, so every audience room sees the stage while keeping its own conversation.",
     "build": [
-      "A stage room with the speakers and a moderator, and one or more audience rooms for teams, regions or languages.",
-      "A Go relay that subscribes to selected stage tracks and publishes them into each audience room under an identity such as stage-relay.",
-      "A rule for which tracks to forward: all speakers, only the active speaker, or the screen share plus the moderator.",
-      "An audience page that shows the relayed stage at the top and the local room's participants and chat below.",
-      "A question path back to the stage: audience members send a question message, and your server forwards it to the stage room's moderator."
+      "A stage room for the speakers and one or more audience rooms for teams, regions or languages, named in the relay's settings.",
+      "A Go relay that waits until somebody is on the stage, joins it with a receive-only token, and leaves 30 seconds after the stage empties.",
+      "One stand-in per speaker in each audience room, with the identity stage:<identity> and the speaker's name, because a participant publishes one track per source.",
+      "A copy of each camera, microphone and screen frame by frame, without decoding, with keyframe requests passed back to the speaker's browser.",
+      "A rule for which sources to forward, for example microphone and screen without the faces.",
+      "A page that shows participants whose identity starts with stage: at the top and the room's own participants below."
     ],
     "flow": [
-      { "from": "Your server", "to": "Relay (Go participant)", "label": "start: stage room and audience room names" },
-      { "from": "Relay (Go participant)", "to": "purpleUMe", "label": "joins the stage with publish false" },
-      { "from": "Relay (Go participant)", "to": "purpleUMe", "label": "joins each audience room and publishes the speakers" },
-      { "from": "purpleUMe", "to": "Audience page", "label": "relayed stage tracks and local participants" }
+      {
+        "from": "Relay (Go participant)",
+        "to": "purpleUMe",
+        "label": "list the stage's participants"
+      },
+      {
+        "from": "Relay (Go participant)",
+        "to": "purpleUMe",
+        "label": "join the stage, publish false"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Relay (Go participant)",
+        "label": "each speaker's tracks"
+      },
+      {
+        "from": "Relay (Go participant)",
+        "to": "purpleUMe",
+        "label": "publish them as stage:<identity> in each audience room"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Audience page",
+        "label": "relayed stage and local participants"
+      }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Hold several room connections in one Go program, subscribing in one and publishing in the others." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a subscribe-only token for the stage and publish tokens for each audience room." },
-      { "name": "trackPublished", "doc": "/docs/web-sdk/", "use": "On the audience page, recognise tracks from the relay identity and put them in the stage area." },
-      { "name": "Send a message from the server", "doc": "/docs/messages/", "use": "Forward approved audience questions into the stage room on a questions topic." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Stop the relay when the stage room closes so audience rooms do not keep an idle publisher." }
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "Holds one connection to the stage and one per speaker per audience room, reading with ReadSample and writing with LocalTrack.WriteSample."
+      },
+      {
+        "name": "TokenMinter.Mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mints the relay's receive-only stage token and each stand-in's publish-only token with the relayed sources."
+      },
+      {
+        "name": "Participants.ListAll",
+        "doc": "/docs/api/",
+        "use": "Checks every five seconds whether anyone is on the stage, so the relay never opens the stage by itself."
+      },
+      {
+        "name": "trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "On the audience page, puts video from stage: identities in the stage area and the rest in the local grid."
+      },
+      {
+        "name": "Send a message from the server",
+        "doc": "/docs/messages/",
+        "use": "Where approved audience questions go: POST /v1/rooms/{room}/messages into the stage room."
+      }
     ],
     "steps": [
-      "Design room names, for example townhall-stage and townhall-team-a, and store the list of audience rooms for each event.",
-      "Write the relay with the Go rtc package: open one connection to the stage with a publish-false token and one connection per audience room with a publish token.",
-      "When a stage track is subscribed, create a matching local track in each audience connection and copy the media to it; when it is unsubscribed, unpublish those tracks.",
-      "Put the speaker's identity into the relayed track names or a message so audience pages can label who is talking.",
-      "Build the audience page with the Web SDK: tracks from the relay identity go into the stage area, everything else into the local grid, and a question box sends messages.",
-      "Run the relay as a service near the Fremont region, restart it on failure, and stop it on room.finished for the stage."
+      "Choose room names, for example townhall-stage and townhall-a, and give the relay the stage and the list of audience rooms.",
+      "Poll the stage's participants with the REST API and join with a receive-only token only when somebody is there.",
+      "On a speaker's first track, connect to every audience room as stage:<identity> with a token that may publish the relayed sources and receives nothing.",
+      "For each stage track, read the first frame to learn the codec, create and publish one local track per audience room, and write every frame to all of them.",
+      "Pass keyframe requests from the audience rooms back to the speaker at most once a second, and hold video after a loss until the next keyframe.",
+      "When a speaker leaves the stage, close their stand-ins; when the stage stays empty, leave it and wait for the next speaker.",
+      "Run one relay per stage as a container near Fremont, with the upload for every forwarded track times the number of audience rooms."
     ],
     "notes": [
-      "Each audience room counts the relay as one participant, and the relay counts once in the stage room. That makes a relay a way to reach more people than one room holds, at the cost of one extra participant per room and of the relay's own bandwidth, which grows with the number of audience rooms times the forwarded tracks.",
-      "Forwarding is a copy of encoded media, so it adds little delay and no quality loss, but the relay sees and hears everything it forwards. Run it on your own machines, and if speakers should not be heard in some rooms, decide that in the relay's track rule rather than on the audience page."
+      "Each speaker adds one participant in each audience room, and the relay counts once in the stage. That makes the relay a way to reach more people than one room holds, at the cost of those stand-ins and of the relay's own upload, which grows with the number of audience rooms times the forwarded tracks.",
+      "Forwarding is a copy of encoded media, so it adds little delay and no quality loss, but the relay sees and hears everything it forwards. Run it on your own machines, and if speakers should not be heard in some rooms, decide that in the relay's rule rather than on the audience page."
     ]
   },
   "ja": {
     "title": "Goの参加者でルームから別のルームへトラックを中継する方法",
     "description": "2つのpurpleUMeのルームに入るGoのプログラムを書き、片方の話し手を受信して、もう片方へ音声と映像を送信します。",
-    "keywords": ["WebRTC ルーム 中継 Go", "トラック 転送 ルーム間", "オーバーフロールーム 映像", "Go WebRTC 参加者"],
-    "lede": "全社集会の登壇用ルームには話し手が、聴衆はチームごとの複数のルームにいて、仲間内でチャットや質問ができます。Goのプログラムが登壇ルームには聞くだけで入り、各聴衆ルームには送信する側として入って、話し手のトラックを転送します。どの聴衆ルームでも登壇の様子が見えます。",
+    "keywords": [
+      "WebRTC ルーム 中継 Go",
+      "トラック 転送 ルーム間",
+      "オーバーフロールーム 映像",
+      "Go WebRTC 参加者"
+    ],
+    "lede": "全社集会の登壇用ルームには話し手が、聴衆はチームごとの複数のルームにいて、それぞれの仲間の顔と声が届きます。Goのプログラムが登壇ルームには聞くだけで入り、各聴衆ルームには話し手1人につき1つの参加者として入って、その話し手のトラックを送ります。どの聴衆ルームでも、自分たちの会話を保ったまま登壇の様子が見えます。",
     "build": [
-      "話し手と司会のいる登壇ルームと、チーム・地域・言語ごとの1つ以上の聴衆ルーム。",
-      "登壇ルームの選んだトラックを受信し、stage-relayのようなidentityで各聴衆ルームへ送信するGoの中継プログラム。",
-      "どのトラックを転送するかの決まり。話し手全員、今話している人だけ、画面共有と司会だけ、などです。",
-      "上に中継された登壇、下にそのルームの参加者とチャットを出す聴衆のページ。",
-      "登壇への質問の道。聴衆が質問をメッセージで送り、サーバーが登壇ルームの司会へ転送します。"
+      "話し手の登壇ルームと、チーム・地域・言語ごとの1つ以上の聴衆ルーム。名前は中継の設定に書きます。",
+      "登壇ルームに誰かが来るのを待ち、受信だけのトークンで入り、誰もいなくなって30秒たつと出るGoの中継。",
+      "各聴衆ルームに話し手ごとの代理の参加者。identityはstage:<identity>、名前は話し手の名前です。1人の参加者が送れるのはソースごとに1つのトラックなので、話し手ごとに分けます。",
+      "カメラ・マイク・画面をデコードせずにフレームごとに写し、キーフレームの要求は話し手のブラウザーに伝えます。",
+      "転送するソースの決まり。たとえば顔を出さずにマイクと画面だけを送れます。",
+      "identityがstage:で始まる参加者を上に、そのルームの参加者を下に並べるページ。"
     ],
     "flow": [
-      { "from": "自社のサーバー", "to": "中継（Goの参加者）", "label": "開始：登壇ルームと聴衆ルームの名前" },
-      { "from": "中継（Goの参加者）", "to": "purpleUMe", "label": "publish falseで登壇ルームに参加" },
-      { "from": "中継（Goの参加者）", "to": "purpleUMe", "label": "各聴衆ルームに参加し話し手を送信" },
-      { "from": "purpleUMe", "to": "聴衆のページ", "label": "中継された登壇のトラックとルームの参加者" }
+      {
+        "from": "中継（Goの参加者）",
+        "to": "purpleUMe",
+        "label": "登壇ルームの参加者を一覧"
+      },
+      {
+        "from": "中継（Goの参加者）",
+        "to": "purpleUMe",
+        "label": "publish false で登壇ルームに参加"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "中継（Goの参加者）",
+        "label": "話し手ごとのトラック"
+      },
+      {
+        "from": "中継（Goの参加者）",
+        "to": "purpleUMe",
+        "label": "各聴衆ルームに stage:<identity> として送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "聴衆のページ",
+        "label": "中継された登壇とルーム内の参加者"
+      }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "1つのGoのプログラムで複数のルームへの接続を持ち、片方で受信してほかで送信します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "登壇ルームには受信だけのトークン、各聴衆ルームには送信できるトークンを作ります。" },
-      { "name": "trackPublished", "doc": "/docs/web-sdk/", "use": "聴衆のページで中継のidentityのトラックを見分け、登壇の枠に置きます。" },
-      { "name": "Send a message from the server", "doc": "/docs/messages/", "use": "承認した聴衆の質問を、questionsのトピックで登壇ルームへ送ります。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "登壇ルームが閉じたら中継を止め、聴衆ルームに何も送らない参加者を残さないようにします。" }
+      {
+        "name": "Go rtc package",
+        "doc": "/docs/join-from-server/",
+        "use": "登壇ルームへの接続1つと、話し手ごと・聴衆ルームごとの接続を持ち、ReadSampleで読んでLocalTrack.WriteSampleで書きます。"
+      },
+      {
+        "name": "TokenMinter.Mint",
+        "doc": "/docs/server-sdks/",
+        "use": "中継の登壇ルーム用の受信だけのトークンと、代理の参加者の、転送するソースだけを送れる送信だけのトークンを発行します。"
+      },
+      {
+        "name": "Participants.ListAll",
+        "doc": "/docs/api/",
+        "use": "5秒ごとに登壇ルームに誰かいるかを確かめ、中継が自分で登壇ルームを開かないようにします。"
+      },
+      {
+        "name": "trackSubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "聴衆のページで、stage:のidentityからの映像を登壇の場所に、それ以外をルーム内の一覧に置きます。"
+      },
+      {
+        "name": "Send a message from the server",
+        "doc": "/docs/messages/",
+        "use": "承認した聴衆の質問の送り先です。POST /v1/rooms/{room}/messagesで登壇ルームに送ります。"
+      }
     ],
     "steps": [
-      "townhall-stageとtownhall-team-aのようにルーム名を決め、イベントごとに聴衆ルームの一覧を保存します。",
-      "Goのrtcパッケージで中継を書きます。登壇ルームへはpublishがfalseのトークンで1本、聴衆ルームへは1室ごとに送信できるトークンで接続します。",
-      "登壇のトラックを受信したら、各聴衆ルームの接続に対応するローカルのトラックを作ってメディアを写し、受信が終わったらそれらの送信をやめます。",
-      "中継するトラックの名前かメッセージに話し手のidentityを入れ、聴衆のページで誰が話しているかを出せるようにします。",
-      "Web SDKで聴衆のページを作ります。中継のidentityのトラックは登壇の枠へ、それ以外はそのルームのグリッドへ入れ、質問欄からメッセージを送ります。",
-      "中継はFremontのリージョンの近くでサービスとして動かし、失敗したら再起動させ、登壇ルームのroom.finishedで止めます。"
+      "townhall-stageやtownhall-aのようにルームの名前を決め、中継に登壇ルームと聴衆ルームの一覧を渡します。",
+      "REST APIで登壇ルームの参加者を定期的に見て、誰かいるときだけ受信だけのトークンで入ります。",
+      "話し手の最初のトラックが届いたら、各聴衆ルームにstage:<identity>として接続します。トークンは転送するソースの送信だけを許し、受信はしません。",
+      "登壇のトラックごとに最初のフレームを読んでコーデックを知り、聴衆ルームごとにローカルトラックを作って送信し、すべてに同じフレームを書きます。",
+      "聴衆ルームからのキーフレームの要求は1秒に1回までにして話し手に伝え、パケットが失われた後の映像は次のキーフレームまで止めます。",
+      "話し手が登壇ルームを出たら代理の参加者を閉じ、登壇ルームが空のままなら出て、次の話し手を待ちます。",
+      "登壇ルームごとに1つの中継を、Fremontに近い場所のコンテナで動かします。上りの帯域は、転送するトラックの数に聴衆ルームの数を掛けた分が要ります。"
     ],
     "notes": [
-      "各聴衆ルームで中継は参加者1人に数えられ、登壇ルームでも1人に数えられます。1つのルームに入りきらない人数に届ける方法になりますが、ルームごとに1人分の参加者と、中継自身の帯域がかかります。帯域は聴衆ルームの数と転送するトラックの数の掛け算で増えます。",
-      "転送はエンコード済みのメディアをそのまま写すので、遅れはわずかで画質も落ちません。ただし中継は転送するものをすべて見聞きします。自社のマシンで動かし、ある話し手を特定のルームで流さないなら、聴衆のページではなく中継のトラックの決まりの側で決めます。"
+      "話し手1人ごとに各聴衆ルームで参加者が1人増え、中継自身も登壇ルームで1人に数えられます。1つのルームに入りきらない人数に届ける方法になりますが、その分の参加者と、中継の上りの帯域がかかります。帯域は聴衆ルームの数と転送するトラックの数の掛け算で増えます。",
+      "転送はエンコード済みのメディアをそのまま写すので、遅れはわずかで画質も落ちません。ただし中継は転送するものをすべて見聞きします。自社のマシンで動かし、ある話し手を特定のルームで流さないなら、聴衆のページではなく中継の決まりの側で決めます。"
     ]
   }
 }

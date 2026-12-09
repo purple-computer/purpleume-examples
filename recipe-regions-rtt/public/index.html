@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regions and round trip time before joining</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    h2 { margin: 1.25rem 0 .5rem; font-size: 1.05rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status, #summary { min-height: 1.5em; color: #4d4a63; }
+    table { border-collapse: collapse; background: #fff; border: 1px solid #e3e1f0; border-radius: 8px; font-size: .9rem; margin-bottom: .5rem; }
+    th, td { padding: .35rem .75rem; text-align: left; border-bottom: 1px solid #eeedf5; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tr.best td { font-weight: 700; }
+    tr.used td { background: #ecebfa; }
+    .good { color: #1d7a3e; } .fair { color: #9a6700; } .slow, .bad { color: #b42318; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Regions and round trip time before joining</h1>
+
+  <h2>1. Where the call can go</h2>
+  <div class="controls"><button class="secondary" id="measure">Measure again</button></div>
+  <table>
+    <thead><tr><th>Connection point</th><th>Kind</th><th>Region</th><th>Median</th><th>Quickest</th><th>Spread</th><th></th></tr></thead>
+    <tbody id="rows"><tr><td colspan="7">Looking up the regions...</td></tr></tbody>
+  </table>
+  <p id="summary" role="status"></p>
+
+  <h2>2. Join</h2>
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+  <p id="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError, listRegions, measureRtt } from '@purpleume/rtc';
+    import { connectionLine, describeRtt, eachLimited, endpointsOf, likelyChoice, rank } from './regions.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const state = { room: undefined, seat: undefined, results: [] };
+
+    // --- 1. measuring ---------------------------------------------------------
+
+    function drawTable() {
+      const best = likelyChoice(state.results);
+      const used = state.room?.connectionInfo;
+      $('rows').replaceChildren(...rank(state.results).map((r) => {
+        const tr = document.createElement('tr');
+        tr.dataset.key = r.key;
+        if (best && r.key === best.key) tr.className = 'best';
+        if (used && ((used.via === 'edge' && r.kind === 'edge' && r.id === used.edgeId) || (used.via === 'core' && r.kind === 'core' && r.id === used.coreId))) tr.classList.add('used');
+        const words = r.pending ? { label: 'measuring...', level: '' } : describeRtt(r);
+        const ms = (v) => (v == null ? '' : `${Math.round(v)} ms`);
+        for (const [text, cls] of [[r.name, ''], [r.kind, ''], [r.region, ''], [ms(r.rttMs), 'num'], [ms(r.minMs), 'num'], [ms(r.jitterMs), 'num'], [words.label, words.level]]) {
+          tr.append(Object.assign(document.createElement('td'), { textContent: text, className: cls }));
+        }
+        return tr;
+      }));
+    }
+
+    // purpleume:excerpt start
+    async function measure() {
+      $('measure').disabled = true;
+      $('summary').textContent = 'Measuring...';
+      try {
+        // Public, no token or API key, not billed.
+        const regions = await listRegions();
+        state.results = endpointsOf(regions).map((e) => ({ ...e, pending: true }));
+        drawTable();
+        // A few at a time, so the measurements do not queue behind each other.
+        await eachLimited(state.results, 4, (e) => measureRtt({ pingUrl: e.pingUrl }, { samples: 5, timeoutMs: 2000 }), ({ item, value }) => {
+          Object.assign(item, { pending: false, rttMs: value?.rttMs, minMs: value?.minMs, jitterMs: value?.jitterMs });
+          drawTable();
+        });
+        const best = likelyChoice(state.results);
+        $('summary').textContent = best
+          ? `Closest: ${best.name}, ${Math.round(best.rttMs)} ms (${describeRtt(best).label}). The SDK will most likely connect there.`
+          : 'No connection point answered. Check your network or firewall.';
+      } catch (err) {
+        $('summary').textContent = `Could not list the regions: ${err instanceof PurpleumeError ? err.code : err.message}`;
+      } finally {
+        $('measure').disabled = false;
+      }
+    }
+    // purpleume:excerpt end
+
+    // --- 2. the call ----------------------------------------------------------
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat: state.seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      state.seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    /** Where the room went, and the round trip of the call itself. */
+    async function showWhere() {
+      const room = state.room;
+      if (!room) return;
+      drawTable();
+      let line = `In room ${$('room').value}. ${connectionLine(room.connectionInfo, state.results)}.`;
+      try {
+        const stats = await room.getStats();
+        if (stats.rttMs != null) line += ` Round trip in the call: ${Math.round(stats.rttMs)} ms (${stats.connectionType ?? 'unknown'}).`;
+      } catch { /* not connected right now */ }
+      show(line);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        // edge: 'auto' (the default) measures the edges again and connects to
+        // the best one; the table above shows what it is likely to pick.
+        const room = await Room.connect(await getToken(), { getToken });
+        state.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        // A reconnect can move the room to another connection point.
+        room.on('reconnected', showWhere);
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+        room.on('disconnected', ({ reason }) => {
+          state.room = undefined;
+          state.seat = undefined;
+          $('grid').replaceChildren();
+          $('controls').hidden = true;
+          $('join-form').hidden = false;
+          $('join').disabled = false;
+          drawTable();
+          show(`Left the room: ${reason}`);
+        });
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        const cam = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(cam.track.attach());
+        await room.localParticipant.publishMicrophone();
+        // getStats has a round trip once media has flowed for a moment.
+        setTimeout(showWhere, 3000);
+        showWhere();
+      } catch (err) {
+        await state.room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('measure').onclick = measure;
+    $('leave').onclick = () => state.room?.disconnect();
+    $('play').onclick = async () => {
+      await state.room.resumePlayback();
+      $('play').hidden = state.room.playbackBlockedElements.length === 0;
+    };
+    measure();
+  </script>
+</body>
+</html>

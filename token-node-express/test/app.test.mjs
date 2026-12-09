@@ -126,12 +126,12 @@ test('without the settings, /token says what is missing', async () => {
 
 test('a signed webhook is accepted once; a bad signature is refused', async () => {
   const body = JSON.stringify({ id: 'evt_1', type: 'participant.joined', created: 1, data: { room: { name: 'lobby' }, participant: { identity: 'user-1' } } });
-  const signed = { 'purpleume-signature': signWebhook(body, 'whsec_test') };
+  const signed = { 'purpleume-signature': signWebhook(body, 'whsec_test', new Date()) };
   logged.length = 0;
   assert.equal((await post('/webhooks', body, signed)).status, 204);
   assert.equal((await post('/webhooks', body, signed)).status, 204);
   assert.deepEqual(logged, ['webhook participant.joined lobby user-1']);
-  assert.equal((await post('/webhooks', body, { 'purpleume-signature': signWebhook(body, 'whsec_other') })).status, 400);
+  assert.equal((await post('/webhooks', body, { 'purpleume-signature': signWebhook(body, 'whsec_other', new Date()) })).status, 400);
   // Re-encoded JSON is not the signed bytes.
   assert.equal((await post('/webhooks', JSON.stringify(JSON.parse(body), null, 1), signed)).status, 400);
 });

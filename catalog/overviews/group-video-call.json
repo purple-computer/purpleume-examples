@@ -2,84 +2,88 @@
   "name": "group-video-call",
   "en": {
     "title": "How to build a group video meeting app with Next.js",
-    "description": "A Next.js meeting app on purpleUMe: a video grid that resizes with the room, an active speaker highlight, and screen share from the browser.",
+    "description": "A Next.js meeting app on purpleUMe: meeting links, a lobby, a video grid that resizes with the room, an active speaker highlight and screen share.",
     "keywords": ["group video call nextjs", "zoom clone nextjs", "nextjs video meeting app", "webrtc screen share nextjs"],
-    "lede": "People open a meeting link, check their camera and microphone, and join a grid of everyone in the call. The person talking gets a highlighted tile, and anyone can share a screen, which takes the large area of the layout. A Next.js Route Handler mints the token and the browser does the rest with the Web SDK.",
+    "lede": "Someone creates a meeting link, people open it, check their camera and microphone in a lobby, and join a grid of everyone in the call. The person talking gets a highlighted tile, and anyone can share a screen, which takes the large area of the layout. Next.js Route Handlers make the meeting ids and mint the tokens; the browser does the rest with the React SDK, and no database is needed.",
     "build": [
-      "Meeting links at /m/[id] that anyone signed in to your app can open, with a lobby to pick a camera and microphone first.",
-      "A grid that changes columns as people join and leave, and pages to a second screen of tiles past a size you choose.",
-      "An active speaker highlight computed in the page from the audio level of each subscribed microphone track.",
+      "Meeting links at /m/[id] whose ids carry a MAC from the server, so a made-up link is a 404 on the page and on the token route.",
+      "A lobby that previews the camera, lists cameras and microphones, and asks for a name before joining.",
+      "A grid that changes columns as people join and leave, and pages to a second screen of tiles past nine people.",
+      "An active speaker highlight computed in the page from the audio level of every microphone, with a short delay before it moves.",
       "Screen share with a presenter layout: the shared screen large, cameras in a strip beside it.",
-      "Mute, camera off, leave, and a device menu that updates when headsets are plugged in or removed.",
-      "A banner while the connection is being restored, and a connection quality dot on each tile."
+      "Mute, camera off, leave, device menus that update when headsets are plugged in, a connection quality dot per tile and a banner while reconnecting."
     ],
     "flow": [
-      { "from": "Browser (Next.js page)", "to": "Next.js Route Handler", "label": "GET token for meeting id" },
-      { "from": "Next.js Route Handler", "to": "Browser (Next.js page)", "label": "token for the meeting room" },
+      { "from": "Browser (Next.js page)", "to": "Next.js Route Handler", "label": "name for the meeting id" },
+      { "from": "Next.js Route Handler", "to": "Browser (Next.js page)", "label": "signed cookie, then a token for the meeting room" },
       { "from": "Browser (Next.js page)", "to": "purpleUMe", "label": "connect, publish camera, microphone, screen" },
-      { "from": "purpleUMe", "to": "Browser (Next.js page)", "label": "trackSubscribed, participantLeft, connectionQuality" }
+      { "from": "purpleUMe", "to": "Browser (Next.js page)", "label": "tracks, participant changes, connection quality" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the meeting's room with camera, microphone and screen in sources." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from a client component, with getToken calling the Route Handler again when the SDK reconnects." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share a screen or window from the browser; the presenter layout follows the screen track." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for the meeting's room with camera, microphone and screen in sources and messages turned off." },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Join from a Client Component, with getToken calling the Route Handler again when the SDK reconnects." },
+      { "name": "useParticipants and useTracks", "doc": "/docs/react-sdk/", "use": "Draw the grid from everyone in the room and switch to the presenter layout while a screen track is present." },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "Share a screen or window from a click, which opens the browser's picker." },
+      { "name": "useMediaDevices", "doc": "/docs/react-sdk/", "use": "Keep the camera and microphone menus current; start with a deviceId replaces the device of a published track." },
       { "name": "connectionQuality and reconnecting", "doc": "/docs/reconnection/", "use": "Show the quality dot per tile and the banner while the SDK restores the connection." },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Refresh the device menu when a headset or webcam is plugged in or removed." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Each viewer receives the layer its bandwidth allows, so small grid tiles and the large speaker view both work on weaker links." }
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Each viewer receives the layer its bandwidth allows, so small grid tiles and the large presenter view both work on weaker links." }
     ],
     "steps": [
-      "Create a Next.js app with the App Router, add @purpleume/rtc and @purpleume/server, and keep the API key secret in an environment variable read only on the server.",
-      "Write app/api/token/route.ts: check the session, map the meeting id to a room name, and return a token with the user's id as identity.",
-      "Build the lobby as a client component that previews the camera and lists devices, then hands the chosen devices to the call component.",
-      "Build the call component: Room.connect with getToken, publish camera and microphone, attach each subscribed track to a tile, and disconnect when the component unmounts.",
-      "Compute the active speaker: feed each subscribed audio track into a Web Audio AnalyserNode, smooth the levels, and highlight the loudest tile above a threshold.",
-      "Add screen share with publishScreen and switch to the presenter layout while a screen track is present.",
-      "Handle reconnecting, reconnected, disconnected and limitExceeded with clear messages, then deploy and set the environment variables."
+      "Create a Next.js app with the App Router, add @purpleume/react, @purpleume/rtc and @purpleume/server, and keep the API key secret in an environment variable read only on the server.",
+      "Make meeting ids in a Route Handler for signed-in users: a random part and an HMAC of it, with the room name taken from the random part. Check the HMAC on the meeting page and again in the token route.",
+      "Write the join route: take the name from the lobby, make a random identity on the server, and keep both with the meeting id in a signed, HTTP-only cookie.",
+      "Write the token route: check the meeting id and that the cookie belongs to this meeting, then mint a token with the identity from the cookie and a lifetime of a few minutes.",
+      "Build the lobby as a Client Component that previews the camera with getUserMedia and lists the devices, then mount RoomProvider and start the camera and microphone with the chosen device ids.",
+      "Draw the grid from useParticipants with columns from the square root of the count, and switch to the presenter layout when useTracks returns a screen track.",
+      "Measure each microphone with a Web Audio AnalyserNode, smooth the levels, and highlight the loudest tile above a threshold only after it has stayed loudest for a moment.",
+      "Show limit_exceeded and the reconnecting state as sentences, then deploy and set the environment variables."
     ],
     "notes": [
-      "The SDK and media live in client components marked use client; the Route Handler and anything with the API key stay on the server. Load the call component with dynamic import and ssr turned off, since it needs browser APIs from the first render.",
-      "Room size depends on the plan, so read limitExceeded and tell the person the meeting is full instead of failing quietly. Screen share audio is not sent: if people need to play a video with sound, have them share and play it on their own microphone or send a link instead. Safari asks for screen permission on every share."
+      "The SDK and media live in Client Components; the Route Handlers and anything with the API key stay on the server. The React SDK is safe to prerender and joins only in the browser, so the meeting page needs no dynamic import. Meeting ids signed with a key derived from the API secret need no database, but they stay valid until the key changes: keep meetings in your database if links must expire.",
+      "Room size depends on the plan, so read limit_exceeded and tell the person the meeting is full instead of failing quietly. purpleUMe does not report who is speaking; the page computes it, which also means you choose the threshold and delays. Screen share audio is not sent."
     ]
   },
   "ja": {
     "title": "Next.jsでグループのビデオ会議アプリを作る方法",
-    "description": "purpleUMeを使ったNext.jsの会議アプリです。人数に合わせて変わる映像のグリッド、話している人の強調、ブラウザーからの画面共有を作ります。",
+    "description": "purpleUMeを使ったNext.jsの会議アプリです。会議のリンク、入室前のロビー、人数に合わせて変わる映像のグリッド、話している人の強調、画面共有を作ります。",
     "keywords": ["グループ ビデオ通話 Next.js", "Web会議 作り方", "Next.js ビデオ会議", "画面共有 WebRTC"],
-    "lede": "参加者は会議のリンクを開き、カメラとマイクを確かめてから、全員が並ぶグリッドに入ります。話している人のタイルが強調され、誰でも画面を共有でき、共有中はそれが大きく表示されます。接続トークンはNext.jsのRoute Handlerが発行し、あとはブラウザーがWeb SDKで受け持ちます。",
+    "lede": "誰かが会議のリンクを作り、参加者はそれを開いて、ロビーでカメラとマイクを確かめてから、全員が並ぶグリッドに入ります。話している人のタイルが強調され、誰でも画面を共有でき、共有中はそれが大きく表示されます。会議IDと接続トークンはNext.jsのRoute Handlerが作り、あとはブラウザーがReact SDKで受け持ちます。データベースは要りません。",
     "build": [
-      "アプリにログインした人が開ける/m/[id]の会議リンク。入る前にカメラとマイクを選ぶロビーがあります。",
-      "人の出入りに合わせて列の数が変わるグリッド。決めた人数を超えたら2ページ目にタイルを送ります。",
-      "受信したマイクのトラックの音量から、ページの中で求める話している人の強調。",
+      "サーバーのMACが付いたIDを持つ/m/[id]の会議リンク。作り話のリンクは、ページでもトークンのルートでも404になります。",
+      "カメラをプレビューし、カメラとマイクを並べ、入る前に名前を聞くロビー。",
+      "人の出入りに合わせて列の数が変わるグリッド。9人を超えたら2ページ目にタイルを送ります。",
+      "すべてのマイクの音量からページの中で求める、話している人の強調。移るまでに少し間を置きます。",
       "発表者向けの配置の画面共有。共有画面を大きく、カメラは横の帯に並べます。",
-      "ミュート、カメラのオフ、退出、ヘッドセットの抜き差しで更新される機器の選択。",
-      "接続を戻している間の案内と、タイルごとの接続品質の印。"
+      "ミュート、カメラのオフ、退出、ヘッドセットの抜き差しで更新される機器の選択、タイルごとの接続品質の印、再接続中の案内。"
     ],
     "flow": [
-      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのRoute Handler", "label": "会議IDでトークンを要求" },
-      { "from": "Next.jsのRoute Handler", "to": "ブラウザー（Next.jsのページ）", "label": "会議のルームのトークン" },
+      { "from": "ブラウザー（Next.jsのページ）", "to": "Next.jsのRoute Handler", "label": "会議IDに名前を送る" },
+      { "from": "Next.jsのRoute Handler", "to": "ブラウザー（Next.jsのページ）", "label": "署名付きCookie、次に会議のルームのトークン" },
       { "from": "ブラウザー（Next.jsのページ）", "to": "purpleUMe", "label": "接続し、カメラ・マイク・画面を送信" },
-      { "from": "purpleUMe", "to": "ブラウザー（Next.jsのページ）", "label": "trackSubscribed・participantLeft・connectionQuality" }
+      { "from": "purpleUMe", "to": "ブラウザー（Next.jsのページ）", "label": "トラック、参加者の変化、接続品質" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "sourcesにカメラ・マイク・画面を入れた、会議のルーム用のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "クライアントコンポーネントから入ります。SDKが再接続するときはgetTokenがRoute Handlerをもう一度呼びます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "ブラウザーから画面やウィンドウを共有します。発表者の配置は画面のトラックに合わせて切り替えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "sourcesにカメラ・マイク・画面を入れ、メッセージは切った、会議のルーム用のトークンを作ります。" },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "クライアントコンポーネントから入ります。SDKが再接続するときはgetTokenがRoute Handlerをもう一度呼びます。" },
+      { "name": "useParticipants and useTracks", "doc": "/docs/react-sdk/", "use": "ルームの全員からグリッドを描き、画面のトラックがある間は発表者の配置に切り替えます。" },
+      { "name": "useScreenShare", "doc": "/docs/react-sdk/", "use": "クリックから画面やウィンドウを共有します。ブラウザーの選択画面はクリックのときだけ開きます。" },
+      { "name": "useMediaDevices", "doc": "/docs/react-sdk/", "use": "カメラとマイクの一覧を新しく保ちます。送信中にdeviceIdを付けてstartすると機器が入れ替わります。" },
       { "name": "connectionQuality and reconnecting", "doc": "/docs/reconnection/", "use": "タイルごとの品質の印と、SDKが接続を戻している間の案内を出します。" },
-      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "ヘッドセットやWebカメラの抜き差しで機器の一覧を更新します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "視聴する側は帯域に合った層を受け取るので、小さなタイルも大きな話者の表示も弱い回線で動きます。" }
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "視聴する側は帯域に合った層を受け取るので、小さなタイルも大きな発表者の表示も弱い回線で動きます。" }
     ],
     "steps": [
-      "App RouterでNext.jsのアプリを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数に置きます。",
-      "app/api/token/route.tsを書きます。セッションを確かめ、会議IDをルーム名に対応させ、ユーザーのIDをidentityにしたトークンを返します。",
-      "ロビーをクライアントコンポーネントで作ります。カメラをプレビューして機器を並べ、選んだ機器を通話のコンポーネントに渡します。",
-      "通話のコンポーネントを作ります。getToken付きでRoom.connectし、カメラとマイクを送り、受信したトラックをタイルにつなぎ、アンマウントで切断します。",
-      "話している人を求めます。受信した音声のトラックをWeb AudioのAnalyserNodeに通し、音量をならして、しきい値を超えたいちばん大きいタイルを強調します。",
-      "publishScreenで画面共有を付け、画面のトラックがある間は発表者の配置にします。",
-      "reconnecting・reconnected・disconnected・limitExceededに分かりやすい案内を出し、配備して環境変数を設定します。"
+      "App RouterでNext.jsのアプリを作り、@purpleume/react・@purpleume/rtc・@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数に置きます。",
+      "ログインした人のために、Route Handlerで会議IDを作ります。ランダムな部分とそのHMACをつなぎ、ルーム名はランダムな部分から作ります。HMACは会議のページとトークンのルートの両方で確かめます。",
+      "入室のルートを書きます。ロビーから名前を受け取り、サーバーでランダムなidentityを作り、会議IDと一緒に署名付きのHTTP-only Cookieに入れます。",
+      "トークンのルートを書きます。会議IDと、Cookieがこの会議のものであることを確かめてから、Cookieのidentityで有効期限が数分のトークンを作ります。",
+      "ロビーをクライアントコンポーネントで作ります。getUserMediaでカメラをプレビューして機器を並べ、入るときにRoomProviderを置き、選んだdeviceIdでカメラとマイクを始めます。",
+      "useParticipantsからグリッドを描き、列の数は人数の平方根から決めます。useTracksが画面のトラックを返したら発表者の配置にします。",
+      "マイクごとにWeb AudioのAnalyserNodeで音量を測ってならし、しきい値を超えていちばん大きい状態がしばらく続いたタイルを強調します。",
+      "limit_exceededと再接続中の状態を文で伝え、配備して環境変数を設定します。"
     ],
     "notes": [
-      "SDKとメディアは「use client」のクライアントコンポーネントに置き、Route HandlerとAPIキーを使う処理はサーバーに残します。通話のコンポーネントは最初の描画からブラウザーのAPIを使うので、dynamic importでssrを切って読み込みます。",
-      "ルームの人数はプランで決まるので、limitExceededを受けたら黙って失敗せず満員だと伝えます。画面共有の音声は送られません。動画を音付きで見せたいときは、マイクで流してもらうかリンクを送ってもらいます。Safariは共有のたびに画面の許可を求めます。"
+      "SDKとメディアはクライアントコンポーネントに置き、Route HandlerとAPIキーを使う処理はサーバーに残します。React SDKはサーバーで事前描画しても安全で、入室はブラウザーでだけ行うので、会議のページにdynamic importは要りません。APIシークレットから導いた鍵で署名した会議IDはデータベースなしで動きますが、鍵を変えるまで有効なままです。リンクに期限を付けたいときは、会議をデータベースに持ちます。",
+      "ルームの人数はプランで決まるので、limit_exceededを受けたら黙って失敗せず満員だと伝えます。誰が話しているかはpurpleUMeからは届かず、ページが求めます。しきい値や間の取り方はアプリで決められます。画面共有の音声は送られません。"
     ]
   }
 }

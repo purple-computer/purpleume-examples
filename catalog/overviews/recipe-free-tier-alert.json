@@ -2,82 +2,164 @@
   "name": "recipe-free-tier-alert",
   "en": {
     "title": "How to react to usage.free_tier_threshold webhooks in Node.js",
-    "description": "A Node.js webhook handler that turns usage.free_tier_threshold into a team alert, a banner for admins and an optional switch to audio-only rooms.",
-    "keywords": ["purpleume free tier webhook", "usage threshold alert node", "free allowance notification", "webhook slack alert video api"],
-    "lede": "While a product is young it often runs on the free allowance, and the team needs to know before usage goes past it, not when the invoice arrives. purpleUMe sends a usage.free_tier_threshold webhook when the project reaches the threshold. This recipe is a Node.js handler that verifies it, records it once, tells the team, and lets the app change its own behaviour if you choose.",
+    "description": "A Node.js webhook handler that turns usage.free_tier_threshold into one team chat message and an admin banner, with the account's usage at that moment.",
+    "keywords": [
+      "purpleume free tier webhook",
+      "usage threshold alert node",
+      "free allowance notification",
+      "webhook slack alert video api"
+    ],
+    "lede": "While a product is young it often runs on the free allowance, and the team needs to know before it runs out, not when new joins start failing. purpleUMe sends usage.free_tier_threshold when the account reaches 80 and then 100 percent of its free allowance, or of a paid plan's spending limit. This recipe is a Node.js endpoint that verifies it, handles it once, adds the current usage from the REST API, and alerts the team.",
     "build": [
-      "A webhook endpoint that verifies the signature on the raw body and accepts usage.free_tier_threshold.",
-      "A message to your team chat with the project and the time the threshold was reached.",
-      "A banner in your admin dashboard that stays until someone acknowledges it.",
-      "A stored flag your token route can read, for example to mint new rooms with maxResolution audio or 720p until someone decides.",
-      "An email to the account owner through your own mail service.",
-      "De-duplication on the event id, so a retried delivery does not send the alert twice."
+      "A webhook endpoint that verifies the signature on the raw body and accepts every event type, acting only on usage.free_tier_threshold.",
+      "De-duplication on the event id with one atomic Redis command, so a retried or resent delivery does not send the alert twice.",
+      "An alert text per meter: free_allowance or spending_limit with the dollar amounts, and what stops at 100 percent.",
+      "The account's usage at that moment from usage.get, added to the alert when an API key is set.",
+      "A post to your team chat's incoming webhook, retried through purpleUMe's own retry when the chat fails.",
+      "An admin page with a banner that stays until someone acknowledges it; a 100 percent alert replaces the 80 percent one."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Node.js server", "label": "usage.free_tier_threshold webhook" },
-      { "from": "Node.js server", "to": "Database", "label": "store event id and flag" },
-      { "from": "Node.js server", "to": "Team chat", "label": "alert message" },
-      { "from": "Node.js server", "to": "purpleUMe", "label": "200" }
+      {
+        "from": "purpleUMe",
+        "to": "Your Node.js endpoint",
+        "label": "usage.free_tier_threshold, signed"
+      },
+      {
+        "from": "Your Node.js endpoint",
+        "to": "purpleUMe",
+        "label": "usage.get for the usage now"
+      },
+      {
+        "from": "Your Node.js endpoint",
+        "to": "Team chat",
+        "label": "the alert text"
+      },
+      {
+        "from": "Your Node.js endpoint",
+        "to": "purpleUMe",
+        "label": "200, or 500 so the delivery is retried"
+      }
     ],
     "apis": [
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "The trigger for the alert, sent when the project reaches the free allowance threshold." },
-      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "Verify each delivery over the raw body with the webhook secret before acting." },
-      { "name": "Usage", "doc": "/docs/api/", "use": "Fetch current usage to put real numbers into the alert and the admin banner." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Optionally lower maxResolution in new tokens while the flag is set." },
-      { "name": "Pricing", "doc": "/pricing/", "use": "Link your team to how usage beyond the free allowance is handled before they decide." }
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "The trigger: meter, percent, usedUsd, allowanceUsd and the billing period's end."
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/server-sdks/",
+        "use": "Checks each delivery's signature on the raw body and its timestamp before anything runs."
+      },
+      {
+        "name": "GET /v1/usage",
+        "doc": "/docs/api/",
+        "use": "usage.get returns freeTier, the account's usage and allowance now, for the alert."
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/webhooks/",
+        "use": "Recovers threshold events an endpoint missed while it was down or disabled."
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "What the allowance covers, for the team deciding what to do next."
+      }
     ],
     "steps": [
-      "Add a webhook route with a raw body parser to your Node.js server and set its URL in the dashboard, subscribing to usage.free_tier_threshold.",
-      "Verify the signature with the webhook secret, then insert the event id into a processed_events table and stop if it already exists.",
-      "Fetch current usage from the REST API so the alert carries numbers, not only the event.",
-      "Post the alert to your team chat's incoming webhook and email the account owner.",
-      "Set an app_settings flag such as usage_threshold_reached with the time, and show a banner in the admin dashboard until it is acknowledged.",
-      "If you want the app to react by itself, read the flag in the token route and mint new tokens with a lower maxResolution; leave rooms already running untouched.",
-      "Send webhook.test from the dashboard to check the endpoint, then test the handler with a recorded threshold payload in a unit test."
+      "Add a POST route that reads the raw body, verifies it with verifyWebhookRequest and the endpoint's signing secret, and answers 400 when it does not match.",
+      "Claim the event id with SET NX in Redis before any work; answer 200 without work for an id already done or in progress.",
+      "For usage.free_tier_threshold, build the text from data.meter, data.percent, usedUsd, allowanceUsd and periodEnd, with the consequences at 100 percent for the Free plan and for a spending limit.",
+      "Call usage.get for today to add freeTier.usedUsd, allowanceUsd and the plan; if that call fails, send the alert without them.",
+      "Store the alert as the open banner, post it to ALERT_WEBHOOK_URL, and mark the id done; when the chat fails, release the id and answer 500 so purpleUMe retries.",
+      "Add GET and POST /api/alert behind an admin passcode for the banner and its Acknowledge button.",
+      "Subscribe the endpoint to usage.free_tier_threshold in the dashboard and keep unit tests with locally signed threshold deliveries, since the real event is rare."
     ],
     "notes": [
-      "Decide in advance what the flag should do. Many teams only alert; lowering resolution or limiting new rooms changes what users see, so put it behind a setting your team can switch, and never cut calls that are already running.",
-      "This webhook arrives rarely, so a broken handler can go unnoticed for months. Keep a unit test with a stored payload and a webhook.test check in your deploy steps."
+      "The event is about the account, not a room: region is null, and for the two dollar meters used and included are micro-dollars, with usedUsd and allowanceUsd as strings. It arrives at most once per billing period, meter and percent, so keep a test in CI.",
+      "Decide what the app should do beyond alerting. Switching new tokens to maxResolution audio while the alert is open is one option; put it behind a setting your team controls, and leave calls that are running alone."
     ]
   },
   "ja": {
     "title": "Node.jsでusage.free_tier_thresholdのWebhookに対応する方法",
-    "description": "usage.free_tier_thresholdを受けたNode.jsのハンドラーが、チームへの連絡、管理画面の表示、任意で音声のみのルームへの切り替えを行います。",
-    "keywords": ["無料枠 Webhook purpleUMe", "利用量 しきい値 通知", "usage.free_tier_threshold", "Node.js Webhook 通知"],
-    "lede": "製品が若いうちは無料枠の中で動いていることが多く、チームは請求書が届いてからではなく、利用量が枠を越える前に知る必要があります。purpleUMeはプロジェクトがしきい値に届くとusage.free_tier_thresholdのWebhookを送ります。このレシピは、それを確かめ、1回だけ記録し、チームに知らせ、決めておけばアプリ自身の動きも変えるNode.jsのハンドラーです。",
+    "description": "usage.free_tier_thresholdを受けたNode.jsのハンドラーが、その時点の利用量を添えて、チームへの連絡と管理画面の表示を1回だけ行います。",
+    "keywords": [
+      "無料枠 Webhook purpleUMe",
+      "利用量 しきい値 通知",
+      "usage.free_tier_threshold",
+      "Node.js Webhook 通知"
+    ],
+    "lede": "始めたばかりの製品は無料枠で動くことが多く、チームは新しい参加が断られ始める前にそれを知る必要があります。purpleUMeは、アカウントが無料枠（有料プランでは支出上限）の80パーセント、続いて100パーセントに達するとusage.free_tier_thresholdを送ります。このレシピは、それを確かめ、1回だけ処理し、REST APIから今の利用量を添えてチームに知らせるNode.jsのエンドポイントです。",
     "build": [
-      "生の本文で署名を確かめ、usage.free_tier_thresholdを受けるWebhookのエンドポイント。",
-      "プロジェクトとしきい値に届いた時刻を書いた、チームのチャットへの連絡。",
-      "誰かが確認するまで消えない、管理画面の帯。",
-      "トークンのルートが読む保存済みのフラグ。たとえば誰かが判断するまで、新しいルームをmaxResolutionのaudioか720pで作ります。",
-      "自社のメールの仕組みからアカウントの持ち主へ送るメール。",
-      "イベントIDでの重複の除去。再送されても連絡は2回出ません。"
+      "生の本文で署名を確かめ、どの種類のイベントも受け付け、usage.free_tier_thresholdにだけ反応するWebhookのエンドポイント。",
+      "Redisの不可分な1命令によるイベントIDでの重複の除去。再送された配信でも通知は1回です。",
+      "メーターごとの通知文。free_allowanceかspending_limitをドルの金額で示し、100パーセントで何が止まるかを書きます。",
+      "APIキーがあるとき、usage.getで取ったその時点のアカウントの利用量を通知に添えます。",
+      "チャットの受信用Webhookへの投稿。チャットが失敗したら、purpleUMeの再送でやり直します。",
+      "誰かが確認するまで残る表示のある管理画面。100パーセントの通知は80パーセントの通知を置き換えます。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Node.jsのサーバー", "label": "usage.free_tier_threshold のWebhook" },
-      { "from": "Node.jsのサーバー", "to": "データベース", "label": "イベントIDとフラグを保存" },
-      { "from": "Node.jsのサーバー", "to": "チームのチャット", "label": "連絡" },
-      { "from": "Node.jsのサーバー", "to": "purpleUMe", "label": "200" }
+      {
+        "from": "purpleUMe",
+        "to": "Node.jsのエンドポイント",
+        "label": "署名付きのusage.free_tier_threshold"
+      },
+      {
+        "from": "Node.jsのエンドポイント",
+        "to": "purpleUMe",
+        "label": "今の利用量をusage.getで"
+      },
+      {
+        "from": "Node.jsのエンドポイント",
+        "to": "チームのチャット",
+        "label": "通知文"
+      },
+      {
+        "from": "Node.jsのエンドポイント",
+        "to": "purpleUMe",
+        "label": "200、または再送させる500"
+      }
     ],
     "apis": [
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "連絡のきっかけ。プロジェクトが無料枠のしきい値に届いたときに送られます。" },
-      { "name": "Webhook signatures", "doc": "/docs/webhooks/", "use": "動く前に、Webhookのシークレットで生の本文に対して配信ごとに確かめます。" },
-      { "name": "Usage", "doc": "/docs/api/", "use": "今の利用量を取り、連絡と管理画面の帯に実際の数字を入れます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "任意。フラグが立っている間は、新しいトークンのmaxResolutionを下げます。" },
-      { "name": "Pricing", "doc": "/pricing/", "use": "判断の前に、無料枠を越えた利用の扱いをチームで確かめます。" }
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "きっかけのイベント。meter・percent・usedUsd・allowanceUsdと請求期間の終わりが入ります。"
+      },
+      {
+        "name": "verifyWebhookRequest",
+        "doc": "/docs/server-sdks/",
+        "use": "何かを動かす前に、配信ごとの署名を生の本文で、時刻とともに確かめます。"
+      },
+      {
+        "name": "GET /v1/usage",
+        "doc": "/docs/api/",
+        "use": "usage.getのfreeTierで、今のアカウントの利用量と枠を通知に添えます。"
+      },
+      {
+        "name": "GET /v1/events",
+        "doc": "/docs/webhooks/",
+        "use": "止まっていた間や無効だった間に届かなかったしきい値のイベントを読み直します。"
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "次にどうするかを決めるチームに、無料枠で何がまかなえるかを示します。"
+      }
     ],
     "steps": [
-      "Node.jsのサーバーに生の本文を読むWebhookのルートを足し、ダッシュボードでそのURLを登録してusage.free_tier_thresholdを受けるようにします。",
-      "Webhookのシークレットで署名を確かめ、イベントIDをprocessed_eventsの表に入れ、すでにあれば止めます。",
-      "REST APIから今の利用量を取り、連絡にイベントだけでなく数字も載せます。",
-      "チームのチャットの受信用Webhookに連絡を送り、アカウントの持ち主にメールします。",
-      "usage_threshold_reachedのようなフラグを時刻付きでapp_settingsに立て、確認されるまで管理画面に帯を出します。",
-      "アプリに自分で対応させたいなら、トークンのルートでフラグを読み、新しいトークンのmaxResolutionを下げます。すでに動いているルームには触れません。",
-      "ダッシュボードからwebhook.testを送ってエンドポイントを確かめ、保存しておいたしきい値のペイロードでハンドラーの単体テストを書きます。"
+      "生の本文を読むPOSTのルートを足し、エンドポイントの署名用シークレットとverifyWebhookRequestで確かめ、合わなければ400を返します。",
+      "処理の前にRedisのSET NXでイベントIDを確保します。済んだID、処理中のIDには何もせず200を返します。",
+      "usage.free_tier_thresholdなら、data.meter・data.percent・usedUsd・allowanceUsd・periodEndから文を作り、Freeプランと支出上限それぞれの100パーセントでの影響を書き添えます。",
+      "今日の分でusage.getを呼び、freeTier.usedUsd・allowanceUsd・プランを足します。この呼び出しが失敗しても、それ抜きで通知します。",
+      "通知を管理画面の表示として置き、ALERT_WEBHOOK_URLに投稿し、IDを「済み」にします。チャットが失敗したらIDを外して500を返し、purpleUMeに再送させます。",
+      "管理画面の表示と確認ボタンのために、管理用の合言葉で守ったGETとPOSTの/api/alertを足します。",
+      "ダッシュボードでエンドポイントをusage.free_tier_thresholdに登録します。本物のイベントはまれなので、手元で署名したしきい値の配信で単体テストを持ちます。"
     ],
     "notes": [
-      "フラグで何をするかは前もって決めておきます。連絡だけにするチームが多数です。画質を下げたり新しいルームを絞ったりすると利用者の見え方が変わるので、チームが切り替えられる設定の後ろに置き、動いている通話は切りません。",
-      "このWebhookはめったに届かないので、壊れても気付きにくいものです。保存したペイロードでの単体テストと、配備の手順にwebhook.testの確認を入れておきます。"
+      "このイベントはルームではなくアカウントについてのもので、regionはnullです。ドルの2つのメーターではusedとincludedがマイクロドルで、usedUsdとallowanceUsdが文字列で入ります。請求期間・メーター・割合ごとに最大1回しか届かないので、テストはCIに入れておきます。",
+      "通知のほかにアプリが何をするかを決めておきます。通知が開いている間は新しいトークンのmaxResolutionをaudioにする方法もあります。チームが切り替えられる設定の後ろに置き、進行中の通話には手を付けません。"
     ]
   }
 }

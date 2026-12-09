@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Full rooms, limits and rate limits</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #banner { padding: .6rem 1rem; margin-bottom: 1rem; border-radius: 8px; background: #f2c94c; font-weight: 600; }
+    #refused { max-width: 34rem; padding: 1.25rem 1.5rem; margin-bottom: 1rem; border-radius: 8px; background: #fff; border: 1px solid #e3e1f0; }
+    #refused h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+    #refused code { font-size: .85rem; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Full rooms, limits and rate limits</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <section id="refused" role="alert" hidden>
+    <h2 id="refused-title"></h2>
+    <p id="refused-detail"></p>
+    <p>Support code: <code id="refused-code"></code></p>
+    <button id="retry">Try again</button>
+  </section>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute">Mute</button>
+    <button class="secondary" id="camera">Camera off</button>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+
+  <div id="banner" role="status" hidden></div>
+  <p id="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { MAX_AUTO_RETRIES, backoffMs, joinFailure, limitBanner, occupancy, rateLimitPauseMs, supportCode } from './limits.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const state = { room: undefined, seat: undefined, attempt: 0, timer: undefined };
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat: state.seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      // The token function's own refusals (wrong room name, its request limit) come as text.
+      if (!res.ok) throw Object.assign(new Error(body.error ?? `token: HTTP ${res.status}`), { http: res.status });
+      state.seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    function updateCount() {
+      const room = state.room;
+      if (room) show(`In room ${$('room').value}: ${occupancy(room.remoteParticipants.size + 1, room.limits?.maxParticipants ?? 0)}`);
+    }
+
+    // Hold the call's controls for a while: after `rateLimited`, sending more
+    // would only be dropped again.
+    function holdControls(ms) {
+      for (const id of ['mute', 'camera']) $(id).disabled = true;
+      setTimeout(() => { for (const id of ['mute', 'camera']) $(id).disabled = false; }, ms);
+    }
+
+    let bannerTimer;
+    function banner(text, ms = 8000) {
+      $('banner').textContent = text;
+      $('banner').hidden = false;
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => { $('banner').hidden = true; }, ms);
+    }
+
+    /** Show why the join failed, and try again by itself where that can help. */
+    function refused(err) {
+      const s = joinFailure(err);
+      $('refused-title').textContent = s.title;
+      $('refused-detail').textContent = s.detail;
+      $('refused-code').textContent = supportCode(err);
+      $('refused').hidden = false;
+      $('retry').hidden = !s.retry;
+      // In your app, report `forOwner` errors to yourself (logs, an alert);
+      // the user can do nothing about them.
+      if (s.forOwner) console.warn('purpleUMe refused the join for a reason only the site owner can fix:', err.code, err.reason ?? err.limit);
+      if (s.autoRetry && state.attempt < MAX_AUTO_RETRIES) {
+        state.attempt++;
+        const wait = backoffMs(state.attempt);
+        $('refused-detail').textContent = `${s.detail} (attempt ${state.attempt} of ${MAX_AUTO_RETRIES}, in ${Math.round(wait / 1000)} s)`;
+        state.timer = setTimeout(join, wait);
+      } else if (s.waitMs > 0) {
+        $('retry').disabled = true;
+        setTimeout(() => { $('retry').disabled = false; }, s.waitMs);
+      }
+    }
+
+    // purpleume:excerpt start
+    async function join() {
+      clearTimeout(state.timer);
+      $('join').disabled = true;
+      $('refused').hidden = true;
+      show('Connecting...');
+      let room;
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+      } catch (err) {
+        $('join').disabled = false;
+        show('Not connected');
+        // Room.connect rejects with a PurpleumeError: branch on code, limit and reason.
+        if (err instanceof PurpleumeError) return refused(err);
+        return refused({ code: err.http === 429 ? 'rate_limited' : 'unknown', retryAfterMs: 60_000 });
+      }
+      state.room = room;
+      state.attempt = 0;
+      // During the call, limits and throttling arrive as events. The room stays
+      // connected, so these show a message and do not end the call.
+      room.on('limitExceeded', (event) => banner(limitBanner(event)));
+      room.on('rateLimited', (event) => {
+        const ms = rateLimitPauseMs(event);
+        holdControls(ms);
+        banner(`Slow down: the controls are back in ${Math.ceil(ms / 1000)} s.`, ms);
+      });
+      wire(room);
+      await publish(room);
+    }
+    // purpleume:excerpt end
+
+    function wire(room) {
+      room.on('trackSubscribed', ({ participant, track }) => {
+        const el = track.attach();
+        if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+        else { el.hidden = true; $('grid').append(el); }
+      });
+      room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+      room.on('participantJoined', updateCount);
+      room.on('participantLeft', ({ participant }) => {
+        document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        updateCount();
+      });
+      room.on('reconnecting', () => show('Reconnecting...'));
+      room.on('reconnected', updateCount);
+      room.on('playbackBlocked', () => { $('play').hidden = false; });
+      room.on('disconnected', ({ reason, error }) => {
+        state.room = undefined;
+        state.seat = undefined;
+        $('grid').replaceChildren();
+        $('controls').hidden = true;
+        $('banner').hidden = true;
+        $('join-form').hidden = false;
+        $('join').disabled = false;
+        show(`Left the room: ${reason}`);
+        // The call can also end because of a limit (for example the spending limit).
+        if (error && reason !== 'client_initiated') refused(error);
+      });
+      $('join-form').hidden = true;
+      $('controls').hidden = false;
+      updateCount();
+    }
+
+    async function publish(room) {
+      try {
+        const cam = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(cam.track.attach());
+        await room.localParticipant.publishMicrophone();
+      } catch (err) {
+        // A publish over a limit rejects with limit_exceeded and the limit's name.
+        if (err.code === 'limit_exceeded') banner(limitBanner({ limit: err.limit, message: err.message }));
+        else banner(`Could not publish: ${err.code ?? err.message}`);
+      }
+    }
+
+    async function toggle(source, button, on, off) {
+      const lp = state.room.localParticipant;
+      const pub = lp.getPublication(source);
+      if (!pub) return;
+      try {
+        await lp.setMuted(source, !pub.muted);
+      } catch (err) {
+        if (err.code === 'rate_limited') holdControls(err.retryAfterMs ?? 1000);
+        banner(`${source}: ${err.code ?? err.message}`);
+      }
+      button.textContent = lp.getPublication(source)?.muted ? on : off;
+    }
+
+    $('join-form').onsubmit = (event) => { event.preventDefault(); join(); };
+    $('retry').onclick = () => { state.attempt = 0; join(); };
+    $('mute').onclick = () => toggle('microphone', $('mute'), 'Unmute', 'Mute');
+    $('camera').onclick = () => toggle('camera', $('camera'), 'Camera on', 'Camera off');
+    $('leave').onclick = () => state.room?.disconnect();
+    $('play').onclick = async () => {
+      await state.room.resumePlayback();
+      $('play').hidden = state.room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

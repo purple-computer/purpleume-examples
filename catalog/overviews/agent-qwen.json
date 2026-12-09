@@ -7,11 +7,11 @@
     "lede": "A shop that serves customers in Chinese, Japanese and English wants one voice assistant for all three. Qwen models handle these languages well and are served by many OpenAI-compatible endpoints, including a vLLM server you run yourself. A Python participant in the purpleUMe room transcribes the customer, sends the conversation to the Qwen endpoint with the standard chat completions format, and speaks the reply.",
     "build": [
       "A voice assistant that answers in the language the customer speaks, detected per turn by the speech-to-text step.",
-      "A Python agent using the OpenAI client library pointed at a configurable base URL and model name.",
-      "Two deployment options from one setting: a hosted Qwen endpoint, or a vLLM server on your own GPU.",
-      "Thinking or reasoning output turned off for spoken turns, so the first spoken word is not held back.",
+      "A Python agent that calls chat completions over plain HTTP at a base URL and model name you set, and reads the streamed reply as server-sent events.",
+      "Two deployment options from the same settings: a hosted Qwen endpoint, or a vLLM server on your own GPU; speech can use that server or another one through SPEECH_BASE_URL.",
+      "Thinking output turned off for spoken turns with chat_template_kwargs, and any <think> text that still arrives filtered out before speech.",
       "Text-to-speech voices chosen per language, switched when the detected language changes.",
-      "Captions in the customer's language."
+      "Captions in the language that was spoken, and an agent.language message so the page switches its label."
     ],
     "flow": [
       { "from": "Customer's app", "to": "purpleUMe", "label": "microphone" },
@@ -21,7 +21,7 @@
       { "from": "Python agent", "to": "purpleUMe", "label": "voice in that language and captions" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the customer's and the agent's tokens; put the customer's preferred language in your own session data." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the customer's and the agent's tokens for the same audio-only room, from a page protected by a passcode." },
       { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "Hear the customer and publish replies in the matching voice." },
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "Caption both sides in the language that was spoken." },
       { "name": "Messages", "doc": "/docs/messages/", "use": "Send the detected language to the page so it can switch its own labels." },
@@ -29,10 +29,10 @@
     ],
     "steps": [
       "Choose where Qwen runs: a hosted provider that offers an OpenAI-compatible endpoint, or vLLM on your GPU serving a Qwen instruct model; note the base URL, model name and key.",
-      "Put base URL, model and key in the agent's settings so switching between hosted and self-hosted needs no code change.",
+      "Put base URL, model and key in the agent's settings, plus SPEECH_BASE_URL when speech runs elsewhere, so switching between hosted and self-hosted needs no code change.",
       "Write the agent with purpleume[rtc]: join, subscribe to the customer's microphone, and use a multilingual speech-to-text model that reports the language of each turn.",
       "Call chat completions with stream on and a system prompt that tells the model to answer in the customer's language, briefly, without markdown; disable thinking output where the model or server supports it.",
-      "Pick the text-to-speech voice from the detected language, speak each streamed sentence, and send captions.",
+      "Pick the voice for the detected language from OPENAI_TTS_VOICES, speak each streamed sentence, send captions, and send agent.language when the language changes.",
       "Measure first-token time on both deployment options, and on vLLM set the maximum concurrent requests to the number of rooms you want per GPU."
     ],
     "notes": [
@@ -47,11 +47,11 @@
     "lede": "中国語、日本語、英語でお客様に対応するお店が、3つの言語を1つの音声アシスタントで受けたいとします。Qwenのモデルはこれらの言語に強く、自分で動かすvLLMを含め、多くのOpenAI互換のエンドポイントで提供されています。purpleUMeのルームにいるPythonの参加者がお客様の声を文字にし、標準のchat completionsの形式で会話をQwenに送り、返事を話します。",
     "build": [
       "お客様が話した言語で答える音声アシスタント。言語は音声認識の段階でターンごとに判定します。",
-      "OpenAIのクライアントライブラリーを、設定で変えられるベースURLとモデル名に向けたPythonのエージェント。",
-      "1つの設定で選べる2つの配備。外部のQwenのエンドポイントか、自分のGPUで動かすvLLMです。",
-      "声のターンでは思考（reasoning）の出力を切り、最初の言葉が待たされないようにします。",
+      "設定したベースURLとモデル名に、chat completionsを素のHTTPで呼び、ストリーミングの返事をserver-sent eventsとして読むPythonのエージェント。",
+      "同じ設定で選べる2つの配備。外部のQwenのエンドポイントか、自分のGPUで動かすvLLMです。音声はそのサーバーでも、SPEECH_BASE_URLで別のサーバーでも使えます。",
+      "声のターンではchat_template_kwargsで思考の出力を切り、それでも届いた<think>の文字は話す前に取り除きます。",
       "言語ごとに音声合成の声を選び、判定された言語が変わったら切り替えます。",
-      "お客様の言語での字幕。"
+      "話された言語の字幕と、画面の表示を切り替えるためのagent.languageのメッセージ。"
     ],
     "flow": [
       { "from": "お客様のアプリ", "to": "purpleUMe", "label": "マイク" },
@@ -61,7 +61,7 @@
       { "from": "Pythonのエージェント", "to": "purpleUMe", "label": "その言語の声と字幕" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "お客様とエージェントのトークンを作ります。お客様の希望の言語は自分のセッションのデータに入れておきます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "合言葉で守ったページから、音声だけの同じルームにお客様とエージェントのトークンを作ります。" },
       { "name": "Python participant (purpleume[rtc])", "doc": "/docs/join-from-server/", "use": "お客様の声を聞き、言語に合った声で返事を送信します。" },
       { "name": "send_transcript", "doc": "/docs/join-from-server/", "use": "両方の発言を、話された言語の字幕にします。" },
       { "name": "Messages", "doc": "/docs/messages/", "use": "判定した言語を画面に送り、画面の表示の言語も切り替えられるようにします。" },
@@ -69,10 +69,10 @@
     ],
     "steps": [
       "Qwenを動かす場所を決めます。OpenAI互換のエンドポイントを持つ提供元か、自分のGPUでQwenのinstructモデルを配るvLLMです。ベースURL、モデル名、キーを控えます。",
-      "ベースURL、モデル、キーをエージェントの設定に置き、外部と自前の切り替えにコードの変更が要らないようにします。",
+      "ベースURL、モデル、キーをエージェントの設定に置き、音声を別の場所で動かすならSPEECH_BASE_URLも足します。外部と自前の切り替えにコードの変更は要りません。",
       "purpleume[rtc]でエージェントを書きます。入室してお客様のマイクを受信（subscribe）し、ターンごとに言語を返す多言語の音声認識を使います。",
       "chat completionsをストリーミングで呼び、お客様の言語で短く、マークダウンなしで答えるようシステムプロンプトで伝えます。モデルやサーバーが対応していれば思考の出力を切ります。",
-      "判定した言語から音声合成の声を選び、届いた文を順に話し、字幕を送ります。",
+      "判定した言語の声をOPENAI_TTS_VOICESから選び、届いた文を順に話し、字幕を送り、言語が変わったらagent.languageを送ります。",
       "両方の配備で最初のトークンまでの時間を測ります。vLLMでは、GPU1枚で受けたいルームの数に同時リクエストの上限を合わせます。"
     ],
     "notes": [

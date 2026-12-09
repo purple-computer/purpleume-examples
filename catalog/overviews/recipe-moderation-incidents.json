@@ -6,12 +6,12 @@
     "keywords": ["purpleume moderation incidents", "video moderation review queue node", "moderation incidents api", "trust and safety dashboard webrtc"],
     "lede": "Blur and block act during the call, but someone still has to look back: which users were flagged, how often, and whether to ban them. This recipe is a Node.js review page that pulls incidents from GET /v1/moderation/incidents, joins each one to the user behind the participant identity, and lets staff record a decision and ban repeat offenders.",
     "build": [
-      "A review list of recent incidents with room, participant identity, category, action taken and time.",
-      "Filters by category and by date, applied as query parameters on your own route and passed through to the API where it supports them.",
-      "Each incident joined to your user record through the identity you put in the token, so staff see the account, not a random id.",
-      "A decision column stored in your database: no action, warning, or ban, with the staff member and a note.",
-      "A repeat-offender view that counts incidents per user over 30 days.",
-      "A ban action that removes the user from any room they are in with the REST API and stops your token route from minting for them."
+      "A review list of recent incidents with time, room, participant identity, category, score and the action taken, newest first.",
+      "Filters by period, category and room: the period and the room go to the API as since and room, the category is filtered on your server.",
+      "A 'flagged most often' table that counts incidents per identity, with the categories and the last time, so repeat cases stand out.",
+      "A ban button that removes the participant from the room they are in with participants.remove and ban: true, and logs the reason staff typed.",
+      "A cap of 1000 incidents per request that tells the reviewer to narrow the filters instead of loading forever.",
+      "A staff check in front of both functions, with the API key secret kept on the server."
     ],
     "flow": [
       { "from": "Review page", "to": "Node.js server", "label": "list incidents for the last 7 days" },
@@ -28,12 +28,12 @@
     ],
     "steps": [
       "Make identity in every token your stable user id, so incidents can be traced back to accounts; this is the step that makes the rest possible.",
-      "Add a staff-only route GET /admin/incidents that calls GET /v1/moderation/incidents with the API key as Bearer and follows pagination.",
-      "Load the user for each identity from your database in one query, and attach the account name and sign-up date.",
-      "Render the list with a decision dropdown per row; save decisions in an incident_reviews table keyed by the incident id.",
-      "Add the repeat-offender query that groups reviews by user over the last 30 days.",
-      "Implement ban: mark the user banned, remove them with ban from the room they are in, and make the token route refuse banned users.",
-      "Cache the incident list for a minute so several staff refreshing the page do not each hit the API."
+      "Add a staff-only function GET /api/incidents that turns the chosen period into since and calls moderation.listAllIncidents with since and room, which follows the pages for you.",
+      "Filter the category on your server, map each incident to a row, and stop at a cap so one request cannot run for minutes.",
+      "Count the rows per identity for the repeat-offender table, most first, and look the identities up in your user table to show account names.",
+      "Add POST /api/ban that calls participants.remove with ban: true for that room and identity, answers 404 when the person already left, and logs the decision with its reason.",
+      "Mark the user banned in your database and make the token route refuse them, since the REST ban covers that room and the tokens they already hold.",
+      "Cache the incident list for a minute so several staff refreshing the page do not each read every page again."
     ],
     "notes": [
       "Incidents describe what the video check saw and what action ran; the decision about the person is yours. Keep that decision and its reason in your own tables, since that is what you will need if a user appeals.",
@@ -46,12 +46,12 @@
     "keywords": ["モデレーション 記録 API", "incidents purpleUMe", "通報 確認画面 Node.js", "映像 モデレーション 運用"],
     "lede": "ぼかしやブロックは通話の最中に効きますが、後から振り返る人も要ります。誰が、どれくらい引っかかったか、banするかどうかです。このレシピは、GET /v1/moderation/incidentsから記録を取り、参加者のidentityの裏にいる利用者と結び付け、スタッフが判断を残して常習者をbanできるNode.jsの確認画面です。",
     "build": [
-      "ルーム、参加者のidentity、カテゴリー、行われた動作、時刻を並べた最近の記録の一覧。",
-      "カテゴリーと日付の絞り込み。自分のルートのクエリーで受け、APIが対応していればそのまま渡します。",
-      "トークンに入れたidentityで記録を利用者に結び付け、スタッフには意味のないIDではなくアカウントを見せます。",
-      "自分のデータベースに残す判断の列。対応なし・警告・banを、スタッフとメモと一緒に保存します。",
-      "利用者ごとに30日の記録の数を数える常習者の一覧。",
-      "今いるルームからREST APIで外し、トークンのルートでも以後は作らないbanの操作。"
+      "時刻、ルーム、参加者のidentity、カテゴリー、スコア、行われた動作を新しい順に並べた記録の一覧。",
+      "期間、カテゴリー、ルームでの絞り込み。期間とルームはsinceとroomとしてAPIに渡し、カテゴリーは自分のサーバーで絞ります。",
+      "identityごとに記録の数を数え、カテゴリーと最後の時刻を並べる「よく検知される人」の表。繰り返しの例が目立ちます。",
+      "今いるルームからparticipants.removeとban: trueで外すbanのボタン。スタッフが書いた理由を記録に残します。",
+      "1回の要求で1000件までに区切り、それ以上は絞り込みを促す上限。",
+      "両方の関数の前に置くスタッフの確認。APIキーのシークレットはサーバーから出しません。"
     ],
     "flow": [
       { "from": "確認画面", "to": "Node.jsのサーバー", "label": "過去7日の記録を一覧" },
@@ -68,12 +68,12 @@
     ],
     "steps": [
       "すべてのトークンのidentityを変わらない利用者IDにし、記録からアカウントをたどれるようにします。残りの手順はこれが前提です。",
-      "スタッフだけのルートGET /admin/incidentsを足し、APIキーをBearerにしてGET /v1/moderation/incidentsを呼び、ページ送りもたどります。",
-      "identityごとの利用者を1回のクエリーでデータベースから読み、アカウント名と登録日を付けます。",
-      "行ごとに判断のプルダウンを付けて一覧を描き、判断は記録のIDをキーにしたincident_reviewsの表に保存します。",
-      "利用者ごとに直近30日の判断をまとめる常習者のクエリーを足します。",
-      "banを作ります。利用者をban済みにし、今いるルームからban付きで外し、トークンのルートがban済みの人を断るようにします。",
-      "記録の一覧を1分ほどキャッシュし、何人ものスタッフが画面を更新しても、そのたびにAPIを呼ばないようにします。"
+      "スタッフだけの関数GET /api/incidentsを足します。選んだ期間をsinceに直し、sinceとroomを付けてmoderation.listAllIncidentsを呼ぶと、ページ送りはSDKがたどります。",
+      "カテゴリーは自分のサーバーで絞り、記録を1行ずつの形に直し、1回の要求が何分も続かないよう上限で止めます。",
+      "常習者の表のためにidentityごとに行を数えて多い順に並べ、利用者の表でidentityを引いてアカウント名を出します。",
+      "POST /api/banを足します。そのルームとidentityでparticipants.removeをban: true付きで呼び、すでに出ていれば404で答え、判断と理由を記録します。",
+      "データベースで利用者をban済みにし、トークンのルートが断るようにします。RESTのbanが効くのは、そのルームと本人がすでに持っているトークンだからです。",
+      "記録の一覧を1分ほどキャッシュし、何人ものスタッフが画面を更新しても、そのたびに全ページを読み直さないようにします。"
     ],
     "notes": [
       "記録は映像の確認で何が見え、どの動作が行われたかを表すもので、人についての判断はアプリ側のものです。異議を申し立てられたときに必要になるので、判断と理由は自分の表に残します。",

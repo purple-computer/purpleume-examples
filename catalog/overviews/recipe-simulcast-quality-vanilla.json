@@ -1,81 +1,163 @@
 {
   "name": "recipe-simulcast-quality-vanilla",
   "en": {
-    "title": "How to see and shape the video layer each viewer gets in JavaScript",
-    "description": "Use simulcast with the purpleUMe Web SDK in plain JavaScript: cap the room's resolution in the token, read which layer each viewer receives, and react to pauses.",
-    "keywords": ["simulcast javascript webrtc", "video layer per viewer", "adaptive video quality webrtc", "webrtc bandwidth resolution"],
-    "lede": "In a class or a webinar, one viewer is on office fibre and another on a train. With simulcast, the sender publishes several layers and purpleUMe forwards to each viewer the layer its bandwidth allows. This recipe shows, in plain JavaScript, how to set the ceiling, see which layer each viewer actually gets, and give feedback when the link is too thin.",
+    "title": "How to pick the simulcast layer each viewer receives in JavaScript",
+    "description": "Use simulcast with the purpleUMe Web SDK in plain JavaScript: cap the room in the token, let each viewer pick a layer with setQuality, and show what arrives.",
+    "keywords": [
+      "simulcast javascript webrtc",
+      "video layer per viewer",
+      "setQuality simulcast",
+      "webrtc bandwidth resolution"
+    ],
+    "lede": "In a class or a webinar, one viewer is on office fibre and another on a train. With simulcast, the sender publishes several layers of the same picture and purpleUMe forwards one of them to each viewer. This recipe, in plain JavaScript, sets the room's ceiling, lets each viewer cap the layer per tile, and shows which layer actually arrives.",
     "build": [
-      "A token route that sets maxResolution per room, so a staff meeting runs at 720p and an all-hands at 1080p where the plan allows.",
-      "A small overlay on every remote tile showing the received resolution, frame rate and bitrate, refreshed every two seconds.",
-      "A colour on the overlay: green when the viewer gets the top layer, amber on a lower layer, grey while the video is paused.",
-      "A notice when a remote video is paused for bandwidth, with the last frame dimmed instead of a black box.",
-      "A debug panel for the sender that shows its outgoing bitrate, so you can tell a slow sender from a slow viewer."
+      "A token function that sets maxResolution for the room, so the top layer and the price of the minutes are decided on the server.",
+      "A menu on every remote tile with auto, high, medium and low, which caps the layer the server forwards to this viewer.",
+      "An overlay on every remote tile with the received frame size, the layer it corresponds to and the value asked for, updated when the frame size changes.",
+      "A colour on the overlay: green on the top layer, amber on a lower one, grey while the video is paused for bandwidth, with the picture dimmed instead of frozen.",
+      "A panel for the sender with the layers it publishes and the room's bitrates up and down, so you can tell a slow sender from a slow viewer."
     ],
     "flow": [
-      { "from": "Browser", "to": "Your token server", "label": "asks for a token for the room" },
-      { "from": "Your token server", "to": "Browser", "label": "token with maxResolution" },
-      { "from": "Browser", "to": "purpleUMe", "label": "publishes camera layers" },
-      { "from": "purpleUMe", "to": "Browser", "label": "forwards the layer each viewer's bandwidth allows" }
+      {
+        "from": "Browser",
+        "to": "Your token server",
+        "label": "asks for a token for the room"
+      },
+      {
+        "from": "Your token server",
+        "to": "Browser",
+        "label": "token with maxResolution"
+      },
+      {
+        "from": "Browser",
+        "to": "purpleUMe",
+        "label": "publishes camera layers; setQuality per remote track"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser",
+        "label": "forwards the asked layer, or less when the link is short"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Set maxResolution (audio, 720p, 1080p, 2160p) so the room's top layer matches the meeting and the plan." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "How the sender's layers are built and how the layer for each viewer follows bandwidth." },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "Poll received resolution, frame rate and bitrate per track to show which layer a viewer is on." },
-      { "name": "trackPaused / trackResumed", "doc": "/docs/web-sdk/", "use": "Show a notice and dim the tile when a remote video is paused because the viewer's bandwidth is too low." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Send a viewer who keeps getting low layers to measure their connection." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Set maxResolution so the room's top layer matches the meeting and the plan; every token of the room carries the same value."
+      },
+      {
+        "name": "RemoteTrackPublication.setQuality",
+        "doc": "/docs/simulcast/",
+        "use": "Cap the layer forwarded to this viewer for one track: low, medium, high or auto."
+      },
+      {
+        "name": "publication.layers",
+        "doc": "/docs/simulcast/",
+        "use": "List the layers a camera is sent as, to match the received frame height to a layer and to show the sender what it publishes."
+      },
+      {
+        "name": "trackPaused / trackResumed",
+        "doc": "/docs/simulcast/",
+        "use": "Dim the tile and say so when a remote video is paused because the viewer's connection cannot carry it."
+      },
+      {
+        "name": "room.getStats",
+        "doc": "/docs/web-sdk/",
+        "use": "Show the room's total bitrate up and down and the round trip next to the layers."
+      }
     ],
     "steps": [
-      "Decide the ceiling per room type and put it in the token: maxResolution 720p for daily meetings, 1080p for presentations on Business plans and up.",
-      "Connect with Room.connect and publish the camera as usual; the sender's layers are produced by the SDK, so the page code does not change for simulcast.",
-      "For each remote video, start a two-second timer that calls room.getStats and pulls the inbound video entries for that track: frame width and height, frames per second, bytes received.",
-      "Compute the bitrate from the difference in bytes between two polls and write resolution, fps and kbps into the tile's overlay.",
-      "Compare the received height with the room's ceiling to choose the overlay colour, and switch to grey on trackPaused until trackResumed.",
-      "Stop the timers on trackUnsubscribed and on disconnected so they do not keep running for tracks that are gone.",
-      "Try it by throttling one browser tab in the developer tools and watching its overlay step down while the other tab stays on the top layer."
+      "Decide the ceiling per kind of room and put it in the token: maxResolution 720p works on every plan, 1080p needs the Business plan.",
+      "Connect with Room.connect and publish the camera as usual; simulcast is on by default, and the SDK sends three layers when the capture's shorter side is at least 540 pixels.",
+      "On trackSubscribed for a video, attach it to a tile and add a select with the four quality values; its change handler calls publication.setQuality with the chosen value.",
+      "Read the received size from the video element's videoWidth and videoHeight on its resize event, and match the height to the nearest entry of publication.layers.",
+      "Colour the overlay from the layer and from publication.paused, and refresh it on trackPaused and trackResumed.",
+      "Every two seconds, write the local publication's layers and room.getStats bitrates into the panel, and stop the timer on disconnected.",
+      "Try it with two windows: pick low on one tile and watch the overlay drop to the quarter layer within a second, then throttle one window in the developer tools and watch auto step down by itself."
     ],
     "notes": [
-      "The layer each viewer receives is chosen from its bandwidth; this recipe observes that choice and sets the ceiling, it does not force a viewer onto a specific layer. If you want a thumbnail grid to use less bandwidth, render fewer remote videos or detach tracks that are scrolled out of view.",
-      "The ceiling in the token is also what the room is measured against for usage, and 1080p needs the Business plan and 2160p the Enterprise plan. Pick the lowest resolution that serves the content: talking heads rarely need more than 720p, while shared code or spreadsheets benefit from more."
+      "setQuality is a cap, not an order: the server forwards the smaller of what was asked and what the viewer's downlink allows, and the change takes effect at the next keyframe without renegotiation. For a grid of many tiles, adaptive stream can make the same choice from the size of each element.",
+      "The ceiling in the token is also what the room is measured against for usage, and 1080p needs the Business plan. Pick the lowest resolution that serves the content: talking heads rarely need more than 720p, while shared code or spreadsheets benefit from more."
     ]
   },
   "ja": {
-    "title": "JavaScriptで視聴者ごとの映像レイヤーを確かめ、調整する方法",
-    "description": "フレームワークなしのJavaScriptとpurpleUMeのWeb SDKでサイマルキャストを扱います。トークンで上限を決め、視聴者ごとの受信レイヤーと一時停止を表示します。",
-    "keywords": ["サイマルキャスト JavaScript", "WebRTC 画質 帯域", "視聴者ごと 解像度", "ビデオ会議 画質 調整"],
-    "lede": "授業やウェビナーでは、会社の光回線で見る人もいれば、電車の中で見る人もいます。サイマルキャストでは送り手が複数のレイヤーを送信し、purpleUMeが視聴者ごとの帯域に合ったレイヤーを届けます。このレシピでは、上限の決め方、各視聴者が実際に受け取っているレイヤーの見方、回線が細いときの知らせ方を、素のJavaScriptで扱います。",
+    "title": "JavaScriptで視聴者ごとに受け取るサイマルキャストのレイヤーを選ぶ方法",
+    "description": "フレームワークなしのJavaScriptとpurpleUMeのWeb SDKでサイマルキャストを扱います。トークンで上限を決め、setQualityでレイヤーを選び、届いた映像を表示します。",
+    "keywords": [
+      "サイマルキャスト JavaScript",
+      "setQuality 画質",
+      "視聴者ごと 解像度",
+      "WebRTC 画質 帯域"
+    ],
+    "lede": "授業やウェビナーでは、会社の光回線で見る人もいれば、電車の中で見る人もいます。サイマルキャストでは送り手が同じ映像を複数のレイヤーで送信し、purpleUMeが視聴者ごとにそのうち1つを届けます。このレシピでは素のJavaScriptで、ルームの上限を決め、視聴者がタイルごとにレイヤーの上限を選び、実際に届いているレイヤーを表示します。",
     "build": [
-      "ルームごとにmaxResolutionを決めるトークンのルート。普段の会議は720p、プランが対応していれば全社集会は1080pにします。",
-      "相手のタイルに、受信中の解像度・フレームレート・ビットレートを2秒ごとに重ねて表示します。",
-      "最上位のレイヤーなら緑、下のレイヤーなら黄、映像が止まっている間は灰色で表示します。",
-      "帯域不足で相手の映像が一時停止したら、黒い枠ではなく最後のコマを暗くして知らせます。",
-      "送り手向けのデバッグ欄で送信ビットレートを表示し、遅いのが送り手か受け手かを見分けられるようにします。"
+      "ルームのmaxResolutionを決めるトークンの関数。最上位のレイヤーと利用時間の単価はサーバーで決まります。",
+      "相手のタイルごとにauto・high・medium・lowの選択欄を置き、この視聴者に届くレイヤーの上限を変えます。",
+      "相手のタイルに、受信中のフレームの大きさ、それに当たるレイヤー、求めた値を重ねて表示し、大きさが変わるたびに更新します。",
+      "最上位のレイヤーなら緑、下のレイヤーなら黄、帯域不足で一時停止している間は灰色にし、映像を固めずに暗くします。",
+      "送り手向けの欄に、自分が送っているレイヤーとルーム全体の上り・下りのビットレートを出し、遅いのが送り手か受け手かを見分けられるようにします。"
     ],
     "flow": [
-      { "from": "ブラウザー", "to": "トークンを発行するサーバー", "label": "ルームのトークンを依頼" },
-      { "from": "トークンを発行するサーバー", "to": "ブラウザー", "label": "maxResolution付きのトークン" },
-      { "from": "ブラウザー", "to": "purpleUMe", "label": "カメラの各レイヤーを送信" },
-      { "from": "purpleUMe", "to": "ブラウザー", "label": "視聴者の帯域に合ったレイヤーを届ける" }
+      {
+        "from": "ブラウザー",
+        "to": "トークンを発行するサーバー",
+        "label": "ルームのトークンを依頼"
+      },
+      {
+        "from": "トークンを発行するサーバー",
+        "to": "ブラウザー",
+        "label": "maxResolution付きのトークン"
+      },
+      {
+        "from": "ブラウザー",
+        "to": "purpleUMe",
+        "label": "カメラの各レイヤーを送信、相手のトラックごとにsetQuality"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザー",
+        "label": "求めたレイヤー、回線が足りなければそれ以下を届ける"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolution（audio・720p・1080p・2160p）を指定し、ルームの最上位レイヤーを会議の内容とプランに合わせます。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "送り手のレイヤーの作られ方と、視聴者ごとのレイヤーが帯域で決まる仕組みを確認します。" },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "トラックごとに受信の解像度・フレームレート・ビットレートを定期的に読み、どのレイヤーかを表示します。" },
-      { "name": "trackPaused / trackResumed", "doc": "/docs/web-sdk/", "use": "視聴者の帯域が足りず映像が止まったとき、知らせを出してタイルを暗くします。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "いつも低いレイヤーになる視聴者に、回線を測ってもらう案内先にします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "maxResolutionを指定し、ルームの最上位レイヤーを会議の内容とプランに合わせます。ルームのトークンはすべて同じ値にします。"
+      },
+      {
+        "name": "RemoteTrackPublication.setQuality",
+        "doc": "/docs/simulcast/",
+        "use": "1本のトラックについて、この視聴者に届くレイヤーの上限をlow・medium・high・autoから選びます。"
+      },
+      {
+        "name": "publication.layers",
+        "doc": "/docs/simulcast/",
+        "use": "カメラが送られているレイヤーの一覧です。受信したフレームの高さをレイヤーに当てはめ、送り手には自分の送信内容として見せます。"
+      },
+      {
+        "name": "trackPaused / trackResumed",
+        "doc": "/docs/simulcast/",
+        "use": "視聴者の回線が足りず相手の映像が止まったとき、タイルを暗くしてそのことを知らせます。"
+      },
+      {
+        "name": "room.getStats",
+        "doc": "/docs/web-sdk/",
+        "use": "ルーム全体の上り・下りのビットレートと往復時間を、レイヤーの横に表示します。"
+      }
     ],
     "steps": [
-      "ルームの種類ごとに上限を決めてトークンに入れます。毎日の会議はmaxResolutionを720p、発表はBusinessプラン以上なら1080pにします。",
-      "Room.connectで接続し、いつもどおりカメラを送信します。レイヤーはSDKが作るので、サイマルキャストのためにページのコードを変える必要はありません。",
-      "相手の映像ごとに2秒のタイマーを動かし、room.getStatsからそのトラックの受信映像の項目を取り出します。幅と高さ、フレームレート、受信バイト数です。",
-      "前回とのバイト数の差からビットレートを出し、解像度・fps・kbpsをタイルの表示に書き込みます。",
-      "受信の高さとルームの上限を比べて色を決め、trackPausedからtrackResumedまでは灰色にします。",
-      "trackUnsubscribedとdisconnectedではタイマーを止め、なくなったトラックのために動き続けないようにします。",
-      "開発者ツールで片方のタブだけ回線を絞り、そのタブの表示が下のレイヤーに下がり、もう片方は最上位のままであることを確かめます。"
+      "ルームの種類ごとに上限を決めてトークンに入れます。maxResolutionの720pはどのプランでも使え、1080pはBusinessプランが必要です。",
+      "Room.connectで接続し、いつもどおりカメラを送信します。サイマルキャストは既定で有効で、撮影の短い辺が540ピクセル以上ならSDKは3つのレイヤーを送ります。",
+      "映像のtrackSubscribedでタイルにつなぎ、4つの値を持つ選択欄を足します。変更されたら、選んだ値でpublication.setQualityを呼びます。",
+      "受信の大きさはvideo要素のresizeイベントでvideoWidthとvideoHeightから読み、高さをpublication.layersの一番近いものに当てはめます。",
+      "レイヤーとpublication.pausedから表示の色を決め、trackPausedとtrackResumedでも更新します。",
+      "2秒ごとに自分の送信のレイヤーとroom.getStatsのビットレートを欄に書き、disconnectedではタイマーを止めます。",
+      "2つのウィンドウで試します。片方のタイルでlowを選ぶと1秒ほどで4分の1のレイヤーに下がり、開発者ツールで片方の回線を絞るとautoのまま自然に下がることを確かめます。"
     ],
     "notes": [
-      "視聴者が受け取るレイヤーは、その視聴者の帯域から選ばれます。このレシピはその結果を見て上限を決めるもので、特定のレイヤーを視聴者に強制するものではありません。サムネイルの並ぶ画面で帯域を減らしたいときは、表示する相手の映像を減らすか、スクロールで見えなくなったトラックを外します。",
-      "トークンの上限は利用量の計算にも使われ、1080pはBusinessプラン、2160pはEnterpriseプランが必要です。内容に足りる一番低い解像度を選びます。顔だけなら720pで足りることが多く、コードや表計算の共有では高い解像度が役に立ちます。"
+      "setQualityは命令ではなく上限です。サーバーは求められた値と視聴者の下り回線が運べる量の小さいほうを届け、切り替えは次のキーフレームで、再ネゴシエーションなしに起こります。タイルが多いグリッドでは、要素の大きさから同じ選択をするadaptive streamも使えます。",
+      "トークンの上限は利用量の計算にも使われ、1080pはBusinessプランが必要です。内容に足りる一番低い解像度を選びます。顔だけなら720pで足りることが多く、コードや表計算の共有では高い解像度が役に立ちます。"
     ]
   }
 }

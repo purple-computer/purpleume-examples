@@ -2,80 +2,154 @@
   "name": "recipe-usage-api-node",
   "en": {
     "title": "How to show purpleUMe usage in your own dashboard with Node.js",
-    "description": "A Node.js route reads usage from the purpleUMe REST API, caches it, and feeds a chart in your admin dashboard, with per-customer splits from webhooks.",
-    "keywords": ["purpleume usage api", "video minutes dashboard node", "webrtc usage reporting", "per customer usage video api"],
-    "lede": "Your finance and support staff should not need a purpleUMe login to see how much video the product is using. This recipe is a Node.js route that reads usage from the REST API with the API key, caches it, and serves it to a chart in your own admin dashboard. Where you need usage per customer, it adds a split built from participant webhooks and your own room naming.",
+    "description": "A Node.js function reads usage and the free allowance from the purpleUMe REST API, caches each answer for five minutes, and serves a table, JSON and CSV.",
+    "keywords": [
+      "purpleume usage api",
+      "video minutes dashboard node",
+      "webrtc usage reporting",
+      "per customer usage video api"
+    ],
+    "lede": "Your finance and support staff should not need a purpleUMe login to see how much video the product uses. This recipe is a Node.js function that calls usage.get with the API key, keeps each answer for five minutes, and serves participant minutes, moderation minutes and the account's free allowance of the current billing period to a page, to your own charts as JSON, and to spreadsheets as CSV.",
     "build": [
-      "An admin chart of usage for the current month and the previous ones, drawn from the usage endpoint.",
-      "A server route that calls the API with the API key, so the key never reaches the dashboard in the browser.",
-      "A five-minute cache in memory or Redis, so a busy dashboard does not call the API on every view.",
-      "A per-customer table built from participant.joined and participant.left webhooks, grouped by the customer encoded in your room names.",
-      "A reconciliation check that compares the sum of your per-customer minutes with the project total from the usage endpoint.",
-      "A CSV export for finance."
+      "A staff-only route, GET /api/usage, that takes from, to and day or month, and calls usage.get on the server, so the API key never reaches the browser.",
+      "Date checks before any request: UTC days, both included, at most 92 days per request, the last 30 days by default.",
+      "A five-minute cache per range and granularity, so a dashboard many people keep open does not call the API on every view.",
+      "The free allowance of the current billing period from freeTier: used of allowance in dollars, the beta credit, the plan, and on paid plans the billable amount and the spending limit.",
+      "A page with a table by day or month, a progress bar for the allowance, and a CSV download for finance.",
+      "A passcode check with a request limit in front of all of it, standing in for your staff sign-in."
     ],
     "flow": [
-      { "from": "Admin dashboard", "to": "Node.js server", "label": "GET /admin/usage?month=..." },
-      { "from": "Node.js server", "to": "purpleUMe", "label": "usage endpoint with the API key" },
-      { "from": "purpleUMe", "to": "Node.js server", "label": "project usage" },
-      { "from": "Node.js server", "to": "Admin dashboard", "label": "chart data and per-customer split" }
+      {
+        "from": "Staff browser",
+        "to": "Your Node.js function",
+        "label": "GET /api/usage with the passcode"
+      },
+      {
+        "from": "Your Node.js function",
+        "to": "purpleUMe",
+        "label": "usage.get, unless cached in the last 5 minutes"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Your Node.js function",
+        "label": "rows, totals and freeTier"
+      },
+      {
+        "from": "Your Node.js function",
+        "to": "Staff browser",
+        "label": "JSON for the table, or CSV"
+      }
     ],
     "apis": [
-      { "name": "Usage", "doc": "/docs/api/", "use": "Read the project's usage for a period from the server with the API key as Bearer." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record presence per room so you can split usage by your own customers." },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "Mark on the chart the moment the project passed the free allowance threshold." },
-      { "name": "Pricing", "doc": "/pricing/", "use": "Understand how usage is counted before you label the chart's units." }
+      {
+        "name": "GET /v1/usage",
+        "doc": "/docs/api/",
+        "use": "usage.get({ from, to, granularity }) returns participant and moderation minutes per day or month for the key's project."
+      },
+      {
+        "name": "freeTier",
+        "doc": "/docs/concepts/",
+        "use": "The account's free allowance in the current billing period, in dollars, with the period's start and end."
+      },
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "The same-day signal at 80 and 100 percent, for alerts next to the chart."
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "How each meter is counted before you label the chart's units."
+      }
     ],
     "steps": [
-      "Add a staff-only route /admin/usage to your Node.js server and read the API key secret from the environment.",
-      "Call the usage endpoint with fetch and the Bearer key for the requested period, and shape the response into the series your chart library expects.",
-      "Wrap the call in a cache keyed by period with a five-minute expiry; past months can be cached far longer since they no longer change.",
-      "Name rooms with a customer prefix such as acme--weekly-sync, and store participant.joined and participant.left times per room from webhooks.",
-      "Compute minutes per customer from those times in SQL and show them under the chart.",
-      "Add the reconciliation line: project total from the API next to the sum of your per-customer numbers, with the difference.",
-      "Add CSV export from the same data and test the month boundary in UTC."
+      "Create a PurpleumeClient from PURPLEUME_API_SECRET on the server and an ADMIN_PASSCODE check that compares in constant time and limits requests per address.",
+      "Parse from, to and granularity, default to the last 30 days in UTC, and refuse ranges over 92 days or with from after to before calling the API.",
+      "Call usage.get({ from, to, granularity }) and keep the answer in a map keyed by range and granularity for five minutes.",
+      "Shape the answer for the page: data rows with period, participantMinutes and moderationMinutes, the totals, and the fields of freeTier as strings in dollars.",
+      "Write the CSV from the same rows when format=csv is asked, with a file name that carries the dates.",
+      "Build the page: the passcode in sessionStorage sent as a Bearer header, a table, the allowance bar, and the CSV fetched with the same header.",
+      "Test with a fake fetch: refused passcodes before any REST call, the date rules, the cache expiry, the CSV and an API error passed on with its code."
     ],
     "notes": [
-      "The usage endpoint gives the project's numbers, and the split per customer is your own calculation from webhooks, so treat the API total as the reference and show the difference rather than hiding it.",
-      "Do all date handling in UTC on the server and convert only in the chart. Keep the route behind staff login; usage reveals how big your customers are."
+      "usage.get reads the project of the API key, while freeTier is the whole account across its projects. Today's row keeps growing until midnight UTC, so a nightly copy into your own database should fetch the day before.",
+      "For usage per customer, name rooms after your customers and add up the usage that room.finished webhooks carry per room session, then show the API total next to your sum as the reference."
     ]
   },
   "ja": {
     "title": "Node.jsでpurpleUMeの利用量を自社のダッシュボードに出す方法",
-    "description": "Node.jsのルートでpurpleUMeのREST APIから利用量を読んでキャッシュし、管理画面のグラフに出します。顧客ごとの内訳はWebhookから作ります。",
-    "keywords": ["利用量 API purpleUMe", "ビデオ通話 利用時間 ダッシュボード", "Node.js 利用量 集計", "顧客別 利用量"],
-    "lede": "経理やサポートの担当者が、製品でどれだけ映像が使われているかを見るためにpurpleUMeにログインする必要はありません。このレシピは、APIキーでREST APIから利用量を読み、キャッシュして、自社の管理画面のグラフに渡すNode.jsのルートです。顧客ごとの利用量が要る場合は、参加者のWebhookと自分のルーム名の付け方から内訳を作ります。",
+    "description": "Node.jsの関数でpurpleUMeのREST APIから利用量と無料枠を読み、答えを5分間キャッシュして、スタッフに表・JSON・CSVで出します。",
+    "keywords": [
+      "利用量 API purpleUMe",
+      "ビデオ通話 利用時間 ダッシュボード",
+      "Node.js 利用量 集計",
+      "顧客別 利用量"
+    ],
+    "lede": "経理やサポートの担当者がpurpleUMeにログインしなくても、製品がどれだけビデオを使っているかを見られるようにします。このレシピは、APIキーでusage.getを呼び、答えを5分間保ち、参加者分・モデレーション分・今の請求期間の無料枠を、画面、自社のグラフ向けのJSON、表計算向けのCSVで出すNode.jsの関数です。",
     "build": [
-      "利用量のエンドポイントから描く、今月と過去の月の利用量のグラフ。",
-      "APIキーでAPIを呼ぶサーバーのルート。キーはブラウザーの管理画面に届きません。",
-      "メモリーかRedisでの5分間のキャッシュ。よく見られる画面でも、表示のたびにAPIを呼びません。",
-      "participant.joinedとparticipant.leftのWebhookから作り、ルーム名に入れた顧客でまとめる顧客ごとの表。",
-      "顧客ごとの分を足した値と、利用量のエンドポイントのプロジェクト全体の値を比べる突き合わせ。",
-      "経理向けのCSVの書き出し。"
+      "from・to・日別か月別を受けてサーバーでusage.getを呼ぶ、スタッフ専用のGET /api/usage。APIキーはブラウザーに渡りません。",
+      "要求の前の日付の確認。UTCの日で両端を含み、1回で92日まで、指定がなければ直近30日です。",
+      "期間と粒度ごとの5分間のキャッシュ。多くの人が開いたままの画面でも、表示のたびにAPIを呼びません。",
+      "freeTierから今の請求期間の無料枠。使った額と枠（ドル）、ベータのクレジット、プラン、有料プランでは請求見込みと支出上限です。",
+      "日別・月別の表、無料枠の進み具合のバー、経理向けのCSVのダウンロードがある画面。",
+      "そのすべての前に置く、要求数の制限付きの合言葉の確認。スタッフのサインインの代わりです。"
     ],
     "flow": [
-      { "from": "管理画面", "to": "Node.jsのサーバー", "label": "GET /admin/usage?month=..." },
-      { "from": "Node.jsのサーバー", "to": "purpleUMe", "label": "APIキーで利用量のエンドポイント" },
-      { "from": "purpleUMe", "to": "Node.jsのサーバー", "label": "プロジェクトの利用量" },
-      { "from": "Node.jsのサーバー", "to": "管理画面", "label": "グラフのデータと顧客ごとの内訳" }
+      {
+        "from": "スタッフのブラウザー",
+        "to": "Node.jsの関数",
+        "label": "合言葉を付けてGET /api/usage"
+      },
+      {
+        "from": "Node.jsの関数",
+        "to": "purpleUMe",
+        "label": "5分以内の答えがなければusage.get"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Node.jsの関数",
+        "label": "行・合計・freeTier"
+      },
+      {
+        "from": "Node.jsの関数",
+        "to": "スタッフのブラウザー",
+        "label": "表のJSON、またはCSV"
+      }
     ],
     "apis": [
-      { "name": "Usage", "doc": "/docs/api/", "use": "APIキーをBearerにして、サーバーからプロジェクトの期間ごとの利用量を読みます。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームごとの在室を記録し、自社の顧客ごとに利用量を分けられるようにします。" },
-      { "name": "usage.free_tier_threshold", "doc": "/docs/webhooks/", "use": "プロジェクトが無料枠のしきい値を越えた時点をグラフに印します。" },
-      { "name": "Pricing", "doc": "/pricing/", "use": "グラフの単位を決める前に、利用量の数え方を確かめます。" }
+      {
+        "name": "GET /v1/usage",
+        "doc": "/docs/api/",
+        "use": "usage.get({ from, to, granularity })で、キーのプロジェクトの参加者分とモデレーション分を日別か月別に返します。"
+      },
+      {
+        "name": "freeTier",
+        "doc": "/docs/concepts/",
+        "use": "今の請求期間のアカウントの無料枠をドルで、期間の始まりと終わりとともに返します。"
+      },
+      {
+        "name": "usage.free_tier_threshold",
+        "doc": "/docs/webhooks/",
+        "use": "80パーセントと100パーセントで届くその日のうちの合図。グラフの横の通知に使います。"
+      },
+      {
+        "name": "Pricing",
+        "doc": "/pricing/",
+        "use": "グラフの単位を付ける前に、各メーターの数え方を確かめます。"
+      }
     ],
     "steps": [
-      "Node.jsのサーバーにスタッフだけの/admin/usageのルートを足し、APIキーのシークレットを環境変数から読みます。",
-      "fetchとBearerのキーで、頼まれた期間の利用量のエンドポイントを呼び、応答をグラフのライブラリーが受け取る形に直します。",
-      "呼び出しを期間をキーにした5分のキャッシュで包みます。過ぎた月はもう変わらないので、もっと長く持てます。",
-      "ルーム名にacme--weekly-syncのような顧客の接頭辞を付け、Webhookからルームごとのparticipant.joinedとparticipant.leftの時刻を保存します。",
-      "その時刻からSQLで顧客ごとの分数を出し、グラフの下に並べます。",
-      "突き合わせの行を足します。APIのプロジェクト全体の値と、顧客ごとの値の合計と、その差を並べます。",
-      "同じデータからCSVを書き出せるようにし、月の境目をUTCで試します。"
+      "サーバーでPURPLEUME_API_SECRETからPurpleumeClientを作り、一定時間で比べて送信元ごとに要求数を制限するADMIN_PASSCODEの確認を置きます。",
+      "from・to・granularityを読み、指定がなければUTCで直近30日にし、92日を超える期間やfromがtoより後の期間はAPIを呼ぶ前に断ります。",
+      "usage.get({ from, to, granularity })を呼び、期間と粒度をキーにした表に答えを5分間置きます。",
+      "画面向けに整えます。period・participantMinutes・moderationMinutesの行、合計、ドルの文字列のままのfreeTierの項目です。",
+      "format=csvのときは同じ行からCSVを書き、日付の入ったファイル名を付けます。",
+      "画面を作ります。合言葉はsessionStorageに置いてBearerのヘッダーで送り、表、無料枠のバー、同じヘッダーで取るCSVを並べます。",
+      "偽のfetchで試します。REST呼び出しの前に合言葉を断ること、日付の決まり、キャッシュの期限、CSV、コード付きで渡すAPIのエラーです。"
     ],
     "notes": [
-      "利用量のエンドポイントが返すのはプロジェクトの数字で、顧客ごとの内訳はWebhookから自分で計算したものです。そのため、APIの合計を基準にし、差は隠さずに見せます。",
-      "日付の扱いはサーバーですべてUTCで行い、グラフでだけ直します。利用量からは顧客の規模が分かるので、ルートはスタッフのログインの後ろに置きます。"
+      "usage.getが読むのはAPIキーのプロジェクトですが、freeTierはすべてのプロジェクトを合わせたアカウント全体の値です。今日の行はUTCの0時まで増え続けるので、自社のデータベースへ毎晩写すなら前日の分を取ります。",
+      "顧客ごとの利用量が要るときは、ルームの名前に顧客を入れ、ルームのセッションごとに届くroom.finishedのWebhookの利用量を足し上げます。APIの合計を基準として、自社の合計と並べて見せます。"
     ]
   }
 }

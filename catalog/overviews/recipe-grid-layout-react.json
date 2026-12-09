@@ -2,80 +2,82 @@
   "name": "recipe-grid-layout-react",
   "en": {
     "title": "How to build a responsive video grid in React",
-    "description": "A React video grid built on useTracks and VideoTrack from @purpleume/react: tiles from hooks, a layout hook for columns, and a speaker-first order.",
-    "keywords": ["react video grid", "react video call layout", "useTracks video grid", "react webrtc conference grid"],
-    "lede": "In React the grid is a function of the room's state: the hooks of @purpleume/react return the tracks, and a component turns them into tiles. This recipe builds that component, a hook that sizes the tiles, and the memoization that keeps forty videos from rerendering on every event.",
+    "description": "A React video grid on useParticipants and VideoTrack of @purpleume/react: a tile per person, a layout hook, and pages that unsubscribe hidden cameras.",
+    "keywords": ["react video grid", "react video call layout", "responsive video grid react", "react webrtc conference grid"],
+    "lede": "In React the grid is a function of the room's state: the hooks of @purpleume/react return the participants, and a component turns them into tiles. This recipe builds that component, a hook that sizes the tiles to the window, and pages that stop receiving the cameras nobody can see.",
     "build": [
-      "A ParticipantTile component with VideoTrack, the participant's identity and a muted badge.",
-      "A grid that renders one tile per camera track from useTracks, with your own tile first.",
-      "A useGridLayout hook that measures the container and returns the column count and tile size.",
-      "A placeholder tile for participants who joined without a camera, using useParticipants.",
-      "Screen shares shown as a wide tile above the grid when someone presents.",
-      "Pagination with a page-size prop, so the same component works for a small team call and a large class."
+      "A tile per participant from useParticipants, with initials while there is no picture, you first.",
+      "A useGridLayout hook that measures the box and picks the column count with the largest 16:9 tiles.",
+      "Muted and video-paused badges on each tile.",
+      "Screen shares from useTracks shown wide above the grid.",
+      "Pages above nine tiles, or a size from the address, that unsubscribe the cameras of the other pages.",
+      "Adaptive stream, so each tile receives the simulcast layer that fits its size."
     ],
     "flow": [
-      { "from": "React app", "to": "Your token endpoint", "label": "getToken from RoomProvider" },
-      { "from": "Your token endpoint", "to": "React app", "label": "connection token" },
-      { "from": "React app", "to": "purpleUMe", "label": "joins, publishes camera and microphone" },
-      { "from": "purpleUMe", "to": "React app", "label": "tracks and participants for the hooks" }
+      { "from": "React app", "to": "Your server", "label": "POST /api/token" },
+      { "from": "Your server", "to": "React app", "label": "connection token" },
+      { "from": "React app", "to": "purpleUMe", "label": "RoomProvider joins with adaptiveStream" },
+      { "from": "React app", "to": "purpleUMe", "label": "subscribe and unsubscribe cameras by page" },
+      { "from": "purpleUMe", "to": "React app", "label": "participants and tracks for the hooks" }
     ],
     "apis": [
-      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Hold the connection for the whole call page, with getToken for joins and reconnects." },
-      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "Get one participant and track pair per published camera or screen track: the list the grid maps over." },
-      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "Add tiles for participants without a camera so nobody disappears from the grid." },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "The list the grid maps over, so someone without a camera still has a tile." },
+      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "Get the screen shares with `sources: ['screen']` for the wide area above the grid." },
       { "name": "VideoTrack", "doc": "/docs/react-sdk/", "use": "Render each tile's video; it attaches and detaches the track as tiles mount and unmount." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Each tile receives the layer that fits its rendered size, so a large grid does not download full-size video." }
+      { "name": "RemoteTrackPublication.unsubscribe", "doc": "/docs/web-sdk/", "use": "Stop receiving the cameras of people on other pages, and `subscribe()` again when their page is shown." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "With `adaptiveStream: true`, each tile receives the layer that fits its rendered size." }
     ],
     "steps": [
-      "Wrap the call page in RoomProvider with getToken, and add RoomAudio once so every remote microphone plays.",
-      "Write ParticipantTile as a memoized component that takes a participant and a track and renders VideoTrack, a label and a muted badge.",
-      "In CallGrid, call useTracks for camera tracks and useParticipants for everyone, and merge them so each participant has exactly one tile, keyed by identity.",
-      "Write useGridLayout(ref, count): a ResizeObserver stores the container size in state, and a useMemo picks the column count that gives the largest tile.",
-      "Render screen shares from useTracks with the screen source in a separate wide area above the grid.",
-      "Add pagination with a pageSize prop, rendering only the current page so off-page videos are unmounted and stop downloading."
+      "Wrap the call page in RoomProvider with getToken and the `adaptiveStream: true` option, and add RoomAudio once so every remote microphone plays.",
+      "Map useParticipants to tiles keyed by identity, and wrap the tile in memo so a participant who did not change keeps their video element.",
+      "Show VideoTrack while the camera has a picture, and the initials when it is off, muted or paused by the server.",
+      "Write useGridLayout(ref, count): a ResizeObserver stores the box size in state, and a useMemo picks the column count that gives the largest tile.",
+      "Split the participants into pages, and in an effect call `unsubscribe()` on the camera publication of everyone off the page and `subscribe()` for everyone on it.",
+      "Render screen shares from useTracks with the screen source above the grid."
     ],
     "notes": [
-      "Room events arrive often, so keep the tiles cheap to rerender: key them by identity, memoize ParticipantTile, and pass the track object rather than a freshly built object each render. A tile that remounts reattaches its video and flickers.",
-      "In Next.js, the grid is a client component; put 'use client' on the file that uses the hooks and keep the token route on the server. Unmounting a tile is the simplest way to stop receiving its video, which is why pagination renders only the current page."
+      "Unmounting a tile alone does not stop its video: a subscribed track keeps arriving even without an element. That is why the pages unsubscribe the hidden cameras, while their microphones keep playing through RoomAudio.",
+      "A Free project allows 10 participants per room, Pro 25 and Business 100. Decoding many videos is heavy for a mid-range phone, so choose a smaller page size on small screens."
     ]
   },
   "ja": {
     "title": "Reactでレスポンシブなビデオグリッドを作る方法",
-    "description": "@purpleume/reactのuseTracksとVideoTrackでビデオグリッドを作ります。フックからタイルを作り、列数はレイアウト用のフックで決め、話者を先に並べます。",
-    "keywords": ["React ビデオグリッド", "React ビデオ通話 レイアウト", "useTracks", "React WebRTC 会議"],
-    "lede": "Reactでは、グリッドはルームの状態から導く関数です。@purpleume/reactのフックがトラックを返し、コンポーネントがそれをタイルに変えます。このレシピでは、そのコンポーネントと、タイルの大きさを決めるフック、40本の映像がイベントのたびに再描画されないためのメモ化を作ります。",
+    "description": "@purpleume/reactのuseParticipantsとVideoTrackでビデオグリッドを作ります。1人1枚のタイル、列数を決めるフック、見えないカメラの受信を止めるページ分けです。",
+    "keywords": ["React ビデオグリッド", "React ビデオ通話 レイアウト", "レスポンシブ ビデオグリッド", "React WebRTC 会議"],
+    "lede": "Reactでは、グリッドはルームの状態から導く関数です。@purpleume/reactのフックが参加者を返し、コンポーネントがそれをタイルに変えます。このレシピでは、そのコンポーネントと、ウィンドウに合わせてタイルの大きさを決めるフック、誰にも見えないカメラの受信を止めるページ分けを作ります。",
     "build": [
-      "VideoTrack、参加者のidentity、ミュートのバッジを載せたParticipantTileコンポーネント。",
-      "useTracksのカメラのトラックごとに1枚ずつタイルを描くグリッド。自分のタイルが先頭です。",
-      "枠の大きさを測って列数とタイルの大きさを返すuseGridLayoutフック。",
-      "カメラ無しで入った人のためのプレースホルダーのタイル。useParticipantsから作ります。",
-      "誰かが画面共有をしたら、グリッドの上に横長のタイルとして出します。",
-      "1ページの人数を指定するプロパティで、同じコンポーネントを少人数の会議にも大人数の授業にも使えます。"
+      "useParticipantsから作る1人1枚のタイル。映像が無い間はイニシャルを出し、自分が先頭です。",
+      "枠を測り、16:9のタイルがいちばん大きくなる列数を選ぶuseGridLayoutフック。",
+      "タイルごとのミュートと映像の一時停止のバッジ。",
+      "useTracksの画面共有をグリッドの上に横長で出します。",
+      "9枚を超えたら（またはアドレスで指定した枚数で）ページに分け、他のページのカメラの受信を止めます。",
+      "アダプティブストリームで、タイルごとに大きさに合ったサイマルキャストの層を受け取ります。"
     ],
     "flow": [
-      { "from": "Reactのアプリ", "to": "トークンのエンドポイント", "label": "RoomProviderのgetToken" },
-      { "from": "トークンのエンドポイント", "to": "Reactのアプリ", "label": "接続トークン" },
-      { "from": "Reactのアプリ", "to": "purpleUMe", "label": "入室、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Reactのアプリ", "label": "フックに渡るトラックと参加者" }
+      { "from": "Reactアプリ", "to": "自分のサーバー", "label": "POST /api/token" },
+      { "from": "自分のサーバー", "to": "Reactアプリ", "label": "接続トークン" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "adaptiveStreamを付けてRoomProviderが入室" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "ページに合わせてカメラをsubscribe・unsubscribe" },
+      { "from": "purpleUMe", "to": "Reactアプリ", "label": "フックに渡る参加者とトラック" }
     ],
     "apis": [
-      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "通話の画面全体で接続を持ちます。入室と再接続にはgetTokenを使います。" },
-      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "カメラや画面共有のトラックごとに参加者とトラックの組を得ます。グリッドがmapする一覧です。" },
-      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "カメラの無い人のタイルも足し、グリッドから誰も消えないようにします。" },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "グリッドがmapする一覧です。カメラの無い人にもタイルができます。" },
+      { "name": "useTracks", "doc": "/docs/react-sdk/", "use": "`sources: ['screen']`で画面共有を取り、グリッドの上の横長の場所に出します。" },
       { "name": "VideoTrack", "doc": "/docs/react-sdk/", "use": "タイルの映像を描きます。タイルの表示と消去に合わせてトラックをつなぎ外しします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "タイルごとに表示サイズに合った層を受け取るので、大きなグリッドでもフルサイズの映像を落としません。" }
+      { "name": "RemoteTrackPublication.unsubscribe", "doc": "/docs/web-sdk/", "use": "他のページにいる人のカメラの受信を止め、そのページを開いたら`subscribe()`で戻します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "`adaptiveStream: true`で、タイルごとに表示サイズに合った層を受け取ります。" }
     ],
     "steps": [
-      "通話の画面をgetToken付きのRoomProviderで包み、RoomAudioを1つ置いて、他の人のマイクがすべて鳴るようにします。",
-      "ParticipantTileをメモ化したコンポーネントとして書きます。参加者とトラックを受け取り、VideoTrack、ラベル、ミュートのバッジを描きます。",
-      "CallGridでカメラのトラックをuseTracksで、全員をuseParticipantsで取り、参加者ごとにちょうど1枚のタイルになるようにまとめます。keyはidentityです。",
+      "通話の画面をgetTokenと`adaptiveStream: true`のオプションを付けたRoomProviderで包み、RoomAudioを1つ置いて、他の人のマイクがすべて鳴るようにします。",
+      "useParticipantsをidentityをkeyにしたタイルに変え、タイルをmemoで包みます。変わっていない参加者のvideo要素はそのまま残ります。",
+      "カメラに映像があればVideoTrackを、オフ・ミュート・サーバーによる一時停止の間はイニシャルを出します。",
       "useGridLayout(ref, count)を書きます。ResizeObserverで枠の大きさを状態に入れ、useMemoでタイルがいちばん大きくなる列数を選びます。",
-      "画面共有はuseTracksのscreenのソースから取り、グリッドの上の横長の場所に別に描きます。",
-      "pageSizeのプロパティでページに分け、今のページだけを描きます。見えないページの映像はアンマウントされ、受信が止まります。"
+      "参加者をページに分け、effectの中で、ページの外の人のカメラには`unsubscribe()`を、ページの中の人には`subscribe()`を呼びます。",
+      "画面共有はuseTracksのscreenのソースから取り、グリッドの上に描きます。"
     ],
     "notes": [
-      "ルームのイベントは頻繁に届くので、タイルの再描画は軽く保ちます。keyはidentityにし、ParticipantTileをメモ化し、描画のたびに新しいオブジェクトを作らずにトラックのオブジェクトをそのまま渡します。タイルがマウントし直されると映像がつなぎ直され、ちらつきます。",
-      "Next.jsではグリッドはクライアントコンポーネントです。フックを使うファイルに'use client'を付け、トークンのルートはサーバーに置きます。タイルをアンマウントするのが映像の受信を止めるいちばん単純な方法で、ページ分けで今のページだけを描くのはそのためです。"
+      "タイルをアンマウントするだけでは映像は止まりません。受信中のトラックは、表示する要素が無くても届き続けます。ページ分けで見えないカメラをunsubscribeするのはそのためで、その人たちのマイクはRoomAudioで鳴り続けます。",
+      "1ルームの人数は、Freeのプロジェクトで10人、Proで25人、Businessで100人です。多くの映像を同時にデコードするのは中くらいのスマートフォンには重いので、小さな画面では1ページの枚数を減らします。"
     ]
   }
 }

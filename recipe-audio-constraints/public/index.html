@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice and music mode</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    fieldset { display: flex; gap: 1rem; margin: 0; padding: .3rem .8rem; border: 1px solid #c9c6da; border-radius: 6px; }
+    fieldset label { display: flex; gap: .3rem; align-items: center; font-size: 1rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    #status, #applied { min-height: 1.5em; color: #4d4a63; }
+    #headphones { padding: .4rem .8rem; border-radius: 6px; background: #fff4e0; color: #7a4a00; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile .name { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Voice and music mode</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <!-- Usable before and during the call. -->
+  <div class="controls">
+    <fieldset id="mode">
+      <legend>Microphone mode</legend>
+      <label><input type="radio" name="mode" value="voice" checked> Voice</label>
+      <label><input type="radio" name="mode" value="music"> Music</label>
+    </fieldset>
+    <label>Microphone <select id="mic"><option value="">Default</option></select></label>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave" hidden>Leave</button>
+  </div>
+  <p id="headphones" hidden>Music mode turns echo cancellation off: wear headphones, or the others hear themselves through your speakers.</p>
+  <p id="applied"></p>
+
+  <p id="status" role="status">Not connected</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { audioConstraints, describeSettings, microphones, notApplied } from './constraints.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const mode = () => document.querySelector('input[name="mode"]:checked').value;
+
+    let room;
+    let seat; // lets the server give this participant a new token on reconnect
+    let micTrack; // the MediaStreamTrack we captured and published; ours to stop
+    let switching = Promise.resolve();
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(participant) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`);
+      if (!tile) {
+        tile = Object.assign(document.createElement('div'), { className: 'tile' });
+        tile.dataset.identity = participant.identity;
+        const label = participant.isLocal ? `${participant.name ?? 'You'} (you)` : participant.name ?? participant.identity;
+        tile.append(Object.assign(document.createElement('span'), { className: 'name', textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    /** Fill the picker, keeping the chosen microphone when it is still there. */
+    async function listMicrophones() {
+      const chosen = $('mic').value;
+      const list = microphones(await navigator.mediaDevices.enumerateDevices());
+      $('mic').replaceChildren(new Option('Default', ''), ...list.filter((d) => d.deviceId !== 'default').map((d) => new Option(d.label, d.deviceId)));
+      $('mic').value = list.some((d) => d.deviceId === chosen) ? chosen : '';
+    }
+
+    // purpleume:excerpt start
+    // Capture the microphone with the mode's constraints and publish that track
+    // as the microphone. On a change, the new track is captured first, so the
+    // others hear a gap of one publish, not of a permission prompt.
+    async function publishMicrophone() {
+      const constraints = audioConstraints(mode(), $('mic').value);
+      const [track] = (await navigator.mediaDevices.getUserMedia({ audio: constraints })).getAudioTracks();
+      const lp = room.localParticipant;
+      await lp.unpublish('microphone'); // no-op the first time
+      micTrack?.stop(); // a track from publishTrack is ours: the SDK never stops it
+      micTrack = track;
+      await lp.publishTrack(track, { source: 'microphone' });
+
+      // Constraints are requests. Show what the browser really applied.
+      const settings = track.getSettings();
+      const missing = notApplied(mode(), settings);
+      $('applied').textContent = `Applied: ${describeSettings(settings)}`
+        + (missing.length ? ` (asked for the opposite of: ${missing.join(', ')})` : '');
+      // The SDK does not recapture a track you published yourself.
+      track.onended = () => show('The microphone stopped. Plug it back in or choose another.');
+    }
+    // purpleume:excerpt end
+
+    // Mode and microphone changes, one at a time.
+    function republish() {
+      $('headphones').hidden = mode() !== 'music';
+      if (!room) return;
+      switching = switching.then(publishMicrophone).catch((err) => show(`Could not switch: ${err.message}`));
+    }
+    $('mode').onchange = republish;
+    $('mic').onchange = republish;
+
+    function reset(text) {
+      micTrack?.stop();
+      micTrack = undefined;
+      room = undefined;
+      seat = undefined;
+      $('grid').replaceChildren();
+      $('applied').textContent = '';
+      $('leave').hidden = true;
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') return tileFor(participant).prepend(el);
+          el.hidden = true;
+          document.body.append(el);
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        // A headset or an audio interface was plugged in or removed.
+        room.on('devicesChanged', () => listMicrophones());
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        $('join-form').hidden = true;
+        $('leave').hidden = false;
+        show(`In room ${$('room').value}`);
+
+        const camera = await room.localParticipant.publishCamera();
+        tileFor(room.localParticipant).prepend(camera.track.attach());
+        await (switching = publishMicrophone());
+        // Labels are readable once the microphone is allowed.
+        await listMicrophones();
+      } catch (err) {
+        await room?.disconnect();
+        reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('leave').onclick = () => room.disconnect();
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

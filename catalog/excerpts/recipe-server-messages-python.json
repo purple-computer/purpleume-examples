@@ -1,0 +1,8 @@
+{
+  "name": "recipe-server-messages-python",
+  "file": "app.py",
+  "lang": "python",
+  "start": 99,
+  "end": 126,
+  "code": "def send_notice(room: str, text: str, *, to: list[str], actor: str) -> None:\n    \"\"\"Post a notice into an open room: to everyone, or only to the identities\n    in `to` (1 to 16). The clients read it on their `message` event.\"\"\"\n    client, _ = sdk()\n    payload = json.dumps({\"text\": text, \"private\": bool(to)})\n    try:\n        # POST /v1/rooms/{room}/messages\n        client.rooms.send_message(room, payload, topic=TOPIC, to=to or None)\n    except NotFoundError:\n        # The room is not open, or none of `to` is in it.\n        raise HTTPException(404, \"Nobody to send to: the room is empty, or they left\") from None\n    audit(action=\"notice\", room=room, to=to, actor=actor, text=text)\n\n\nclass NoticeRequest(BaseModel):\n    text: str\n    to: list[str] = []\n\n\n@app.post(\"/api/rooms/{room}/messages\", status_code=204)\ndef notice(room: str, body: NoticeRequest, actor: str = Depends(host)) -> Response:\n    text = body.text.strip()\n    if not 1 <= len(text) <= MAX_TEXT:\n        raise HTTPException(400, f\"Type 1 to {MAX_TEXT} characters\")\n    if len(body.to) > 16:\n        raise HTTPException(400, \"Choose at most 16 people\")\n    send_notice(room, text, to=body.to, actor=actor)\n    return Response(status_code=204)\n"
+}

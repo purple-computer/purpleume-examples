@@ -4,78 +4,78 @@
     "title": "How to add a raise-hand button to a React video call",
     "description": "Let participants raise and lower a hand in a React video call with purpleUMe room messages on a hand topic, and show a queue the host can work through.",
     "keywords": ["raise hand react video call", "react webrtc raise hand", "hand raise feature react", "video meeting raise hand button"],
-    "lede": "In a class, a town hall or a large meeting, people raise a hand instead of talking over each other. This recipe adds the button to a React call: each raise or lower is a small room message on a hand topic, every client keeps the same ordered list in React state, and the host can lower a hand for someone after calling on them.",
+    "lede": "In a class, a town hall or a large meeting, people raise a hand instead of talking over each other. This recipe adds the button to a React call: each raise or lower is a small room message on a hand topic, a reducer keeps the same ordered queue on every page, and a host can lower someone's hand after calling on them.",
     "build": [
       "A Raise hand button in the call toolbar that turns into Lower hand while your hand is up.",
-      "A hand icon on each participant's tile, and a side list of raised hands in the order they went up.",
-      "A host control that lowers someone else's hand once they have spoken.",
-      "Late joiners see the hands already up: one client answers a sync request with the current list.",
+      "A Hand raised #n badge on each tile, and a side list of raised hands in the order they went up.",
+      "Lower and Lower all buttons for hosts, who join with a host passcode.",
+      "Late joiners see the hands already up: everyone with a hand up answers the newcomer's hello directly.",
       "Hands disappear on their own when a participant leaves the room."
     ],
     "flow": [
-      { "from": "Your server", "to": "React app", "label": "token with the message grant" },
-      { "from": "React app", "to": "purpleUMe", "label": "Room.connect" },
-      { "from": "React app", "to": "purpleUMe", "label": "sendMessage on the hand topic: up or down" },
-      { "from": "purpleUMe", "to": "React app", "label": "message event to everyone in the room" }
+      { "from": "React app", "to": "Your server", "label": "POST /api/token with name and optional host passcode" },
+      { "from": "Your server", "to": "React app", "label": "token with the message grant, guest- or host- identity" },
+      { "from": "React app", "to": "purpleUMe", "label": "RoomProvider joins with messages on" },
+      { "from": "React app", "to": "purpleUMe", "label": "send on the hand topic: up, down, hello" },
+      { "from": "purpleUMe", "to": "React app", "label": "message events into the reducer" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with the message grant, and put a host flag in your own app data so only the host sees the lower-for-others control." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a hand payload with the identity, up or down, and a timestamp; use the to option to answer a late joiner's sync request only to them." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Feed every hand message into a reducer so all clients build the same ordered list." },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "Drop the hand of anyone who leaves, whatever the reason." },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Provide the room to the component tree so the toolbar, tiles and list read the same connection." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with the message grant; the server picks the identity, host- when the passcode matches, so pages can trust the prefix." },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "Give the hook `send` and `canSend` for the hand topic; `send(payload, { to })` answers a late joiner only." },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "Feed every `message` event into the reducer, and drop a hand on `participantLeft`, without missing the first events after joining." },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "Join with the `messages: true` option so the message connection opens with the room." }
     ],
     "steps": [
-      "Start from a working React call with @purpleume/react, and make sure your token route grants message along with publish and subscribe.",
-      "Define the payload for the hand topic: who, up or down, and when; ignore messages on the topic that do not match this shape.",
-      "Write a useReducer that turns hand messages into an array sorted by the time each hand went up, and subscribe to the room's message event in a useEffect that removes the listener on unmount.",
-      "Wire the toolbar button: it sends your own up or down message and updates local state at once, since your own message is not something you need to wait for.",
-      "Render the list and the tile icons from the reducer state; for the host, add a Lower button that sends a down message naming that participant.",
-      "On join, send a sync request on the hand topic; the host (or the earliest participant) replies with the list to the newcomer only, using the to option.",
-      "Remove entries on participantLeft, and clear the list when the room disconnects."
+      "Start from a working React call with @purpleume/react, and make the token route grant message along with publish and subscribe.",
+      "Let the token route make every identity itself: guest- plus a UUID, or host- plus a UUID when the request carries the right host passcode.",
+      "Define the payloads of the hand topic as JSON (up, down, lower someone, lower all, hello) and ignore anything that does not match.",
+      "Write a pure reducer that keeps hands sorted by the server's `sentAt`, takes lower commands only from host- identities or from your server, and returns the same array when nothing changed.",
+      "Write a useHands hook: `useRoomEvent('message')` dispatches into the reducer, `useMessages('hand')` sends, and your own raise goes into the reducer at once because your messages do not come back to you.",
+      "Send hello each time the messages state turns open, and answer a hello with your own raise and its time, addressed to the newcomer only.",
+      "Render the queue and the tile badges from the reducer state, with Lower buttons only on a host's page."
     ],
     "notes": [
-      "Room messages are delivered to whoever is in the room at that moment, so a raised hand is state the clients keep, not something stored for you. The sync request is what lets someone who joins late see the queue; if you need the list to survive everyone leaving, keep it on your server instead.",
-      "Any participant with the message grant can send on any topic, so a client could send a down message for someone else. Accept other people's down messages only from identities your app marks as hosts, and decide this from your own data, not from what the message claims."
+      "Room messages reach whoever is in the room at that moment, so the queue lives in each page's state. The hello exchange is what lets a late joiner see it; if the queue must outlive everyone leaving, keep it on your server.",
+      "Any participant with the message grant can send anything on any topic. The reducer accepts lower commands only from identities that start with host-, and only your token server can mint those, so a guest cannot clear other people's hands."
     ]
   },
   "ja": {
     "title": "Reactのビデオ通話に挙手ボタンを付ける方法",
     "description": "purpleUMeのルームのメッセージをhandのトピックで送り、Reactの通話で挙手と手を下ろす操作、ホストが順に指名できる一覧を作ります。",
     "keywords": ["挙手 React ビデオ通話", "React WebRTC 挙手", "オンライン会議 挙手ボタン", "ビデオ通話 手を挙げる 実装"],
-    "lede": "授業や全体会議のように人数の多い通話では、話し出す代わりに手を挙げてもらうと進行が楽になります。このレシピでは、挙手と手を下ろす操作をhandのトピックの小さなメッセージとして送り、全員のReactの状態に同じ順番の一覧を作ります。ホストは指名した人の手を代わりに下ろせます。",
+    "lede": "授業や全体会議のように人数の多い通話では、話し出す代わりに手を挙げてもらうと進行が楽になります。このレシピでは、挙手と手を下ろす操作をhandのトピックの小さなメッセージとして送り、reducerで全員のページに同じ順番の一覧を作ります。ホストは指名した人の手を代わりに下ろせます。",
     "build": [
       "通話のツールバーに挙手ボタンを置き、手を挙げている間は「手を下ろす」に変わります。",
-      "参加者のタイルに手のアイコンを出し、横に挙げた順の一覧を表示します。",
-      "話し終えた人の手をホストが下ろせる操作を付けます。",
-      "途中から入った人にも、すでに挙がっている手が見えます。誰か1人が同期の問い合わせに今の一覧で答えます。",
+      "参加者のタイルに「Hand raised #n」のバッジを出し、横に挙げた順の一覧を表示します。",
+      "ホスト用の合言葉で入った人には、1人ずつ下ろす操作と全員を下ろす操作が出ます。",
+      "途中から入った人にも、すでに挙がっている手が見えます。手を挙げている人が、新しく来た人のhelloに直接答えます。",
       "参加者がルームを出ると、その人の手は自動で消えます。"
     ],
     "flow": [
-      { "from": "自分のサーバー", "to": "Reactアプリ", "label": "messageの権限付きのトークン" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "Room.connect" },
-      { "from": "Reactアプリ", "to": "purpleUMe", "label": "handのトピックでsendMessage（挙げる／下ろす）" },
-      { "from": "purpleUMe", "to": "Reactアプリ", "label": "ルームの全員にmessageイベント" }
+      { "from": "Reactアプリ", "to": "自分のサーバー", "label": "名前と（任意で）ホストの合言葉でPOST /api/token" },
+      { "from": "自分のサーバー", "to": "Reactアプリ", "label": "messageの権限付きのトークン（guest-かhost-のidentity）" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "RoomProviderがメッセージを開いて参加" },
+      { "from": "Reactアプリ", "to": "purpleUMe", "label": "handのトピックで送信（挙げる・下ろす・hello）" },
+      { "from": "purpleUMe", "to": "Reactアプリ", "label": "messageイベントをreducerへ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "messageの権限を付けてトークンを作ります。ホストかどうかはアプリ側のデータで持ち、ホストにだけ他人の手を下ろす操作を見せます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "誰が・挙げたか下ろしたか・時刻を送ります。途中参加の人への同期の返事は、toで本人だけに送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "handのメッセージをすべてreducerに通し、全員が同じ順番の一覧を作るようにします。" },
-      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "理由にかかわらず、出ていった人の手を一覧から消します。" },
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "ルームをコンポーネントのツリーに渡し、ツールバー・タイル・一覧が同じ接続を参照するようにします。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "messageの権限を付けてトークンを作ります。identityはサーバーが決め、合言葉が合えばhost-を付けるので、各ページはこの接頭辞を信用できます。" },
+      { "name": "useMessages", "doc": "/docs/messages/", "use": "handのトピックの`send`と`canSend`をフックに渡します。途中参加の人への返事は`send(payload, { to })`で本人だけに送ります。" },
+      { "name": "useRoomEvent", "doc": "/docs/react-sdk/", "use": "`message`イベントをすべてreducerに通し、`participantLeft`でその人の手を消します。入室直後のイベントも取りこぼしません。" },
+      { "name": "RoomProvider", "doc": "/docs/react-sdk/", "use": "`options`に`messages: true`を渡し、ルームと一緒にメッセージの接続を開きます。" }
     ],
     "steps": [
-      "@purpleume/reactで動いているReactの通話から始めます。トークンを返すルートで、送信（publish）・受信（subscribe）に加えてmessageの権限（grant）も付いていることを確かめます。",
-      "handのトピックで送る中身を決めます。誰が、挙げたか下ろしたか、いつか。この形に合わないメッセージは無視します。",
-      "handのメッセージから、手を挙げた時刻の順に並んだ配列を作るuseReducerを書きます。ルームのmessageイベントはuseEffectで購読し、アンマウントのときに外します。",
-      "ツールバーのボタンをつなぎます。自分の挙手・手を下ろすメッセージを送り、同時に手元の状態もすぐ更新します。",
-      "reducerの状態から一覧とタイルのアイコンを描きます。ホストには、その参加者を指定して下ろすメッセージを送る「下ろす」ボタンを出します。",
-      "入室したらhandのトピックで同期の問い合わせを送ります。ホスト（いなければ最初に入った人）が、toを使って新しく来た人だけに今の一覧を返します。",
-      "participantLeftで一覧から消し、ルームが切断されたら一覧を空にします。"
+      "@purpleume/reactで動いているReactの通話から始めます。トークンを返すルートで、送信（publish）・受信（subscribe）に加えてmessageの権限（grant）も付けます。",
+      "identityはトークンのルートが自分で作ります。ふつうはguest-とUUID、正しいホストの合言葉が来たときはhost-とUUIDです。",
+      "handのトピックで送る中身をJSONで決めます（挙げる、下ろす、誰かを下ろす、全員を下ろす、hello）。この形に合わないものは無視します。",
+      "サーバーが受け付けた時刻`sentAt`の順に手を並べる純粋なreducerを書きます。誰かを下ろす命令はhost-のidentityか自分のサーバーからのものだけを受け付け、何も変わらないときは同じ配列を返します。",
+      "useHandsフックを書きます。`useRoomEvent('message')`でreducerにdispatchし、送信は`useMessages('hand')`で行います。自分のメッセージは自分に返ってこないので、自分の挙手はその場でreducerに入れます。",
+      "メッセージの状態がopenになるたびにhelloを送ります。helloを受け取ったら、手を挙げている人だけが挙げた時刻を付けて新しく来た人にだけ返します。",
+      "reducerの状態から一覧とタイルのバッジを描きます。下ろすボタンはホストのページにだけ出します。"
     ],
     "notes": [
-      "ルームのメッセージは、その時点でルームにいる人に届くものです。挙手の状態は各クライアントが持っていて、どこかに保存されるわけではありません。途中参加の人が一覧を見られるのは同期の問い合わせがあるからです。全員が抜けた後も一覧を残したいなら、自分のサーバーで持ちます。",
-      "messageの権限があれば誰でもどのトピックにも送れるので、他人の手を下ろすメッセージを送ることもできてしまいます。他人あての「下ろす」は、アプリがホストと決めている参加者から来たものだけを受け付けます。判断はメッセージの中身ではなく、自分のアプリのデータで行います。"
+      "ルームのメッセージは、その時点でルームにいる人に届くものです。挙手の一覧は各ページの状態にあり、途中参加の人が見られるのはhelloのやり取りがあるからです。全員が抜けた後も一覧を残したいなら、自分のサーバーで持ちます。",
+      "messageの権限があれば、誰でもどのトピックにも何でも送れます。reducerは下ろす命令をhost-で始まるidentityからしか受け付けず、そのidentityを作れるのはトークンのサーバーだけなので、ゲストが他人の手を消すことはできません。"
     ]
   }
 }

@@ -2,82 +2,184 @@
   "name": "recipe-regions-rtt",
   "en": {
     "title": "How to list regions and measure round trip time before joining",
-    "description": "Call listRegions and measureRtt from the purpleUMe Web SDK before a call, show the result to the user, and send it to your server for support.",
-    "keywords": ["purpleume listRegions", "measure rtt webrtc before call", "video call latency check javascript", "region latency web sdk"],
-    "lede": "When someone says a call feels laggy, the first question is how far their network is from the media server. This recipe uses two Web SDK functions that run before joining: listRegions to see the regions available, and measureRtt to time a round trip to them. The page shows the result in plain words and posts it to your server, so support can see the number next to the complaint.",
+    "description": "Call listRegions and measureRtt from the purpleUMe Web SDK before a call, show the round trip to every connection point, then see where the call went.",
+    "keywords": [
+      "purpleume listRegions",
+      "measure rtt webrtc before call",
+      "video call latency check javascript",
+      "region latency web sdk"
+    ],
+    "lede": "When someone says a call feels laggy, the first question is how far their network is from the nearest media server. This recipe uses two Web SDK functions that run before joining: listRegions to get the connection points and cores, and measureRtt to time a round trip to each from the browser. After joining, the page marks the connection point the call actually used and adds the round trip inside the call.",
     "build": [
-      "A small panel on the lobby page that measures the round trip time before the Join button is enabled.",
-      "A label in plain words, for example good, fair or slow, with the millisecond value shown on hover.",
-      "A retry button, because the first measurement right after page load is often higher than the next ones.",
-      "A POST to your server with the value, the browser and the user id, stored with the session for support.",
-      "A warning for slow results that suggests switching from Wi-Fi to a cable or closing other downloads.",
-      "Measurement only when the user opens the lobby, never repeated in the background during the call."
+      "A table on the lobby page with every connection point (edge) and core of the region, filled in as each measurement comes back.",
+      "The median, the quickest sample and the spread for each row, with a word: good, fair or far, and unsteady when the spread is wide.",
+      "A line naming the connection point the SDK will most likely pick, and a Measure again button.",
+      "A Join button that is enabled whatever the result: a far network is a warning, not a reason to block anyone.",
+      "After joining, the row the call went through is marked from room.connectionInfo, and the status line adds the round trip from room.getStats.",
+      "Measurement only when the page opens or on request, never repeated in the background during the call."
     ],
     "flow": [
-      { "from": "Browser lobby", "to": "purpleUMe", "label": "listRegions" },
-      { "from": "Browser lobby", "to": "purpleUMe", "label": "measureRtt" },
-      { "from": "Browser lobby", "to": "Your server", "label": "POST result for support" },
-      { "from": "Your server", "to": "Browser lobby", "label": "token for the room" }
+      {
+        "from": "Browser lobby",
+        "to": "purpleUMe",
+        "label": "listRegions: edges and cores"
+      },
+      {
+        "from": "Browser lobby",
+        "to": "purpleUMe",
+        "label": "measureRtt to each pingUrl"
+      },
+      {
+        "from": "Browser lobby",
+        "to": "Your server",
+        "label": "POST /api/token"
+      },
+      {
+        "from": "Browser lobby",
+        "to": "purpleUMe",
+        "label": "Room.connect, edge auto"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser lobby",
+        "label": "connectionInfo: the edge in use"
+      }
     ],
     "apis": [
-      { "name": "listRegions", "doc": "/docs/web-sdk/", "use": "Get the regions the SDK can measure before any room is joined." },
-      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "Time a round trip from the user's browser and turn the value into a label." },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "After joining, compare live numbers with the lobby measurement when debugging a report." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "During the call, show a quality indicator instead of measuring again." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Point users with persistent problems at the public network test page for a fuller check." }
+      {
+        "name": "listRegions",
+        "doc": "/docs/web-sdk/",
+        "use": "Lists the regions with their edges and cores and a pingUrl for each, with no token or API key."
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "Times a round trip from the browser to one pingUrl and returns the median, the quickest sample and the spread."
+      },
+      {
+        "name": "room.connectionInfo",
+        "doc": "/docs/web-sdk/",
+        "use": "Says whether the call went through an edge, a core or the region address, and which one."
+      },
+      {
+        "name": "room.getStats",
+        "doc": "/docs/web-sdk/",
+        "use": "After joining, the round trip and the connection type of the call itself, next to the lobby numbers."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "The token function signs a token for the region global; the SDK finds the connection point."
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "A fuller check for people whose problems persist."
+      }
     ],
     "steps": [
-      "Install @purpleume/rtc and import listRegions and measureRtt in the lobby script.",
-      "When the lobby opens, call listRegions, then measureRtt, with a timeout so a blocked network does not leave the page waiting.",
-      "Measure twice and keep the lower value; the first measurement often includes connection set-up.",
-      "Map the value to a label with thresholds you choose, and show it next to the Join button.",
-      "POST the value, the user agent and the user id to your server, and store it with the upcoming session.",
-      "Enable Join regardless of the result; a slow network is a warning, not a reason to block the user.",
-      "In your support tool, show the stored value next to each reported call."
+      "Write a token function that checks the room name and signs a token with AccessToken.mint.",
+      "Load @purpleume/rtc in the lobby page and call listRegions when it opens; keep the edges and the cores whose status is available or degraded.",
+      "Call measureRtt with each pingUrl, a few at a time and with a timeout, and redraw the table as each result comes back.",
+      "Turn rttMs, minMs and jitterMs into a word with thresholds you choose, and name the edge with the lowest round trip as the likely choice.",
+      "Connect with Room.connect and the default edge choice; the SDK measures again and picks the edge with the lowest score of round trip and load.",
+      "Read room.connectionInfo to mark the row the call used, and room.getStats for the round trip inside the call; redraw on reconnected.",
+      "Keep Join enabled whatever the result, and do not measure again during the call."
     ],
     "notes": [
-      "The region is Fremont, California. Users far from it will see higher round trip times; that is distance, not a fault, and the label should say so rather than blaming the user's connection.",
-      "Do not treat the lobby number as a prediction of call quality. Packet loss and upload bandwidth matter as much as round trip time, and both change during the call; connectionQuality and getStats are the tools once the call has started."
+      "During the beta there is one region, global, with rooms on cores in Fremont and Amsterdam and thirteen connection points around the world. People far from all of them will see a higher round trip; that is distance, not a fault, and the words should say so rather than blaming their connection.",
+      "The lobby number is not a prediction of call quality. Packet loss and upload bandwidth matter as much and change during the call; connectionQuality and getStats are the tools once the call has started. To keep the numbers for support, post them to your server with the session."
     ]
   },
   "ja": {
     "title": "参加の前にリージョンを一覧し往復時間を測る方法",
-    "description": "通話の前にpurpleUMeのWeb SDKのlistRegionsとmeasureRttを呼び、結果を利用者に見せ、サポート用にサーバーへ送ります。",
-    "keywords": ["listRegions purpleUMe", "measureRtt 往復時間", "ビデオ通話 遅延 測定", "Web SDK 接続前 チェック"],
-    "lede": "通話が遅れると言われたとき、最初に知りたいのは、その人のネットワークがメディアのサーバーからどれだけ遠いかです。このレシピは、参加の前に使えるWeb SDKの2つの関数を使います。使えるリージョンを見るlistRegionsと、そこまでの往復時間を測るmeasureRttです。ページは結果を分かる言葉で見せ、サーバーにも送るので、サポートは苦情の横に数字を見られます。",
+    "description": "通話の前にpurpleUMeのWeb SDKのlistRegionsとmeasureRttを呼び、すべての接続拠点までの往復時間を見せ、入った後に実際の接続先を示します。",
+    "keywords": [
+      "listRegions purpleUMe",
+      "measureRtt 往復時間",
+      "ビデオ通話 遅延 測定",
+      "Web SDK 接続前 チェック"
+    ],
+    "lede": "通話が遅れると言われたとき、最初に知りたいのは、その人のネットワークがいちばん近いメディアのサーバーからどれだけ遠いかです。このレシピは、参加の前に使えるWeb SDKの2つの関数を使います。接続拠点とコアを得るlistRegionsと、ブラウザーからそれぞれまでの往復時間を測るmeasureRttです。参加した後は、通話が実際に使った接続拠点に印を付け、通話の中の往復時間も足します。",
     "build": [
-      "ロビーのページの小さな枠。参加ボタンを押せるようにする前に往復時間を測ります。",
-      "良好・普通・遅いといった言葉の表示。ミリ秒の値はマウスを重ねると出ます。",
-      "もう一度測るボタン。ページを開いた直後の1回目は、2回目以降より大きく出がちです。",
-      "値、ブラウザー、利用者IDを自分のサーバーにPOSTし、サポート用にセッションと一緒に保存します。",
-      "遅いときの注意。Wi-Fiから有線に替える、ほかのダウンロードを止める、などを勧めます。",
-      "測るのは利用者がロビーを開いたときだけで、通話中に裏で繰り返しはしません。"
+      "リージョンのすべての接続拠点（エッジ）とコアを並べたロビーの表。測り終えたものから埋まります。",
+      "行ごとの中央値・最小値・ばらつきと、「良好」「普通」「遠い」の言葉。ばらつきが大きければ「不安定」と添えます。",
+      "SDKが選びそうな接続拠点を示す行と、「もう一度測る」ボタン。",
+      "結果にかかわらず押せる参加ボタン。遠いことは注意であって、入室を止める理由ではありません。",
+      "参加後はroom.connectionInfoから通話が通った行に印を付け、状態の行にroom.getStatsの往復時間を足します。",
+      "測るのはページを開いたときと頼まれたときだけ。通話中に裏で繰り返しません。"
     ],
     "flow": [
-      { "from": "ブラウザーのロビー", "to": "purpleUMe", "label": "listRegions" },
-      { "from": "ブラウザーのロビー", "to": "purpleUMe", "label": "measureRtt" },
-      { "from": "ブラウザーのロビー", "to": "自分のサーバー", "label": "サポート用に結果を POST" },
-      { "from": "自分のサーバー", "to": "ブラウザーのロビー", "label": "ルームの接続トークン" }
+      {
+        "from": "ブラウザーのロビー",
+        "to": "purpleUMe",
+        "label": "listRegions：エッジとコア"
+      },
+      {
+        "from": "ブラウザーのロビー",
+        "to": "purpleUMe",
+        "label": "各pingUrlへmeasureRtt"
+      },
+      {
+        "from": "ブラウザーのロビー",
+        "to": "自分のサーバー",
+        "label": "POST /api/token"
+      },
+      {
+        "from": "ブラウザーのロビー",
+        "to": "purpleUMe",
+        "label": "Room.connect（エッジは自動）"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザーのロビー",
+        "label": "connectionInfo：使っているエッジ"
+      }
     ],
     "apis": [
-      { "name": "listRegions", "doc": "/docs/web-sdk/", "use": "ルームに入る前に、SDKが測れるリージョンを取ります。" },
-      { "name": "measureRtt", "doc": "/docs/web-sdk/", "use": "利用者のブラウザーから往復時間を測り、値を言葉の表示に直します。" },
-      { "name": "room.getStats", "doc": "/docs/web-sdk/", "use": "参加の後、報告を調べるときに、実際の数字とロビーでの測定を見比べます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "通話中は測り直さず、品質の表示を出します。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "問題が続く利用者には、公開のネットワークテストのページでより詳しく確かめてもらいます。" }
+      {
+        "name": "listRegions",
+        "doc": "/docs/web-sdk/",
+        "use": "リージョンと、そのエッジ・コア、それぞれのpingUrlを返します。トークンもAPIキーも要りません。"
+      },
+      {
+        "name": "measureRtt",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーから1つのpingUrlまでの往復時間を測り、中央値・最小値・ばらつきを返します。"
+      },
+      {
+        "name": "room.connectionInfo",
+        "doc": "/docs/web-sdk/",
+        "use": "通話がエッジ・コア・リージョンのアドレスのどれを通ったか、どれなのかを示します。"
+      },
+      {
+        "name": "room.getStats",
+        "doc": "/docs/web-sdk/",
+        "use": "参加後の通話そのものの往復時間と接続の種類です。ロビーの数字の横に出します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "トークンの関数がリージョンglobalのトークンに署名します。接続拠点はSDKが見つけます。"
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "問題が続く人向けの、より詳しい確認です。"
+      }
     ],
     "steps": [
-      "@purpleume/rtcを入れ、ロビーのスクリプトでlistRegionsとmeasureRttをimportします。",
-      "ロビーが開いたらlistRegions、続いてmeasureRttを呼びます。通信が止められているネットワークでページが待ち続けないよう、タイムアウトを付けます。",
-      "2回測って小さいほうを使います。1回目には接続の準備の時間が入りがちです。",
-      "自分で決めたしきい値で値を言葉に直し、参加ボタンの横に出します。",
-      "値、ユーザーエージェント、利用者IDを自分のサーバーにPOSTし、これからのセッションと一緒に保存します。",
-      "結果がどうでも参加ボタンは押せるようにします。遅いネットワークは注意であって、利用者を止める理由ではありません。",
-      "サポートの道具で、報告された通話の横に保存した値を出します。"
+      "ルーム名を確かめ、AccessToken.mintでトークンに署名する関数を書きます。",
+      "ロビーのページで@purpleume/rtcを読み込み、開いたときにlistRegionsを呼びます。statusがavailableかdegradedのエッジとコアを残します。",
+      "それぞれのpingUrlでmeasureRttを、いくつかずつ、時間切れを付けて呼び、結果が届くたびに表を描き直します。",
+      "rttMs・minMs・jitterMsを自分で決めた境目で言葉にし、往復時間がいちばん短いエッジを「選ばれそうな接続先」として示します。",
+      "Room.connectを既定のエッジの選び方で呼びます。SDKは測り直し、往復時間と負荷からいちばん良いエッジを選びます。",
+      "room.connectionInfoで通話が使った行に印を付け、room.getStatsで通話の中の往復時間を出します。reconnectedで描き直します。",
+      "結果にかかわらず参加ボタンは押せるままにし、通話中は測り直しません。"
     ],
     "notes": [
-      "リージョンはカリフォルニア州フレモントです。遠くの利用者は往復時間が大きくなりますが、それは距離のせいで故障ではありません。表示も利用者の回線のせいにする言い方は避けます。",
-      "ロビーの数字を通話の品質の予言として扱ってはいけません。パケットの損失や上りの帯域も往復時間と同じくらい効き、どちらも通話中に変わります。通話が始まってからはconnectionQualityとgetStatsを使います。"
+      "ベータの間のリージョンはglobalの1つで、ルームはFremontとAmsterdamのコアにあり、接続拠点は世界に13か所あります。どこからも遠い人は往復時間が長くなりますが、それは距離であって故障ではありません。言葉もその人の回線のせいにしない書き方にします。",
+      "ロビーの数字は通話の品質の予言ではありません。パケットの損失や上りの帯域も同じくらい効き、通話中に変わります。通話が始まった後はconnectionQualityとgetStatsを使います。サポートのために数字を残すなら、セッションと一緒にサーバーへ送ります。"
     ]
   }
 }

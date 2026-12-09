@@ -1,0 +1,8 @@
+{
+  "name": "recipe-rooms-rest-go",
+  "file": "server.go",
+  "lang": "go",
+  "start": 223,
+  "end": 257,
+  "code": "// closeRoom ends a room for everyone: every participant is disconnected.\n// Joining again with a valid token would start it anew, which is why the\n// session is also marked closed, so the token route stops minting for it.\nfunc (s *server) closeRoom(ctx context.Context, room string) error {\n\tctx, cancel := context.WithTimeout(ctx, callTimeout)\n\tdefer cancel()\n\t// DELETE /v1/rooms/{room}\n\tif err := s.client.Rooms.Close(ctx, room, nil); err != nil {\n\t\treturn err\n\t}\n\ts.schedule.markClosed(room, s.now())\n\treturn nil\n}\n\n// closeEnded closes the live rooms whose session is over; sweep runs it\n// every 30 seconds. A room nobody is in answers not_found: nothing to close.\nfunc (s *server) closeEnded(ctx context.Context) {\n\tnow := s.now()\n\tfor _, ss := range s.schedule.all() {\n\t\tif ss.ClosedAt != nil || now.Before(ss.EndsAt) {\n\t\t\tcontinue\n\t\t}\n\t\terr := s.closeRoom(ctx, ss.Room)\n\t\tvar apiErr *purpleume.APIError\n\t\tif errors.As(err, &apiErr) && apiErr.Code == purpleume.CodeNotFound {\n\t\t\ts.schedule.markClosed(ss.Room, now)\n\t\t\terr = nil\n\t\t}\n\t\tif err != nil {\n\t\t\tlog.Printf(\"sweep: could not close %q: %v\", ss.Room, err)\n\t\t\tcontinue\n\t\t}\n\t\tlog.Printf(\"audit: close room=%q by=sweep\", ss.Room)\n\t}\n}\n"
+}

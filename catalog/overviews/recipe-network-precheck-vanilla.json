@@ -14,15 +14,15 @@
       "A checklist with three rows, camera, microphone and network, each turning green, yellow or red.",
       "A camera preview from getUserMedia and a device menu filled from enumerateDevices.",
       "A microphone level meter drawn from the Web Audio API, so users see that the right microphone hears them.",
-      "A network row that runs measureRtt and shows the result in words.",
+      "A network row that lists the connection points with listRegions, runs measureRtt on each, and shows the closest one in words.",
       "Clear fixes for each failure: how to allow the camera in the browser, how to pick another device, what a blocked network looks like.",
-      "A Join button that passes the chosen devices into the call and re-checks when devicesChanged fires."
+      "A Join button that passes the devices that passed into the call, leaves out a device that failed, and stays enabled after a warning."
     ],
     "flow": [
       {
         "from": "Lobby page",
         "to": "purpleUMe",
-        "label": "measureRtt after camera and mic pass"
+        "label": "listRegions and measureRtt, no token yet"
       },
       {
         "from": "Lobby page",
@@ -44,7 +44,7 @@
       {
         "name": "measureRtt",
         "doc": "/docs/web-sdk/",
-        "use": "Check the network leg to purpleUMe before joining and label the result."
+        "use": "Time a round trip from the browser to each connection point before any token exists, and label the closest."
       },
       {
         "name": "Room.connect",
@@ -57,9 +57,9 @@
         "use": "Publish with the devices the user chose in the lobby."
       },
       {
-        "name": "devicesChanged",
+        "name": "listRegions",
         "doc": "/docs/web-sdk/",
-        "use": "Refresh the device menus when a headset is plugged in or removed."
+        "use": "Get the connection points and their pingUrl, with no token or API key."
       },
       {
         "name": "Network test",
@@ -68,11 +68,11 @@
       }
     ],
     "steps": [
-      "Write one HTML page with a checklist, a video element for the preview, a canvas for the level meter, two selects and a Join button; load @purpleume/rtc as an ES module.",
+      "Write one HTML page with a checklist, a video element for the preview, a level meter, two selects and a Join button; load @purpleume/rtc from a CDN with an import map.",
       "Call navigator.mediaDevices.getUserMedia for audio and video; on NotAllowedError show how to allow access, on NotFoundError say no device was found.",
       "After permission is granted, fill the selects from enumerateDevices, since device labels are empty before permission.",
-      "Feed the microphone stream into an AnalyserNode and draw the level on the canvas with requestAnimationFrame.",
-      "Run measureRtt with a timeout and set the network row from the result.",
+      "Feed the microphone stream into an AnalyserNode, compute the loudness of each frame, draw the meter with requestAnimationFrame, and pass if the loudest frame in three seconds was above silence.",
+      "Call listRegions, run measureRtt on every connection point with a short timeout, and set the network row from the closest one: no answer fails, far or unsteady warns.",
       "On Join, stop the preview tracks, fetch a token from your server, call Room.connect, and publish camera and microphone with the selected device ids.",
       "Test on a phone browser and a desktop, with permission denied once, to see every failure message."
     ],
@@ -95,15 +95,15 @@
       "カメラ・マイク・回線の3行のチェックリスト。それぞれ緑・黄・赤になります。",
       "getUserMediaによるカメラのプレビューと、enumerateDevicesで埋める機器のメニュー。",
       "Web Audio APIで描くマイクの音量メーター。正しいマイクが声を拾っていることが見て分かります。",
-      "measureRttを動かし、結果を言葉で出す回線の行。",
+      "listRegionsで接続拠点を並べ、それぞれにmeasureRttを動かし、いちばん近いものを言葉で出す回線の行。",
       "失敗ごとの直し方。ブラウザーでカメラを許可する方法、別の機器の選び方、通信が止められているときの様子です。",
-      "選んだ機器を通話に引き継ぐ参加ボタン。devicesChangedが来たら確かめ直します。"
+      "確認に通った機器を通話に引き継ぐ参加ボタン。失敗した機器は使わず、注意が出ても押せるままです。"
     ],
     "flow": [
       {
         "from": "ロビーのページ",
         "to": "purpleUMe",
-        "label": "カメラとマイクの確認後に measureRtt"
+        "label": "listRegionsとmeasureRtt（まだトークンなし）"
       },
       {
         "from": "ロビーのページ",
@@ -125,7 +125,7 @@
       {
         "name": "measureRtt",
         "doc": "/docs/web-sdk/",
-        "use": "参加の前にpurpleUMeまでの回線を確かめ、結果を言葉で示します。"
+        "use": "トークンを作る前に、ブラウザーから各接続拠点までの往復時間を測り、いちばん近いものを言葉で示します。"
       },
       {
         "name": "Room.connect",
@@ -138,9 +138,9 @@
         "use": "ロビーで利用者が選んだ機器で送信します。"
       },
       {
-        "name": "devicesChanged",
+        "name": "listRegions",
         "doc": "/docs/web-sdk/",
-        "use": "ヘッドセットを抜き差ししたときに機器のメニューを作り直します。"
+        "use": "接続拠点とそのpingUrlを返します。トークンもAPIキーも要りません。"
       },
       {
         "name": "Network test",
@@ -149,11 +149,11 @@
       }
     ],
     "steps": [
-      "チェックリスト、プレビュー用のvideo要素、音量メーター用のcanvas、2つのselect、参加ボタンを持つHTMLを1枚書き、@purpleume/rtcをESモジュールとして読み込みます。",
+      "チェックリスト、プレビュー用のvideo要素、音量メーター、2つのselect、参加ボタンを持つHTMLを1枚書き、インポートマップでCDNから@purpleume/rtcを読み込みます。",
       "navigator.mediaDevices.getUserMediaで音声と映像を求めます。NotAllowedErrorなら許可の方法を、NotFoundErrorなら機器が見つからないことを出します。",
       "許可されてからenumerateDevicesでselectを埋めます。許可の前は機器の名前が空だからです。",
-      "マイクのストリームをAnalyserNodeに通し、requestAnimationFrameでcanvasに音量を描きます。",
-      "タイムアウト付きでmeasureRttを動かし、結果で回線の行を決めます。",
+      "マイクのストリームをAnalyserNodeに通してフレームごとの音量を求め、requestAnimationFrameでメーターを描き、3秒の間のいちばん大きな音が無音を超えていれば合格にします。",
+      "listRegionsを呼び、すべての接続拠点に短いタイムアウト付きでmeasureRttを動かし、いちばん近いもので回線の行を決めます。応答がなければ失敗、遠いか不安定なら注意です。",
       "参加を押したらプレビューのトラックを止め、自分のサーバーからトークンを取り、Room.connectし、選んだ機器のIDでカメラとマイクを送信します。",
       "スマートフォンのブラウザーとパソコンで、一度は許可を拒んで試し、すべての失敗の表示を確かめます。"
     ],
