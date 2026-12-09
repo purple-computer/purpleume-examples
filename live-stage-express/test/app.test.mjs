@@ -90,7 +90,7 @@ test('the identity is an HMAC of the cookie value: seeing it does not let anyone
   assert.equal(v.id, viewerIdOf(apiSecret, value));
   assert.ok(!v.id.includes(value.slice(2)));
   // With another API key secret, the same cookie value gives another id.
-  assert.notEqual(viewerIdOf(apiSecret.replace(/.$/, 'A'), value), v.id);
+  assert.notEqual(viewerIdOf(apiSecret.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')), value), v.id);
   // Someone who puts the identity they saw into their own cookie is not that viewer.
   for (const forged of [v.id, `c-${v.id.slice(2)}`.slice(0, 38)]) {
     assert.equal((await post('/api/me', `live-stage-viewer=${forged}`)).status, 404, forged);

@@ -13,7 +13,7 @@ describe('host sign-in', () => {
     expect(isHostValue(PASSCODE, value, 1000)).toBe(true);
     expect(isHostValue(PASSCODE, value, 13 * 3600 * 1000)).toBe(false);
     expect(isHostValue('another-passcode-here', value, 1000)).toBe(false);
-    expect(isHostValue(PASSCODE, value.replace(/.$/, 'x'), 1000)).toBe(false);
+    expect(isHostValue(PASSCODE, value.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')), 1000)).toBe(false);
   });
 
   test('names are one clean line', () => {

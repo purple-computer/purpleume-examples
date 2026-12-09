@@ -79,7 +79,7 @@ test('sign-in needs the passcode and sets a signed cookie', async () => {
   const me = await (await call('/api/session', { method: 'GET', cookie })).json();
   assert.equal(me.name, 'Ivy');
   assert.match(me.id, /^interviewer-[0-9a-f-]{36}$/);
-  assert.equal((await call('/api/session', { method: 'GET', cookie: cookie.replace(/.$/, 'x') })).status, 401);
+  assert.equal((await call('/api/session', { method: 'GET', cookie: cookie.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')) })).status, 401);
 });
 
 test('interviewer pages redirect to sign-in without the session', async () => {

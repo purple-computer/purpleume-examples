@@ -70,7 +70,7 @@ describe('issue (POST /api/token)', () => {
 
   test('without a valid invite there is no token; a name is required', () => {
     expect(issue(tokens, SECRET, { name: 'Ana' }).status).toBe(403);
-    expect(issue(tokens, SECRET, { invite: newParty().invite.replace(/.$/, 'A'), name: 'Ana' }).status).toBe(403);
+    expect(issue(tokens, SECRET, { invite: newParty().invite.replace(/.$/, (last) => ('ABCD'.includes(last) ? 'w' : 'A')), name: 'Ana' }).status).toBe(403);
     expect(issue(tokens, SECRET, { invite: newParty().invite, name: '' }).status).toBe(400);
     expect(issue(tokens, SECRET, { invite: newParty().invite, name: 'x'.repeat(41) }).status).toBe(400);
   });
