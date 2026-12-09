@@ -8,10 +8,10 @@
     "build": [
       "An admin page that shows, for sexual, violence and dangerous, the action in use: notify, blur, block or disconnect.",
       "A mode selector between auto and fixed, saved with the rest of the settings.",
-      "A Node.js route that reads the current settings from the REST API with the API key, so the page always starts from the live values.",
-      "A save route that sends only the fields that changed in a PATCH request and returns the new values.",
+      "A Node.js function that reads the current settings with moderation.getSettings and the API key, so the page always starts from the live values, with categories never set shown as notify.",
+      "A save function that reads the live settings again, sends only the fields that changed in one PATCH and returns the new values.",
       "An audit log in your database of who changed what and when, with the old and new values.",
-      "A preset button such as 'public event' that applies a stored set of actions in one PATCH."
+      "A conflict check: the page sends the values it loaded, and a save that would overwrite a field another admin changed meanwhile is refused with 409 and the live values."
     ],
     "flow": [
       { "from": "Admin page", "to": "Node.js server", "label": "load or save settings" },
@@ -24,15 +24,15 @@
       { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "What each category, action and mode means, so the admin page can explain them in plain words." },
       { "name": "REST API authentication", "doc": "/docs/api/", "use": "Call the API from the server with the API key as Bearer; the key never reaches the admin page." },
       { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "After a change, watch the flags that arrive to see whether the new actions fit your users." },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "Show recent incidents next to the settings so admins decide with real cases in front of them." }
+      { "name": "moderation.getSettings / updateSettings", "doc": "/docs/server-sdks/", "use": "Read the settings and send the PATCH from Node; updateSettings returns the settings after the change." }
     ],
     "steps": [
-      "Add an admin-only route group to your Node.js server (Express middleware or your framework's auth) and read the API key secret from the environment.",
-      "Write GET /admin/moderation: call the moderation settings endpoint with fetch and the Bearer key, and return the values to the page.",
-      "Build the page with a select per category and a mode toggle, filled from that response.",
-      "Write POST /admin/moderation: compare the submitted form with the last read values, send only the differences with PATCH /v1/moderation/settings, and return the response.",
-      "Insert an audit row with the admin's id, the old values and the new values before you reply.",
-      "Add presets stored in your database and apply them with the same PATCH path.",
+      "Add an admin-only check to your Node.js server (here a Bearer passcode compared in constant time; in your app your session and an admin role) and read the API key secret from the environment.",
+      "Write GET /api/settings: call moderation.getSettings and return enabled, mode and the action per category, filling in notify for categories never set.",
+      "Build the page with a checkbox, a mode select and a select per category, filled from that response, and keep those loaded values in the page.",
+      "Write POST /api/settings: take the loaded values and the form, read the live settings again, and keep only the members and categories that differ.",
+      "If one of those fields no longer has the value the page loaded, answer 409 with the live settings instead of saving; otherwise send the difference with moderation.updateSettings.",
+      "Log the admin, the changes and the values before and after, and return the new settings to the page.",
       "Test with a second browser in a call: change blur to block and check the viewer's tile changes on the next flag."
     ],
     "notes": [
@@ -48,10 +48,10 @@
     "build": [
       "sexual・violence・dangerousごとに、使っている動作（notify・blur・block・disconnect）を見せる管理画面。",
       "autoとfixedを選ぶモードの切り替え。ほかの設定と一緒に保存します。",
-      "APIキーでREST APIから今の設定を読むNode.jsのルート。画面はいつも実際の値から始まります。",
-      "変わった項目だけをPATCHで送り、新しい値を返す保存のルート。",
+      "APIキーとmoderation.getSettingsで今の設定を読むNode.jsの関数。画面はいつも実際の値から始まり、一度も設定していないカテゴリーはnotifyとして出します。",
+      "保存の前に実際の設定を読み直し、変わった項目だけを1回のPATCHで送り、新しい値を返す関数。",
       "誰がいつ何を変えたかを、前後の値と一緒に自分のデータベースに残す記録。",
-      "「公開イベント」のような、保存しておいた動作の組を1回のPATCHで当てるボタン。"
+      "食い違いの確認。画面は読み込んだときの値も送り、その間に別の管理者が変えた項目を上書きする保存は、409と実際の値で断ります。"
     ],
     "flow": [
       { "from": "管理画面", "to": "Node.jsのサーバー", "label": "設定の読み込み・保存" },
@@ -64,15 +64,15 @@
       { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリー・動作・モードの意味。管理画面で分かる言葉にして説明するのに使います。" },
       { "name": "REST API authentication", "doc": "/docs/api/", "use": "APIキーをBearerにしてサーバーから呼びます。キーは管理画面に渡しません。" },
       { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "変えた後に届く検知を見て、新しい動作が利用者に合っているか確かめます。" },
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "設定の横に最近の記録を並べ、実例を見ながら決められるようにします。" }
+      { "name": "moderation.getSettings / updateSettings", "doc": "/docs/server-sdks/", "use": "Nodeから設定を読み、PATCHを送ります。updateSettingsは変更後の設定を返します。" }
     ],
     "steps": [
-      "Node.jsのサーバーに管理者だけが通れるルートのまとまり（Expressのミドルウェアやフレームワークの認証）を作り、APIキーのシークレットを環境変数から読みます。",
-      "GET /admin/moderationを書きます。fetchとBearerのキーでモデレーションの設定のエンドポイントを呼び、値を画面に返します。",
-      "カテゴリーごとのselectとモードの切り替えを持つ画面を作り、その応答で埋めます。",
-      "POST /admin/moderationを書きます。送られてきたフォームを最後に読んだ値と比べ、差分だけをPATCH /v1/moderation/settingsで送り、応答を返します。",
-      "返事をする前に、管理者のID、前の値、新しい値を記録の表に入れます。",
-      "プリセットをデータベースに持ち、同じPATCHの流れで当てます。",
+      "Node.jsのサーバーに管理者だけが通れる確認を足し（ここでは定数時間で比べるBearerの合言葉、自分のアプリではセッションと管理者の役割）、APIキーのシークレットを環境変数から読みます。",
+      "GET /api/settingsを書きます。moderation.getSettingsを呼び、enabled、mode、カテゴリーごとの動作を返します。一度も設定していないカテゴリーはnotifyで埋めます。",
+      "チェックボックス、モードのselect、カテゴリーごとのselectを持つ画面を作り、その応答で埋め、読み込んだ値を画面に持っておきます。",
+      "POST /api/settingsを書きます。読み込んだ値とフォームを受け取り、実際の設定を読み直し、違う項目と違うカテゴリーだけを残します。",
+      "そのどれかが画面の読み込んだ値と変わっていたら、保存せずに409と実際の設定を返します。そうでなければ差分をmoderation.updateSettingsで送ります。",
+      "管理者、変えた内容、前後の値を記録し、新しい設定を画面に返します。",
       "別のブラウザーで通話しながら試します。blurをblockに変え、次の検知で見る側のタイルが変わることを確かめます。"
     ],
     "notes": [

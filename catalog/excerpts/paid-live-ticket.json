@@ -1,0 +1,8 @@
+{
+  "name": "paid-live-ticket",
+  "file": "lib/server.ts",
+  "lang": "typescript",
+  "start": 177,
+  "end": 202,
+  "code": "/**\n * A viewer's token for one ticket, or the reason there is none. Only a paid\n * ticket gets one, and only while the doors are open. The room and the\n * identity come from the ticket, never from the browser.\n */\nexport function ticketToken(ticket: Ticket, event: ShowEvent, now: number): TicketTokenResult {\n  if (ticket.status === 'pending') return { status: 402, error: 'the payment is not confirmed yet' };\n  if (ticket.status !== 'paid') return { status: 403, error: `this ticket is ${ticket.status}` };\n  const d = doors(event, now);\n  if (!d.open) return d.why === 'not_yet' ? { status: 403, error: 'the doors are not open yet', opensAt: d.opensAt } : { status: 410, error: 'the show is over' };\n\n  // Ten minutes to join, never past the end of the show. Viewers already in\n  // the room stay connected; getToken asks again when they reconnect.\n  const ttl = d.closesAt === null ? 600 : Math.max(60, Math.min(600, Math.floor((d.closesAt - now) / 1000)));\n  const token = accessToken().mint({\n    room: event.room,\n    // One identity per ticket: a second device with the same ticket replaces\n    // the first (it is disconnected with the reason \"replaced\").\n    identity: ticket.identity,\n    name: 'Viewer',\n    ttl,\n    // Watch only. Written out: a token without grants allows everything.\n    grants: { publish: false, subscribe: true, sources: [], message: false },\n  });\n  return { token };\n}\n"
+}

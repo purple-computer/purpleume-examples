@@ -3,81 +3,151 @@
   "en": {
     "title": "How to show camera and screen share side by side in JavaScript",
     "description": "Publish a camera and a shared screen from the same browser with the purpleUMe Web SDK, and lay them out side by side for every viewer in plain JavaScript.",
-    "keywords": ["screen share and camera webrtc", "javascript screen share side by side", "presenter view webrtc", "getDisplayMedia video call"],
-    "lede": "A presenter shares slides or a browser tab while their face stays on screen. The page publishes two video tracks from one participant, and each viewer's page places the screen large and the camera beside it, without a framework.",
+    "keywords": [
+      "screen share and camera webrtc",
+      "javascript screen share side by side",
+      "presenter view webrtc",
+      "getDisplayMedia video call"
+    ],
+    "lede": "A presenter shares slides or a browser tab while their face stays on screen. The page publishes two video tracks from one participant, and every viewer's page places the screen large with the presenter's camera in a column beside it, worked out from the room's publications without a framework.",
     "build": [
-      "A presenter page with Camera, Microphone and Share Screen toggles that each publish or stop one track.",
-      "A viewer layout that switches from a grid of cameras to a stage: the shared screen takes most of the width, the presenter's camera sits in a column beside it.",
-      "A picture-in-picture style corner for the presenter's own camera while they look at their screen.",
+      "A call page where everyone publishes camera and microphone, and presenters get a Share Screen button next to Camera off and Mute.",
+      "A viewer layout that switches from a grid of cameras to a stage: the shared screen takes most of the width, the presenter's camera sits in a column beside it, and the other cameras move into a strip below.",
+      "Tiles that are moved between the grid, the side column and the strip instead of being recreated, so their videos keep playing.",
       "Automatic return to the grid when the presenter stops sharing or closes the browser's share bar.",
-      "A label on each tile that says whose screen it is, built from the participant identity.",
-      "Only one person shares at a time; a second Share press asks the current presenter to stop first."
+      "A label on the stage that says whose screen it is, from the participant's display name.",
+      "One screen at a time: the Share button is disabled while someone else presents, and two clicks in the same second resolve to the same presenter on every page."
     ],
     "flow": [
-      { "from": "Presenter browser", "to": "Your token server", "label": "token with camera, microphone and screen" },
-      { "from": "Presenter browser", "to": "purpleUMe", "label": "publishCamera, then publishScreen" },
-      { "from": "purpleUMe", "to": "Viewer browser", "label": "trackSubscribed for camera and screen" },
-      { "from": "Viewer browser", "to": "purpleUMe", "label": "message on the stage topic: who presents" }
+      {
+        "from": "Presenter browser",
+        "to": "Your token server",
+        "label": "token with camera, microphone and screen"
+      },
+      {
+        "from": "Presenter browser",
+        "to": "purpleUMe",
+        "label": "publishCamera, then publishScreen"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Viewer browser",
+        "label": "trackPublished, trackSubscribed for camera and screen"
+      }
     ],
     "apis": [
-      { "name": "localParticipant.publishScreen", "doc": "/docs/web-sdk/", "use": "Ask the browser for a screen, window or tab and publish it as a second video track next to the camera." },
-      { "name": "localParticipant.publishCamera", "doc": "/docs/web-sdk/", "use": "Keep the presenter's camera published so the stage shows both the face and the content." },
-      { "name": "trackSubscribed / trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "Place each arriving track by its source, and rebuild the layout when the screen track goes away." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Announce on a stage topic who is presenting so only one person shares at a time." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give screen in sources only to people who may present; others get camera and microphone." }
+      {
+        "name": "localParticipant.publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "Ask the browser for a screen, window or tab and publish it as a second video track next to the camera."
+      },
+      {
+        "name": "localParticipant.publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "Keep the presenter's camera published so the stage shows both the face and the content."
+      },
+      {
+        "name": "trackPublished / trackUnpublished",
+        "doc": "/docs/web-sdk/",
+        "use": "Learn that someone started or stopped presenting, including a share ended from the browser's own bar, and rebuild the layout."
+      },
+      {
+        "name": "trackSubscribed / trackUnsubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "Send a screen track to the stage and a camera to its participant's tile, each through track.attach()."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Give screen in sources only to people who may present; others get camera and microphone."
+      }
     ],
     "steps": [
-      "Serve a page that loads @purpleume/rtc and fetches a token from your server, with screen in the sources for presenters.",
-      "Call Room.connect, then publishCamera and publishMicrophone, and attach the local camera to a small video element.",
-      "On Share, call publishScreen inside the click handler so the browser allows the picker; catch the PurpleumeError when the user cancels.",
-      "On every page, listen to trackSubscribed and read the track's source: screen tracks go into the stage element, camera tracks into the side column, each through track.attach().",
-      "Handle the end of sharing from both sides: your Stop button and the browser's own stop bar both unpublish the track, and trackUnsubscribed switches viewers back to the grid.",
-      "Send a stage message when someone starts or stops presenting, and disable Share on other pages while it is taken.",
-      "Use CSS grid for the two layouts and switch them with a class on the container, so the DOM nodes for video elements are moved, not recreated."
+      "Write a token function that checks who may present and mints with sources camera, microphone and screen for presenters, camera and microphone for everyone else.",
+      "On the page, call Room.connect, then publishCamera and publishMicrophone, and put each participant's camera into a tile keyed by identity.",
+      "On Share, call publishScreen inside the click handler so the browser allows the picker; catch the PurpleumeError with code device_permission_denied when the user cancels.",
+      "Write one render function: find the participant whose publications include a screen, move their tile into the side column and the others into the strip, and toggle a class on the body that switches the CSS grid.",
+      "Call render from trackSubscribed, trackUnsubscribed, trackPublished, trackUnpublished, participantJoined and participantLeft, so both the Stop button and the browser's stop bar bring viewers back to the grid.",
+      "Disable Share while someone else presents, and when two screens appear at once, let the page whose identity sorts second unpublish its own."
     ],
     "notes": [
-      "Screen content is usually text, so it reads poorly when scaled down. Give the screen tile the larger share of the width and let the camera be small; on narrow phones stack them vertically. Viewers on Android and Web can also present, but React Native and Flutter clients have no screen share, so they only watch.",
-      "Screen share audio is not sent. If the presenter plays a video from the shared tab, viewers will not hear it through the screen track; the voice still goes through the microphone. Also decide whether the presenter's camera should stay on by default when sharing begins, since some presenters turn it off to save bandwidth."
+      "Screen content is usually text, so it reads poorly when scaled down. Give the screen the larger share of the width and keep the camera small; on narrow phones stack them vertically. The layout here is derived from publications every time, so a viewer who joins in the middle of a presentation gets the stage at once without any extra message.",
+      "Screen share audio is not sent. If the presenter plays a video from the shared tab, viewers will not hear it through the screen track; the voice still goes through the microphone. Also decide whether presenters may turn their camera off while sharing, since some do it to save bandwidth."
     ]
   },
   "ja": {
     "title": "JavaScriptでカメラと画面共有を並べて表示する方法",
     "description": "purpleUMeのWeb SDKで同じブラウザーからカメラと画面を送信し、フレームワークなしのJavaScriptで視聴者ごとに横並びに表示します。",
-    "keywords": ["画面共有 カメラ 同時", "JavaScript 画面共有 WebRTC", "発表者 表示 ビデオ通話", "getDisplayMedia ビデオ会議"],
-    "lede": "発表者がスライドやブラウザーのタブを共有しながら、自分の顔も映し続ける場面です。1人の参加者が2本の映像トラックを送り、視聴者のページは画面を大きく、カメラをその横に並べます。フレームワークは使いません。",
+    "keywords": [
+      "画面共有 カメラ 同時",
+      "JavaScript 画面共有 WebRTC",
+      "発表者 表示 ビデオ通話",
+      "getDisplayMedia ビデオ会議"
+    ],
+    "lede": "発表者がスライドやブラウザーのタブを共有しながら、自分の顔も映し続ける場面です。1人の参加者が2本の映像トラックを送り、視聴者のページはルームの送信状況から、画面を大きく、発表者のカメラをその横の列に並べます。フレームワークは使いません。",
     "build": [
-      "発表者のページにカメラ、マイク、画面共有の切り替えを置き、それぞれ1本のトラックを送信したり止めたりします。",
-      "視聴者の表示は、カメラが並ぶグリッドから発表用のレイアウトに切り替わります。共有画面が幅の大半を使い、発表者のカメラは横の列に入ります。",
-      "発表者が自分の画面を見ている間、自分のカメラは隅に小さく表示します。",
+      "全員がカメラとマイクを送信する通話のページ。発表者にはカメラ停止とミュートの横に画面共有のボタンが出ます。",
+      "視聴者の表示は、カメラが並ぶグリッドから発表用のレイアウトに切り替わります。共有画面が幅の大半を使い、発表者のカメラは横の列に、ほかの人のカメラは下の帯に入ります。",
+      "タイルは作り直さず、グリッド・横の列・下の帯の間で移動させるので、映像は止まらずに再生を続けます。",
       "発表者が共有を止めるか、ブラウザーの共有バーを閉じると、グリッドに戻ります。",
-      "各タイルには参加者のidentityから作った「誰の画面か」のラベルを付けます。",
-      "共有できるのは一度に1人です。ほかの人が共有を押すと、今の発表者に止めてもらうよう案内します。"
+      "発表用の枠には、参加者の表示名から作った「誰の画面か」のラベルを付けます。",
+      "共有できるのは一度に1人です。ほかの人が発表している間は共有ボタンを押せず、同じ瞬間に2人が押しても、どのページでも同じ人が発表者になります。"
     ],
     "flow": [
-      { "from": "発表者のブラウザー", "to": "トークンを発行するサーバー", "label": "camera・microphone・screen付きのトークン" },
-      { "from": "発表者のブラウザー", "to": "purpleUMe", "label": "publishCameraのあとpublishScreen" },
-      { "from": "purpleUMe", "to": "視聴者のブラウザー", "label": "カメラと画面のtrackSubscribed" },
-      { "from": "視聴者のブラウザー", "to": "purpleUMe", "label": "stageトピックで発表者を知らせる" }
+      {
+        "from": "発表者のブラウザー",
+        "to": "トークンを発行するサーバー",
+        "label": "camera・microphone・screen付きのトークン"
+      },
+      {
+        "from": "発表者のブラウザー",
+        "to": "purpleUMe",
+        "label": "publishCameraのあとpublishScreen"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "視聴者のブラウザー",
+        "label": "カメラと画面のtrackPublished・trackSubscribed"
+      }
     ],
     "apis": [
-      { "name": "localParticipant.publishScreen", "doc": "/docs/web-sdk/", "use": "ブラウザーに画面・ウィンドウ・タブを選んでもらい、カメラとは別の映像トラックとして送信します。" },
-      { "name": "localParticipant.publishCamera", "doc": "/docs/web-sdk/", "use": "発表者のカメラを送信したままにし、顔と資料の両方を表示します。" },
-      { "name": "trackSubscribed / trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "届いたトラックをソースで振り分け、画面のトラックがなくなったらレイアウトを組み直します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "stageトピックで発表中の人を知らせ、同時に共有するのを1人に限ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "発表してよい人だけsourcesにscreenを入れ、ほかの人はカメラとマイクだけにします。" }
+      {
+        "name": "localParticipant.publishScreen",
+        "doc": "/docs/web-sdk/",
+        "use": "ブラウザーに画面・ウィンドウ・タブを選んでもらい、カメラとは別の映像トラックとして送信します。"
+      },
+      {
+        "name": "localParticipant.publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "発表者のカメラを送信したままにし、顔と資料の両方を表示します。"
+      },
+      {
+        "name": "trackPublished / trackUnpublished",
+        "doc": "/docs/web-sdk/",
+        "use": "発表の開始と終了を知り、ブラウザーの共有バーから止めた場合も含めてレイアウトを組み直します。"
+      },
+      {
+        "name": "trackSubscribed / trackUnsubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "画面のトラックは発表用の枠へ、カメラはその参加者のタイルへ、track.attach()でつなぎます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "発表してよい人だけsourcesにscreenを入れ、ほかの人はカメラとマイクだけにします。"
+      }
     ],
     "steps": [
-      "@purpleume/rtcを読み込むページを用意し、サーバーから接続トークンを取得します。発表者のトークンにはsourcesにscreenを入れます。",
-      "Room.connectのあとpublishCameraとpublishMicrophoneを呼び、自分のカメラを小さなvideo要素に表示します。",
-      "共有ボタンのクリック処理の中でpublishScreenを呼ぶと、ブラウザーが選択画面を出せます。利用者が取り消したときのPurpleumeErrorは捕まえて扱います。",
-      "すべてのページでtrackSubscribedを受け、トラックのソースを見ます。画面は発表用の枠に、カメラは横の列に、track.attach()でつなぎます。",
-      "共有の終わりは両方から来ます。自分の停止ボタンとブラウザーの停止バーのどちらでも送信が止まり、視聴者はtrackUnsubscribedでグリッドに戻ります。",
-      "発表を始めたときと止めたときにstageのメッセージを送り、使用中はほかのページの共有ボタンを押せないようにします。",
-      "2つのレイアウトはCSS gridで作り、親要素のクラスで切り替えます。video要素は作り直さずに移動させます。"
+      "トークンを発行する関数を書きます。発表してよい人かを確かめ、発表者にはcamera・microphone・screen、ほかの人にはcameraとmicrophoneだけのsourcesで発行します。",
+      "ページではRoom.connectのあとpublishCameraとpublishMicrophoneを呼び、参加者ごとのカメラをidentityで引けるタイルに入れます。",
+      "共有ボタンのクリック処理の中でpublishScreenを呼ぶと、ブラウザーが選択画面を出せます。利用者が取り消したときはcodeがdevice_permission_deniedのPurpleumeErrorを捕まえます。",
+      "レイアウトを決める関数を1つ書きます。送信中のトラックにscreenがある参加者を探し、その人のタイルを横の列へ、ほかの人のタイルを下の帯へ移し、bodyのクラスでCSS gridを切り替えます。",
+      "この関数をtrackSubscribed・trackUnsubscribed・trackPublished・trackUnpublished・participantJoined・participantLeftから呼びます。停止ボタンでもブラウザーの停止バーでも、視聴者はグリッドに戻ります。",
+      "ほかの人が発表している間は共有ボタンを押せないようにし、2つの画面が同時に現れたら、identityの並びで後になるページが自分の画面の送信を止めます。"
     ],
     "notes": [
-      "画面の中身はたいてい文字なので、縮めると読めなくなります。画面のタイルに幅の多くを割き、カメラは小さくします。幅の狭いスマートフォンでは縦に積みます。AndroidとWebの参加者も発表できますが、React NativeとFlutterには画面共有がないので見るだけになります。",
-      "画面共有の音声は送られません。共有したタブで動画を流しても、視聴者には画面のトラックからは聞こえません。声はマイクで届きます。共有を始めたときに発表者のカメラを付けたままにするかも決めておきます。帯域を節約するためにカメラを切る発表者もいます。"
+      "画面の中身はたいてい文字なので、縮めると読めなくなります。画面に幅の多くを割き、カメラは小さくします。幅の狭いスマートフォンでは縦に積みます。ここでのレイアウトは毎回ルームの送信状況から決めるので、発表の途中で入った視聴者にも、追加のメッセージなしですぐ発表用の表示が出ます。",
+      "画面共有の音声は送られません。共有したタブで動画を流しても、視聴者には画面のトラックからは聞こえません。声はマイクで届きます。共有中に発表者がカメラを切ってよいかも決めておきます。帯域を節約するためにカメラを切る発表者もいます。"
     ]
   }
 }

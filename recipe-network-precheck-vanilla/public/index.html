@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check camera, microphone and network before joining</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls, .devices { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; max-width: 18rem; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled, select:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    .lobby { display: grid; grid-template-columns: minmax(0, 22rem) 1fr; gap: 1rem; align-items: start; margin-bottom: 1rem; }
+    @media (max-width: 720px) { .lobby { grid-template-columns: 1fr; } }
+    #preview { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; object-fit: cover; transform: scaleX(-1); }
+    #meter { height: .5rem; border-radius: 4px; background: #e3e1f0; overflow: hidden; margin-top: .5rem; }
+    #meter div { height: 100%; width: 0; background: #1d7a3e; transition: width .08s; }
+    ul#checks { margin: 0; padding: 0; list-style: none; }
+    #checks li { padding: .5rem .75rem; margin-bottom: .5rem; border-radius: 8px; background: #fff; border-left: .35rem solid #c9c6da; }
+    #checks li[data-status="pass"] { border-color: #1d7a3e; }
+    #checks li[data-status="warn"] { border-color: #d29b00; }
+    #checks li[data-status="fail"] { border-color: #b42318; }
+    #checks .fix { display: block; font-size: .85rem; color: #4d4a63; }
+    #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; }
+    .tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    .tile video { width: 100%; height: 100%; object-fit: cover; }
+    .tile span { position: absolute; left: .5rem; bottom: .4rem; padding: 0 .4rem; border-radius: 4px; background: rgb(0 0 0 / .55); color: #fff; font-size: .8rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Check camera, microphone and network before joining</h1>
+
+  <section id="lobby">
+    <div class="lobby">
+      <div>
+        <video id="preview" autoplay playsinline muted></video>
+        <div id="meter" title="Microphone level"><div></div></div>
+      </div>
+      <div>
+        <div class="devices">
+          <label>Camera <select id="camera-select" disabled></select></label>
+          <label>Microphone <select id="mic-select" disabled></select></label>
+        </div>
+        <ul id="checks">
+          <li id="check-camera">Camera: not checked</li>
+          <li id="check-microphone">Microphone: not checked</li>
+          <li id="check-network">Network: not checked</li>
+        </ul>
+        <button class="secondary" id="start">Check my camera, microphone and network</button>
+      </div>
+    </div>
+    <form id="join-form">
+      <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+      <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+      <button id="join" disabled>Join</button>
+    </form>
+  </section>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="play" hidden>Play sound</button>
+    <button id="leave">Leave</button>
+  </div>
+  <p id="status" role="status">Run the check, then join.</p>
+  <div id="grid"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError, listRegions, measureRtt } from '@purpleume/rtc';
+    import { cameraVerdict, deviceProblem, micVerdict, networkVerdict, rmsLevel, summary } from './precheck.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const state = { room: undefined, seat: undefined, stream: undefined, audio: undefined, rows: {}, checking: false };
+
+    function setRow(name, label, verdict) {
+      state.rows[name] = verdict;
+      const li = $(`check-${name}`);
+      li.dataset.status = verdict.status;
+      li.textContent = `${label}: ${verdict.text}`;
+      if (verdict.fix) li.append(Object.assign(document.createElement('span'), { className: 'fix', textContent: verdict.fix }));
+    }
+
+    // --- the devices ------------------------------------------------------------
+
+    function stopPreview() {
+      state.stream?.getTracks().forEach((t) => t.stop());
+      state.stream = undefined;
+      state.audio?.close();
+      state.audio = undefined;
+      $('preview').srcObject = null;
+    }
+
+    async function fillMenus() {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const fill = (select, kind, label, current) => {
+        const list = devices.filter((d) => d.kind === kind);
+        select.replaceChildren(...list.map((d, i) => new Option(d.label || `${label} ${i + 1}`, d.deviceId)));
+        if (list.some((d) => d.deviceId === current)) select.value = current;
+        select.disabled = list.length === 0;
+      };
+      fill($('camera-select'), 'videoinput', 'Camera', state.stream?.getVideoTracks()[0]?.getSettings().deviceId);
+      fill($('mic-select'), 'audioinput', 'Microphone', state.stream?.getAudioTracks()[0]?.getSettings().deviceId);
+    }
+
+    /** Opens one device for the preview, or reports why it could not. */
+    async function open(kind, deviceId) {
+      const what = kind === 'video' ? 'camera' : 'microphone';
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ [kind]: deviceId ? { deviceId: { exact: deviceId } } : true });
+        return stream.getTracks()[0];
+      } catch (err) {
+        setRow(what, kind === 'video' ? 'Camera' : 'Microphone', deviceProblem(err, what));
+        return null;
+      }
+    }
+
+    async function checkCamera(track) {
+      if (!track) return;
+      $('preview').srcObject = new MediaStream([track]);
+      // Wait up to two seconds for the first picture.
+      await new Promise((resolve) => {
+        if ($('preview').videoWidth) return resolve();
+        $('preview').addEventListener('loadeddata', resolve, { once: true });
+        setTimeout(resolve, 2000);
+      });
+      setRow('camera', 'Camera', cameraVerdict($('preview').videoWidth, $('preview').videoHeight));
+    }
+
+    /** Listens for three seconds and keeps the loudest frame; the meter keeps moving after that. */
+    async function checkMicrophone(track) {
+      if (!track) return;
+      setRow('microphone', 'Microphone', { status: 'warn', text: 'Say something...' });
+      state.audio = new AudioContext();
+      const analyser = state.audio.createAnalyser();
+      analyser.fftSize = 1024;
+      state.audio.createMediaStreamSource(new MediaStream([track])).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      const ctx = state.audio;
+      let peak = 0;
+      const started = performance.now();
+      await new Promise((resolve) => {
+        const tick = () => {
+          if (state.audio !== ctx) return resolve();
+          analyser.getByteTimeDomainData(samples);
+          const level = rmsLevel(samples);
+          peak = Math.max(peak, level);
+          $('meter').firstElementChild.style.width = `${Math.min(100, level * 400)}%`;
+          if (performance.now() - started > 3000) resolve();
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      if (state.audio === ctx) setRow('microphone', 'Microphone', micVerdict(peak));
+    }
+
+    // purpleume:excerpt start
+    /** The network: the round trip to each connection point of the call, before any token exists. */
+    async function checkNetwork() {
+      setRow('network', 'Network', { status: 'warn', text: 'Measuring...' });
+      let results = [];
+      try {
+        // listRegions and measureRtt need no token or API key and are not billed.
+        const regions = (await listRegions()).filter((r) => r.status === 'available' || r.status === 'degraded');
+        const points = regions.flatMap((r) => r.edges.length ? r.edges : [{ name: r.name, pingUrl: r.pingUrl }]);
+        results = await Promise.all(points.map((p) =>
+          measureRtt({ pingUrl: p.pingUrl }, { samples: 3, timeoutMs: 2000 })
+            .then((rtt) => ({ ...rtt, name: p.name }))
+            .catch(() => null)));
+      } catch (err) {
+        console.warn('listRegions failed:', err instanceof PurpleumeError ? err.code : err);
+      }
+      setRow('network', 'Network', networkVerdict(results));
+    }
+    // purpleume:excerpt end
+
+    async function runChecks() {
+      if (state.checking) return;
+      state.checking = true;
+      $('start').disabled = true;
+      $('join').disabled = true;
+      stopPreview();
+      try {
+        const network = checkNetwork();
+        const [video, audio] = [await open('video', $('camera-select').value), await open('audio', $('mic-select').value)];
+        state.stream = new MediaStream([video, audio].filter(Boolean));
+        // Labels of devices are empty until the page has access.
+        await fillMenus();
+        await Promise.all([checkCamera(video), checkMicrophone(audio), network]);
+        const s = summary(state.rows);
+        show(s.text);
+      } finally {
+        state.checking = false;
+        $('start').disabled = false;
+        $('start').textContent = 'Check again';
+        $('join').disabled = false;
+      }
+    }
+
+    // --- the call ---------------------------------------------------------------
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, seat: state.seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      state.seat = body.seat;
+      return body.token;
+    }
+
+    function tileFor(identity, label) {
+      let tile = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!tile) {
+        tile = document.createElement('div');
+        tile.className = 'tile';
+        tile.dataset.identity = identity;
+        tile.append(Object.assign(document.createElement('span'), { textContent: label }));
+        $('grid').append(tile);
+      }
+      return tile;
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      // The devices that passed the check; the SDK opens them itself.
+      const cameraId = $('camera-select').value;
+      const micId = $('mic-select').value;
+      const useCamera = state.rows.camera?.status !== 'fail';
+      const useMic = state.rows.microphone?.status !== 'fail';
+      stopPreview();
+      show('Connecting...');
+      try {
+        const room = await Room.connect(await getToken(), { getToken });
+        state.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = track.attach();
+          if (track.kind === 'video') tileFor(participant.identity, participant.name ?? participant.identity).prepend(el);
+          else { el.hidden = true; $('grid').append(el); }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          document.querySelector(`[data-identity="${CSS.escape(participant.identity)}"]`)?.remove();
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`In room ${$('room').value}`));
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+        room.on('disconnected', ({ reason }) => {
+          state.room = undefined;
+          state.seat = undefined;
+          $('grid').replaceChildren();
+          $('controls').hidden = true;
+          $('lobby').hidden = false;
+          $('join').disabled = false;
+          show(`Left the room: ${reason}. Check again before the next call if anything changed.`);
+        });
+        $('lobby').hidden = true;
+        $('controls').hidden = false;
+        show(`In room ${$('room').value}`);
+        if (useCamera) {
+          const cam = await room.localParticipant.publishCamera(cameraId ? { deviceId: cameraId } : {});
+          tileFor(room.localParticipant.identity, `${$('name').value} (you)`).prepend(cam.track.attach());
+        }
+        if (useMic) await room.localParticipant.publishMicrophone(micId ? { deviceId: micId } : {});
+      } catch (err) {
+        await state.room?.disconnect();
+        $('lobby').hidden = false;
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+      }
+    };
+
+    $('start').onclick = runChecks;
+    // Another device picked: check it again.
+    $('camera-select').onchange = runChecks;
+    $('mic-select').onchange = runChecks;
+    // A headset plugged in or removed while in the lobby.
+    navigator.mediaDevices.addEventListener('devicechange', () => { if (!state.room && state.stream) fillMenus(); });
+    $('leave').onclick = () => state.room?.disconnect();
+    $('play').onclick = async () => {
+      await state.room.resumePlayback();
+      $('play').hidden = state.room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

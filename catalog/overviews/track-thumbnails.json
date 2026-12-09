@@ -2,38 +2,38 @@
   "name": "track-thumbnails",
   "en": {
     "title": "How to grab video track thumbnails for a room list with Go",
-    "description": "A Go participant joins live rooms, decodes one frame from each camera every few seconds and saves JPEG thumbnails for a lobby or room directory page.",
+    "description": "A Go participant joins live rooms, decodes a keyframe from one video every few seconds with ffmpeg and saves JPEG thumbnails for a lobby page.",
     "keywords": ["webrtc thumbnail go", "live room preview image", "video track snapshot golang", "room list thumbnails webrtc"],
-    "lede": "A lobby that shows what is happening in each live room is more useful than a list of names. A small Go program joins each open room as a watcher, decodes a frame from the main video track now and then, and writes a JPEG that your room list page loads like any other image.",
+    "lede": "A lobby that shows what is happening in each live room is more useful than a list of names. A small Go program joins each open room as a watcher, receives one video at its smallest layer, turns a keyframe into a JPEG now and then, and serves a room list page that loads it like any other image.",
     "build": [
-      "A Go worker that keeps a set of rooms to watch, started by room.started and stopped by room.finished webhooks.",
-      "For each room, a subscribe-only connection that picks one video track, preferring the host's camera or a screen share.",
-      "A frame grabber that decodes one keyframe every ten seconds, scales it to 320 pixels wide and writes a JPEG to object storage under the room name.",
-      "A room list page that shows the latest thumbnail, the participant count and a Join button, and refreshes the image with a cache-busting query.",
-      "A rule that drops a thumbnail when moderation flags the track, so a flagged frame is never shown in the lobby."
+      "A Go worker that lists the open rooms every few seconds and watches those whose name has a chosen prefix and somebody in them.",
+      "For each room, a subscribe-only connection that receives one video track, a screen share first, then a camera, at the lowest simulcast layer.",
+      "A frame grabber that waits for a keyframe every ten seconds, asks the publisher for one when needed, and has ffmpeg turn it into a 320-pixel-wide JPEG.",
+      "A room list page that shows the latest thumbnail, the participant count and a Join link, and refreshes the image with the time of the picture in its address.",
+      "A rule that deletes a thumbnail as soon as moderation conceals the track, so a flagged frame is not shown in the lobby."
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "Thumbnail worker (Go)", "label": "room.started webhook" },
+      { "from": "Thumbnail worker (Go)", "to": "purpleUMe", "label": "lists open rooms" },
       { "from": "Thumbnail worker (Go)", "to": "purpleUMe", "label": "joins with publish false, subscribes to one video" },
-      { "from": "Thumbnail worker (Go)", "to": "Object storage", "label": "writes a JPEG every few seconds" },
-      { "from": "Room list page", "to": "Object storage", "label": "loads the latest thumbnail" }
+      { "from": "purpleUMe", "to": "Thumbnail worker (Go)", "label": "video frames of the lowest layer" },
+      { "from": "Room list page", "to": "Thumbnail worker (Go)", "label": "loads the rooms and the latest JPEGs" }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join each room as a participant and receive video frames to decode." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a publish-false token with an identity such as thumb-bot so the room UI can hide it." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Start and stop watching a room without polling." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Delete the stored thumbnail of a flagged track at once." },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "Show the number of people in the room next to its picture." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "A small preview only needs the lowest layer, which keeps the worker's bandwidth low." }
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "Join each room with SubscribeNone, subscribe to one video and read its frames with ReadSample." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a publish-false token with the identity thumb-bot so the room UI can hide it." },
+      { "name": "Rooms list", "doc": "/docs/api/", "use": "Find the open rooms and their participant counts without a webhook endpoint." },
+      { "name": "Publication.Concealed", "doc": "/docs/moderation/", "use": "Delete the stored thumbnail of a track that moderation flagged." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "A small preview only needs the lowest layer, which keeps the worker's bandwidth low." },
+      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "For many rooms, start and stop watchers from webhooks instead of listing rooms." }
     ],
     "steps": [
-      "Create a webhook endpoint in the worker that verifies signatures and adds or removes rooms from its watch list on room.started and room.finished.",
-      "For each watched room, mint a token for an identity like thumb-bot with publish false and join with the Go rtc package.",
-      "When video tracks are subscribed, choose one by a rule you write (screen share first, then the first camera) and ignore the rest to save decoding work.",
-      "Decode frames with a Go decoder binding or by piping the track to an FFmpeg process that outputs one JPEG every ten seconds with the fps filter.",
-      "Upload the JPEG under a stable key per room and keep only the latest; the page adds a timestamp query so browsers fetch the new one.",
-      "On moderation.flagged for the chosen track, delete the image and switch to another track or a placeholder.",
-      "Hide identities that start with thumb- in your call UI so people do not see the worker as a guest."
+      "List the open rooms with the REST API every 15 seconds and keep those whose name has your prefix and somebody in them other than the worker.",
+      "For each such room, mint a token for the identity thumb-bot with publish false and join with the Go rtc package and SubscribeNone, so nothing arrives unasked.",
+      "On TrackPublished and TrackUnpublished choose one video by a rule you write (screen share first, then the first camera), subscribe to it and ask for the low layer.",
+      "Read the track all the time; when a thumbnail is due, wait for a keyframe and call RequestKeyframe at most once a second while none comes.",
+      "Hand the keyframe to an ffmpeg process on standard input, VP8 wrapped in IVF and H.264 as Annex B with its SPS and PPS, and read one JPEG back.",
+      "Replace the room's JPEG through a temporary file and a rename; the page adds the picture's time to the address so browsers fetch the new one.",
+      "Delete the image when the chosen track is concealed or the room empties, leave the room, and hide identities that start with thumb- in your call UI."
     ],
     "notes": [
       "Each watched room has one extra participant, so the worker counts against room size and usage like a person who only watches. Limit it to rooms that are listed publicly, and leave rooms as soon as they are empty.",
@@ -42,38 +42,38 @@
   },
   "ja": {
     "title": "Goでビデオトラックのサムネイルを作りルーム一覧に出す方法",
-    "description": "Goの参加者が開いているルームに入り、カメラの映像から数秒ごとに1コマ取り出してJPEGのサムネイルを作ります。",
+    "description": "Goの参加者が開いているルームに入り、映像のトラックから数秒ごとにキーフレームを1枚ffmpegでデコードして、ロビー用のJPEGのサムネイルを作ります。",
     "keywords": ["WebRTC サムネイル Go", "ライブ ルーム プレビュー画像", "ビデオ トラック スナップショット", "ルーム一覧 サムネイル"],
-    "lede": "ルームの名前だけの一覧より、中の様子が見えるロビーのほうが選びやすくなります。小さなGoのプログラムが見るだけの参加者として各ルームに入り、映像のトラックからときどき1コマを取り出してJPEGにします。ルーム一覧のページはそれを普通の画像として読み込みます。",
+    "lede": "ルームの名前だけの一覧より、中の様子が見えるロビーのほうが選びやすくなります。小さなGoのプログラムが見るだけの参加者として各ルームに入り、映像を1本だけ一番小さい層で受け取り、ときどきキーフレームをJPEGにします。ルーム一覧のページも同じプログラムが出し、画像を普通の画像として読み込みます。",
     "build": [
-      "見るルームの一覧を持つGoのワーカー。room.startedのWebhookで追加し、room.finishedで外します。",
-      "ルームごとに受信だけの接続を作り、映像のトラックを1本選びます。ホストのカメラか画面共有を優先します。",
-      "10秒に1回キーフレームをデコードし、横320ピクセルに縮めて、ルーム名のキーでJPEGをオブジェクトストレージに書きます。",
-      "最新のサムネイル、参加者の人数、参加ボタンを並べたルーム一覧のページ。キャッシュを避けるクエリーを付けて画像を更新します。",
-      "モデレーションで引っかかったトラックのサムネイルは消し、ロビーに出さないようにします。"
+      "数秒ごとに開いているルームの一覧を取り、決めた接頭辞で始まり誰かがいるルームを見るGoのワーカー。",
+      "ルームごとに受信だけの接続を作り、映像のトラックを1本だけ、一番低いサイマルキャストの層で受け取ります。画面共有を優先し、次にカメラです。",
+      "10秒ごとにキーフレームを待ち、必要なら送り手に求め、ffmpegで横320ピクセルのJPEGにする処理。",
+      "最新のサムネイル、参加者の人数、参加のリンクを並べたルーム一覧のページ。画像のアドレスに撮った時刻を入れて更新します。",
+      "モデレーションでトラックが隠されたらすぐにサムネイルを消し、引っかかったコマをロビーに出さない決まり。"
     ],
     "flow": [
-      { "from": "purpleUMe", "to": "サムネイルのワーカー（Go）", "label": "room.started のWebhook" },
+      { "from": "サムネイルのワーカー（Go）", "to": "purpleUMe", "label": "開いているルームを一覧" },
       { "from": "サムネイルのワーカー（Go）", "to": "purpleUMe", "label": "publish falseで参加し映像を1本受信" },
-      { "from": "サムネイルのワーカー（Go）", "to": "オブジェクトストレージ", "label": "数秒ごとにJPEGを書く" },
-      { "from": "ルーム一覧のページ", "to": "オブジェクトストレージ", "label": "最新のサムネイルを読む" }
+      { "from": "purpleUMe", "to": "サムネイルのワーカー（Go）", "label": "一番低い層の映像のフレーム" },
+      { "from": "ルーム一覧のページ", "to": "サムネイルのワーカー（Go）", "label": "ルームと最新のJPEGを読む" }
     ],
     "apis": [
-      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "参加者として各ルームに入り、デコードする映像のフレームを受け取ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "thumb-botのようなidentityでpublishがfalseのトークンを作り、通話の画面で隠せるようにします。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "ポーリングせずにルームを見始め、見終わります。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "引っかかったトラックの保存済みサムネイルをすぐに消します。" },
-      { "name": "Participants list", "doc": "/docs/api/", "use": "画像の横にルームの人数を出します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "小さなプレビューには一番低い層で足りるので、ワーカーの帯域を抑えられます。" }
+      { "name": "Go rtc package", "doc": "/docs/join-from-server/", "use": "SubscribeNoneで各ルームに入り、映像を1本だけ受信してReadSampleでフレームを読みます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "thumb-botというidentityでpublishがfalseのトークンを作り、通話の画面で隠せるようにします。" },
+      { "name": "Rooms list", "doc": "/docs/api/", "use": "Webhookの受け口なしで、開いているルームと人数を知ります。" },
+      { "name": "Publication.Concealed", "doc": "/docs/moderation/", "use": "モデレーションで引っかかったトラックの保存済みサムネイルを消します。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "小さなプレビューには一番低い層で足りるので、ワーカーの帯域を抑えられます。" },
+      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "ルームが多いときは、一覧を取る代わりにWebhookでワーカーを始めたり止めたりします。" }
     ],
     "steps": [
-      "ワーカーにWebhookの受け口を作ります。署名を確かめ、room.startedとroom.finishedで見る一覧にルームを足したり外したりします。",
-      "見るルームごとに、thumb-botのようなidentityでpublishをfalseにしたトークンを作り、Goのrtcパッケージで入ります。",
-      "映像のトラックを受信したら、自分で決めた順（画面共有、次に最初のカメラ）で1本を選び、ほかはデコードしません。",
-      "GoのデコーダーのバインディングでデコードするかトラックをFFmpegのプロセスに流し、fpsフィルターで10秒に1枚のJPEGを出します。",
-      "ルームごとに決まったキーでJPEGを上げ、最新の1枚だけを残します。ページはタイムスタンプのクエリーを付けて新しい画像を取りに行きます。",
-      "選んだトラックにmoderation.flaggedが来たら画像を消し、別のトラックか代わりの画像に切り替えます。",
-      "通話の画面ではthumb-で始まるidentityを隠し、ワーカーが参加者として見えないようにします。"
+      "15秒ごとにREST APIで開いているルームを一覧し、名前が接頭辞で始まり、ワーカーのほかに誰かがいるルームを選びます。",
+      "選んだルームごとに、thumb-botというidentityでpublishをfalseにしたトークンを作り、Goのrtcパッケージで、頼まないものは届かないSubscribeNoneにして入ります。",
+      "TrackPublishedとTrackUnpublishedで、自分で決めた順（画面共有、次に最初のカメラ）で映像を1本選んで受信し、低い層を求めます。",
+      "トラックは読み続けます。サムネイルの時刻になったらキーフレームを待ち、来なければ1秒に1回までRequestKeyframeを呼びます。",
+      "キーフレームを標準入力でffmpegのプロセスに渡します。VP8はIVFに包み、H.264はSPSとPPS付きのAnnex Bのままです。JPEGを1枚受け取ります。",
+      "一時ファイルと名前の変更でルームのJPEGを置き換えます。ページは画像のアドレスに撮った時刻を付け、ブラウザーが新しい画像を取りに行くようにします。",
+      "選んだトラックが隠されたり、ルームが空になったりしたら画像を消してルームを出ます。通話の画面ではthumb-で始まるidentityを隠します。"
     ],
     "notes": [
       "見ているルームには参加者が1人増えるので、ワーカーは見るだけの人と同じくルームの人数と利用量に数えられます。公開で一覧に出すルームだけを対象にし、ルームが空になったらすぐに出ます。",

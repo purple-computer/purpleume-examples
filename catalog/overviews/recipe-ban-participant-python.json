@@ -2,80 +2,80 @@
   "name": "recipe-ban-participant-python",
   "en": {
     "title": "How to remove and ban a participant with Python",
-    "description": "A Python review queue for bans: staff look at purpleUMe moderation incidents and user reports, then remove the person with ban and record it for your token checks.",
-    "keywords": ["ban participant python video call", "python moderation review queue", "purpleume moderation incidents python", "remove with ban fastapi"],
-    "lede": "Not every flag should end in an automatic ban. This recipe builds the human side: a Python service collects moderation incidents from the purpleUMe REST API and reports from your users into one review queue, and a staff member decides. A ban removes the person from the room with ban, writes a ban record, and your token endpoint refuses that user afterwards.",
+    "description": "A FastAPI server that lets a host ban someone from a call: remove with ban on purpleUMe, plus your own ban list that the token route checks.",
+    "keywords": ["ban participant python video call", "fastapi ban user webrtc", "purpleume remove with ban python", "python video call ban list"],
+    "lede": "A host sees someone misbehaving and presses Ban. This recipe builds both halves of that in Python: purpleUMe disconnects the person at once and refuses their identity in that room for a while, and your own ban list, kept in Redis, makes your token route refuse them for as long as the host chose, in that room or in every room. A host can see the bans and lift one.",
     "build": [
-      "A review queue that merges moderation incidents and user reports, newest first, grouped by person.",
-      "A detail view with the room, the category, the time and the reports from other participants.",
-      "Three decisions: dismiss, remove from the room, or remove with ban for a set number of days.",
-      "Bans stored with the deciding staff member, so decisions can be reviewed later.",
-      "A token endpoint that refuses banned users with a message the app can show.",
-      "A nightly job that ends expired bans."
+      "A call page where a host has a Ban button on everyone else's tile, with the length of the ban and an every-room option.",
+      "An identity that comes back: a signed HttpOnly cookie stands in for your user id, so a banned browser returns as the same identity.",
+      "A host key issued with the host's token, so only a host of that room can ban, list or lift.",
+      "A ban route that writes your list first, then calls remove with ban, and treats someone who already left as banned anyway.",
+      "A token route that answers 403 with the end time while a ban applies.",
+      "A list of the bans for the room with a Lift button, and expired bans removed when the list is read."
     ],
     "flow": [
-      { "from": "Your Python service", "to": "purpleUMe", "label": "GET /v1/moderation/incidents" },
-      { "from": "Staff", "to": "Your Python service", "label": "decide: remove with ban for 7 days" },
-      { "from": "Your Python service", "to": "purpleUMe", "label": "participants remove with ban" },
-      { "from": "Participant's app", "to": "Your Python service", "label": "token request: refused while banned" }
+      { "from": "Host's browser", "to": "Your FastAPI server", "label": "POST /api/ban with the host key" },
+      { "from": "Your FastAPI server", "to": "purpleUMe", "label": "participants remove with ban" },
+      { "from": "purpleUMe", "to": "Banned person's browser", "label": "disconnected: kicked" },
+      { "from": "Banned person's browser", "to": "Your FastAPI server", "label": "token request: 403 banned" }
     ],
     "apis": [
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "Pull incidents into the review queue on a schedule, so nothing depends on a single webhook arriving." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Add new incidents to the queue at once and alert staff for the most serious categories." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Carry out a staff decision in the room where the incident happened." },
-      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "Make the REST calls and mint tokens from the same service." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Set the categories to notify or blur so people stay in the room until staff decide." }
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Disconnect the person and refuse their identity in that room until the tokens issued for it expire." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint short tokens only after the ban list says no, so a ban takes effect on the next join." },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "The others see the reason banned and drop the tile." },
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "The banned person's page gets the reason kicked and does not reconnect." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Call the same ban steps from a webhook for the categories you choose, instead of a host's click." }
     ],
     "steps": [
-      "Model the data with SQLAlchemy or the Django ORM: incidents (copied from the API), reports, decisions and bans with start, end and scope.",
-      "Write a periodic task (Celery beat, APScheduler or cron) that calls GET /v1/moderation/incidents, stores new ones by id, and keeps a cursor of the last one seen.",
-      "Receive moderation.flagged as well: verify the signature on the raw body, insert by event id so the poll and the webhook do not duplicate, and notify staff.",
-      "Build the queue view with your admin tool (Django admin, a FastAPI page with Jinja templates, or an internal tool) and record each decision with the staff member's id.",
-      "On a ban decision, call participants remove with ban for the incident's room if the person is still there, and insert the ban row.",
-      "Check active bans in the token endpoint before minting, and run a daily job that marks expired bans as ended."
+      "Install the purpleume package and FastAPI, read the API key secret from the environment, and build one Client and one AccessToken for the process.",
+      "Give every person a stable identity: in your application the user id, here a random id in a cookie signed with an HMAC.",
+      "In the token route, check the host passcode (or your roles) and return a host key, an HMAC of the room and the identity, along with the token.",
+      "Write the ban route: check the host key against the caller's cookie, store the ban with its end time and scope in Redis, then call participants.remove with ban=True and accept not_found.",
+      "Before minting any token, look up the ban for this room and for every room, and answer 403 with the end time when one applies.",
+      "Add the list and lift routes for hosts, delete expired bans when reading, and write an audit line for every ban and lift."
     ],
     "notes": [
-      "With notify or blur in the moderation settings, the call continues while staff look, and only staff turn a flag into a ban; with block or disconnect the server acts first and the queue is for follow-up. Choose per category, and remember moderation covers video only and does not estimate age.",
-      "Polling incidents and receiving webhooks together is deliberate: the webhook is fast, the poll catches anything missed during your own downtime. GET /v1/events can also fill gaps after an outage."
+      "The two bans do different jobs. purpleUMe's ban covers one room and lasts until the identity's tokens expire, and it cannot be lifted early, but it also stops a token the person already holds. Your list lasts as long as you decide and can cover every room. Keep token lifetimes short so the two line up.",
+      "On Vercel each request can run in another instance, so the list must live in Redis; Upstash's REST API needs only an HTTP call, which the standard library makes. Plain def routes let FastAPI run these blocking calls in its thread pool."
     ]
   },
   "ja": {
     "title": "Pythonで参加者を外して締め出す方法",
-    "description": "Pythonでbanの確認キューを作ります。スタッフがpurpleUMeのモデレーションのインシデントと利用者の通報を見て、ban付きで外し、トークンの確認用に記録します。",
-    "keywords": ["Python 参加者 ban", "モデレーション 確認キュー Python", "purpleUMe インシデント Python", "FastAPI ban付きで外す"],
-    "lede": "引っかかったからといって、すべてを自動でbanするべきではありません。このレシピでは人が判断する側を作ります。Pythonのサービスが、purpleUMeのREST APIからモデレーションのインシデントを、利用者から通報を集めて1つの確認キューにまとめ、スタッフが決めます。banと決めたら、その人をban付きでルームから外し、記録を書き、以後はトークンのエンドポイントがその利用者を断ります。",
+    "description": "ホストが通話から人を締め出せるFastAPIのサーバーです。purpleUMeでban付きで外し、トークンのルートが見る自分のban一覧にも記録します。",
+    "keywords": ["Python 参加者 ban", "FastAPI ビデオ通話 締め出し", "purpleUMe ban付きで外す Python", "Python 通話 ban 一覧"],
+    "lede": "ホストが迷惑な参加者を見つけてbanを押します。このレシピはその両側をPythonで作ります。purpleUMeはその人をすぐ切断し、そのルームにはしばらくその参加者として入れなくします。Redisに置いた自分のban一覧は、ホストが選んだ期間、そのルームかすべてのルームでトークンのルートがその人を断るようにします。ホストはbanの一覧を見て、解除もできます。",
     "build": [
-      "モデレーションのインシデントと利用者の通報を合わせ、新しい順に人ごとにまとめた確認キュー。",
-      "ルーム・カテゴリー・時刻・他の参加者からの通報を見られる詳細画面。",
-      "3つの判断。見送る、ルームから外す、日数を決めてban付きで外す。",
-      "判断したスタッフと一緒に保存するban。後から判断を見直せます。",
-      "banされた利用者を、アプリが表示できる文言付きで断るトークンのエンドポイント。",
-      "期限の切れたbanを終わらせる夜間のジョブ。"
+      "ホストだけに、他の人のタイルにbanのボタンが出る通話のページ。期間と、すべてのルームにするかを選べます。",
+      "戻ってきても同じになる参加者のID。署名付きのHttpOnlyのCookieを利用者IDの代わりにし、banされたブラウザーは同じIDで戻ってきます。",
+      "ホストのトークンと一緒に渡すホスト用のキー。そのルームのホストだけがban・一覧・解除をできます。",
+      "先に自分の一覧に書き、それからban付きで外すルート。もう出ていった人もbanとして扱います。",
+      "banの間は、終わりの時刻を付けて403を返すトークンのルート。",
+      "ルームに効いているbanの一覧と解除のボタン。期限が切れたものは一覧を読むときに消します。"
     ],
     "flow": [
-      { "from": "自分のPythonサービス", "to": "purpleUMe", "label": "GET /v1/moderation/incidents" },
-      { "from": "スタッフ", "to": "自分のPythonサービス", "label": "判断：7日間ban付きで外す" },
-      { "from": "自分のPythonサービス", "to": "purpleUMe", "label": "ban付きでparticipants remove" },
-      { "from": "参加者のアプリ", "to": "自分のPythonサービス", "label": "トークンの要求：ban中は断られる" }
+      { "from": "ホストのブラウザー", "to": "自分のFastAPIサーバー", "label": "ホスト用のキー付きでPOST /api/ban" },
+      { "from": "自分のFastAPIサーバー", "to": "purpleUMe", "label": "ban付きでparticipants remove" },
+      { "from": "purpleUMe", "to": "banされた人のブラウザー", "label": "disconnected：kicked" },
+      { "from": "banされた人のブラウザー", "to": "自分のFastAPIサーバー", "label": "トークンの要求：403 banned" }
     ],
     "apis": [
-      { "name": "GET /v1/moderation/incidents", "doc": "/docs/api/", "use": "インシデントを定期的に確認キューへ取り込み、Webhookが1通届くかどうかに頼らないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "新しいインシデントをすぐキューに入れ、重いカテゴリーではスタッフに知らせます。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "インシデントが起きたルームで、スタッフの判断を実行します。" },
-      { "name": "purpleume (Python server SDK)", "doc": "/docs/server-sdks/", "use": "同じサービスからREST APIを呼び、トークンも作ります。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カテゴリーを通知かぼかしにして、スタッフが決めるまで相手をルームに残します。" }
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "その人を切断し、その参加者IDで出したトークンが切れるまで、そのルームに入れなくします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ban一覧で断られなかったときだけ短いトークンを作り、次に入ろうとしたときにbanが効くようにします。" },
+      { "name": "participantLeft", "doc": "/docs/web-sdk/", "use": "他の参加者は理由bannedを受け取り、タイルを消します。" },
+      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "banされた人のページは理由kickedを受け取り、再接続しません。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "ホストのクリックの代わりに、選んだカテゴリーのWebhookから同じbanの手順を呼べます。" }
     ],
     "steps": [
-      "SQLAlchemyかDjangoのORMでデータを作ります。インシデント（APIから写したもの）、通報、判断、開始・終了・範囲を持つbanです。",
-      "定期のタスク（Celery beat、APScheduler、cron）を書きます。GET /v1/moderation/incidentsを呼び、新しいものをIDで保存し、最後に見た位置を覚えておきます。",
-      "moderation.flaggedも受けます。生の本文で署名を確かめ、定期取得とWebhookが重ならないようイベントIDで入れ、スタッフに知らせます。",
-      "管理用の道具（Djangoの管理画面、Jinjaのテンプレートを使ったFastAPIのページ、社内ツール）でキューの画面を作り、判断ごとにスタッフのIDを残します。",
-      "banと決めたら、その人がまだいればインシデントのルームでban付きのparticipants removeを呼び、banの行を入れます。",
-      "トークンを作る前にエンドポイントで有効なbanを確かめ、毎日のジョブで期限の切れたbanを終了にします。"
+      "purpleumeのパッケージとFastAPIを入れ、環境変数からAPIキーのシークレットを読み、プロセスに1つずつClientとAccessTokenを作ります。",
+      "1人ずつ変わらない参加者IDを決めます。自分のアプリでは利用者IDで、ここではHMACで署名したCookieに入れたランダムなIDです。",
+      "トークンのルートでホストの合言葉（または自分の役割）を確かめ、トークンと一緒にホスト用のキーを返します。ルームと参加者IDのHMACです。",
+      "banのルートを書きます。ホスト用のキーを呼んだ人のCookieと照らし合わせ、終わりの時刻と範囲を付けてRedisに保存し、ban=Trueでparticipants.removeを呼びます。not_foundは受け流します。",
+      "トークンを作る前に、そのルームとすべてのルームのbanを探し、効いているものがあれば終わりの時刻を付けて403を返します。",
+      "ホスト向けに一覧と解除のルートを足し、読むときに期限切れを消し、banと解除のたびに記録を1行残します。"
     ],
     "notes": [
-      "モデレーションの設定を通知かぼかしにしておけば、スタッフが見ている間も通話は続き、引っかかったものをbanにするのはスタッフだけです。ブロックや切断にすればサーバーが先に動き、キューは後の確認のためのものになります。カテゴリーごとに選びます。モデレーションの対象は映像だけで、年齢は推定しません。",
-      "インシデントの定期取得とWebhookの受信を両方行うのは意図したものです。Webhookは早く、定期取得は自分のサーバーが止まっていた間の取りこぼしを拾います。障害の後の穴埋めにはGET /v1/eventsも使えます。"
+      "2つのbanは役目が違います。purpleUMeのbanは1つのルームだけで、その参加者IDのトークンが切れるまで続き、早く解除はできませんが、本人がすでに持っているトークンも止めます。自分の一覧は好きなだけ続けられ、すべてのルームにも効かせられます。トークンの期限を短くして、2つをそろえます。",
+      "Vercelではリクエストごとに別のインスタンスで動くことがあるので、一覧はRedisに置きます。UpstashのREST APIならHTTPの呼び出しだけで済み、標準ライブラリで書けます。defのルートにしておけば、FastAPIがこうした待つ処理をスレッドプールで動かします。"
     ]
   }
 }

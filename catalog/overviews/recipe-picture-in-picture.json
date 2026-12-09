@@ -3,75 +3,171 @@
   "en": {
     "title": "How to keep a video call visible in picture-in-picture",
     "description": "Keep a purpleUMe call on screen while the user switches tabs: picture-in-picture for one video, or a small call window with the Document Picture-in-Picture API.",
-    "keywords": ["webrtc picture in picture", "video call pip javascript", "document picture-in-picture video call", "floating video call window"],
-    "lede": "People leave the call tab to look something up and lose sight of the speaker. Browsers can float a video above other windows; this recipe uses that for a purpleUMe call, from a single floating speaker to a small window with the whole call and its buttons.",
+    "keywords": [
+      "webrtc picture in picture",
+      "video call pip javascript",
+      "document picture-in-picture video call",
+      "floating video call window"
+    ],
+    "lede": "People leave the call tab to look something up and lose sight of the person they are talking to. Browsers can float a window above everything else; this recipe uses that for a purpleUMe call, with a Document Picture-in-Picture window that holds the video and the call buttons where the browser has it, and the video alone elsewhere.",
     "build": [
-      "A Pop out button that floats the current speaker's video with requestPictureInPicture on the element made by track.attach().",
-      "Automatic pop out when the tab is hidden, where the browser allows it, and return when the user comes back.",
-      "In Chromium browsers, a Document Picture-in-Picture window with a small grid of videos and mute and leave buttons.",
-      "Following the speaker: when someone else starts talking, the floating video switches to their track.",
-      "A fallback for browsers without the API: the button is hidden and the call keeps playing in its tab."
+      "A stage with the featured person's video and the Mute, Camera off and Leave buttons, fed by attaching the same track to a second element.",
+      "A Pop out button that moves the whole stage into a Document Picture-in-Picture window in Chrome and Edge, and back when the window closes.",
+      "A fallback that floats the stage video alone with requestPictureInPicture, with mute, camera and hang-up actions through the Media Session API where the browser offers them.",
+      "Choosing who floats: click a tile to pin a person; otherwise the first remote participant with a camera, and the next one when they leave.",
+      "Floating by itself when the tab is hidden, through the enterpictureinpicture action, in browsers that support it.",
+      "A disabled button with a reason in browsers that offer neither API; the call keeps playing in its tab."
     ],
     "flow": [
-      { "from": "Browser page", "to": "Your token endpoint", "label": "asks for a token" },
-      { "from": "Your token endpoint", "to": "Browser page", "label": "connection token" },
-      { "from": "Browser page", "to": "purpleUMe", "label": "Room.connect, subscribe to tracks" },
-      { "from": "Browser page", "to": "Picture-in-picture window", "label": "moves the attached video elements" }
+      {
+        "from": "Browser page",
+        "to": "Your token endpoint",
+        "label": "asks for a token"
+      },
+      {
+        "from": "Your token endpoint",
+        "to": "Browser page",
+        "label": "connection token"
+      },
+      {
+        "from": "Browser page",
+        "to": "purpleUMe",
+        "label": "Room.connect, subscribe to cameras"
+      },
+      {
+        "from": "Browser page",
+        "to": "Picture-in-picture window",
+        "label": "moves the stage and its buttons"
+      },
+      {
+        "from": "Picture-in-picture window",
+        "to": "Browser page",
+        "label": "pagehide: the stage comes back"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join the call; the floating window shows the same subscribed tracks, so no second connection is made." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Get the video element to pass to requestPictureInPicture or to move into the floating document." },
-      { "name": "trackSubscribed / trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "Keep the list of videos in the floating window current as people join and leave." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "A small floating video needs only a low layer, which lowers the download while the call is out of focus." }
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "Joins the call; the floating window shows the same subscribed tracks, so no second connection is made."
+      },
+      {
+        "name": "track.attach",
+        "doc": "/docs/web-sdk/",
+        "use": "Attaches the featured camera to the stage video as well as its tile; detach(element) takes it off the stage when someone else is featured."
+      },
+      {
+        "name": "trackSubscribed / trackUnsubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "Choose the featured person again as cameras arrive and go."
+      },
+      {
+        "name": "setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "The Mute and Camera off buttons in the floating window, and the Media Session actions, mute your tracks."
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "A small floating video needs only a low layer; setQuality or adaptive stream lowers the download."
+      }
     ],
     "steps": [
-      "Join the room with Room.connect and getToken, and keep a map of participant identity to the video element returned by track.attach().",
-      "Add a Pop out button that calls requestPictureInPicture on the chosen element; listen for leavepictureinpicture to reset the button.",
-      "Pick which video floats: the participant who is speaking, measured from their audio level, or the one the user pinned.",
-      "Where window.documentPictureInPicture exists, open a small window, copy your stylesheet into it, and move the video elements and buttons there; move them back on pagehide.",
-      "Register a mediaSession enterpictureinpicture action, where supported, so the browser can float the call when the tab is hidden.",
-      "Test in Chrome, Edge, Safari and Firefox and hide the buttons where the APIs are missing."
+      "Join the room with Room.connect and getToken, and attach each remote camera to its tile.",
+      "Add a stage with one video element; attach the featured person's camera to it as well, and when the featured person changes, detach the old track from the stage and attach the new one to the same element.",
+      "Pick who floats: the pinned person while their camera is subscribed, else the first remote participant with a camera.",
+      "Where window.documentPictureInPicture exists, open a window from a click, copy your style element into it, and move the stage there; move it back on pagehide.",
+      "Elsewhere, call requestPictureInPicture on the stage video, and register togglemicrophone, togglecamera and hangup with navigator.mediaSession.",
+      "Register the enterpictureinpicture action so supporting browsers can float the call when the tab is hidden, and disable the button where neither API exists."
     ],
     "notes": [
-      "Element picture-in-picture shows one video only and has no buttons of your own; Document Picture-in-Picture can hold any HTML but is limited to Chromium browsers. Moving an element between documents keeps its media stream playing, so you do not need to attach the track a second time.",
-      "Browsers require a user gesture to open a floating window, except for the automatic case they offer themselves. The local camera is still captured while the tab is hidden on desktop; on phones the system may pause it, and the SDK captures again when the page returns."
+      "Element picture-in-picture shows one video and only the buttons the browser draws; Document Picture-in-Picture can hold any HTML but exists in Chromium browsers only. Moving an element between documents keeps its media playing, so the track is not attached again. Keep references to the moved elements, because document.getElementById in the page no longer finds them.",
+      "Browsers open a floating window only from a click, except for the automatic case they offer themselves. Audio plays from elements that stay in the page, so the voices go on either way. On phones the system may pause the camera while the page is hidden; the SDK captures again when the page returns."
     ]
   },
   "ja": {
     "title": "ビデオ通話をピクチャー・イン・ピクチャーで表示し続ける方法",
     "description": "タブを切り替えてもpurpleUMeの通話を画面に残します。1本の映像のピクチャー・イン・ピクチャーと、Document Picture-in-Pictureの小さな通話ウィンドウです。",
-    "keywords": ["WebRTC ピクチャーインピクチャー", "ビデオ通話 PiP", "Document Picture-in-Picture", "通話 小窓 表示"],
-    "lede": "調べものをしに通話のタブを離れると、話している人が見えなくなります。ブラウザーには映像を他のウィンドウの上に浮かせる機能があり、このレシピではそれをpurpleUMeの通話に使います。話している人1人だけを浮かせる形から、通話全体とボタンを載せた小窓まで扱います。",
+    "keywords": [
+      "WebRTC ピクチャーインピクチャー",
+      "ビデオ通話 PiP",
+      "Document Picture-in-Picture",
+      "通話 小窓 表示"
+    ],
+    "lede": "調べものをしに通話のタブを離れると、話している相手が見えなくなります。ブラウザーには、ほかのすべての上に小さな窓を浮かべる機能があります。このレシピはそれをpurpleUMeの通話に使い、ブラウザーが対応していれば映像と通話のボタンを入れたDocument Picture-in-Pictureの窓を、それ以外では映像だけを浮かべます。",
     "build": [
-      "Pop outボタン。track.attach()が作ったvideo要素にrequestPictureInPictureをかけ、話している人の映像を浮かせます。",
-      "ブラウザーが許すところでは、タブが隠れたときに自動で浮かせ、戻ってきたら元に戻します。",
-      "Chromium系のブラウザーでは、Document Picture-in-Pictureの小窓に映像の小さなグリッドとミュート・退出のボタンを置きます。",
-      "話者への追従。別の人が話し始めたら、浮いている映像をその人のトラックに切り替えます。",
-      "APIの無いブラウザーではボタンを隠し、通話は元のタブでそのまま続けます。"
+      "注目する人の映像と、ミュート・カメラオフ・退出のボタンを持つステージ。同じトラックを2つ目の要素にもつないで映します。",
+      "ChromeとEdgeでステージごとDocument Picture-in-Pictureの窓へ移し、窓を閉じると戻す「ポップアウト」ボタン。",
+      "それ以外のブラウザーでは、requestPictureInPictureでステージの映像だけを浮かべます。ブラウザーが対応していれば、Media Session APIでミュート・カメラ・通話終了の操作も出ます。",
+      "浮かべる人の選び方。タイルをクリックするとその人に固定し、固定がなければカメラを出している最初の相手、その人が出たら次の人です。",
+      "対応しているブラウザーでは、enterpictureinpictureの操作で、タブを隠したときに自動で浮かびます。",
+      "どちらの機能もないブラウザーでは、理由を添えてボタンを押せなくします。通話はタブの中で続きます。"
     ],
     "flow": [
-      { "from": "ブラウザーのページ", "to": "トークンのエンドポイント", "label": "トークンを求める" },
-      { "from": "トークンのエンドポイント", "to": "ブラウザーのページ", "label": "接続トークン" },
-      { "from": "ブラウザーのページ", "to": "purpleUMe", "label": "Room.connect、トラックを受信（subscribe）" },
-      { "from": "ブラウザーのページ", "to": "ピクチャー・イン・ピクチャーの窓", "label": "つないだvideo要素を移す" }
+      {
+        "from": "ブラウザーのページ",
+        "to": "トークンの窓口",
+        "label": "トークンを依頼"
+      },
+      {
+        "from": "トークンの窓口",
+        "to": "ブラウザーのページ",
+        "label": "接続トークン"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラを受信"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "ピクチャーインピクチャーの窓",
+        "label": "ステージとボタンを移す"
+      },
+      {
+        "from": "ピクチャーインピクチャーの窓",
+        "to": "ブラウザーのページ",
+        "label": "pagehideでステージが戻る"
+      }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話に入ります。小窓には同じ受信中のトラックを出すので、2本目の接続は作りません。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "requestPictureInPictureに渡すvideo要素、または小窓の文書へ移すvideo要素を得ます。" },
-      { "name": "trackSubscribed / trackUnsubscribed", "doc": "/docs/web-sdk/", "use": "人の出入りに合わせて、小窓に出す映像の一覧を更新します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "小さく浮かせた映像は低い層で足りるので、通話から目を離している間の受信量が減ります。" }
+      {
+        "name": "Room.connect",
+        "doc": "/docs/web-sdk/",
+        "use": "通話に入ります。浮かべた窓も同じ受信中のトラックを映すので、2つ目の接続は作りません。"
+      },
+      {
+        "name": "track.attach",
+        "doc": "/docs/web-sdk/",
+        "use": "注目する人のカメラを、タイルに加えてステージの映像にもつなぎます。別の人に替えるときはdetach(要素)でステージから外します。"
+      },
+      {
+        "name": "trackSubscribed / trackUnsubscribed",
+        "doc": "/docs/web-sdk/",
+        "use": "カメラが届いたり消えたりするたびに、注目する人を選び直します。"
+      },
+      {
+        "name": "setMuted",
+        "doc": "/docs/web-sdk/",
+        "use": "浮かべた窓のミュートとカメラオフのボタン、Media Sessionの操作で、自分のトラックを止めます。"
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "小さな窓の映像には低い層で足ります。setQualityかadaptive streamで受信を減らします。"
+      }
     ],
     "steps": [
-      "getToken付きのRoom.connectでルームに入り、参加者のidentityからtrack.attach()が返したvideo要素への対応表を持ちます。",
-      "Pop outボタンを付け、選んだ要素にrequestPictureInPictureをかけます。leavepictureinpictureを受けたらボタンの表示を戻します。",
-      "浮かせる映像を決めます。音声のレベルから測った話している人か、利用者がピン留めした人です。",
-      "window.documentPictureInPictureがあれば小窓を開き、スタイルシートを写して、video要素とボタンをそこへ移します。pagehideで元のページへ戻します。",
-      "対応しているブラウザーではmediaSessionのenterpictureinpictureを登録し、タブが隠れたときにブラウザーが通話を浮かせられるようにします。",
-      "Chrome・Edge・Safari・Firefoxで試し、APIの無いところではボタンを隠します。"
+      "Room.connectとgetTokenでルームに入り、相手のカメラをそれぞれのタイルにつなぎます。",
+      "video要素を1つ持つステージを足し、注目する人のカメラをそこにもつなぎます。注目する人が替わったら、古いトラックをステージから外し、同じ要素に新しいトラックをつなぎます。",
+      "浮かべる人を選びます。固定した人のカメラを受信している間はその人、そうでなければカメラを出している最初の相手です。",
+      "window.documentPictureInPictureがあれば、クリックから窓を開き、styleの要素を写して、ステージを移します。pagehideで戻します。",
+      "それ以外では、ステージの映像にrequestPictureInPictureを呼び、navigator.mediaSessionにtogglemicrophone・togglecamera・hangupを登録します。",
+      "enterpictureinpictureの操作も登録して、対応するブラウザーではタブを隠したときに自動で浮かぶようにし、どちらの機能もなければボタンを押せなくします。"
     ],
     "notes": [
-      "要素のピクチャー・イン・ピクチャーは映像1本だけで、自前のボタンは置けません。Document Picture-in-PictureはどんなHTMLでも載せられますが、Chromium系のブラウザーに限られます。要素を文書の間で移してもメディアは流れ続けるので、トラックをつなぎ直す必要はありません。",
-      "小窓を開くには利用者の操作が要ります。例外はブラウザー自身が用意する自動の場合だけです。パソコンではタブが隠れても自分のカメラは撮り続けますが、スマートフォンではシステムが止めることがあり、ページに戻るとSDKが撮り直します。"
+      "要素のピクチャーインピクチャーは映像1つと、ブラウザーが描くボタンだけです。Document Picture-in-PictureはどんなHTMLでも入りますが、Chromium系のブラウザーにしかありません。要素を別の文書へ移しても再生は続くので、トラックをつなぎ直す必要はありません。移した要素はページのdocument.getElementByIdでは見つからなくなるので、要素そのものを変数に持っておきます。",
+      "浮かべる窓は、ブラウザー自身の自動の場合を除き、クリックからしか開けません。音声はページに残る要素から流れるので、どちらでも声は続きます。スマートフォンでは、ページが隠れている間にシステムがカメラを止めることがあり、ページに戻るとSDKがもう一度撮り始めます。"
     ]
   }
 }

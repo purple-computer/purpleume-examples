@@ -1,0 +1,8 @@
+{
+  "name": "voice-survey",
+  "file": "agent.py",
+  "lang": "python",
+  "start": 172,
+  "end": 196,
+  "code": "async def ask(self, index: int, q: Question) -> Any:\n    \"\"\"Asks until a value is read: a second time in other words, then it\n    skips. Change on the page asks again. Saves what it got.\"\"\"\n    await self.send(QUESTION_TOPIC, {\"index\": index, \"total\": len(self.survey.questions), \"id\": q.id, \"type\": q.type, \"choices\": list(q.choices)})\n    tries = changes = 0\n    while tries < 2:\n        self.drain_replies()\n        await self.say(q.text if tries == 0 else \"Sorry, I did not get that. %s %s\" % (q.hint(), q.text))\n        got = await self.reply()\n        try:\n            if got is None:\n                raise Unclear()\n            value, how = await self.value_of(q, got[0])\n        except Unclear:\n            tries += 1\n            continue\n        await self.send(ANSWER_TOPIC, {\"id\": q.id, \"value\": value, \"shown\": q.show(value), \"skipped\": False})\n        if changes < 2 and await self.redo_asked():\n            changes += 1\n            continue\n        self.store.answer(self.response_id, q.id, value, got[0], how)\n        return value\n    await self.send(ANSWER_TOPIC, {\"id\": q.id, \"value\": None, \"shown\": \"skipped\", \"skipped\": True})\n    self.store.answer(self.response_id, q.id, None, got[0] if got else \"\", \"skipped\")\n    return None\n"
+}

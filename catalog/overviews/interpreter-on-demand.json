@@ -4,78 +4,82 @@
     "title": "How to add a human interpreter on demand to video calls with Next.js",
     "description": "In a Next.js video call on purpleUMe, either side can request an interpreter; your server finds an available one and mints them a token for the running room.",
     "keywords": ["interpreter on demand video", "video remote interpreting app", "add interpreter to call", "nextjs interpreter platform"],
-    "lede": "Two people are already in a call when they find they need an interpreter. One presses Request interpreter and picks the language pair; your Next.js server finds an interpreter who is online for that pair, rings them in their own console, and when they accept, mints them a token for the call's room. The interpreter joins as a third participant and leaves when the call no longer needs them.",
+    "lede": "Two people are already in a call when they find they need an interpreter. One presses Request interpreter and picks the language pair; your Next.js server finds an interpreter who is available for that pair, rings them in their own console, and when they accept, mints them a token for the call's room. The interpreter joins as a third participant and is released when the call no longer needs them.",
     "build": [
-      "A Request interpreter button in the call with a language pair picker.",
-      "An interpreter console where interpreters set themselves available for their language pairs and see incoming requests.",
-      "Matching on the server: the first available interpreter for the pair is offered the request, then the next if they decline or time out.",
-      "Joining as a third participant: the interpreter's tile is labelled and placed between the two callers.",
-      "A status line in the call (searching, interpreter joining, connected) sent as room messages.",
-      "Interpreted minutes recorded per call from the interpreter's join and leave times."
+      "A Request interpreter button in the call with a language pair picker, for either caller.",
+      "An interpreter console where interpreters sign in with their language pairs, set themselves available, and see the incoming offer.",
+      "Matching on the server: the first available interpreter for the pair is offered the request, then the next if they decline or do not answer in 30 seconds.",
+      "Joining as a third participant: the interpreter's tile is labelled with the pair and placed between the two callers.",
+      "A status line in the call (looking, joining, connected) driven by server messages.",
+      "Interpreted minutes recorded per call from the time purpleUMe reports the interpreter joined."
     ],
     "flow": [
       { "from": "Caller browser", "to": "Next.js server", "label": "request interpreter: language pair" },
-      { "from": "Next.js server", "to": "Interpreter console", "label": "incoming request" },
-      { "from": "Interpreter console", "to": "Next.js server", "label": "accept, receive token" },
-      { "from": "Interpreter console", "to": "purpleUMe", "label": "join the call as a third participant" }
+      { "from": "Interpreter console", "to": "Next.js server", "label": "poll the inbox, accept the offer" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "status message to the callers" },
+      { "from": "Interpreter console", "to": "purpleUMe", "label": "join the call as a third participant" },
+      { "from": "Next.js server", "to": "purpleUMe", "label": "list for joinedAt, then remove the interpreter" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the interpreter's token for the room that is already running, only after they accept the request." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the request status (searching, interpreter joining) from the server to the callers in the room." },
-      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "Recognise the interpreter by identity and move their tile into the interpreter slot." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Record interpreted minutes per call and free the interpreter again when they leave." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the interpreter's token for the room that is already running, only after they accept, with an identity that marks the interpreter role." },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "Send the request status (looking, joining, released) from the server to both callers in the room." },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "Recognise the interpreter by identity on the callers' pages and place their tile in the interpreter slot." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "Read the interpreter's joinedAt when the interpretation ends, to record the interpreted minutes." },
       { "name": "participants remove", "doc": "/docs/api/", "use": "Release the interpreter from the room when the callers end interpretation but continue the call." }
     ],
     "steps": [
-      "Model interpreters with their language pairs and an availability flag, and requests with the room, the pair and a status.",
-      "Build the interpreter console: a toggle that updates availability, and a stream of incoming requests from a Route Handler using server-sent events or short polling.",
-      "Add the request Server Action in the call: store the request, pick the first available interpreter, and offer it to them with a time limit, moving to the next on decline or timeout.",
-      "When an interpreter accepts, mark them busy, mint a token for the request's room with an identity marking the interpreter role, and send a status message to the room.",
-      "In the call page, watch participantJoined, recognise the interpreter identity, and show the three-way layout.",
-      "Handle participant.left to close the request, record minutes and make the interpreter available again; add a Done with interpreter button that removes them through the REST API."
+      "Store interpreters with their language pairs, an availability flag, the call they are in and when their console last asked, and calls with their room, a secret code for the guest's link and the request (pair, status, offered interpreter, who declined).",
+      "Build the interpreter console: sign in with pairs, a toggle that updates availability, and a poll of an inbox route every two seconds that returns the offer for that interpreter.",
+      "Write the request route for either caller: the host's cookie or the guest's code proves access; store the request and send a status message to the room.",
+      "Write the matching function that the inbox and the call polls run: offer the request to the first available interpreter for the pair who has not declined, and move on when an offer expires.",
+      "When an interpreter accepts, mark them busy, send a joining message to the room, and mint a token for the call's room with an interpreter identity; a token route mints again on reconnect for that interpreter only.",
+      "In the call page, find the interpreter by identity in the participant list and show the three-way layout, with the status line from server messages.",
+      "Add Done with interpreter: read joinedAt from participants.list, record the minutes, remove the interpreter through the REST API and make them available again."
     ],
     "notes": [
-      "Ringing the interpreter is your app's work: the console must be open in a browser tab for the request to show, so add a sound and a browser notification, and consider a phone notification from your own push service for interpreters who step away. Matching must run in your database with a lock, so two calls are never offered the same interpreter at once.",
-      "Interpreting is consecutive here: everyone hears everyone in the same room and takes turns. Simultaneous interpretation on separate audio channels would need a different design, with separate rooms per language or a server-side participant mixing audio. Three participants fit every plan's room size."
+      "Ringing the interpreter is your app's work: the console must be open in a browser tab for the offer to show, so add a sound and a browser notification, and consider a phone notification from your own push service for interpreters who step away. Matching must run with a lock in your store, so two calls are never offered the same interpreter at once.",
+      "Interpreting is consecutive here: everyone hears everyone in the same room and takes turns. Simultaneous interpretation on separate audio channels would need a different design, with separate rooms per language. Three participants fit every plan's room size."
     ]
   },
   "ja": {
     "title": "Next.jsでビデオ通話に通訳者をその場で呼ぶ方法",
     "description": "purpleUMeとNext.jsのビデオ通話で、どちらかが通訳を頼むと、サーバーが空いている通訳者を探し、進行中のルームのトークンを渡します。",
     "keywords": ["オンライン通訳 ビデオ通話", "通訳 呼び出し アプリ", "遠隔通訳 作り方", "Next.js 通訳 プラットフォーム"],
-    "lede": "通話を始めてから、通訳が必要だと分かることがあります。どちらかが「通訳を呼ぶ」を押して言語の組み合わせを選ぶと、Next.jsのサーバーがその組み合わせで待機中の通訳者を探し、通訳者用の画面で呼び出します。応じたら、通話のルームのトークンを作って渡します。通訳者は3人目の参加者として入り、不要になったら抜けます。",
+    "lede": "通話を始めてから、通訳が必要だと分かることがあります。どちらかが言語の組み合わせを選んで「通訳を呼ぶ」を押すと、Next.jsのサーバーがその組み合わせで待機中の通訳者を探し、通訳者用の画面で呼び出します。応じたら、通話のルームの接続トークンを作って渡します。通訳者は3人目の参加者として入り、不要になったらルームから外れます。",
     "build": [
-      "通話中の「通訳を呼ぶ」のボタンと、言語の組み合わせの選択。",
-      "通訳者が自分の言語の組み合わせで待機中にし、届いた依頼を見る通訳者用の画面。",
-      "サーバーでの割り当て。その組み合わせで最初に空いている通訳者に依頼を出し、断られたり時間切れになったりしたら次の人に回します。",
-      "3人目の参加者としての入室。通訳者のタイルには表示を付け、2人の間に置きます。",
-      "通話の中の状態の表示（探し中、通訳者が入室中、接続済み）。ルームのメッセージで送ります。",
-      "通訳者の入退室の時刻から記録する、通話ごとの通訳の分数。"
+      "通話中の「通訳を呼ぶ」ボタンと言語の組み合わせの選択。どちらの参加者も使えます。",
+      "通訳者が言語の組み合わせを登録してサインインし、待機中に切り替え、届いた依頼を見る通訳者用の画面。",
+      "サーバーでの割り当て。その組み合わせで最初に空いている通訳者に依頼を出し、断られるか30秒応答が無ければ次の人に回します。",
+      "3人目の参加者としての入室。通訳者のタイルには組み合わせを表示し、2人の間に置きます。",
+      "サーバーからのメッセージで変わる通話中の状態の表示（探しています・入室中・接続済み）。",
+      "purpleUMeが返す通訳者の入室時刻から、通話ごとに通訳した分数を記録します。"
     ],
     "flow": [
-      { "from": "通話中のブラウザー", "to": "Next.jsのサーバー", "label": "通訳を依頼：言語の組み合わせ" },
-      { "from": "Next.jsのサーバー", "to": "通訳者用の画面", "label": "依頼が届く" },
-      { "from": "通訳者用の画面", "to": "Next.jsのサーバー", "label": "応じてトークンを受け取る" },
-      { "from": "通訳者用の画面", "to": "purpleUMe", "label": "3人目として通話に入る" }
+      { "from": "通話者のブラウザー", "to": "Next.jsのサーバー", "label": "通訳を頼む：言語の組み合わせ" },
+      { "from": "通訳者の画面", "to": "Next.jsのサーバー", "label": "届いた依頼の確認、応じる" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "通話者への状態のメッセージ" },
+      { "from": "通訳者の画面", "to": "purpleUMe", "label": "3人目の参加者として通話に入る" },
+      { "from": "Next.jsのサーバー", "to": "purpleUMe", "label": "joinedAtの取得、通訳者の退出" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "通訳者が依頼に応じてから、すでに動いているルームのトークンを作ります。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "依頼の状態（探し中、通訳者が入室中）をサーバーからルームの2人に送ります。" },
-      { "name": "participantJoined", "doc": "/docs/web-sdk/", "use": "identityで通訳者を見分け、タイルを通訳者の枠に移します。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "通話ごとの通訳の分数を記録し、通訳者が抜けたら再び空きに戻します。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "通話は続けるが通訳は終える、というときに通訳者をルームから外します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "通訳者が応じてから、すでに進行中のルームのトークンを、通訳者の役割が分かるidentityで作ります。" },
+      { "name": "send message (server)", "doc": "/docs/messages/", "use": "依頼の状態（探しています・入室中・終了）を、サーバーからルームの2人の通話者に送ります。" },
+      { "name": "useParticipants", "doc": "/docs/react-sdk/", "use": "通話者の画面で通訳者をidentityで見分け、通訳者の枠にタイルを置きます。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "通訳を終えるときに通訳者のjoinedAtを読み、通訳した分数を記録します。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "通話は続けたまま通訳を終えるとき、通訳者をルームから外します。" }
     ],
     "steps": [
-      "通訳者を言語の組み合わせと待機の状態で、依頼をルーム・組み合わせ・状態でモデルにします。",
-      "通訳者用の画面を作ります。待機の状態を切り替えるスイッチと、Route Handlerからのserver-sent eventsか短い間隔の問い合わせで届く依頼の一覧です。",
-      "通話の中に依頼のServer Actionを足します。依頼を保存し、最初に空いている通訳者を選んで期限付きで依頼し、断られるか時間切れなら次の人に回します。",
-      "通訳者が応じたら対応中にし、通訳者の役割が分かるidentityで依頼のルームのトークンを作り、状態のメッセージをルームに送ります。",
-      "通話のページではparticipantJoinedを見て、通訳者のidentityを見分けたら3人の配置にします。",
-      "participant.leftで依頼を閉じて分数を記録し、通訳者を空きに戻します。「通訳終了」のボタンでREST APIから通訳者を外せるようにします。"
+      "通訳者を、言語の組み合わせ、待機中かどうか、入っている通話、画面が最後に問い合わせた時刻とともに保存し、通話を、ルーム、ゲスト用リンクの秘密のコード、依頼（組み合わせ・状態・依頼中の通訳者・断った人）とともに保存します。",
+      "通訳者用の画面を作ります。組み合わせを選んでサインインし、待機中を切り替え、2秒ごとに受信箱のルートを問い合わせて、自分あての依頼を受け取ります。",
+      "どちらの通話者も使える依頼のルートを書きます。ホストのCookieかゲストのコードで権限を確かめ、依頼を保存して、ルームに状態のメッセージを送ります。",
+      "受信箱と通話の問い合わせのたびに動く割り当ての関数を書きます。断っていない、その組み合わせで最初に空いている通訳者に依頼を出し、期限が切れたら次へ回します。",
+      "通訳者が応じたら使用中にし、入室中のメッセージをルームに送り、通訳者のidentityで通話のルームのトークンを作ります。再接続のときは、トークンのルートがその通訳者にだけもう一度作ります。",
+      "通話の画面では参加者の一覧から通訳者をidentityで見つけて3人の配置にし、サーバーのメッセージから状態を表示します。",
+      "通訳を終えるボタンを足します。participants.listからjoinedAtを読んで分数を記録し、REST APIで通訳者を外して、再び待機中に戻します。"
     ],
     "notes": [
-      "通訳者の呼び出しはアプリが作ります。依頼が見えるのは通訳者用の画面をブラウザーで開いている間だけなので、音とブラウザーの通知を付け、席を外すことのある通訳者には自前のプッシュの仕組みでスマートフォンに知らせることも考えます。割り当てはデータベースのロックの中で行い、2つの通話に同じ通訳者が同時に回らないようにします。",
-      "ここでの通訳は逐次通訳です。全員が同じルームで互いの声を聞き、順番に話します。別の音声で流す同時通訳には、言語ごとにルームを分けるか、サーバー側の参加者で音声を混ぜるといった別の設計が要ります。3人ならどのプランのルームの人数にも収まります。"
+      "通訳者を呼び出すのはアプリの仕事です。依頼が見えるのは通訳者用の画面がブラウザーのタブで開いているときだけなので、音とブラウザーの通知を足し、席を外す通訳者には自社のプッシュ通知でスマートフォンに知らせることも考えます。割り当てはストアのロックの中で行い、同じ通訳者に2件の通話が同時に届かないようにします。",
+      "ここでの通訳は逐次通訳です。同じルームで全員が全員の声を聞き、順番に話します。言語ごとに別の音声で同時通訳するには、言語ごとにルームを分けるなど別の設計が要ります。3人の参加者は、どのプランのルームの人数にも収まります。"
     ]
   }
 }

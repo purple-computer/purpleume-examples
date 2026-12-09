@@ -2,172 +2,172 @@
   "name": "from-agora",
   "en": {
     "title": "How to move a React app from Agora to purpleUMe",
-    "description": "Map Agora's App ID, channels, numeric uids, RTC tokens and host and audience roles to purpleUMe rooms, identities and grants in a React app.",
+    "description": "Map Agora channels, numeric uids, RTC tokens and the host and audience client roles to purpleUMe rooms, identities and grants in a React live stream.",
     "keywords": [
       "agora alternative",
       "migrate from agora react",
       "agora rtc to webrtc sfu",
       "agora token replacement"
     ],
-    "lede": "An Agora web app joins a channel with an App ID, a channel name, a token built from the App Certificate and a uid, then creates local tracks and publishes them. purpleUMe keeps the same shape with different names: a room instead of a channel, a string identity instead of a uid, and grants in the token instead of a client role.",
+    "lede": "An Agora live stream joins a channel with an App ID, a token built from the App Certificate and a numeric uid, and moves people between host and audience with setClientRole. In this React sample the channel becomes a room, the uid stays inside a string identity, and the role is in the token: a role change is a new token from your server and a new join.",
     "build": [
-      "The React call screen running on @purpleume/react, with the Agora client, its event handlers and the agora-rtc-react hooks removed.",
-      "Your token server changed from the Agora token builder to AccessToken.mint, keeping the same auth check in front.",
-      "Live-streaming hosts and audience mapped to tokens with publish true and publish false, instead of switching the client role.",
-      "Chat and signaling that used Agora's messaging product moved to room messages on topics.",
-      "Webhook handling moved from Agora's notification events to purpleUMe's signed webhooks."
+      "roomForChannel, which turns channel names with spaces and punctuation into valid room names and back, so two channels never share a room.",
+      "Identities of the form uid-1234567, keeping your Agora uids comparable in logs and in your database.",
+      "A token endpoint in place of buildTokenWithUid: audience tokens with publish false for anyone, host tokens with camera and microphone only with a passcode, and the role written to the metadata.",
+      "A stage from useTracks: host cameras arrive subscribed, without the user-published and subscribe calls, and the status line counts who is on stage and who is watching.",
+      "Become a host and Back to the audience buttons that ask for a token for the same uid with the other role, and remount the room provider with it."
     ],
     "flow": [
       {
         "from": "Browser (React app)",
         "to": "Your token server",
-        "label": "asks for a token (was: channel, uid, role)"
+        "label": "channel, name, role (was: buildTokenWithUid)"
       },
       {
         "from": "Your token server",
         "to": "Browser (React app)",
-        "label": "purpleUMe token: room, identity, grants"
+        "label": "token: room, uid-… identity, role grants"
       },
       {
         "from": "Browser (React app)",
         "to": "purpleUMe",
-        "label": "Room.connect, publish camera and microphone"
+        "label": "joins; hosts publish camera and microphone"
       },
       {
-        "from": "purpleUMe",
+        "from": "Browser (React app)",
         "to": "Your token server",
-        "label": "participant.joined and room.finished webhooks"
+        "label": "role change: new token for the same uid"
       }
     ],
     "apis": [
       {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "Replaces the RTC token builder; the room, identity, ttl and grants all live in one signed token."
+        "use": "Replaces the RTC token builder: room, identity, name, metadata, ttl and grants in one locally signed token."
       },
       {
-        "name": "Room.connect",
-        "doc": "/docs/web-sdk/",
-        "use": "Replaces client.join; there is no App ID argument because the token names the project."
-      },
-      {
-        "name": "publishCamera and publishMicrophone",
-        "doc": "/docs/web-sdk/",
-        "use": "Replace creating microphone and camera tracks and calling client.publish."
-      },
-      {
-        "name": "trackSubscribed",
-        "doc": "/docs/web-sdk/",
-        "use": "Replaces handling user-published and calling subscribe: tracks arrive subscribed and you attach them."
-      },
-      {
-        "name": "@purpleume/react",
+        "name": "RoomProvider",
         "doc": "/docs/react-sdk/",
-        "use": "Hooks and components in place of the agora-rtc-react hooks."
+        "use": "Replaces createClient and join; a new key with a new token is the replacement of setClientRole."
       },
       {
-        "name": "room.sendMessage",
-        "doc": "/docs/messages/",
-        "use": "Carries chat and custom signals that went through a separate messaging SDK."
+        "name": "useTracks",
+        "doc": "/docs/react-sdk/",
+        "use": "Lists the host cameras for the stage; tracks arrive subscribed, so the stage needs no subscribe call per user."
+      },
+      {
+        "name": "useCamera and useMicrophone",
+        "doc": "/docs/react-sdk/",
+        "use": "Replace createMicrophoneAndCameraTracks and client.publish for hosts."
+      },
+      {
+        "name": "Reconnection and tokens",
+        "doc": "/docs/reconnection/",
+        "use": "getToken replaces token-privilege-will-expire and renewToken; an expired token does not end a stream."
+      },
+      {
+        "name": "Participants per room",
+        "doc": "/docs/concepts/",
+        "use": "The audience are participants and count toward the room size of the plan."
       }
     ],
     "steps": [
-      "Inventory what you use from Agora: channels, uid scheme, live or communication mode, client roles, messaging, cloud recording, and any extensions.",
-      "Choose identities: Agora uids are often numbers, while purpleUMe identities are strings, so use your user id or a string form of the uid to keep logs comparable.",
-      "Replace the token server's builder call with AccessToken.mint; set publish false for audience members and limit sources for hosts who should not share a screen.",
-      "In React, swap the Agora client for Room.connect with getToken, move track creation to publishCamera and publishMicrophone, and attach subscribed tracks to video elements.",
-      "Move signaling from the messaging SDK to room.sendMessage with topics, and move server-side notices to webhooks verified on the raw body.",
-      "For cloud recording, run your own Go or Python participant that records; for speaker detection, use the SDK's events and stats.",
-      "Run both versions behind a feature flag per room, and compare join time and quality before turning Agora off."
+      "List what you use from Agora: live or communication mode, client roles, the uid scheme, channel naming, RTM or data streams, cloud recording and extensions.",
+      "Decide identities: keep the uid inside a string such as uid-1234567, and map channel names with roomForChannel if they contain characters a room name cannot hold.",
+      "Replace buildTokenWithUid with AccessToken.mint: publish false for the audience, camera and microphone for hosts, and the role in the metadata for the screens.",
+      "In React, replace the Agora client with RoomProvider and getToken, publish with useCamera and useMicrophone for hosts, and draw the stage from useTracks.",
+      "Rebuild setClientRole as a request for a new token for the same seat with the other role, and give the provider a new key so it joins again.",
+      "Move signaling to room messages, notification callbacks to webhooks, and cloud recording to a Go or Python participant you run.",
+      "Run both versions per channel behind a flag and compare join time and quality before turning Agora off."
     ],
     "notes": [
-      "Agora's live mode switches a user between host and audience with a role change on the client. In purpleUMe the role lives in the token, so promoting an audience member to speaker means your server mints a new token with publish allowed and the page reconnects with it; plan that moment in the UI.",
-      "Agora apps often lean on its cloud recording and video effect extensions. Before the move, list which of these you use: recording moves to a Go or Python participant you run that writes the tracks to files, and video effects become processing in your own app before the camera track is published."
+      "In Agora's live mode a page saw only the hosts. In purpleUMe the audience are participants too: they are listed, they count toward the plan's room size (Free 10, Pro 25, Business 100), and webhooks report their joins. Size your streams with that in mind.",
+      "A role change here is a leave and a join that takes a second or two, and the others see it. Show it in the UI, and keep anything that must survive it, such as chat, in your own backend."
     ]
   },
   "ja": {
     "title": "ReactアプリをAgoraからpurpleUMeへ移す方法",
-    "description": "AgoraのApp ID、チャネル、数値のuid、RTCトークン、ホストと視聴者の役割を、ReactアプリでpurpleUMeのルーム・identity・権限に置き換えます。",
+    "description": "Agoraのチャンネル、数値のuid、RTCトークン、ホストと視聴者のクライアントロールを、Reactのライブ配信でpurpleUMeのルーム、identity、権限に対応させます。",
     "keywords": [
       "Agora 代替",
       "Agora 移行 React",
       "Agora RTC SFU",
       "Agora トークン 置き換え"
     ],
-    "lede": "AgoraのWebアプリは、App ID、チャネル名、App Certificateから作ったトークン、uidでチャネルに入り、ローカルのトラックを作って送信します。purpleUMeでも形はほぼ同じで、名前が違います。チャネルはルーム、uidは文字列のidentity、クライアントの役割はトークンの権限（grant）になります。",
+    "lede": "Agoraのライブ配信は、App ID、App Certificateから作ったトークン、数値のuidでチャンネルに入り、setClientRoleでホストと視聴者を切り替えます。このReactのサンプルでは、チャンネルはルームに、uidは文字列のidentityの中に残り、ロールはトークンに入ります。ロールを替えるときは、サーバーから新しいトークンを受け取って参加し直します。",
     "build": [
-      "@purpleume/reactで動くReactの通話画面。Agoraのクライアント、イベント処理、agora-rtc-reactのフックは外します。",
-      "トークンサーバーはAgoraのトークンビルダーからAccessToken.mintに替え、手前の認証の確認はそのまま残します。",
-      "ライブ配信のホストと視聴者は、クライアントの役割の切り替えではなく、publishがtrueとfalseのトークンで分けます。",
-      "Agoraのメッセージング製品で送っていたチャットやシグナリングは、トピック付きのルームのメッセージへ移します。",
-      "Agoraの通知イベントの処理は、purpleUMeの署名付きWebhookへ移します。"
+      "空白や記号を含むチャンネル名を、使えるルーム名に変換して元にも戻せるroomForChannel。2つのチャンネルが同じルームになることはありません。",
+      "uid-1234567の形のidentity。Agoraのuidをログやデータベースでそのまま突き合わせられます。",
+      "buildTokenWithUidの代わりのトークンの受け口。視聴者のトークンは誰にでもpublish falseで、ホストのトークンは合言葉があるときだけカメラとマイク付きで出し、ロールはmetadataにも書きます。",
+      "useTracksで作るステージ。ホストのカメラは受信（subscribe）済みで届くので、user-publishedとsubscribeの呼び出しは要りません。状態の行には、ステージの人数と視聴している人数を出します。",
+      "「ホストになる」「視聴者に戻る」のボタン。同じuidで別のロールのトークンを求め、ルームのプロバイダーを付け直します。"
     ],
     "flow": [
       {
         "from": "ブラウザー（Reactアプリ）",
         "to": "自社のトークンサーバー",
-        "label": "トークンを求める（旧：チャネル・uid・役割）"
+        "label": "チャンネル、名前、ロール（以前はbuildTokenWithUid）"
       },
       {
         "from": "自社のトークンサーバー",
         "to": "ブラウザー（Reactアプリ）",
-        "label": "purpleUMeのトークン：ルーム・identity・権限"
+        "label": "トークン：ルーム、uid-…のidentity、ロールの権限"
       },
       {
         "from": "ブラウザー（Reactアプリ）",
         "to": "purpleUMe",
-        "label": "Room.connect、カメラとマイクを送信"
+        "label": "参加し、ホストはカメラとマイクを送信"
       },
       {
-        "from": "purpleUMe",
+        "from": "ブラウザー（Reactアプリ）",
         "to": "自社のトークンサーバー",
-        "label": "participant.joinedとroom.finishedのWebhook"
+        "label": "ロール変更：同じuidの新しいトークン"
       }
     ],
     "apis": [
       {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "RTCトークンのビルダーの代わりです。ルーム、identity、ttl、権限が1つの署名付きトークンに入ります。"
+        "use": "RTCトークンビルダーの代わりです。ルーム、identity、名前、metadata、ttl、権限を1つのトークンに入れ、手元で署名します。"
       },
       {
-        "name": "Room.connect",
-        "doc": "/docs/web-sdk/",
-        "use": "client.joinの代わりです。トークンがプロジェクトを示すので、App IDの引数はありません。"
-      },
-      {
-        "name": "publishCamera and publishMicrophone",
-        "doc": "/docs/web-sdk/",
-        "use": "マイクとカメラのトラックを作ってclient.publishする処理の代わりです。"
-      },
-      {
-        "name": "trackSubscribed",
-        "doc": "/docs/web-sdk/",
-        "use": "user-publishedを受けてsubscribeを呼ぶ処理の代わりです。トラックは受信済みで届くので、つなぐだけです。"
-      },
-      {
-        "name": "@purpleume/react",
+        "name": "RoomProvider",
         "doc": "/docs/react-sdk/",
-        "use": "agora-rtc-reactのフックの代わりになるフックとコンポーネントです。"
+        "use": "createClientとjoinの代わりです。新しいトークンと新しいkeyで付け直すのが、setClientRoleの置き換えです。"
       },
       {
-        "name": "room.sendMessage",
-        "doc": "/docs/messages/",
-        "use": "別のメッセージングSDKで送っていたチャットや独自のシグナルを運びます。"
+        "name": "useTracks",
+        "doc": "/docs/react-sdk/",
+        "use": "ステージに出すホストのカメラを並べます。トラックは受信済みで届くので、利用者ごとのsubscribeは要りません。"
+      },
+      {
+        "name": "useCamera and useMicrophone",
+        "doc": "/docs/react-sdk/",
+        "use": "ホストのcreateMicrophoneAndCameraTracksとclient.publishの代わりです。"
+      },
+      {
+        "name": "Reconnection and tokens",
+        "doc": "/docs/reconnection/",
+        "use": "token-privilege-will-expireとrenewTokenはgetTokenに替わります。期限の切れたトークンで配信が止まることはありません。"
+      },
+      {
+        "name": "Participants per room",
+        "doc": "/docs/concepts/",
+        "use": "視聴者も参加者で、プランの1ルームの人数に数えます。"
       }
     ],
     "steps": [
-      "Agoraで使っているものを洗い出します。チャネル、uidの決め方、ライブか通信のモード、クライアントの役割、メッセージング、クラウド録画、拡張機能です。",
-      "identityを決めます。Agoraのuidは数値のことが多く、purpleUMeのidentityは文字列なので、ユーザーIDかuidを文字列にしたものを使い、ログを比べられるようにします。",
-      "トークンサーバーのビルダーの呼び出しをAccessToken.mintに替えます。視聴者はpublishをfalseにし、画面共有をさせないホストはsourcesを絞ります。",
-      "Reactでは、AgoraのクライアントをgetToken付きのRoom.connectに替え、トラックの作成をpublishCameraとpublishMicrophoneに移し、受信したトラックをvideo要素につなぎます。",
-      "シグナリングはメッセージングSDKからトピック付きのroom.sendMessageへ、サーバー側の通知は生の本文で署名を確かめるWebhookへ移します。",
-      "クラウド録画の代わりには、録画する自前のGoかPythonの参加者を動かします。話し手の検出には、SDKのイベントと統計を使います。",
-      "ルームごとの機能フラグで両方の版を動かし、参加にかかる時間と品質を比べてからAgoraを止めます。"
+      "Agoraで使っているものを書き出します。ライブかコミュニケーションのモード、クライアントロール、uidの決め方、チャンネル名、RTMやデータストリーム、クラウド録画、拡張機能です。",
+      "identityを決めます。uidはuid-1234567のように文字列の中に残し、ルーム名に使えない文字を含むチャンネル名はroomForChannelで変換します。",
+      "buildTokenWithUidをAccessToken.mintに替えます。視聴者はpublish false、ホストはカメラとマイクで、画面に出すためにロールをmetadataにも書きます。",
+      "ReactではAgoraのクライアントをRoomProviderとgetTokenに替え、ホストはuseCameraとuseMicrophoneで送信し、ステージはuseTracksで描きます。",
+      "setClientRoleは、同じ席（seat）で別のロールのトークンを求める処理として作り直し、プロバイダーに新しいkeyを渡して参加し直させます。",
+      "シグナリングはルームのメッセージへ、通知のコールバックはWebhookへ、クラウド録画は自分で動かすGoかPythonの参加者へ移します。",
+      "チャンネルごとにフラグで両方を動かし、参加にかかる時間と品質を比べてからAgoraを止めます。"
     ],
     "notes": [
-      "Agoraのライブモードでは、クライアントで役割を変えてホストと視聴者を切り替えます。purpleUMeでは役割はトークンにあるので、視聴者を話し手に上げるときは、サーバーがpublishを許したトークンを新しく作り、ページがそれで接続し直します。画面の上でその瞬間をどう見せるかを決めておきます。",
-      "Agoraのアプリは、クラウド録画や映像効果の拡張機能に頼っていることがよくあります。移す前に、使っているものを書き出します。録画は、自分で動かすGoかPythonの参加者がトラックをファイルに書く形に移し、映像効果はカメラのトラックを送る前にアプリ側で処理します。"
+      "Agoraのライブモードでは、ページに見えるのはホストだけでした。purpleUMeでは視聴者も参加者です。一覧に出て、プランの1ルームの人数（Free 10人、Pro 25人、Business 100人）に数え、Webhookにも参加が届きます。配信の規模はこれを踏まえて決めます。",
+      "ここでのロール変更は退出と参加で、1〜2秒かかり、ほかの人にも見えます。画面でそれを伝え、チャットのように切り替えの後も残したいものは自社のバックエンドに置きます。"
     ]
   }
 }

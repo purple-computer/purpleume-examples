@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Podcast studio</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; max-width: 44rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e4e2f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #rec { display: inline-block; padding: .2rem .6rem; border-radius: 999px; background: #c0392b; color: #fff; font-size: .85rem; }
+    ul { padding: 0; list-style: none; }
+    #speakers li { display: grid; grid-template-columns: 10rem 1fr; gap: .75rem; align-items: center; padding: .3rem 0; }
+    meter { width: 100%; }
+    #invite { width: 100%; }
+    #files li { padding: .25rem 0; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Podcast studio <span id="rec" hidden>Recording</span></h1>
+
+  <form id="host-form" hidden>
+    <label>Show (room) <input id="room" required pattern="[A-Za-z0-9_\-]{1,64}" value="my-podcast"></label>
+    <label>Your name <input id="host-name" required maxlength="40"></label>
+    <label>Host passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Open the studio</button>
+  </form>
+
+  <form id="guest-form" hidden>
+    <label>Your name <input id="guest-name" required maxlength="40"></label>
+    <button>Join the show</button>
+  </form>
+
+  <section id="studio" hidden>
+    <p>
+      <button id="mute" class="secondary">Mute</button>
+      <button id="record" hidden>Record</button>
+      <button id="leave" class="secondary">Leave</button>
+    </p>
+    <div id="host-tools" hidden>
+      <label>Invite link for guests <input id="invite" readonly></label>
+    </div>
+    <h2>Speakers</h2>
+    <ul id="speakers"></ul>
+    <div id="recordings" hidden>
+      <h2>Recordings</h2>
+      <ul id="files"></ul>
+    </div>
+  </section>
+
+  <p id="status" role="status"></p>
+
+  <!-- The browser SDK, that exact version, from a CDN; the integrity hash
+       makes the browser refuse any other file. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    // A guest's link: #room=...&invite=... (the fragment never reaches a server log).
+    const link = new URLSearchParams(location.hash.slice(1));
+    const isGuest = link.has('invite');
+    $(isGuest ? 'guest-form' : 'host-form').hidden = false;
+
+    let room, roomName, passcode, recording = false;
+    const audio = new AudioContext();
+    const meters = new Map(); // identity -> { li, analyser }
+
+    async function post(path, body, auth) {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      return data;
+    }
+
+    // A row with a level meter for one speaker, fed by their audio track.
+    function addSpeaker(identity, name, mediaStreamTrack) {
+      removeSpeaker(identity);
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = name || identity;
+      const meter = document.createElement('meter');
+      meter.max = 1;
+      li.append(label, meter);
+      $('speakers').append(li);
+      const analyser = audio.createAnalyser();
+      analyser.fftSize = 512;
+      audio.createMediaStreamSource(new MediaStream([mediaStreamTrack])).connect(analyser);
+      meters.set(identity, { li, meter, analyser });
+    }
+    function removeSpeaker(identity) {
+      meters.get(identity)?.li.remove();
+      meters.delete(identity);
+    }
+    const samples = new Float32Array(512);
+    (function draw() {
+      for (const { meter, analyser } of meters.values()) {
+        analyser.getFloatTimeDomainData(samples);
+        meter.value = Math.min(1, Math.sqrt(samples.reduce((s, x) => s + x * x, 0) / samples.length) * 4);
+      }
+      requestAnimationFrame(draw);
+    })();
+
+    function setRecording(on) {
+      recording = on;
+      $('rec').hidden = !on;
+      $('record').textContent = on ? 'Stop recording' : 'Record';
+    }
+
+    async function enter(body, name) {
+      const { token, invite, host } = await post('/api/token', body);
+      await audio.resume();
+      room = await Room.connect(token, {
+        messages: true, // the recorder announces itself on the "recording" topic
+        getToken: async () => (await post('/api/token', body)).token,
+      });
+      room.on('trackSubscribed', ({ track, participant }) => {
+        if (track.kind !== 'audio') return;
+        document.body.append(track.attach()); // plays the speaker
+        addSpeaker(participant.identity, participant.name, track.mediaStreamTrack);
+      });
+      room.on('participantLeft', ({ participant }) => removeSpeaker(participant.identity));
+      room.on('message', ({ topic, payload, from }) => {
+        // Only the recorder's word counts, not another participant's.
+        if (topic === 'recording' && from?.identity === 'recorder') setRecording(JSON.parse(payload).recording === true);
+      });
+      room.on('disconnected', ({ reason }) => show(`Left the show (${reason}).`));
+      const mic = await room.localParticipant.publishMicrophone();
+      addSpeaker(room.localParticipant.identity, `${name} (you)`, mic.track.mediaStreamTrack);
+      if (host) {
+        $('host-tools').hidden = false;
+        $('record').hidden = false;
+        $('invite').value = `${location.origin}/#room=${encodeURIComponent(body.room)}&invite=${invite}`;
+      }
+    }
+
+    async function listRecordings() {
+      const res = await fetch(`/api/recordings?room=${encodeURIComponent(roomName)}`, { headers: { authorization: `Bearer ${passcode}` } });
+      const { recordings = [] } = await res.json();
+      $('recordings').hidden = recordings.length === 0;
+      $('files').replaceChildren(...recordings.flatMap((m) => m.files.map((f) => {
+        const li = document.createElement('li');
+        const button = document.createElement('button');
+        button.className = 'secondary';
+        button.textContent = `${m.id} ${f.name || f.identity}: ${(f.durationMs / 1000).toFixed(0)} s from ${(f.offsetMs / 1000).toFixed(1)} s`;
+        button.onclick = () => download(`/api/recordings/${roomName}/${m.id}/${f.file}`, `${roomName}-${f.file}`);
+        li.append(button);
+        return li;
+      })));
+    }
+    // Downloads need the passcode header, so they go through fetch.
+    async function download(path, filename) {
+      const res = await fetch(path, { headers: { authorization: `Bearer ${passcode}` } });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: filename });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    $('host-form').onsubmit = async (e) => {
+      e.preventDefault();
+      roomName = $('room').value;
+      passcode = $('passcode').value;
+      try {
+        await enter({ room: roomName, name: $('host-name').value, passcode }, $('host-name').value);
+        $('host-form').hidden = true;
+        $('studio').hidden = false;
+        show('In the studio. Send the invite link to your guests.');
+        await listRecordings();
+      } catch (err) {
+        show(`Could not open the studio: ${err.message}`);
+      }
+    };
+    $('guest-form').onsubmit = async (e) => {
+      e.preventDefault();
+      roomName = link.get('room');
+      try {
+        await enter({ room: roomName, name: $('guest-name').value, invite: link.get('invite') }, $('guest-name').value);
+        $('guest-form').hidden = true;
+        $('studio').hidden = false;
+        show('On the show. The red badge says when you are being recorded.');
+      } catch (err) {
+        show(`Could not join: ${err.message}`);
+      }
+    };
+    $('record').onclick = async () => {
+      $('record').disabled = true;
+      const starting = !recording;
+      try {
+        await post('/api/record', { room: roomName, action: starting ? 'start' : 'stop' }, passcode);
+        setRecording(starting);
+        if (!starting) await listRecordings();
+        show(starting ? 'Recording.' : 'Stopped. The files are below.');
+      } catch (err) {
+        show(`Record: ${err.message}`);
+      } finally {
+        $('record').disabled = false;
+      }
+    };
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Unmute';
+      await room.localParticipant.setMuted('microphone', !muted);
+      $('mute').textContent = muted ? 'Mute' : 'Unmute';
+    };
+    $('leave').onclick = () => { room?.disconnect(); };
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "recipe-free-tier-alert",
+  "file": "lib/threshold.js",
+  "lang": "javascript",
+  "start": 56,
+  "end": 76,
+  "code": "/**\n * Handles one verified event. The parts are passed in so the tests can\n * replace them; the endpoint uses the real ones.\n */\nexport async function handleEvent(event, { store, freeTier = currentFreeTier, chat = postToChat }) {\n  if (event.type !== 'usage.free_tier_threshold') return 'ignored';\n  const data = event.data;\n  // The usage now, for numbers next to the event's. A failure here should not\n  // hold the alert back: send it without them.\n  const now = await freeTier().catch((err) => {\n    console.warn(`GET /v1/usage failed: ${err.code ?? err.message}`);\n    return null;\n  });\n  const alert = describe(data, now);\n  // The banner on the admin page stays until someone acknowledges it. A later\n  // threshold (100 after 80) replaces it.\n  await store.setAlert({ ...alert, eventId: event.id, created: event.created });\n  const sent = await chat(alert.text);\n  console.log(`${event.id}: ${alert.text}${sent ? ' (sent to the team chat)' : ''}`);\n  return 'alerted';\n}\n"
+}

@@ -9,14 +9,14 @@
       "pay per view live video",
       "sell tickets online concert stream"
     ],
-    "lede": "A performer sells tickets to a show. A buyer pays with Stripe Checkout, and only after Stripe confirms the payment does your Next.js app mint a viewer token for the show's room. The performer streams from the browser or from OBS through WHIP, and purpleUMe delivers the show to ticket holders.",
+    "lede": "A performer sells tickets to a show. A buyer pays with Stripe Checkout and gets a ticket link, and only after Stripe confirms the payment does your Next.js app mint a view-only token for the show's room. The performer streams from the browser or from OBS through WHIP, and purpleUMe delivers the show to ticket holders.",
     "build": [
-      "An event page with the date, the price and a Buy ticket button that opens Stripe Checkout.",
-      "A ticket record created by the Stripe webhook, tied to the buyer's account and the event.",
-      "A Watch page that opens at show time and asks the server for a viewer token only if the signed-in buyer holds a ticket.",
-      "One active device per ticket: when the same ticket asks for a token on a second device, the server removes the first device from the room.",
-      "The performer's stream from OBS Studio over WHIP, or from the browser for simpler shows.",
-      "A refund path that removes the ticket and the viewer if the buyer asks for their money back during the show."
+      "An event page with the date, the price and a Buy ticket button that holds a seat and opens Stripe Checkout.",
+      "A ticket that becomes paid only in the Stripe webhook, after the signature is verified on the raw body.",
+      "A ticket page that waits for the webhook, then asks the server for a view-only token while the doors are open, 30 minutes before the start until the end.",
+      "One active device per ticket: every device joins with the ticket's identity, so a second device replaces the first.",
+      "A performer page behind a passcode that goes live with the camera or hands out WHIP settings for OBS Studio.",
+      "Refunds: a full refund in Stripe marks the ticket refunded and removes its viewer from the room with a ban."
     ],
     "flow": [
       {
@@ -49,22 +49,22 @@
       {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "Mint the viewer token after checking the ticket, with publish false and an identity built from the ticket id and a device id."
+        "use": "Mint the viewer token after checking the ticket: publish false, no sources, the ticket's own identity, and never valid past the end of the show."
       },
       {
         "name": "WHIP ingest",
         "doc": "/docs/whip/",
-        "use": "Take the performer's stream from OBS Studio with H.264 Constrained Baseline and Opus audio."
+        "use": "Take the performer's stream from OBS Studio with a long-lived publish token as the stream key."
       },
       {
         "name": "Room.connect",
         "doc": "/docs/web-sdk/",
-        "use": "Join as a viewer and attach the performer's tracks; getToken re-checks the ticket on reconnect."
+        "use": "Join as a viewer and attach the performer's tracks; getToken re-checks the ticket on reconnect, and the reason replaced tells the page another device took over."
       },
       {
         "name": "Participants remove",
         "doc": "/docs/api/",
-        "use": "Remove a viewer whose ticket was refunded."
+        "use": "Remove and ban the viewer of a refunded ticket, from the charge.refunded webhook."
       },
       {
         "name": "playbackBlocked",
@@ -73,18 +73,18 @@
       }
     ],
     "steps": [
-      "Create a Next.js App Router project with @purpleume/rtc, @purpleume/server and the Stripe SDK; add tables for events and tickets.",
-      "Write a server action that creates a Stripe Checkout session with the event id and buyer id in its metadata.",
-      "Write a route handler for Stripe webhooks: verify Stripe's signature on the raw body and create the ticket on checkout.session.completed, once per event id.",
-      "Write the viewer token route: require sign-in, look up a paid ticket for the event, remove any earlier device of that ticket from the room, and mint a token with publish false.",
-      "Build the Watch page as a client component that connects with that token, attaches the performer's video and audio, and handles playbackBlocked with a Tap to play button.",
-      "Give the performer a WHIP endpoint and a publish token in OBS Studio, using H.264 with the baseline profile and Opus.",
-      "Handle refunds by deleting the ticket and removing the participant with the REST API.",
-      "Deploy and run a full test purchase in Stripe test mode before the first real show."
+      "Create a Next.js App Router project with @purpleume/rtc, @purpleume/server, the Stripe SDK and a store for tickets (Redis on Vercel, memory on your computer).",
+      "Write the checkout route: count paid and held tickets and add a pending one in one step, then create a Checkout Session with the ticket id in its metadata and the ticket page as the success URL.",
+      "Write the Stripe webhook route: verify the signature on the raw body, make the ticket paid on checkout.session.completed with payment_status paid, free the seat on checkout.session.expired, and skip event ids already handled.",
+      "Write the token route: look up the ticket, refuse it unless it is paid and the doors are open, and mint a view-only token with the ticket's identity.",
+      "Build the ticket page as a client component that polls the ticket's status, connects with getToken, attaches the performer's video and audio, and handles playbackBlocked and the reason replaced.",
+      "Give the performer a passcode page that mints a publish token for the camera and a WHIP token for OBS Studio, both with moderation on.",
+      "On charge.refunded with the whole amount refunded, mark the ticket refunded and call participants.remove with ban, letting Stripe retry the event if the call fails.",
+      "Deploy, add the webhook endpoint in Stripe, and run a full test purchase and a refund in test mode before the first real show."
     ],
     "notes": [
-      "Mint tokens from the ticket, never from the redirect after Checkout. The success page can arrive before the Stripe webhook does, so the Watch page should wait until the ticket exists. Storing the identity of the device currently watching on the ticket row lets the token route remove the earlier one, which stops a single ticket being shared at the same time.",
-      "Room size limits the audience. Free rooms hold 10 participants, Pro 25 and Business 100, and the performer counts too. Stop selling tickets when the room is full rather than letting late buyers fail at the door."
+      "Mint tokens from the ticket record, never from the redirect after Checkout. The success page can arrive before the Stripe webhook does, so the ticket page polls until the ticket is paid. Keep the identity in the room separate from the ticket id: every participant can see identities, and the ticket id is what opens the ticket.",
+      "Room size limits the audience. Free rooms hold 10 participants, Pro 25 and Business 100, and the performer counts too, so stop selling one ticket short of the room size."
     ]
   },
   "ja": {
@@ -96,14 +96,14 @@
       "ペイパービュー ライブ",
       "オンラインライブ チケット販売"
     ],
-    "lede": "出演者が公演のチケットを売ります。購入者はStripe Checkoutで支払い、Stripeが支払いを確定して初めて、Next.jsのアプリが公演のルームに入る視聴用の接続トークンを作ります。出演者はブラウザーか、WHIPでOBSから配信し、purpleUMeがチケットを持つ人に届けます。",
+    "lede": "出演者が公演のチケットを売ります。購入者はStripe Checkoutで支払うとチケットのリンクを受け取り、Stripeが支払いを確定して初めて、Next.jsのアプリが公演のルームに入る視聴専用のトークンを作ります。出演者はブラウザーか、WHIPでOBSから配信し、purpleUMeがチケットを持つ人に届けます。",
     "build": [
-      "日時、価格、Stripe Checkoutを開くチケット購入ボタンのある公演ページ。",
-      "StripeのWebhookで作るチケットの記録。購入者のアカウントと公演に結び付けます。",
-      "開演時刻に開く視聴ページ。ログインした購入者がチケットを持っているときだけ、サーバーに視聴用トークンを求めます。",
-      "1枚のチケットで見られる端末は1台。同じチケットで別の端末がトークンを求めると、サーバーが前の端末をルームから外します。",
-      "WHIPでOBS Studioから送る出演者の配信。簡単な公演ならブラウザーからも送れます。",
-      "公演中に払い戻しを求められたら、チケットを消して視聴者を外す払い戻しの処理。"
+      "日時、価格、購入ボタンのある公演ページ。ボタンで席を押さえてからStripe Checkoutを開きます。",
+      "StripeのWebhookで、生の本文の署名を確かめてから支払い済みにするチケット。",
+      "Webhookを待ってから、開場中（開演30分前から終演まで）だけサーバーに視聴専用のトークンを求めるチケットページ。",
+      "1枚のチケットで見られる端末は1台。どの端末もチケットのidentityで参加するので、2台目が入ると1台目は置き換わります。",
+      "合言葉で入る出演者のページ。カメラで配信するか、OBS Studio用のWHIPの設定を出します。",
+      "払い戻し。Stripeで全額を払い戻すとチケットを払い戻し済みにし、その視聴者をBANを付けてルームから外します。"
     ],
     "flow": [
       {
@@ -136,22 +136,22 @@
       {
         "name": "AccessToken.mint",
         "doc": "/docs/server-sdks/",
-        "use": "チケットを確かめてから、publish falseで、チケットIDと端末IDから作ったidentityの視聴用トークンを作ります。"
+        "use": "チケットを確かめてから視聴用トークンを作ります。publish falseで送信元はなし、identityはそのチケットのもの、有効期限は終演を越えません。"
       },
       {
         "name": "WHIP ingest",
         "doc": "/docs/whip/",
-        "use": "OBS StudioからH.264 Constrained BaselineとOpusの音声で出演者の配信を受けます。"
+        "use": "期限の長い送信用トークンをストリームキーにして、OBS Studioから出演者の配信を受けます。"
       },
       {
         "name": "Room.connect",
         "doc": "/docs/web-sdk/",
-        "use": "視聴者として参加し、出演者のトラックをつなぎます。再接続のときはgetTokenがチケットを確かめ直します。"
+        "use": "視聴者として参加し、出演者のトラックをつなぎます。再接続のときはgetTokenがチケットを確かめ直し、切断理由replacedで別の端末に移ったことをページに出します。"
       },
       {
         "name": "Participants remove",
         "doc": "/docs/api/",
-        "use": "払い戻しが済んだ視聴者を外します。"
+        "use": "charge.refundedのWebhookで、払い戻したチケットの視聴者を外してBANします。"
       },
       {
         "name": "playbackBlocked",
@@ -160,18 +160,18 @@
       }
     ],
     "steps": [
-      "App RouterのNext.jsプロジェクトに@purpleume/rtc、@purpleume/server、StripeのSDKを入れ、公演とチケットの表を作ります。",
-      "公演IDと購入者IDをmetadataに入れたStripe Checkoutのセッションを作るサーバーアクションを書きます。",
-      "StripeのWebhook用のルートハンドラーを書きます。生の本文でStripeの署名を確かめ、checkout.session.completedでチケットをイベントIDごとに1回だけ作ります。",
-      "視聴用トークンのルートを書きます。ログインを求め、その公演の支払い済みのチケットを引き、同じチケットの前の端末がルームにいれば外してから、publish falseのトークンを作ります。",
-      "視聴ページをクライアントコンポーネントで作ります。そのトークンで接続し、出演者の映像と音声をつなぎ、playbackBlockedには「タップして再生」のボタンで応えます。",
-      "出演者のOBS Studioに、WHIPのエンドポイントと送信用のトークンを設定し、H.264のbaselineプロファイルとOpusにします。",
-      "払い戻しのときはチケットを消し、REST APIで参加者を外します。",
-      "公開したら、最初の公演の前にStripeのテストモードで購入を通しで試します。"
+      "App RouterのNext.jsプロジェクトに@purpleume/rtc、@purpleume/server、StripeのSDKを入れ、チケットの置き場所（VercelではRedis、手元ではメモリー）を用意します。",
+      "購入のルートを書きます。支払い済みと押さえ中のチケットを数え、空きがあれば保留のチケットを同じ一手で足してから、チケットIDをmetadataに、チケットページを成功時のURLにしたCheckoutのセッションを作ります。",
+      "StripeのWebhookのルートを書きます。生の本文で署名を確かめ、payment_statusがpaidのcheckout.session.completedで支払い済みに、checkout.session.expiredで席を戻し、処理済みのイベントIDは飛ばします。",
+      "トークンのルートを書きます。チケットを引き、支払い済みで開場中でなければ断り、チケットのidentityで視聴専用のトークンを作ります。",
+      "チケットページをクライアントコンポーネントで作ります。チケットの状態を問い合わせ続け、getToken付きで接続し、出演者の映像と音声をつなぎ、playbackBlockedと切断理由replacedに応えます。",
+      "出演者には合言葉のページを用意し、カメラ用の送信トークンとOBS Studio用のWHIPトークンを、どちらもモデレーションをオンにして作ります。",
+      "全額のcharge.refundedが届いたらチケットを払い戻し済みにし、banを付けてparticipants.removeを呼びます。呼び出しに失敗したらStripeにイベントを送り直させます。",
+      "公開してStripeにWebhookのエンドポイントを登録し、最初の公演の前にテストモードで購入と払い戻しを通しで試します。"
     ],
     "notes": [
-      "トークンはチケットから作り、Checkoutから戻ったリダイレクトでは作りません。成功ページはStripeのWebhookより先に届くことがあるので、視聴ページはチケットができるまで待ちます。いま見ている端末のidentityをチケットの行に持っておけば、トークンのルートが前の端末を外せるので、1枚のチケットを同時に分け合うことを防げます。",
-      "視聴できる人数はルームの人数で決まります。Freeは10人、Proは25人、Businessは100人で、出演者も数えます。入り口で後から買った人が入れなくなる前に、ルームが埋まったらチケットの販売を止めます。"
+      "トークンはチケットの記録から作り、Checkoutから戻ったリダイレクトでは作りません。成功ページはStripeのWebhookより先に届くことがあるので、チケットページは支払い済みになるまで問い合わせ続けます。ルームでのidentityはチケットIDと別の値にします。identityは参加者の誰からも見え、チケットIDはチケットを開く鍵だからです。",
+      "視聴できる人数はルームの人数で決まります。Freeは10人、Proは25人、Businessは100人で、出演者も数えるので、チケットはルームの人数より1枚少なく売ります。"
     ]
   }
 }

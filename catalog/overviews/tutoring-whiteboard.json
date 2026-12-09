@@ -3,83 +3,183 @@
   "en": {
     "title": "How to build one-to-one tutoring with a shared whiteboard in React",
     "description": "Build a tutoring room in React with purpleUMe: video for tutor and student, and a whiteboard whose strokes are synchronised as room messages.",
-    "keywords": ["online tutoring app react", "shared whiteboard react webrtc", "tutoring video call whiteboard", "react collaborative canvas video"],
-    "lede": "A tutor and a student meet in a booked lesson, see each other, and work on the same whiteboard: whatever one draws appears on the other's screen. The video runs on purpleUMe through the React SDK, and every stroke is a small room message, so the board needs no separate realtime server.",
+    "keywords": [
+      "online tutoring app react",
+      "shared whiteboard react webrtc",
+      "tutoring video call whiteboard",
+      "react collaborative canvas video"
+    ],
+    "lede": "A tutor and a student meet in a lesson, see each other, and work on the same whiteboard: whatever one draws appears on the other's screen. The video runs on purpleUMe through the React SDK, and every finished stroke is a small room message, so the board needs no separate realtime server.",
     "build": [
-      "A lesson page with the two videos side by side and a canvas whiteboard taking the rest of the screen.",
-      "Pen, highlighter, eraser and colours; each finished stroke is sent to the other side and drawn there.",
-      "A live pointer that shows where the tutor's cursor is while explaining.",
-      "Pages on the board, so a lesson can move to a clean page and go back.",
-      "A Save board button that stores the strokes on your server so the student can review them later.",
-      "Rejoin after a dropped connection with the board restored from the saved strokes."
+      "A lesson page with the two videos in a column and a canvas whiteboard taking the rest of the screen.",
+      "Pen, highlighter, eraser and five colours; each finished stroke is sent to the other side and drawn there.",
+      "A live pointer that shows where the other person's cursor is while explaining.",
+      "Pages on the board, so a lesson can move to a clean page and go back, and a Download PNG button for the current page.",
+      "A board that turns read-only while the connection is restored, then fetches the strokes it missed.",
+      "A student who reloads or rejoins gets the whole board back from the tutor's browser."
     ],
     "flow": [
-      { "from": "Tutor (React app)", "to": "Lesson backend", "label": "open the booked lesson" },
-      { "from": "Lesson backend", "to": "Tutor (React app)", "label": "token with the message grant" },
-      { "from": "Tutor (React app)", "to": "purpleUMe", "label": "camera, microphone, stroke messages" },
-      { "from": "purpleUMe", "to": "Student (React app)", "label": "tutor video and strokes" },
-      { "from": "Student (React app)", "to": "purpleUMe", "label": "student strokes back" }
+      {
+        "from": "Tutor (React app)",
+        "to": "Lesson backend",
+        "label": "open the lesson, get the student link"
+      },
+      {
+        "from": "Lesson backend",
+        "to": "Tutor (React app)",
+        "label": "token with the message grant"
+      },
+      {
+        "from": "Tutor (React app)",
+        "to": "purpleUMe",
+        "label": "camera, microphone, stroke messages"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Student (React app)",
+        "label": "tutor video and strokes"
+      },
+      {
+        "from": "Student (React app)",
+        "to": "purpleUMe",
+        "label": "student strokes back"
+      }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "Connect to the lesson room and render the two participants with the hooks and video components." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send each finished stroke on a board topic and pointer positions on a separate, throttled pointer topic." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "Append incoming strokes to the board state and redraw the canvas." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens for the tutor and the booked student only, with the message grant for the board." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Mark the board read-only while reconnecting, then fetch the saved strokes and continue." }
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "Connect to the lesson room with RoomProvider and render the two participants with useParticipants and VideoTrack."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send each finished stroke, page turn and clear on a board topic, and the catch-up for a newcomer with to."
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "Check incoming strokes, add those whose id is new, and redraw the canvas."
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/react-sdk/",
+        "use": "Send pointer positions on a pointer topic at most ten times a second and keep only the newest one."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint tokens only for the room and role in a signed lesson link, with the message grant for the board."
+      },
+      {
+        "name": "reconnecting and reconnected",
+        "doc": "/docs/reconnection/",
+        "use": "Mark the board read-only while reconnecting, then ask the other side for what was missed."
+      }
     ],
     "steps": [
-      "Create a React app with Vite and add @purpleume/react; write a small backend with a server SDK that mints lesson tokens after checking the booking.",
-      "Build the lesson layout with the React SDK's room provider and video components for the local and remote participant.",
-      "Keep the board as React state: an array of strokes per page, each with an id, page, tool, colour and points; draw it on a canvas in an effect.",
-      "On pointer up, add the stroke locally and send it on the board topic; on message, add strokes from the other side, ignoring ids already present.",
-      "Send cursor positions on a pointer topic at most about ten times a second, and do not store them.",
-      "Post the strokes to the backend on Save and every minute; on joining or reconnecting, load the saved strokes before drawing new ones.",
-      "Deploy the static app and the backend, and test with two browsers on different networks."
+      "Create a React app with Vite and add @purpleume/react; write two small functions with @purpleume/server: one that signs a tutor link and a student link for a lesson, one that checks a link and mints a token for its room and role.",
+      "Build the lesson layout with RoomProvider, the video components for both participants, and a canvas for the board.",
+      "Keep the board as React state: a list of strokes, each with an id, page, tool, colour and points in fixed board coordinates; draw the current page on the canvas in an effect.",
+      "On pointer up, add the stroke locally and send it on the board topic, cutting long strokes and packing several into one message under the 4,096-byte limit; on message, check what arrived and add strokes with new ids.",
+      "Send cursor positions on a pointer topic at most ten times a second, and do not store them.",
+      "When messages open, have the newcomer send a hello; the other side answers with all strokes and the current page, addressed with to and paced to stay within the room's message rate.",
+      "Make the board read-only while reconnecting, and send the hello again when messages reopen, so only the missed strokes are added."
     ],
     "notes": [
-      "Send whole strokes, not every mouse move. A stroke finished on pointer up is one message with its points, which keeps the number of messages low; the live pointer is the only high-rate data and it is fine to drop. Giving each stroke an id makes repeats harmless after a reconnect.",
-      "Messages are delivered to people in the room at that moment, so the board's memory is your backend. A student who joins late or reloads gets the board from the saved strokes and then follows new messages. For a lesson that needs the tutor's whole screen instead of a board, the tutor can share the screen from the browser."
+      "Send whole strokes, not every mouse move. A stroke finished on pointer up is one message with its points, which keeps the number of messages low; the live pointer is the only high-rate data and it is fine to drop. Giving each stroke an id makes repeats harmless after a reconnect or a catch-up.",
+      "Messages are delivered to people in the room at that moment, so the board lives in the browsers. A student who joins late or reloads gets it from the tutor, but when both leave it is gone; post the strokes to your backend if students should review the board after the lesson. For a lesson that needs the tutor's whole screen instead of a board, the tutor can share the screen from the browser."
     ]
   },
   "ja": {
     "title": "Reactでホワイトボード付きの個別指導を作る方法",
     "description": "ReactとpurpleUMeで、先生と生徒のビデオに、書いた線をルームのメッセージで同期するホワイトボードを付けた個別指導の部屋を作ります。",
-    "keywords": ["オンライン個別指導 React", "共有ホワイトボード 作り方", "家庭教師 ビデオ通話 ホワイトボード", "React WebRTC キャンバス"],
-    "lede": "予約したレッスンで先生と生徒が顔を合わせ、同じホワイトボードに書き込みます。片方が書いた線は、もう片方の画面にも出ます。映像はReact SDKでpurpleUMeに流し、線の1本1本は小さなルームのメッセージで送るので、ホワイトボードのためのリアルタイムサーバーを別に用意する必要はありません。",
+    "keywords": [
+      "オンライン個別指導 React",
+      "共有ホワイトボード 作り方",
+      "家庭教師 ビデオ通話 ホワイトボード",
+      "React WebRTC キャンバス"
+    ],
+    "lede": "講師と生徒がレッスンで顔を合わせ、同じホワイトボードに書き込みます。片方が書いたものが、もう片方の画面にも現れます。映像はReact SDKでpurpleUMeを通り、書き終えた線は1本ずつ小さなルームのメッセージになるので、ボードのために別のリアルタイムサーバーを用意する必要がありません。",
     "build": [
-      "2人の映像を横に並べ、残りの画面をキャンバスのホワイトボードにしたレッスンページ。",
-      "ペン、蛍光ペン、消しゴム、色。書き終えた線を相手に送り、向こうでも描きます。",
-      "説明中の先生のカーソルの位置を示すポインター。",
-      "ホワイトボードのページ。新しいページに移ったり、前に戻ったりできます。",
-      "ボードを保存するボタン。線をサーバーに残し、生徒が後で見直せます。",
-      "切断後に入り直すと、保存した線からボードを戻します。"
+      "2人の映像を縦に並べ、残りの画面をcanvasのホワイトボードにしたレッスンの画面。",
+      "ペン、蛍光ペン、消しゴムと5色。書き終えた線は相手に送られ、相手の画面にも描かれます。",
+      "説明しながら、相手のカーソルの位置が見えるポインター。",
+      "ボードのページ。新しいページに進んで戻れ、いまのページをPNGで保存できます。",
+      "接続を戻している間は読み取り専用になり、戻ったら取りこぼした線を取り寄せるボード。",
+      "生徒が再読み込みしたり入り直したりしても、講師のブラウザーからボード全体が戻ります。"
     ],
     "flow": [
-      { "from": "先生（Reactのアプリ）", "to": "レッスンのバックエンド", "label": "予約したレッスンを開く" },
-      { "from": "レッスンのバックエンド", "to": "先生（Reactのアプリ）", "label": "messageの権限付きのトークン" },
-      { "from": "先生（Reactのアプリ）", "to": "purpleUMe", "label": "カメラ、マイク、線のメッセージ" },
-      { "from": "purpleUMe", "to": "生徒（Reactのアプリ）", "label": "先生の映像と線" },
-      { "from": "生徒（Reactのアプリ）", "to": "purpleUMe", "label": "生徒の線を送り返す" }
+      {
+        "from": "講師（Reactアプリ）",
+        "to": "レッスンのバックエンド",
+        "label": "レッスンを開き、生徒のリンクを受け取る"
+      },
+      {
+        "from": "レッスンのバックエンド",
+        "to": "講師（Reactアプリ）",
+        "label": "messageの権限付きのトークン"
+      },
+      {
+        "from": "講師（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "カメラ、マイク、線のメッセージ"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "生徒（Reactアプリ）",
+        "label": "講師の映像と線"
+      },
+      {
+        "from": "生徒（Reactアプリ）",
+        "to": "purpleUMe",
+        "label": "生徒が書いた線"
+      }
     ],
     "apis": [
-      { "name": "@purpleume/react", "doc": "/docs/react-sdk/", "use": "レッスンのルームに接続し、フックと映像の部品で2人の参加者を描きます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "書き終えた線をboardのトピックで、ポインターの位置を回数を絞ってpointerのトピックで送ります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "届いた線をボードの状態に加え、キャンバスを描き直します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "先生と予約した生徒の分だけ、ボード用にmessageの権限（grant）を付けたトークンを作ります。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "再接続の間はボードを読むだけにし、つながったら保存した線を取り直して続けます。" }
+      {
+        "name": "@purpleume/react",
+        "doc": "/docs/react-sdk/",
+        "use": "RoomProviderでレッスンのルームにつなぎ、useParticipantsとVideoTrackで2人の参加者を描きます。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "書き終えた線、ページの移動、消去をboardのトピックで送り、新しく来た人への追いつき分はtoで送ります。"
+      },
+      {
+        "name": "message event",
+        "doc": "/docs/messages/",
+        "use": "届いた線を確かめ、idが新しいものだけを加えてcanvasを描き直します。"
+      },
+      {
+        "name": "useMessages",
+        "doc": "/docs/react-sdk/",
+        "use": "ポインターの位置をpointerのトピックで1秒に10回までに抑えて送り、最新の1つだけを持ちます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "署名付きのレッスンのリンクにあるルームと役割に限り、ボード用のmessageの権限（grant）を付けてトークンを作ります。"
+      },
+      {
+        "name": "reconnecting and reconnected",
+        "doc": "/docs/reconnection/",
+        "use": "再接続中はボードを読み取り専用にし、戻ったら取りこぼした分を相手に問い合わせます。"
+      }
     ],
     "steps": [
-      "ViteでReactのアプリを作り、@purpleume/reactを入れます。予約を確かめてからレッスンのトークンを作る小さなバックエンドを、サーバーSDKで書きます。",
-      "React SDKのルームのプロバイダーと映像の部品で、自分と相手の参加者を並べたレイアウトを作ります。",
-      "ボードはReactの状態に持ちます。ページごとの線の配列で、線はID、ページ、道具、色、点の列を持ちます。effectの中でキャンバスに描きます。",
-      "ポインターを離したら線を手元に加えてboardのトピックで送ります。messageでは相手の線を加え、すでにあるIDは無視します。",
-      "カーソルの位置はpointerのトピックで1秒に10回程度までに絞って送り、保存はしません。",
-      "保存のときと1分ごとに線をバックエンドに送ります。参加や再接続のときは、新しい線を描く前に保存した線を読み込みます。",
-      "静的なアプリとバックエンドを公開し、別々の回線の2つのブラウザーで試します。"
+      "Viteで作ったReactのアプリに@purpleume/reactを入れ、@purpleume/serverで小さな関数を2つ書きます。レッスンの講師用と生徒用のリンクに署名する関数と、リンクを確かめてそのルームと役割のトークンを作る関数です。",
+      "RoomProviderと両方の参加者の映像の部品、ボード用のcanvasでレッスンの画面を組みます。",
+      "ボードはReactのstateに持ちます。線の一覧で、1本ごとにid、ページ、道具、色、決まったボード座標の点を持たせ、effectでいまのページをcanvasに描きます。",
+      "ペンを離したら線を手元に加えてboardのトピックで送ります。長い線は切り分け、4,096バイトの上限に収まるよう複数の線を1通にまとめます。messageを受けたら中身を確かめ、idが新しい線を加えます。",
+      "カーソルの位置はpointerのトピックで1秒に10回までに抑えて送り、保存しません。",
+      "メッセージがつながったら、新しく来た人にhelloを送ってもらいます。相手側は全部の線といまのページをtoで送り、ルームのメッセージの頻度に収まるよう間を空けます。",
+      "再接続中はボードを読み取り専用にし、メッセージがつながり直したらhelloを送り直して、取りこぼした線だけを加えます。"
     ],
     "notes": [
-      "マウスの動きを毎回送るのではなく、線を1本ずつまとめて送ります。ポインターを離した時点の1本を点の列ごと1通のメッセージにすると、通数が少なく済みます。頻度が高いのはポインターだけで、これは落ちても困りません。線にIDを付けておけば、再接続で同じ線が届いても害はありません。",
-      "メッセージはその時ルームにいる人に届くので、ボードの記憶はバックエンドが持ちます。遅れて来た生徒や再読み込みした生徒は、保存した線でボードを受け取り、その後は新しいメッセージを追います。ボードではなく先生の画面全体を見せたいレッスンでは、先生がブラウザーから画面を共有できます。"
+      "マウスの動きを逐一送るのではなく、線を丸ごと送ります。ペンを離した時点で1本の線が点の列を持つ1通のメッセージになるので、メッセージの数が少なく済みます。頻度が高いのはポインターだけで、これは落ちても困りません。線ごとにidを付けておくと、再接続や追いつきで同じ線が届いても害がありません。",
+      "メッセージはその時点でルームにいる人にだけ届くので、ボードはブラウザーの中にあります。途中から入った生徒や再読み込みした生徒には講師から届きますが、2人とも抜けると消えます。レッスン後に生徒が見返せるようにするなら、線を自分のバックエンドに送って保存してください。ボードではなく講師の画面全体を見せたいレッスンなら、講師がブラウザーから画面を共有できます。"
     ]
   }
 }

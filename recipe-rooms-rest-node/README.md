@@ -57,7 +57,7 @@ Create a service from your copy of this repository and set its root directory to
 ## Before you go live
 
 - **A closed name can be opened again.** Closing ends the session in the room; anyone with a valid token for that name can join and start it again. Stop issuing tokens for a room you want closed, for example by checking an appointment's time window in `api/token.js`, and keep token lifetimes short.
-- **Warn before closing.** Closing cuts everyone off in the middle of a sentence. A few minutes before, send a message to the room from the server with `rooms.sendMessage` (the participants' tokens need the `message` grant and the page a `message` handler), and leave a grace period for calls that run over.
+- **Warn before closing.** Closing cuts everyone off in the middle of a sentence. A few minutes before, send a message to the room from the server with `rooms.sendMessage` (the page needs a `message` handler; receiving a message from the server does not need the `message` grant), and leave a grace period for calls that run over.
 - **Closing on a schedule.** To close rooms when their slot ends, run the same `rooms.close` from a scheduled job: Vercel Cron, Railway's cron, or a queue's delayed job.
 - **Start and end times.** For your records, take `room.started` and `room.finished` from [webhooks](https://purpleume.com/docs/webhooks/) rather than polling the list; see [recipe-webhook-dedupe](../recipe-webhook-dedupe/).
 - **Your sign-in.** The passcode stands in for your staff accounts. Check a staff role with your session in `lib/staff.js`. The dashboard shows every open room of the project, so keep it to people who may see them all.

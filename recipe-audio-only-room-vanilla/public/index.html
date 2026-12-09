@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice room</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by hash (see the README). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js": "sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh"
+    }
+  }
+  </script>
+  <link rel="modulepreload" crossorigin href="https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.3/dist/index.js" integrity="sha384-ZrD5k/wh8scIMxAFZTYBY7xeKgKkDZB/o6vJhth/WVD/zp9J3u8roY7g09kJS6Fh">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    #people { list-style: none; margin: 0; padding: 0; max-width: 28rem; }
+    #people li { display: flex; justify-content: space-between; padding: .5rem .75rem; margin-bottom: .4rem; border-radius: 8px; background: #fff; border: 1px solid #e3e1f0; }
+    #people li[data-speaking="true"] { border-color: #3f3a8f; }
+    #people li small { color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Voice room</h1>
+
+  <form id="join-form">
+    <label>Room <input id="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" value="lobby" autocomplete="off"></label>
+    <label>Your name <input id="name" required maxlength="40" autocomplete="nickname"></label>
+    <label>Speaker passcode (optional) <input id="passcode" type="password" autocomplete="off"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div class="controls" id="controls" hidden>
+    <button class="secondary" id="mute" hidden>Mute</button>
+    <button id="play" hidden>Play sound</button>
+    <button class="secondary" id="leave">Leave</button>
+  </div>
+
+  <p id="status" role="status">Not connected</p>
+  <ul id="people" aria-label="People in the room"></ul>
+  <div id="audio" hidden></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+    import { peopleOf, stateText, roomLine } from './voice.js';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+
+    let room;
+    let seat; // the identity and role, for a new token on reconnect
+
+    async function getToken() {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ room: $('room').value, name: $('name').value, passcode: $('passcode').value, seat }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      seat = body.seat;
+      return body.token;
+    }
+
+    /** The list of people, rebuilt from the room on every change. */
+    function renderPeople() {
+      if (!room) return;
+      const rows = peopleOf([room.localParticipant, ...room.remoteParticipants.values()]);
+      $('people').replaceChildren(...rows.map((row) => {
+        const li = document.createElement('li');
+        li.dataset.speaking = String(row.speaking);
+        li.append(Object.assign(document.createElement('span'), { textContent: row.name }),
+          Object.assign(document.createElement('small'), { textContent: stateText(row) }));
+        return li;
+      }));
+    }
+
+    function reset(text) {
+      room = undefined;
+      seat = undefined;
+      $('people').replaceChildren();
+      $('audio').replaceChildren();
+      $('controls').hidden = true;
+      $('mute').hidden = true;
+      $('mute').textContent = 'Mute';
+      $('play').hidden = true;
+      $('join-form').hidden = false;
+      $('join').disabled = false;
+      show(text);
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+
+        // Sound only: every subscribed track is a microphone, played by a
+        // hidden <audio> element. Nothing on this page asks for a camera.
+        room.on('trackSubscribed', ({ track }) => { $('audio').append(track.attach()); renderPeople(); });
+        room.on('trackUnsubscribed', ({ track }) => { track.detach().forEach((el) => el.remove()); renderPeople(); });
+        room.on('trackPublished', renderPeople);
+        room.on('trackUnpublished', renderPeople);
+        room.on('trackMuted', renderPeople);
+        room.on('participantJoined', renderPeople);
+        room.on('participantLeft', renderPeople);
+        // Listeners often join without speaking first: the browser may refuse
+        // to start the sound until they click something.
+        room.on('playbackBlocked', () => { $('play').hidden = false; });
+
+        // The token decides: speakers may publish the microphone, listeners nothing.
+        const { canPublish } = room.localParticipant.permissions;
+        if (canPublish) {
+          await room.localParticipant.publishMicrophone();
+          $('mute').hidden = false;
+        }
+        show(roomLine($('room').value, { maxResolution: room.limits?.maxResolution, canPublish }));
+
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(roomLine($('room').value, { maxResolution: room.limits?.maxResolution, canPublish })));
+        room.on('disconnected', ({ reason }) => reset(`Left the room: ${reason}`));
+
+        $('join-form').hidden = true;
+        $('controls').hidden = false;
+        renderPeople();
+      } catch (err) {
+        await room?.disconnect();
+        if (err instanceof PurpleumeError && ['device_permission_denied', 'device_not_found', 'device_in_use'].includes(err.code)) {
+          reset(`The microphone could not be used (${err.code}). Allow it in the browser, or join without the passcode to listen.`);
+        } else {
+          reset(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err.message ?? err));
+        }
+      }
+    };
+
+    $('mute').onclick = async () => {
+      const muted = $('mute').textContent === 'Mute';
+      await room.localParticipant.setMuted('microphone', muted);
+      $('mute').textContent = muted ? 'Unmute' : 'Mute';
+    };
+    $('leave').onclick = () => room.disconnect();
+    // Called directly in the click handler: browsers allow playback only from a gesture.
+    $('play').onclick = async () => {
+      await room.resumePlayback();
+      $('play').hidden = room.playbackBlockedElements.length === 0;
+    };
+  </script>
+</body>
+</html>

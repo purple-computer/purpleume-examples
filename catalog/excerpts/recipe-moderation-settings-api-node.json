@@ -1,0 +1,8 @@
+{
+  "name": "recipe-moderation-settings-api-node",
+  "file": "api/settings.js",
+  "lang": "javascript",
+  "start": 18,
+  "end": 39,
+  "code": "export async function POST(request) {\n  return adminOnly(request, async () => {\n    const body = await readJson(request);\n    const base = parseForm(body?.base);\n    const next = parseForm(body?.next);\n    if (base.error || next.error) return json({ error: base.error ?? next.error }, 400);\n\n    const live = view(await purpleume().moderation.getSettings());\n    const patch = changes(live, next);\n    if (Object.keys(patch).length === 0) return json({ changes: {}, settings: live });\n\n    // Another admin (or the dashboard) changed a field this save would overwrite.\n    const clash = conflicts(base, live, patch);\n    if (clash.length) return json({ error: `changed by someone else: ${clash.join(', ')}`, settings: live }, 409);\n\n    // Members and categories left out of a PATCH keep their value.\n    const after = view(await purpleume().moderation.updateSettings(patch));\n    // Who changed what, before and after. Keep this in your database.\n    console.log(JSON.stringify({ event: 'moderation_settings_changed', by: 'admin', changes: patch, before: live, after, at: new Date().toISOString() }));\n    return json({ changes: patch, settings: after });\n  });\n}\n"
+}

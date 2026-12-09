@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moderation incidents</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+    h2 { margin: 1.5rem 0 .5rem; font-size: 1.1rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input, select { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .4rem .9rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.danger { background: #b3261e; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { padding: .45rem .6rem; border-bottom: 1px solid #e3e1f0; text-align: left; vertical-align: top; font-size: .9rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Moderation incidents</h1>
+
+  <form id="filters">
+    <label>Staff passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <label>Last
+      <select id="days"><option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="90">90 days</option></select>
+    </label>
+    <label>Category
+      <select id="category"><option value="">All</option><option>sexual</option><option>violence</option><option>dangerous</option></select>
+    </label>
+    <label>Room (optional) <input id="room" autocomplete="off"></label>
+    <button>Show</button>
+  </form>
+
+  <p id="status" role="status"></p>
+
+  <section id="results" hidden>
+    <h2>Flagged most often</h2>
+    <table>
+      <thead><tr><th>Identity</th><th>Incidents</th><th>By category</th><th>Last</th></tr></thead>
+      <tbody id="offenders"></tbody>
+    </table>
+
+    <h2>Incidents, newest first</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Room</th><th>Identity</th><th>Category</th><th>Score</th><th>Action taken</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+  <script type="module">
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    // Kept in this tab only and sent with each request; never stored.
+    let passcode;
+
+    async function api(path, init = {}) {
+      const res = await fetch(path, { ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${passcode}` } });
+      const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+      return body;
+    }
+
+    const cell = (text) => { const td = document.createElement('td'); td.textContent = text; return td; };
+    const when = (iso) => new Date(iso).toLocaleString();
+
+    // Removes the participant from the room with ban: true. Only works while
+    // they are in it; the answer says so otherwise.
+    async function ban(r, button) {
+      const note = prompt(`Ban ${r.identity} from ${r.room}? Reason (kept in the log):`);
+      if (note === null) return;
+      button.disabled = true;
+      try {
+        await api('/api/ban', { method: 'POST', body: JSON.stringify({ room: r.room, identity: r.identity, note }) });
+        show(`${r.identity} was removed from ${r.room} and banned from it.`);
+      } catch (err) {
+        button.disabled = false;
+        show(`Could not ban ${r.identity}: ${err.message}`);
+      }
+    }
+
+    $('filters').onsubmit = async (event) => {
+      event.preventDefault();
+      passcode = $('passcode').value;
+      const q = new URLSearchParams({ days: $('days').value });
+      if ($('category').value) q.set('category', $('category').value);
+      if ($('room').value.trim()) q.set('room', $('room').value.trim());
+      show('Loading...');
+      try {
+        const { incidents, offenders, truncated } = await api(`/api/incidents?${q}`);
+        $('offenders').replaceChildren(...offenders.map((o) => {
+          const tr = document.createElement('tr');
+          tr.append(cell(o.identity), cell(String(o.incidents)), cell(Object.entries(o.categories).map(([c, n]) => `${c} ${n}`).join(', ')), cell(when(o.last)));
+          return tr;
+        }));
+        $('rows').replaceChildren(...incidents.map((r) => {
+          const tr = document.createElement('tr');
+          tr.append(cell(when(r.at)), cell(r.room ?? ''), cell(r.identity ?? ''), cell(r.category), cell(r.score.toFixed(2)), cell(r.action));
+          const td = document.createElement('td');
+          if (r.room && r.identity) {
+            const button = document.createElement('button');
+            button.className = 'danger';
+            button.textContent = 'Ban';
+            button.onclick = () => ban(r, button);
+            td.append(button);
+          }
+          tr.append(td);
+          return tr;
+        }));
+        $('results').hidden = false;
+        show(`${incidents.length} incident${incidents.length === 1 ? '' : 's'}${truncated ? ' (the first 1000: narrow the filters for the rest)' : ''}.`);
+      } catch (err) {
+        show(`Could not load the incidents: ${err.message}`);
+      }
+    };
+  </script>
+</body>
+</html>

@@ -2,82 +2,82 @@
   "name": "solid",
   "en": {
     "title": "How to build a video call app with SolidJS signals",
-    "description": "A SolidJS video call where room events write to signals and stores, and only the changed tiles update. Tokens come from a SolidStart API route.",
-    "keywords": ["solidjs video call", "solid webrtc", "solidstart api route token", "solidjs signals video chat"],
-    "lede": "A small group call written in SolidJS. Room events from the Web SDK write into signals and a store, so a participant joining adds one tile and a muted microphone changes one icon, with no component re-running. A SolidStart API route mints the purpleUMe token for each person.",
+    "description": "A SolidJS group call, bundled by Vite, where Web SDK room events write into a store by path so only the affected tile updates, with a small token function.",
+    "keywords": ["solidjs video call", "solid webrtc", "solidjs store video chat", "solidjs signals video call"],
+    "lede": "A small group call written in SolidJS. Room events from the Web SDK write into signals and a store keyed by identity, so a participant joining adds one tile, a muted microphone changes one label and a weaker connection changes one dot, with no component re-running. A token function next to the app mints the purpleUMe token for each person.",
     "build": [
-      "A join screen with a name field and a camera preview, and a call screen with a tile per participant.",
-      "A store keyed by participant identity that holds each person's tracks and mute state, updated from room events.",
-      "Signals for the connection state (connecting, connected, reconnecting, ended) that drive a status line.",
-      "Buttons to mute the camera and microphone, share the screen and leave.",
-      "A SolidStart API route at src/routes/api/token.ts that returns a token for the requested room.",
-      "A connection quality dot on each tile, fed by connectionQuality events."
+      "A join form with the room and a display name, and a call screen with a tile per participant.",
+      "A store keyed by participant identity that holds each person's camera, screen and microphone tracks, mute state and connection quality, updated from room events by path.",
+      "Signals for the connection state (connecting, connected, reconnecting, ended) that drive a status line and a reconnecting banner.",
+      "Buttons to mute the microphone and the camera, share the screen and leave.",
+      "A connection quality dot on each tile, fed by connectionQuality events.",
+      "A token function at api/token.ts that checks the room and name and returns a token for a server-made identity, run by Vercel or by a small Node server."
     ],
     "flow": [
-      { "from": "Browser (Solid app)", "to": "SolidStart API route", "label": "POST /api/token" },
-      { "from": "SolidStart API route", "to": "Browser (Solid app)", "label": "connection token" },
+      { "from": "Browser (Solid app)", "to": "Token function", "label": "POST /api/token" },
+      { "from": "Token function", "to": "Browser (Solid app)", "label": "connection token" },
       { "from": "Browser (Solid app)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Browser (Solid app)", "label": "participant and track events" }
+      { "from": "purpleUMe", "to": "Browser (Solid app)", "label": "participant, track and quality events" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the API route with the camera, microphone and screen sources the call allows." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect from onMount on the call screen, with getToken calling the API route again." },
-      { "name": "trackSubscribed / trackMuted", "doc": "/docs/web-sdk/", "use": "Write each remote track and its mute state into the participant store." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Set a per-participant signal that colours the quality dot on the tile." },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Attach a track to the video element a tile receives through a ref." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the token function with the camera, microphone and screen sources the call allows." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Connect from onMount on the call screen, with getToken calling the token function again on reconnect." },
+      { "name": "trackSubscribed / trackMuted", "doc": "/docs/web-sdk/", "use": "Merge each participant's tracks and mute state into their entry of the store." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Write only the quality field of one entry, which colours the dot on that tile." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Attach a track to the video element a tile receives through a ref, in an effect that follows that track only." }
     ],
     "steps": [
-      "Create a SolidStart project, install @purpleume/rtc and @purpleume/server, and keep the API key secret in a server-only environment variable (not one starting with VITE_).",
-      "Write src/routes/api/token.ts exporting a POST function that validates the room name and display name and returns a minted token.",
-      "Create a call module that owns the Room object and exposes signals and a store created with createStore; register room.on handlers that update them with setStore paths, so only the affected tile reacts.",
-      "On the call screen, connect in onMount and disconnect in onCleanup, and render tiles with For over the store's participant list.",
-      "In the tile component, take the video element with a ref and attach the track in a createEffect that tracks only that participant's video track.",
-      "Add the toolbar: publishCamera, publishMicrophone and publishScreen on first use, and mute buttons that read their state from the store.",
-      "Deploy SolidStart with the preset for your host (Node, Vercel or Netlify) and set the secret there."
+      "Create a Vite project with vite-plugin-solid, install solid-js, @purpleume/rtc and @purpleume/server, and keep the API key secret in a server-only environment variable (not one starting with VITE_).",
+      "Write api/token.ts exporting a POST function that validates the room and display name, limits requests per IP address and returns a token minted for a prefixed room and a server-made identity.",
+      "Create a call module that owns the Room object and exposes signals and a store created with createStore; register room.on handlers that call setPeople(identity, person), which merges into that entry, so only the values that changed notify.",
+      "On the call screen, connect in onMount and disconnect in onCleanup and on pagehide, and render tiles with For over the store's entries.",
+      "In the tile component, take the video element with a ref and attach the track in a createEffect with on() that tracks only that participant's screen or camera track.",
+      "Add the toolbar: setMuted for the microphone and the camera, publishScreen and unpublish for the screen, with labels read from your own entry in the store.",
+      "Serve the built app and the token function together: Vercel runs api/token.ts as a function, and a small Node server does the same in a container."
     ],
     "notes": [
-      "Solid components run once, so the place where the Room lives matters. Keep it in a module or a context provider, not in a component body that might be recreated, and never destructure props in a tile: destructuring reads the value once and the tile stops reacting to a new track. Use reconcile or path updates on the store instead of replacing the whole participants array, or every tile will re-attach its video.",
-      "With SSR on, the call screen still renders on the server first. Wrap it in clientOnly or guard the SDK calls with isServer so nothing touches navigator.mediaDevices during server rendering."
+      "Solid components run once, so the place where the Room lives matters. Create it once in the call screen or a module, not in an expression that re-runs, and never destructure props in a tile: destructuring reads the value once and the tile stops reacting to a new track.",
+      "A Solid store wraps plain objects and arrays in proxies but keeps class instances as they are, so the SDK's Track objects can sit in the store and go to attach untouched. Merge updates into an entry instead of replacing the whole participants record, or For will rebuild every tile and re-attach its video."
     ]
   },
   "ja": {
     "title": "SolidJSのシグナルでビデオ通話アプリを作る方法",
-    "description": "SolidJSでビデオ通話を作ります。ルームのイベントをシグナルとストアに書き込み、変わったタイルだけを更新します。トークンはSolidStartのAPIルートが発行します。",
-    "keywords": ["SolidJS ビデオ通話", "Solid WebRTC", "SolidStart APIルート", "SolidJS シグナル 通話"],
-    "lede": "SolidJSで書く少人数のグループ通話です。Web SDKからのルームのイベントをシグナルとストアに書き込むので、参加者が1人増えればタイルが1つ増え、誰かがマイクをミュートすればアイコンが1つ変わるだけで、コンポーネントは再実行されません。purpleUMeの接続トークンはSolidStartのAPIルートが1人ずつ発行します。",
+    "description": "Viteで組むSolidJSのグループ通話です。Web SDKのルームのイベントをストアにパスで書き込み、変わったタイルだけを更新します。トークンは小さな関数が作ります。",
+    "keywords": ["SolidJS ビデオ通話", "Solid WebRTC", "SolidJS ストア 通話", "SolidJS シグナル 通話"],
+    "lede": "SolidJSで書く少人数のグループ通話です。Web SDKのルームのイベントを、シグナルとidentityをキーにしたストアに書き込むので、参加者が入ればタイルが1つ増え、マイクのミュートで表示が1つ変わり、回線が弱まれば点が1つ変わります。コンポーネントが動き直すことはありません。アプリの隣に置いたトークンの関数が、1人ずつpurpleUMeの接続トークンを作ります。",
     "build": [
-      "名前の入力欄とカメラのプレビューがある参加画面と、参加者ごとのタイルが並ぶ通話画面。",
-      "参加者のIDをキーにしたストア。各自のトラックとミュートの状態を持ち、ルームのイベントで更新します。",
-      "接続の状態（接続中・通話中・再接続中・終了）を持つシグナルと、それを表示する1行のステータス。",
-      "カメラとマイクのミュート、画面共有、退出のボタン。",
-      "src/routes/api/token.tsにあるSolidStartのAPIルート。求められたルームのトークンを返します。",
-      "タイルごとの接続品質の点。connectionQualityのイベントで色を変えます。"
+      "ルーム名と表示名を入れる参加フォームと、参加者ごとのタイルが並ぶ通話の画面。",
+      "参加者のidentityをキーにしたストア。カメラ・画面・マイクのトラック、ミュートの状態、接続品質を持ち、ルームのイベントからパスで更新します。",
+      "接続の状態（接続中、接続済み、再接続中、終了）を表すシグナル。状態の行と再接続中の帯を動かします。",
+      "マイクとカメラのミュート、画面共有、退出のボタン。",
+      "connectionQualityのイベントで色が変わる、タイルごとの接続品質の点。",
+      "ルーム名と表示名を確かめ、サーバーが決めたidentityのトークンを返すapi/token.tsのトークン関数。Vercelか小さなNodeのサーバーが動かします。"
     ],
     "flow": [
-      { "from": "ブラウザー（Solidのアプリ）", "to": "SolidStartのAPIルート", "label": "POST /api/token" },
-      { "from": "SolidStartのAPIルート", "to": "ブラウザー（Solidのアプリ）", "label": "接続トークン" },
+      { "from": "ブラウザー（Solidのアプリ）", "to": "トークン関数", "label": "POST /api/token" },
+      { "from": "トークン関数", "to": "ブラウザー（Solidのアプリ）", "label": "接続トークン" },
       { "from": "ブラウザー（Solidのアプリ）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "ブラウザー（Solidのアプリ）", "label": "参加者とトラックのイベント" }
+      { "from": "purpleUMe", "to": "ブラウザー（Solidのアプリ）", "label": "参加者・トラック・品質のイベント" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "APIルートでトークンを作ります。権限（grant）には通話で許すカメラ・マイク・画面のsourcesを入れます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話画面のonMountで接続します。getTokenはもう一度APIルートを呼ぶ関数にします。" },
-      { "name": "trackSubscribed / trackMuted", "doc": "/docs/web-sdk/", "use": "相手のトラックとミュートの状態を、参加者のストアに書き込みます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "参加者ごとのシグナルに入れ、タイルの品質の点の色を決めます。" },
-      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "タイルがrefで受け取ったvideo要素にトラックをつなぎます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークン関数の中で、通話で許すカメラ・マイク・画面のソースを付けてトークンを作ります。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "通話の画面のonMountで接続し、再接続のときはgetTokenがトークン関数をもう一度呼びます。" },
+      { "name": "trackSubscribed / trackMuted", "doc": "/docs/web-sdk/", "use": "参加者ごとのトラックとミュートの状態を、ストアのその人の項目にマージします。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "1つの項目の品質だけを書き換え、そのタイルの点の色を変えます。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "タイルがrefで受け取ったvideo要素に、そのトラックだけを追うエフェクトの中でトラックを付けます。" }
     ],
     "steps": [
-      "SolidStartのプロジェクトを作り、@purpleume/rtcと@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数（VITE_で始まらないもの）に置きます。",
-      "src/routes/api/token.tsでPOST関数をexportします。ルーム名と表示名を確かめ、発行したトークンを返します。",
-      "Roomのオブジェクトを持つ通話用のモジュールを作り、シグナルとcreateStoreのストアを公開します。room.onのハンドラーではsetStoreのパス指定で更新し、関係するタイルだけが反応するようにします。",
-      "通話画面ではonMountで接続し、onCleanupで切断します。タイルはストアの参加者の一覧をForで回して描画します。",
-      "タイルのコンポーネントではrefでvideo要素を受け取り、その参加者の映像トラックだけを追うcreateEffectの中でattachします。",
-      "ツールバーを付けます。最初に押されたときにpublishCamera・publishMicrophone・publishScreenを呼び、ミュートのボタンの状態はストアから読みます。",
-      "SolidStartをホスティング先のプリセット（Node、Vercel、Netlifyなど）で公開し、そこでシークレットを設定します。"
+      "vite-plugin-solidでViteのプロジェクトを作り、solid-js、@purpleume/rtc、@purpleume/serverを入れます。APIキーのシークレットはサーバーだけが読む環境変数（VITE_で始まらない名前）に置きます。",
+      "api/token.tsにPOSTの関数を書きます。ルーム名と表示名を確かめ、IPアドレスごとに回数を制限し、接頭辞付きのルームとサーバーが決めたidentityでトークンを返します。",
+      "Roomを持つ通話のモジュールを作り、シグナルとcreateStoreのストアを公開します。room.onのハンドラーはsetPeople(identity, person)を呼び、その項目にマージするので、変わった値だけが通知されます。",
+      "通話の画面ではonMountで接続し、onCleanupとpagehideで切断し、ストアの項目をForで回してタイルを描きます。",
+      "タイルのコンポーネントではrefでvideo要素を受け取り、その参加者の画面かカメラのトラックだけを追うon()付きのcreateEffectでトラックを付けます。",
+      "操作のボタンを足します。マイクとカメラはsetMuted、画面はpublishScreenとunpublishで切り替え、ボタンの文言はストアの自分の項目から読みます。",
+      "ビルドしたアプリとトークン関数を一緒に出します。Vercelはapi/token.tsを関数として動かし、コンテナーでは小さなNodeのサーバーが同じことをします。"
     ],
     "notes": [
-      "Solidのコンポーネントは1回しか実行されないので、Roomをどこに置くかが大事です。作り直されるかもしれないコンポーネントの本体ではなく、モジュールかコンテキストのプロバイダーに置きます。タイルでpropsを分割代入しないことも守ります。分割代入すると値を1回読むだけになり、新しいトラックが来てもタイルが反応しません。参加者の配列を丸ごと置き換えるとすべてのタイルが映像をつなぎ直すので、reconcileかパス指定で更新します。",
-      "SSRを有効にしていると、通話画面も最初はサーバーで描画されます。clientOnlyで包むか、isServerで分岐して、サーバーでの描画中にnavigator.mediaDevicesに触れないようにします。"
+      "Solidのコンポーネントは1回しか実行されないので、Roomをどこに置くかが大事です。通話の画面かモジュールで1回だけ作り、動き直す式の中には置きません。タイルではpropsを分割代入しません。分割代入は値を1回読むだけなので、新しいトラックが来てもタイルが追わなくなります。",
+      "Solidのストアは素のオブジェクトと配列をプロキシで包みますが、クラスのインスタンスはそのまま持ちます。そのためSDKのTrackをストアに置き、そのままattachに渡せます。参加者の記録全体を置き換えずに項目へマージします。置き換えるとForがすべてのタイルを作り直し、映像を付け直します。"
     ]
   }
 }

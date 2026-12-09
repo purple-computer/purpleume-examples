@@ -1,0 +1,8 @@
+{
+  "name": "fan-meeting",
+  "file": "lib/meeting.ts",
+  "lang": "typescript",
+  "start": 111,
+  "end": 149,
+  "code": "/**\n * Moves the event on. Every poll of the fans' and the talent's pages calls it,\n * so no timer process is needed. It starts the countdown once the called fan\n * is really in the room, ends the turn on time, and calls the next fan.\n */\nexport async function tick(store: Kv, now = Date.now()): Promise<Ticket | null> {\n  let turn = await current(store);\n  if (turn?.status === 'called') {\n    const checked = (await store.get<number>('checkedAt')) ?? 0;\n    if (now - checked >= CHECK_EVERY_MS) {\n      await store.set('checkedAt', now);\n      if (await inRoom(fanIdentity(turn))) {\n        turn = { ...turn, status: 'live', endsAt: now + turn.turnSeconds * 1000 };\n        await save(store, turn);\n        // Both pages show the same countdown from this end time.\n        await rest().rooms.sendMessage(meetRoom(), { topic: TURN_TOPIC, payload: JSON.stringify({ fan: fanIdentity(turn), endsAt: turn.endsAt }) });\n      } else if (now - turn.calledAt > JOIN_WINDOW_MS) {\n        // No show: they keep the ticket and can queue again.\n        await save(store, { ...turn, status: 'unused' });\n        await store.remove('queue', turn.id);\n        await store.set('turn', '');\n        turn = null;\n      }\n    }\n  }\n  if (turn?.status === 'live' && now >= turn.endsAt) {\n    await endTurn(store, turn);\n    turn = null;\n  }\n  if (!turn && !(await store.get<boolean>('paused'))) {\n    const next = (await queued(store))[0];\n    if (next) {\n      turn = { ...next, status: 'called', calledAt: now };\n      await save(store, turn);\n      await store.set('turn', turn.id);\n    }\n  }\n  return turn;\n}\n"
+}

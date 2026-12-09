@@ -1,0 +1,17 @@
+// Panel chat: for the interviewers in the room only. Used in the browser, so
+// nothing here may import server code.
+
+export const PANEL_TOPIC = 'panel';
+export const RECORDER_IDENTITY = 'recorder';
+
+export const isInterviewer = (identity: string) => identity.startsWith('interviewer-');
+
+/**
+ * The identities a panel line goes to: the other interviewers, at most 16
+ * (the limit of `to`). Never an empty list: a message without `to` would go
+ * to everyone, the candidate included.
+ */
+export function panelRecipients(identities: readonly string[], me: string): string[] | null {
+  const to = identities.filter((id) => isInterviewer(id) && id !== me).slice(0, 16);
+  return to.length ? to : null;
+}
