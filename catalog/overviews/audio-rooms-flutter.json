@@ -2,82 +2,82 @@
   "name": "audio-rooms-flutter",
   "en": {
     "title": "How to build live audio rooms with Flutter",
-    "description": "Clubhouse-style audio rooms in Flutter: listeners join with audio-only, receive-only tokens, and a host promotes them to speakers with a new token.",
+    "description": "Live audio talks for Android and iOS with Flutter and purpleUMe: a host on the stage, listeners who raise a hand, invitations to speak, and host controls.",
     "keywords": ["flutter audio rooms", "clubhouse clone flutter", "flutter live audio app", "flutter voice chat rooms", "dart audio room sdk"],
-    "lede": "A Flutter app for Android and iOS where hosts open a room, a few people speak and everyone else listens. Every token sets maxResolution to audio; listeners cannot publish, and moving someone to the stage means your server mints a speaker token and the app reconnects with it.",
+    "lede": "A host opens a talk with a topic and speaks. People see the live talks with who is on the stage, type a name and listen. A listener raises a hand, the host invites them onto the stage, and they speak until the host moves them back to the audience. The host can mute a speaker and remove or ban a listener. The purpleUMe Flutter package carries the audio; a small Node.js server signs the tokens and calls the REST API.",
     "build": [
-      "A list of live rooms and a room screen with a stage of speakers and a grid of listener avatars.",
-      "Listener tokens with publish set to false, and speaker tokens that allow the microphone source only.",
-      "A raise-hand queue kept by your server, which carries the stage signals on Flutter: the app posts a request and the host's screen polls or streams the queue.",
-      "Promote and move-to-audience actions for the host; the promoted person's app fetches a new token and reconnects.",
-      "Host tools to mute a speaker's microphone or remove someone, both through your server and the REST API.",
-      "Microphone-only permissions and background audio so listening continues with the screen off."
+      "A home screen with the live talks, who is on the stage and how many listen, and the host's topic and passcode.",
+      "A talk screen that splits the room into the stage and the audience from each participant's role.",
+      "Raise hand for listeners, with the hand shown next to their name on the host's screen.",
+      "Invite, To audience, Mute, Remove and Ban for the host.",
+      "Join the stage for an invited listener, who connects again with a speaker token.",
+      "A Node.js server that makes talk ids, sessions and audio-only tokens, and keeps raised hands and invitations."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your server", "label": "join as listener, or raise a hand" },
-      { "from": "Your server", "to": "Flutter app", "label": "listener token, later a speaker token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect; speakers publish the microphone" },
-      { "from": "Your server", "to": "purpleUMe", "label": "mute a track or remove a participant" }
+      { "from": "Flutter app", "to": "Node.js server", "label": "listen, token, hand, and the host's invite or mute" },
+      { "from": "Node.js server", "to": "Flutter app", "label": "audio-only token: listener cannot publish" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "join, publish the microphone on the stage" },
+      { "from": "Node.js server", "to": "purpleUMe", "label": "live rooms, mute and remove through the REST API" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint listener tokens with publish false and speaker tokens with sources set to microphone, both with maxResolution audio." },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect, publish the microphone for speakers, and play every speaker's audio." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Let the host silence a speaker from the room screen." },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "Remove a disruptive listener or speaker, with ban to keep them out." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Keep listener counts for the room list on your server." }
+      { "name": "Flutter SDK: Room.connect and publishMicrophone", "doc": "/docs/flutter-sdk/", "use": "Join with the token, publish the microphone on the stage, and read each participant's role from metadata; mutedByServer shows the host's mute." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign host, speaker and listener tokens with maxResolution audio; listeners get publish false, so a modified app cannot speak." },
+      { "name": "REST API: rooms and participants", "doc": "/docs/api/", "use": "List the live talks with rooms.listAll and participants.list, mute a speaker with participants.mute, and remove or ban with participants.remove." },
+      { "name": "Plan limits", "doc": "/pricing/", "use": "Every listener is a participant: Free allows 10 per room, Pro 25 and Business 100." }
     ],
     "steps": [
-      "Add the Flutter SDK to pubspec.yaml, add NSMicrophoneUsageDescription and the audio background mode on iOS, and RECORD_AUDIO on Android; no camera permission is needed.",
-      "Write the server routes: new room (stores the topic and host under a fresh room name), join (returns a listener token), raise hand, promote and demote (returns a speaker or listener token to the person concerned), and host actions that call the REST API.",
-      "Hold room state in a Riverpod notifier or a ChangeNotifier: the connection, the speakers, the listeners and my role.",
-      "Build the room screen: connect with the listener token, render speakers from participants who publish audio and listeners from the rest.",
-      "Implement raise hand: post to the server and show the queue to the host; deliver promotions to the listener through your own channel, such as a WebSocket or Firebase.",
-      "When a promotion arrives, disconnect, connect with the speaker token, and publish the microphone; demotion does the reverse.",
-      "Test with several devices, including one listener on mobile data with the screen locked."
+      "Create the Flutter app, add purpleume and permission_handler, and ask for the microphone only (no camera).",
+      "Write the server's talk ids as random characters plus a MAC, so the room talk-{random} needs no database; the host's token carries the topic in its metadata.",
+      "On listen, make a random identity and seal it with the talk into a session signed by the server.",
+      "Mint three kinds of token with maxResolution audio: the host and speakers publish the microphone, listeners have publish false, and the role goes in the metadata.",
+      "Keep raised hands and stage invitations on the server, in memory or in Upstash Redis; the apps read them every three seconds.",
+      "On Invite, keep a signed invitation for two minutes; the listener connects again with it and the token route gives a speaker token.",
+      "On To audience, mute the speaker through the REST API first, then the app connects again as a listener.",
+      "Deploy the server to Vercel with Upstash or to Railway, and build the app with --dart-define=SERVER_URL."
     ],
     "notes": [
-      "On Flutter, the signals around the stage (hands, promotions, reactions) travel through your server. That is also where they belong for an audio room: the server decides who may speak, and a speaker token is the only thing that lets someone publish. Keep the channel small and make the room screen recover by asking the server for the current queue after a reconnect.",
-      "Listeners count as participants, so the plan's room size sets how large an audience one room can hold. Moderation covers video only; in an audio room, host tools and your own reporting flow are the protection, so give hosts the mute and remove buttons from the first version."
+      "The Flutter package has no messages, so raised hands and invitations go through the server and polling. Changing roles means connecting again with a new token, which takes a moment.",
+      "Speakers who switch to another app keep publishing only as long as the system lets the app run; add the audio background mode on iOS and a foreground service on Android for longer talks."
     ]
   },
   "ja": {
     "title": "Flutterでライブ音声ルームを作る方法",
-    "description": "Flutterで音声だけのライブルームを作ります。聞き手は受信だけのトークンで入り、ホストが新しいトークンを出して話し手に上げます。",
-    "keywords": ["Flutter 音声ルーム", "Clubhouse風 アプリ Flutter", "Flutter ライブ音声", "Dart ボイスチャット"],
-    "lede": "AndroidとiOS向けのFlutterアプリで、ホストがルームを開き、数人が話して残りの人は聞きます。トークンはすべてmaxResolutionをaudioにします。聞き手は送信できず、誰かを登壇させるときは、サーバーが話し手用のトークンを作り、アプリがそれでつなぎ直します。",
+    "description": "FlutterとpurpleUMeで、AndroidとiOSのライブ音声トークを作ります。舞台の主催者、挙手する聞き手、話す人への招待、主催者の操作を扱います。",
+    "keywords": ["Flutter 音声ルーム", "Clubhouse風 アプリ Flutter", "Flutter ライブ音声", "Dart ボイスチャット", "Flutter 音声配信"],
+    "lede": "主催者が話題を付けてトークを開き、話します。ほかの人はライブのトークと舞台にいる人を見て、名前を入れて聞きます。聞き手が手を挙げると主催者が舞台に招き、主催者が聞き手に戻すまで話せます。主催者は話す人をミュートし、聞き手を退出させたり締め出したりできます。音声はpurpleUMeのFlutterパッケージが運び、Node.jsの小さなサーバーがトークンを作ってREST APIを呼びます。",
     "build": [
-      "配信中のルームの一覧と、話し手の壇上と聞き手のアバターのグリッドがあるルームの画面。",
-      "publishをfalseにした聞き手のトークンと、sourcesをマイクだけにした話し手のトークン。",
-      "サーバーが持つ挙手の列。Flutterでは合図をサーバーが運ぶので、アプリが求めを送り、ホストの画面は列を定期的に取りに行くか流してもらいます。",
-      "ホストが使う登壇と聴衆に戻す操作。登壇した人のアプリは新しいトークンを受け取ってつなぎ直します。",
-      "話し手のマイクのミュートや退出させる操作。どちらもサーバーからREST APIで行います。",
-      "マイクだけの許可と、画面を消しても聞き続けられるバックグラウンドの音声。"
+      "ライブのトーク、舞台にいる人、聞いている人数を並べ、主催者の話題とパスコードを入れるホーム画面。",
+      "参加者ごとの役割から、ルームを舞台と聞き手に分けるトークの画面。",
+      "聞き手の「Raise hand」。主催者の画面では名前の横に手の印が出ます。",
+      "主催者の Invite、To audience、Mute、Remove、Ban。",
+      "招かれた聞き手の「Join the stage」。話す人のトークンで入り直します。",
+      "トークID、セッション、音声だけのトークンを作り、挙手と招待を持つNode.jsのサーバー。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "あなたのサーバー", "label": "聞き手として参加、または挙手" },
-      { "from": "あなたのサーバー", "to": "Flutterのアプリ", "label": "聞き手のトークン、のちに話し手のトークン" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "接続。話し手はマイクを送信" },
-      { "from": "あなたのサーバー", "to": "purpleUMe", "label": "トラックのミュート、参加者を外す" }
+      { "from": "Flutterのアプリ", "to": "Node.jsのサーバー", "label": "聞く、トークン、挙手、主催者の招待やミュート" },
+      { "from": "Node.jsのサーバー", "to": "Flutterのアプリ", "label": "音声だけのトークン。聞き手は送信できない" },
+      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "参加し、舞台ではマイクを送信" },
+      { "from": "Node.jsのサーバー", "to": "purpleUMe", "label": "REST APIでライブのルーム、ミュート、退出" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "聞き手はpublishをfalse、話し手はsourcesをマイクだけにし、どちらもmaxResolutionをaudioにしてトークンを作ります。" },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "接続し、話し手はマイクを送信（publish）して、話し手全員の音声を再生します。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "ホストがルームの画面から話し手の声を止められるようにします。" },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "場を乱す聞き手や話し手を外します。banを付ければ戻れません。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "ルームの一覧に出す聞き手の人数をサーバーで数えます。" }
+      { "name": "Flutter SDK: Room.connect と publishMicrophone", "doc": "/docs/flutter-sdk/", "use": "トークンで参加し、舞台ではマイクを送信し、各参加者の役割をmetadataから読みます。主催者のミュートはmutedByServerでわかります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "主催者、話す人、聞き手のトークンをmaxResolution audioで作ります。聞き手はpublish falseなので、改造したアプリでも話せません。" },
+      { "name": "REST API: ルームと参加者", "doc": "/docs/api/", "use": "rooms.listAllとparticipants.listでライブのトークを並べ、participants.muteで話す人をミュートし、participants.removeで退出や締め出しをします。" },
+      { "name": "プランの上限", "doc": "/pricing/", "use": "聞き手も参加者です。1ルームはFreeで10人、Proで25人、Businessで100人です。" }
     ],
     "steps": [
-      "pubspec.yamlにFlutterのSDKを足し、iOSにはNSMicrophoneUsageDescriptionとaudioのバックグラウンドモードを、AndroidにはRECORD_AUDIOを書きます。カメラの許可は要りません。",
-      "サーバーのルートを書きます。新しいルーム（新しいルーム名で話題とホストを保存）、参加（聞き手のトークンを返す）、挙手、登壇と降壇（本人に話し手か聞き手のトークンを返す）、REST APIを呼ぶホストの操作です。",
-      "ルームの状態はRiverpodのNotifierかChangeNotifierに持ちます。接続、話し手、聞き手、自分の役割です。",
-      "ルームの画面を作ります。聞き手のトークンで接続し、音声を送信している参加者を話し手として、残りを聞き手として描きます。",
-      "挙手を作ります。サーバーに送ってホストに列を見せ、登壇の知らせはWebSocketやFirebaseなど自前の経路で聞き手に届けます。",
-      "登壇の知らせが届いたら切断し、話し手のトークンで接続してマイクを送信します。降壇はその逆です。",
-      "画面をロックしたままモバイル回線で聞いている端末も含めて、何台かで試します。"
+      "Flutterのアプリを作り、purpleumeとpermission_handlerを入れ、マイクだけを求めます（カメラは使いません）。",
+      "サーバーのトークIDをランダムな文字とMACで作るので、ルーム talk-{random} にデータベースは要りません。話題は主催者のトークンのmetadataに入れます。",
+      "聞く口ではランダムなidentityを作り、トークと一緒にサーバーが署名したセッションに封じます。",
+      "maxResolution audioで3種類のトークンを作ります。主催者と話す人はマイクを送信でき、聞き手はpublish falseで、役割はmetadataに入れます。",
+      "挙手と舞台への招待はサーバーのメモリーかUpstash Redisに持ち、アプリは3秒ごとに読みます。",
+      "Inviteでは署名した招待を2分間持ちます。聞き手はそれで入り直し、トークンの口が話す人のトークンを渡します。",
+      "To audienceでは先にREST APIで話す人のマイクをミュートし、その後アプリが聞き手として入り直します。",
+      "サーバーをUpstash付きのVercelかRailwayに置き、--dart-define=SERVER_URLでアプリをビルドします。"
     ],
     "notes": [
-      "Flutterでは、壇上まわりの合図（挙手、登壇、リアクション）はサーバーを通します。音声ルームではそれが本来の置き場所でもあります。誰が話せるかを決めるのはサーバーで、送信を許すのは話し手のトークンだけです。経路は小さく保ち、再接続のあとはサーバーに今の列を聞き直して、ルームの画面が元に戻るようにします。",
-      "聞き手も参加者に数えるので、1つのルームに入れる聴衆の数はプランのルームの人数で決まります。モデレーションが見るのは映像だけです。音声ルームではホストの操作と自前の通報の流れが守りになるので、ミュートと退出のボタンは最初の版から入れておきます。"
+      "Flutterパッケージにはメッセージがないので、挙手と招待はサーバーとポーリングで伝えます。役割を変えるときは新しいトークンで入り直すので、少し時間がかかります。",
+      "ほかのアプリに切り替えた話す人が送信を続けられるのは、システムがアプリを動かしている間だけです。長いトークでは、iOSのオーディオのバックグラウンドモードとAndroidのフォアグラウンドサービスを足します。"
     ]
   }
 }

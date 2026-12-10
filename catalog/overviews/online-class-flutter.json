@@ -3,83 +3,162 @@
   "en": {
     "title": "How to build an online class app with Flutter",
     "description": "A Flutter app for students and teachers on purpleUMe: camera and microphone permissions, a lesson screen, and hand raising through your own backend.",
-    "keywords": ["flutter online class app", "flutter video classroom", "flutter webrtc lesson", "flutter raise hand video", "e-learning app flutter"],
-    "lede": "Students install the school's Flutter app on a phone or tablet, open today's lesson and join the class: the teacher on video, classmates in a grid, and a hand button. The Flutter SDK publishes and plays camera and microphone; hand raising runs through the school's own backend and the teacher shares slides from a browser that joins the same room.",
+    "keywords": [
+      "flutter online class app",
+      "flutter video classroom",
+      "flutter webrtc lesson",
+      "flutter raise hand video",
+      "e-learning app flutter"
+    ],
+    "lede": "A teacher starts a class from the Flutter app and reads the class code to the students. Students join with the code and their name, watch and hear the teacher, and raise a hand; the teacher allows one to speak, and that student's app asks for the camera and microphone and joins again with a token that can publish. A TypeScript server keeps the classes, the hands and who may speak, and mints every token.",
     "build": [
-      "A lessons list fetched from the school's API after sign-in, with a Join button that is enabled a few minutes before start.",
-      "A permission step that asks for the camera and the microphone before the lesson screen, and explains what happens when one is refused.",
-      "A lesson screen with the teacher's video on top, the slide share below it when present, and students in a scrolling grid.",
-      "A hand button that calls the school's API; the teacher's view lists raised hands, and an allow sent back through the backend turns on the student's microphone.",
-      "Slides shared by the teacher from a desktop browser, joined to the same room as a second participant with the screen source.",
-      "A leave button and lifecycle handling so a student who backgrounds the app stops sending video."
+      "A home screen with Join (class code and name) and Start a class (the teacher's passcode).",
+      "The teacher's screen: their camera large, the class code, and the students with hands up first, each with Allow to speak or Stop.",
+      "Students watch with a token that cannot publish, so the app asks for no permission until the teacher allows them.",
+      "Raise hand goes to the server; the teacher's app reads the hands every 2 seconds.",
+      "Allowed or stopped: the student's app sees the decision on its next question, leaves, and joins again with a token for it. Stop also mutes the student on the server at once.",
+      "End class closes the room and the class code stops working."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "School backend", "label": "join lesson, raise hand" },
-      { "from": "School backend", "to": "Flutter app", "label": "seat token, allow to speak" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "Teacher's browser", "to": "purpleUMe", "label": "publishScreen into the same room" }
+      {
+        "from": "Student app (Flutter)",
+        "to": "Class server",
+        "label": "code and name, raises a hand"
+      },
+      {
+        "from": "Teacher app (Flutter)",
+        "to": "Class server",
+        "label": "allows the student to speak"
+      },
+      {
+        "from": "Class server",
+        "to": "Student app (Flutter)",
+        "label": "a token that can publish"
+      },
+      {
+        "from": "Student app (Flutter)",
+        "to": "purpleUMe",
+        "label": "joins again, publishes camera and microphone"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect to the lesson room, publish camera and microphone, and render remote tracks in the lesson grid." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint each seat token on the school backend; students get the microphone and camera sources, the teacher's browser seat also gets screen." },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "Share slides from the teacher's desktop browser, which joins the same room as the Flutter apps." },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Mute a student's microphone from the backend when the teacher takes the floor back." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Record which students joined and for how long, from participant.joined and participant.left." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Keep the lesson running through a switch from Wi-Fi to mobile data by giving the SDK a way to fetch a fresh token." }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "`Room.connect` with `getToken`, `localParticipant.permissions.canPublish` to know what the token allows, `publishCamera`, `publishMicrophone` and `VideoView`."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "The teacher's token publishes; a student's publishes only while the store says the teacher allows it. Every token has `moderation: true`."
+      },
+      {
+        "name": "Participants mute a track",
+        "doc": "/docs/api/",
+        "use": "Stop mutes the student's camera and microphone for the room before their app has joined again; Allow lifts it."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "End class disconnects everyone after the class is removed from the store, so nobody gets a new token."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Tiles say when a video is hidden by moderation or not being checked."
+      }
     ],
     "steps": [
-      "Add the purpleUMe Flutter package and declare camera and microphone usage: NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist, and the CAMERA and RECORD_AUDIO permissions in the Android manifest.",
-      "On the backend (Node, Python, Go or PHP), add a seat endpoint that checks the student's enrolment and mints a token for the lesson's room.",
-      "Build the lessons list and the lesson screen; keep the call state in a ChangeNotifier or a Riverpod provider so the grid rebuilds when participants and tracks change.",
-      "Build hand raising on the backend: a raise endpoint, a list the teacher polls or receives over your own WebSocket, and an allow that the student's app receives and answers by publishing the microphone.",
-      "Build a small teacher web page with the Web SDK that joins the same room with a screen-only seat and calls publishScreen for slides.",
-      "Handle the app lifecycle with WidgetsBindingObserver: turn the camera off when the app goes to the background and back on when it returns.",
-      "Ship test builds through TestFlight and an internal track on Google Play, and try the lesson on a slow network before the first class."
+      "Create the Flutter app with the purpleume, http and permission_handler packages, the purpleUMe Maven repository for Android, and the camera and microphone texts in Info.plist.",
+      "Port the class store from the online-class example (classes, sessions, students, who may speak) and add raised hands to it, in memory or in Upstash Redis.",
+      "Write /api/teacher and /api/join, which answer with a session id the app sends as Bearer, then /api/token, which reads the store to choose the grants.",
+      "Write /api/hand, /api/hands, /api/me and /api/speak; Stop records the decision and mutes the student through the REST API.",
+      "In the student's app, ask /api/me every 2 seconds and join again when the decision differs from what the current token allows; ask for permissions only when allowed.",
+      "Deploy the server to Vercel with Upstash or to Railway, build the app with `--dart-define=SERVER_URL`, and try a class with a teacher and two students."
     ],
     "notes": [
-      "Flutter gives one codebase for iOS and Android, but the two systems ask for permissions differently and at different times; ask for the camera and the microphone on the screen before the lesson, not when the room connects, so a refusal can be explained instead of leaving a black tile.",
-      "Plan the classroom so chat and hands go through your backend and slides come from a browser. If chat is central to your class, compare this with the React Native SDK, which has messages."
+      "The Flutter SDK has no room messages and no screen share, so this port leaves out the chat and the teacher's screen of the web version; raised hands and the teacher's decisions go through the server.",
+      "The passcode stands in for your teachers' accounts, and the class code lets anyone in. If your students are children, follow the law where you operate on their data and consent. Keep classes within the room size of your plan: Free 10, Pro 25, Business 100."
     ]
   },
   "ja": {
     "title": "Flutterでオンライン授業のアプリを作る方法",
     "description": "FlutterとpurpleUMeで生徒と先生向けの授業アプリを作ります。カメラとマイクの許可、授業の画面、自分のバックエンドを通す挙手を扱います。",
-    "keywords": ["Flutter オンライン授業", "Flutter ビデオ通話", "Flutter 授業アプリ", "Flutter 挙手"],
-    "lede": "生徒はスマートフォンやタブレットに学校のFlutterのアプリを入れ、今日の授業を開いて参加します。先生の映像、同級生のグリッド、挙手のボタンがあります。Flutter SDKはカメラとマイクの送信と再生を受け持ちます。挙手は学校のバックエンドを通し、スライドは先生が同じルームに入ったブラウザーから共有します。",
+    "keywords": [
+      "Flutter オンライン授業",
+      "Flutter ビデオ通話",
+      "Flutter 授業アプリ",
+      "Flutter 挙手"
+    ],
+    "lede": "先生がFlutterのアプリから授業を始め、授業コードを生徒に伝えます。生徒はコードと名前で参加し、先生の映像と声を受け取り、手を挙げます。先生が1人に発言を許すと、その生徒のアプリはカメラとマイクの許可を求め、送信できるトークンで入り直します。授業、挙手、発言してよい人はTypeScriptのサーバーが持ち、すべてのトークンを作ります。",
     "build": [
-      "ログイン後に学校のAPIから取る授業の一覧。開始の数分前から参加ボタンが押せます。",
-      "授業の画面の前にカメラとマイクの許可を求める手順。断られたときに何が起きるかも説明します。",
-      "上に先生の映像、共有があればその下にスライド、生徒はスクロールするグリッドに並べる授業の画面。",
-      "学校のAPIを呼ぶ挙手のボタン。先生の画面に手を挙げた人が並び、バックエンドから返る許可で生徒のマイクが入ります。",
-      "先生がパソコンのブラウザーから共有するスライド。同じルームにscreenのsourceを持つ2人目の参加者として入ります。",
-      "退出のボタンと、アプリを裏に回した生徒が映像を送り続けないようにするライフサイクルの処理。"
+      "「参加」（授業コードと名前）と「授業を始める」（先生の合言葉）があるホームの画面。",
+      "先生の画面。自分のカメラを大きく、授業コード、手を挙げた生徒を先頭にした一覧と、それぞれの「発言を許す」「止める」。",
+      "生徒は送信できないトークンで見るので、先生が許すまでアプリは許可を求めません。",
+      "挙手はサーバーに送り、先生のアプリが2秒ごとに挙手を読みます。",
+      "許可や停止は、生徒のアプリが次の問い合わせで知り、退出し、それに合うトークンで入り直します。停止はサーバーでもすぐに生徒をミュートします。",
+      "「授業を終える」はルームを閉じ、授業コードは使えなくなります。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "学校のバックエンド", "label": "授業に参加、挙手" },
-      { "from": "学校のバックエンド", "to": "Flutterのアプリ", "label": "席のトークン、発言の許可" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "先生のブラウザー", "to": "purpleUMe", "label": "同じルームにpublishScreen" }
+      {
+        "from": "生徒のアプリ（Flutter）",
+        "to": "授業のサーバー",
+        "label": "コードと名前、挙手"
+      },
+      {
+        "from": "先生のアプリ（Flutter）",
+        "to": "授業のサーバー",
+        "label": "生徒に発言を許す"
+      },
+      {
+        "from": "授業のサーバー",
+        "to": "生徒のアプリ（Flutter）",
+        "label": "送信できるトークン"
+      },
+      {
+        "from": "生徒のアプリ（Flutter）",
+        "to": "purpleUMe",
+        "label": "入り直し、カメラとマイクを送信"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "授業のルームに接続し、カメラとマイクを送信（publish）し、相手のトラックを授業のグリッドに表示します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "学校のバックエンドで席ごとの接続トークンを作ります。生徒はマイクとカメラ、先生のブラウザーの席にはscreenも付けます。" },
-      { "name": "publishScreen", "doc": "/docs/web-sdk/", "use": "同じルームに入った先生のパソコンのブラウザーから、スライドを共有します。" },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "先生が話を引き取るとき、バックエンドから生徒のマイクをミュートします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "participant.joinedとparticipant.leftから、どの生徒がどれだけ参加したかを記録します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Wi-Fiからモバイル回線に切り替わっても授業が続くよう、SDKが新しいトークンを取れるようにしておきます。" }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "`getToken`付きの`Room.connect`、トークンで何ができるかを知る`localParticipant.permissions.canPublish`、`publishCamera`、`publishMicrophone`、`VideoView`に使います。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "先生のトークンは送信でき、生徒のトークンは先生が許しているとストアにある間だけ送信できます。どのトークンにも`moderation: true`を付けます。"
+      },
+      {
+        "name": "Participants mute a track",
+        "doc": "/docs/api/",
+        "use": "停止では、生徒のアプリが入り直す前に、ルームでその生徒のカメラとマイクをミュートします。許可で解除します。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "授業をストアから消したあとに全員を切断するので、新しいトークンを受け取る人はいません。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "映像がモデレーションで隠されたときや確かめられていないときに、タイルにそう出します。"
+      }
     ],
     "steps": [
-      "purpleUMeのFlutterのパッケージを足し、カメラとマイクの利用を宣言します。iOSはInfo.plistのNSCameraUsageDescriptionとNSMicrophoneUsageDescription、AndroidはマニフェストのCAMERAとRECORD_AUDIOです。",
-      "バックエンド（Node、Python、Go、PHPのどれか）に席のエンドポイントを足し、受講登録を確かめてから授業のルームのトークンを作ります。",
-      "授業の一覧と授業の画面を作ります。通話の状態はChangeNotifierかRiverpodのproviderに置き、参加者やトラックが変わったらグリッドを描き直します。",
-      "挙手はバックエンドで作ります。挙手のエンドポイント、先生が定期的に読むか自前のWebSocketで受け取る一覧、生徒のアプリが受け取ってマイクを送信する許可です。",
-      "Web SDKで先生用の小さなWebページを作り、画面だけの席で同じルームに入って、publishScreenでスライドを共有します。",
-      "WidgetsBindingObserverでアプリのライフサイクルを扱い、裏に回ったらカメラを止め、戻ったら入れ直します。",
-      "TestFlightとGoogle Playの内部テストで試作版を配り、最初の授業の前に遅い回線でも試します。"
+      "purpleume、http、permission_handlerのパッケージ、AndroidのためのpurpleUMeのMavenリポジトリ、Info.plistのカメラとマイクの説明を入れてFlutterのアプリを作ります。",
+      "online-classの例から授業のストア（授業、セッション、生徒、発言してよい人）を移して挙手を加え、メモリーかUpstash Redisに置きます。",
+      "アプリがBearerで送るセッションidを返す/api/teacherと/api/joinを書き、次にストアを読んで権限を選ぶ/api/tokenを書きます。",
+      "/api/hand、/api/hands、/api/me、/api/speakを書きます。停止は決定を記録し、REST APIで生徒をミュートします。",
+      "生徒のアプリでは2秒ごとに/api/meを尋ね、決定がいまのトークンと違えば入り直します。許可は発言を許されたときにだけ求めます。",
+      "サーバーをUpstash付きのVercelかRailwayに置き、`--dart-define=SERVER_URL`でアプリをビルドして、先生1人と生徒2人で授業を試します。"
     ],
     "notes": [
-      "FlutterならiOSとAndroidを1つのコードで作れますが、2つのOSは許可の求め方も時期も違います。カメラとマイクの許可はルームに接続するときではなく授業の前の画面で求めると、断られたときに黒いタイルのままにせず理由を説明できます。",
-      "授業は、チャットと挙手はバックエンドを通し、スライドはブラウザーから出す作りにします。チャットが授業の中心なら、メッセージのあるReact NativeのSDKと比べてみてください。"
+      "FlutterのSDKにはルームのメッセージも画面共有もないので、この移植にはWeb版のチャットと先生の画面共有は入れていません。挙手と先生の決定はサーバーを通ります。",
+      "合言葉は先生のアカウントの代わりで、授業コードを知っていれば誰でも入れます。生徒が子どもなら、データと同意について運営する地域の法律に従ってください。人数はプランのルームの人数に収めます。Freeは10人、Proは25人、Businessは100人です。"
     ]
   }
 }

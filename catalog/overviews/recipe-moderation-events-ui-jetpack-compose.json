@@ -2,82 +2,80 @@
   "name": "recipe-moderation-events-ui-jetpack-compose",
   "en": {
     "title": "How to show moderation state on video tiles in Jetpack Compose",
-    "description": "An Android call screen in Jetpack Compose that collects purpleUMe moderation events into a StateFlow and draws blurred and blocked tiles.",
+    "description": "An Android call screen in Jetpack Compose that collects purpleUMe moderation events into a StateFlow and draws captions, cards and badges on the tiles.",
     "keywords": ["jetpack compose video moderation", "android webrtc moderation ui", "purpleume android sdk", "kotlin video call tile"],
-    "lede": "On Android the call screen should outlive rotations and keep moderation state while the activity is recreated. This recipe puts the purpleUMe Android SDK's moderation events into a ViewModel as a StateFlow keyed by track, and Compose tiles collect it to show a badge, a caption over blurred video, or a placeholder for blocked video.",
+    "lede": "A grid of camera tiles that say what moderation did to each video: a caption over a blurred video, a card over a blocked one, a badge for checked, not checked or paused. The ViewModel keeps the verdict of each moderation event of the purpleUMe Android SDK per publication, combines it with the publication's moderation state, and hands Compose a StateFlow of tiles.",
     "build": [
-      "A CallViewModel that owns the room connection and exposes a StateFlow of moderation state per track.",
-      "A VideoTile composable that hosts the SDK's video renderer with AndroidView and layers a badge and caption on top in a Box.",
-      "A placeholder card with the participant's initials when a track is blocked, so the LazyVerticalGrid keeps its cells.",
-      "A Snackbar when the user's own camera is flagged, telling them why others no longer see their video.",
-      "contentDescription on each state for TalkBack.",
-      "State that survives rotation because it lives in the ViewModel, not in the composable."
+      "A caption such as Blurred: violence over a video the SDK blurs; on Android 12 and later the TextureViewRenderer shows a real blur.",
+      "A card with the name and the reason over a video the server blocks, which the SDK shows as black.",
+      "A badge under the tile: Checked, Flagged, Not checked by moderation right now, or paused.",
+      "A status line for your own video: analysed right now, or the reason it is not.",
+      "A list of every moderation event of the call: flagged, cleared, paused, resumed, one track not analysed, moderation down or back for the room."
     ],
     "flow": [
-      { "from": "Android app", "to": "Your server", "label": "request a token" },
-      { "from": "Your server", "to": "Android app", "label": "token" },
-      { "from": "Android app", "to": "purpleUMe", "label": "connect with the Android SDK" },
-      { "from": "purpleUMe", "to": "Android app", "label": "moderation events per track" }
+      { "from": "Compose app", "to": "Token server", "label": "passcode, room and name" },
+      { "from": "Token server", "to": "Compose app", "label": "connection token" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "joins and publishes the camera" },
+      { "from": "purpleUMe", "to": "Compose app", "label": "Moderation, TrackModerationStatus, ModerationStatus" }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect from Kotlin, render remote video, and receive moderation events for each track." },
-      { "name": "Moderation events", "doc": "/docs/moderation/", "use": "Meaning of notify, blur, block and disconnect for the receiving app; blur is applied by the receiving SDK." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the app's token on your server; the API key secret never ships in the APK." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects on network changes; keep state keyed by track so tiles recover with the right label." },
-      { "name": "participants: remove", "doc": "/docs/api/", "use": "Optional host action on your server to remove someone after repeated flags." }
+      { "name": "RoomEvent.Moderation", "doc": "/docs/android-sdk/", "use": "Flagged, cleared, paused or resumed for any participant's track, with the category and action that decide the overlay." },
+      { "name": "TrackPublication.moderation", "doc": "/docs/android-sdk/", "use": "OFF, CLEAR, FLAGGED, UNAVAILABLE or PAUSED: the state each tile is drawn from after every event." },
+      { "name": "RoomEvent.TrackModerationStatus", "doc": "/docs/moderation/", "use": "One track not analysed, with a reason, or analysed again; written to the event list." },
+      { "name": "room.moderationStatus", "doc": "/docs/android-sdk/", "use": "Whether moderation is available in the room and its fail mode, which turns an unanalysed track into a card or a badge." },
+      { "name": "TextureViewRenderer", "doc": "/docs/android-sdk/", "use": "The SDK's renderer, wrapped in AndroidView, on which the automatic blur is a real blur from Android 12." }
     ],
     "steps": [
-      "Add the purpleUMe Android SDK from its Maven repository and declare CAMERA and RECORD_AUDIO in the manifest; ask for them at runtime with rememberLauncherForActivityResult.",
-      "Fetch a token from your server in the ViewModel with a coroutine and connect in viewModelScope.",
-      "Collect the SDK's moderation events in the ViewModel and update a MutableStateFlow<Map<track, state>>; expose it as a read-only StateFlow.",
-      "In the call screen, collect it with collectAsStateWithLifecycle and pass each tile its own state.",
-      "Build VideoTile: AndroidView for the renderer, a Box overlay for the badge and caption, and a placeholder composable for block.",
-      "Show a Snackbar from a LaunchedEffect when the flagged track is the local camera.",
-      "Test on two devices with moderation set to notify or blur, and rotate the screen during a flag to confirm the state stays."
+      "Turn on video moderation for the project in the dashboard and pick an action per category.",
+      "Mint tokens for the camera and the microphone on your token server, and connect from the ViewModel with ConnectOptions(getToken = ...).",
+      "Keep a map from publication sid to the last flag: set it on Moderation with state FLAGGED, drop it on CLEAR, PAUSED and RESUMED.",
+      "Write overlayFor(state, flag, failMode, name) as a pure function that returns a caption, a card, a badge or nothing.",
+      "After every room event, build one Tile per camera publication from the room's state and the map, and publish the list as a StateFlow.",
+      "In Compose, draw each tile as a Box with VideoView inside and the caption or card on top, in a LazyVerticalGrid keyed by publication sid.",
+      "Add a line to a capped event list for Moderation, TrackModerationStatus and ModerationStatus, and a status line from videoModerated and unmoderatedReason."
     ],
     "notes": [
-      "Keep the SDK objects and the moderation map in the ViewModel. Compose functions are recomposed often and an activity is recreated on rotation; anything stored in remember inside the screen is lost or duplicated.",
-      "Moderation applies to video only; the app should still decide how hosts react to repeated flags, for example by removing the participant through your server with the REST API. Word the states as what happened to the video, and leave judgements to your own review."
+      "The publication carries the state, but the category and action of a flag arrive only with the event. A track flagged before you joined is FLAGGED without a verdict, so its tile shows a card with the name only.",
+      "Below Android 12, and on a SurfaceViewRenderer, the SDK cannot blur a view and shows black instead; the caption on top explains either way. Moderation checks video only, in the categories sexual, violence and dangerous; record incidents for staff on your server from the moderation.flagged webhook."
     ]
   },
   "ja": {
     "title": "Jetpack Composeで映像タイルにモデレーションの状態を出す方法",
-    "description": "Jetpack ComposeのAndroidの通話画面で、purpleUMeのモデレーションのイベントをStateFlowに集め、ぼかし・ブロックのタイルを描きます。",
+    "description": "Jetpack ComposeのAndroidの通話画面で、purpleUMeのモデレーションのイベントをStateFlowに集め、タイルに説明・カード・バッジを描きます。",
     "keywords": ["Jetpack Compose モデレーション", "Android ビデオ通話 タイル", "purpleUMe Android SDK", "Kotlin 映像 ぼかし"],
-    "lede": "Androidでは画面の回転でアクティビティが作り直されても、通話画面とモデレーションの状態は残っていなければなりません。このレシピでは、purpleUMeのAndroid SDKのモデレーションのイベントをViewModelのStateFlowにトラックごとに入れ、Composeのタイルがそれを集めて、バッジ、ぼかした映像の説明、ブロックした映像のプレースホルダーを描きます。",
+    "lede": "モデレーションが各映像に何をしたかを伝えるカメラのタイルの並びを作ります。ぼかした映像には説明、ブロックした映像にはカード、確認済み・未確認・一時停止にはバッジを付けます。ViewModelはpurpleUMeのAndroid SDKのモデレーションのイベントの判定を公開ごとに覚え、公開のmoderationの状態と合わせて、タイルのStateFlowをComposeに渡します。",
     "build": [
-      "ルームの接続を持ち、トラックごとのモデレーションの状態をStateFlowで公開するCallViewModel。",
-      "AndroidViewでSDKの映像の描画を置き、Boxの上にバッジと説明を重ねるVideoTileのcomposable。",
-      "トラックがブロックされたときに頭文字を出すプレースホルダーのカード。LazyVerticalGridのマスを保ちます。",
-      "自分のカメラが引っかかったときのSnackbar。ほかの人に映像が見えなくなった理由を伝えます。",
-      "TalkBack用に状態ごとのcontentDescription。",
-      "composableではなくViewModelに置くので、回転しても消えない状態。"
+      "SDKがぼかした映像の上に「Blurred: violence」のような説明。Android 12以降はTextureViewRendererで実際にぼけます。",
+      "サーバーがブロックし、SDKが黒く出す映像の上に、名前と理由のカード。",
+      "タイルの下のバッジ。確認済み、フラグ付き、いま確認されていない、一時停止中を書き分けます。",
+      "自分の映像がいま確認されているか、されていなければその理由を出す状態の行。",
+      "通話中のモデレーションのイベントの一覧。フラグ、解除、一時停止、再開、1本だけ確認されていない、ルーム全体で止まった・戻った、を並べます。"
     ],
     "flow": [
-      { "from": "Androidアプリ", "to": "自分のサーバー", "label": "トークンを依頼" },
-      { "from": "自分のサーバー", "to": "Androidアプリ", "label": "接続トークン" },
-      { "from": "Androidアプリ", "to": "purpleUMe", "label": "Android SDKで接続" },
-      { "from": "purpleUMe", "to": "Androidアプリ", "label": "トラックごとのモデレーションのイベント" }
+      { "from": "Composeアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・名前" },
+      { "from": "トークンサーバー", "to": "Composeアプリ", "label": "接続トークン" },
+      { "from": "Composeアプリ", "to": "purpleUMe", "label": "入室してカメラを送信（publish）" },
+      { "from": "purpleUMe", "to": "Composeアプリ", "label": "Moderation・TrackModerationStatus・ModerationStatus" }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Kotlinから接続し、相手の映像を描き、トラックごとのモデレーションのイベントを受けます。" },
-      { "name": "Moderation events", "doc": "/docs/moderation/", "use": "notify・blur・block・disconnectが受信側のアプリにとって何を意味するか。ぼかしは受信側のSDKがかけます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリのトークンは自分のサーバーで作ります。APIキーのシークレットはAPKに入れません。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは回線が変わると自分で再接続します。状態をトラックごとに持てば、タイルは正しい表示で戻ります。" },
-      { "name": "participants: remove", "doc": "/docs/api/", "use": "任意。何度も引っかかる人を、主催者の操作でサーバーから外します。" }
+      { "name": "RoomEvent.Moderation", "doc": "/docs/android-sdk/", "use": "誰のトラックにも届くフラグ・解除・一時停止・再開です。カテゴリーとアクションで重ねる表示を決めます。" },
+      { "name": "TrackPublication.moderation", "doc": "/docs/android-sdk/", "use": "OFF・CLEAR・FLAGGED・UNAVAILABLE・PAUSEDのどれかで、イベントのたびにこれからタイルを描きます。" },
+      { "name": "RoomEvent.TrackModerationStatus", "doc": "/docs/moderation/", "use": "1本のトラックが確認されていない（理由付き）か、また確認されるようになったことを一覧に書きます。" },
+      { "name": "room.moderationStatus", "doc": "/docs/android-sdk/", "use": "ルームでモデレーションが使えるかとフェイルモードです。確認されていないトラックをカードにするかバッジにするかを決めます。" },
+      { "name": "TextureViewRenderer", "doc": "/docs/android-sdk/", "use": "AndroidViewで包むSDKの描画先です。Android 12以降は自動のぼかしが実際のぼかしになります。" }
     ],
     "steps": [
-      "purpleUMeのAndroid SDKをMavenのリポジトリから入れ、マニフェストにCAMERAとRECORD_AUDIOを書き、実行時にrememberLauncherForActivityResultで許可を求めます。",
-      "ViewModelのコルーチンで自分のサーバーからトークンを取り、viewModelScopeで接続します。",
-      "ViewModelでSDKのモデレーションのイベントを集め、MutableStateFlow<Map<トラック, 状態>>を更新し、読み取り専用のStateFlowとして公開します。",
-      "通話画面ではcollectAsStateWithLifecycleで集め、タイルにはそれぞれ自分の状態だけを渡します。",
-      "VideoTileを作ります。描画はAndroidView、バッジと説明はBoxで重ね、blockのときはプレースホルダーのcomposableにします。",
-      "引っかかったのが自分のカメラなら、LaunchedEffectからSnackbarを出します。",
-      "モデレーションをnotifyかblurにして2台の端末で試し、引っかかっている最中に画面を回して状態が残ることを確かめます。"
+      "ダッシュボードでプロジェクトの映像のモデレーションをオンにし、カテゴリーごとにアクションを選びます。",
+      "トークンサーバーでカメラとマイクのトークンを作り、ViewModelからConnectOptions(getToken = ...)でつなぎます。",
+      "公開のsidから最後のフラグへの表を持ちます。stateがFLAGGEDのModerationで入れ、CLEAR・PAUSED・RESUMEDで消します。",
+      "overlayFor(state, flag, failMode, name)を、説明・カード・バッジ・何もなしのどれかを返す純粋な関数として書きます。",
+      "ルームのイベントのたびに、ルームの状態と表からカメラの公開ごとにTileを作り、一覧をStateFlowに流します。",
+      "Composeでは各タイルをBoxにしてVideoViewを入れ、説明かカードを上に重ね、公開のsidをキーにしたLazyVerticalGridに並べます。",
+      "Moderation・TrackModerationStatus・ModerationStatusごとに上限付きのイベントの一覧に一行足し、videoModeratedとunmoderatedReasonから状態の行を作ります。"
     ],
     "notes": [
-      "SDKのオブジェクトとモデレーションの状態はViewModelに置きます。composableは何度も再構成され、回転ではアクティビティが作り直されるので、画面の中のrememberに入れたものは消えたり二重になったりします。",
-      "モデレーションが見るのは映像だけです。何度も引っかかる人への主催者の対応、たとえばREST APIで自分のサーバーから外すかどうかはアプリで決めます。表示は映像に何が起きたかを伝える言葉にし、人の判断は自分たちの確認に任せます。"
+      "状態は公開が持っていますが、フラグのカテゴリーとアクションはイベントでしか届きません。入室前にフラグが付いたトラックは判定のないFLAGGEDなので、そのタイルは名前だけのカードにします。",
+      "Android 12より前やSurfaceViewRendererでは、SDKはビューをぼかせず黒く出します。どちらでも上の説明が理由を伝えます。モデレーションが確認するのは映像だけで、カテゴリーはsexual・violence・dangerousです。スタッフ向けの記録はmoderation.flaggedのWebhookからサーバーに残します。"
     ]
   }
 }

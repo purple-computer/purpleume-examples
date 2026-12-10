@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14122a">
+  <title>Baby monitor</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100dvh; font: 17px/1.5 system-ui, sans-serif; color: #ecebf5; background: #14122a; }
+    main { max-width: 720px; margin: 0 auto; padding: 1rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; font-weight: 600; }
+    form { display: grid; gap: .75rem; max-width: 22rem; }
+    label { display: grid; gap: .25rem; font-size: .9rem; color: #c9c6e0; }
+    input { padding: .7rem .8rem; border: 1px solid #3b3760; border-radius: 10px; background: #1e1b3a; color: inherit; font: inherit; }
+    button { padding: .8rem 1rem; border: 0; border-radius: 10px; background: #6d63d9; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    #stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; color: #bbb; }
+    .row { display: flex; align-items: center; gap: .75rem; margin: .9rem 0; }
+    #meter { flex: 1; height: .8rem; border-radius: 999px; background: #2a2650; overflow: hidden; }
+    #meter div { height: 100%; width: 0; background: #57c78a; transition: width .15s; }
+    #meter.loud div { background: #f0a43a; }
+    #alert { padding: .9rem 1rem; border-radius: 12px; background: #f0a43a; color: #1b1300; font-weight: 600; }
+    #offline { padding: .9rem 1rem; border-radius: 12px; background: #d9534f; color: #fff; font-weight: 600; }
+    input[type=range] { flex: 1; padding: 0; }
+    small, #status { color: #a9a5c6; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Baby monitor</h1>
+
+  <form id="start-form">
+    <label>Your name <input id="name" maxlength="40" autocomplete="nickname" placeholder="Parent"></label>
+    <label>Passcode <input id="passcode" type="password" required minlength="12" autocomplete="current-password"></label>
+    <button id="start">Start watching and listening</button>
+    <small>Keep this page open. The screen stays on while it is.</small>
+  </form>
+
+  <section id="monitor" hidden>
+    <div id="stage"><p id="placeholder">Waiting for the nursery camera...</p></div>
+    <p id="offline" hidden>The nursery camera is offline.</p>
+    <p id="alert" hidden></p>
+    <div class="row"><span>Sound</span><div id="meter"><div></div></div></div>
+    <div class="row">
+      <label for="sensitivity">Alarm</label>
+      <input id="sensitivity" type="range" min="-60" max="-15" step="1" value="-35">
+      <small id="threshold">-35 dB</small>
+    </div>
+  </section>
+
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module">
+  import { Room } from '@purpleume/rtc';
+  import { SoundAlarm, watchLevel } from './sound.mjs';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  const alarm = new SoundAlarm({ thresholdDb: Number($('sensitivity').value) });
+  let meter;
+  let wakeLock;
+
+  // The passcode stays in memory; the SDK asks again when it reconnects.
+  async function getToken() {
+    const res = await fetch('/api/parent-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: $('passcode').value, name: $('name').value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+    return body;
+  }
+
+  // Keep the phone's screen on while the page is visible (and ask again when
+  // it comes back, because the browser drops the lock when it is hidden).
+  async function keepAwake() {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or refused */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wakeLock?.released !== false) keepAwake(); });
+
+  function ring() {
+    $('alert').textContent = `Sound in the nursery at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    $('alert').hidden = false;
+    navigator.vibrate?.([300, 150, 300]);
+  }
+
+  $('sensitivity').oninput = () => {
+    alarm.thresholdDb = Number($('sensitivity').value);
+    $('threshold').textContent = `${alarm.thresholdDb} dB`;
+  };
+  $('alert').onclick = () => { $('alert').hidden = true; };
+
+  $('start-form').onsubmit = async (event) => {
+    event.preventDefault();
+    $('start').disabled = true;
+    show('Connecting...');
+    keepAwake(); // from the tap, as browsers require
+    try {
+      const { token, camera } = await getToken();
+      const room = await Room.connect(token, { getToken: async () => (await getToken()).token });
+      $('start-form').hidden = true;
+      $('monitor').hidden = false;
+      show('');
+
+      room.on('trackSubscribed', ({ participant, track }) => {
+        if (participant.identity !== camera) return;
+        $('offline').hidden = true;
+        const el = track.attach();
+        if (track.kind === 'video') {
+          el.muted = true;
+          el.playsInline = true;
+          $('stage').prepend(el);
+          $('placeholder').hidden = true;
+        } else {
+          el.hidden = true;
+          document.body.append(el);
+          meter?.stop();
+          meter = watchLevel(track.mediaStreamTrack, (db) => {
+            const pct = Math.max(0, Math.min(100, ((db + 70) / 60) * 100));
+            $('meter').firstElementChild.style.width = `${pct}%`;
+            $('meter').classList.toggle('loud', db >= alarm.thresholdDb);
+            if (alarm.push(db, Date.now())) ring();
+          });
+        }
+      });
+      room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+      room.on('participantLeft', ({ participant }) => {
+        if (participant.identity !== camera) return;
+        meter?.stop();
+        meter = undefined;
+        $('placeholder').hidden = false;
+        $('offline').hidden = false;
+        navigator.vibrate?.([600]);
+      });
+      // Some browsers hold the sound back until the page is tapped.
+      room.on('playbackBlocked', () => {
+        show('Tap anywhere to hear the nursery');
+        document.addEventListener('click', async () => { await room.resumePlayback(); show(''); }, { once: true });
+      });
+      room.on('reconnecting', () => show('Reconnecting...'));
+      room.on('reconnected', () => show(''));
+      room.on('disconnected', ({ reason }) => show(`Disconnected (${reason}). Reload the page to start again.`));
+    } catch (err) {
+      $('start').disabled = false;
+      show(err.message);
+    }
+  };
+</script>
+</body>
+</html>

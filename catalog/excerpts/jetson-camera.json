@@ -1,0 +1,8 @@
+{
+  "name": "jetson-camera",
+  "file": "camera/main.go",
+  "lang": "go",
+  "start": 104,
+  "end": 138,
+  "code": "// The camera only publishes: it subscribes to nothing, and opens the\n// connection for messages to send detections.\nroom, err := rtc.Connect(ctx, token, &rtc.Options{\n\tSubscribe: rtc.SubscribeNone,\n\tMessages:  true,\n\tGetToken:  getToken, // for reconnecting after the token has expired\n\tOnEvent: func(_ *rtc.Room, ev rtc.Event) {\n\t\tswitch ev := ev.(type) {\n\t\tcase rtc.ParticipantJoined:\n\t\t\tlog.Printf(\"%s is watching\", ev.Participant.Identity())\n\t\tcase rtc.LimitExceeded:\n\t\t\tlog.Printf(\"limit: %+v (lower WIDTH, HEIGHT or BITRATE)\", ev)\n\t\t}\n\t},\n})\nif err != nil {\n\treturn err\n}\ndefer room.Close()\n// H.264 from GStreamer, written one picture at a time. The encoder makes\n// a keyframe every second, which is when a new viewer starts to see.\ncam, err := rtc.NewLocalTrack(rtc.LocalTrackOptions{Codec: rtc.CodecH264})\nif err != nil {\n\treturn err\n}\nif _, err := room.Publish(ctx, cam); err != nil {\n\treturn err\n}\nsend := func(ctx context.Context, p string) error {\n\tif room.MessagesState() != rtc.MessagesOpen {\n\t\treturn nil // still opening, or reconnecting: the next detections follow soon\n\t}\n\t_, err := room.SendMessage(ctx, p, &rtc.MessageOptions{Topic: \"detections\"})\n\treturn err\n}\n"
+}

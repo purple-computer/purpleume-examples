@@ -2,84 +2,164 @@
   "name": "random-chat-jetpack-compose",
   "en": {
     "title": "How to build a random video chat app with Jetpack Compose",
-    "description": "An Android app that pairs strangers for one-to-one video with Jetpack Compose, a ViewModel with StateFlow, the purpleUMe Android SDK and a matching backend.",
-    "keywords": ["random video chat android", "jetpack compose video call", "kotlin random chat app", "omegle clone android"],
-    "lede": "An Android app that puts two strangers into a video call with one tap and lets either of them skip to someone new. Compose screens observe a ViewModel that owns the call, the Kotlin Android SDK carries camera and microphone through purpleUMe, and your backend runs matching, tokens and bans.",
+    "description": "An Android app that pairs strangers for one-to-one video and text chat with Jetpack Compose, a ViewModel, the purpleUMe Android SDK and a matching server.",
+    "keywords": [
+      "random video chat android",
+      "jetpack compose video call",
+      "kotlin random chat app",
+      "omegle clone android"
+    ],
+    "lede": "An Android app that puts two strangers into a video call with one tap and lets either of them skip to someone new or report the other. Compose screens observe a ViewModel that owns the search and the call, the Kotlin Android SDK carries camera, microphone and chat lines through purpleUMe, and a small Node.js server runs matching, tokens, bans and the moderation webhook.",
     "build": [
-      "A rules screen with the age confirmation that asks for CAMERA and RECORD_AUDIO through the Activity Result API only after the person agrees.",
-      "A searching screen with a progress indicator and cancel, backed by a coroutine that calls the match endpoint.",
-      "A call screen with the stranger's video edge to edge, a draggable self preview, mute, camera switch and Next.",
-      "A chat sheet using room messages on a chat topic, compatible with web and iPhone users on the same queue.",
-      "Report in an overflow menu, which your backend turns into a removal with ban.",
-      "A notice when moderation blurs the stranger's camera, and a reconnect banner while the network changes."
+      "A rules screen with an adult confirmation, then camera and microphone permission through rememberLauncherForActivityResult when the person taps Start.",
+      "A searching state with a progress indicator and Stop, backed by a coroutine in viewModelScope that asks the match route once a second.",
+      "A call screen with the stranger's video filling the top, your preview in a corner, and Next, Report and Stop.",
+      "A text chat under the video, sent with room.sendMessage on the chat topic and received from room.messages.",
+      "A notice over a video that moderation flagged, while the SDK blurs or covers it.",
+      "A fresh search when the other person leaves, never arrives, or is reported."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Your matching backend", "label": "POST /match from the ViewModel" },
-      { "from": "Your matching backend", "to": "Android app (Compose)", "label": "room name and token" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "Your matching backend", "to": "purpleUMe", "label": "remove reported participant with ban" }
+      {
+        "from": "Android app (Compose)",
+        "to": "Your matching server",
+        "label": "POST /api/match from the ViewModel"
+      },
+      {
+        "from": "Your matching server",
+        "to": "Android app (Compose)",
+        "label": "token for the pair's room"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "connect, publish camera and microphone, send chat"
+      },
+      {
+        "from": "Your matching server",
+        "to": "purpleUMe",
+        "label": "remove the reported participant with ban"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect to the pair's room from the ViewModel, publish camera and microphone, and collect the stranger's tracks and events." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted by the backend for each side of the pair, with the message grant for chat." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines from the sheet and add received messages to the UI state." },
-      { "name": "moderation event", "doc": "/docs/moderation/", "use": "Update the UI state so the call screen shows a notice over the blurred video." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Show and hide the reconnect banner when the phone moves between Wi-Fi and mobile data." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Called by the backend when someone reports the stranger." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Minted by the server for each side of a new match, with the message grant for the chat and moderation on."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "Join the pair's room from the ViewModel with messages on and getToken for reconnects, then publish camera and microphone."
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Send chat lines on the chat topic and collect room.messages into the UI state."
+      },
+      {
+        "name": "moderation state",
+        "doc": "/docs/moderation/",
+        "use": "Read each camera publication's moderation state to show a notice over a blurred or hidden video."
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "Called by the server when someone reports the stranger or a moderation.flagged webhook arrives."
+      }
     ],
     "steps": [
-      "Run the random-chat backend (or your own) for matching, token minting and reports, and give the Android app only its HTTPS address.",
-      "Create a Compose project, add the purpleUMe Android SDK from its Maven repository, and declare CAMERA, RECORD_AUDIO and INTERNET in the manifest.",
-      "Write a CallViewModel that exposes a StateFlow of UI state (rules, searching, inCall, ended, plus chat and flags), calls the match endpoint in viewModelScope and owns the room.",
-      "Build the screens with Navigation Compose, collecting the state with collectAsStateWithLifecycle, and request permissions with rememberLauncherForActivityResult on the rules screen.",
-      "Show video by wrapping the SDK's renderer in an AndroidView for the stranger and the preview, and release it in onRelease.",
-      "Leave the room in the ViewModel when the lifecycle reaches ON_STOP, and disconnect in onCleared so a rotated or closed screen does not keep the call alive.",
-      "Add chat, report and the moderation notice, then publish to an internal testing track on Google Play and test on several devices and networks."
+      "Run the server in server/: it hands out visitor keys, pairs visitors into new rooms, mints tokens and handles reports and the webhook.",
+      "Add the purpleUMe Maven repository and com.purpleume:rtc to the Compose project, and declare CAMERA and RECORD_AUDIO in the manifest.",
+      "Write a ChatViewModel with one StateFlow of the phase, the two videos, the notices and the chat lines; run the match loop in viewModelScope and keep the room there.",
+      "On a match, connect with ConnectOptions(getToken, messages = true), publish, and look for the next person when ParticipantLeft arrives or nobody joins within 15 seconds.",
+      "Show each video by wrapping the SDK's TextureViewRenderer in AndroidView, attaching in factory and detaching and releasing in onRelease.",
+      "Add the chat box, enabled while messagesState is OPEN, and Report, which asks the server to ban the other person and then searches again.",
+      "Test with two emulators or phones on the same server, including rotation, Next and Report."
     ],
     "notes": [
-      "Putting the room in the ViewModel rather than in a composable is what keeps the call alive through a rotation or a dark-mode switch: the Activity is recreated, the ViewModel is not. Compose only renders the state, so the same ViewModel can be unit tested by feeding fake events.",
-      "Google Play's user-generated content policy asks for in-app reporting, blocking and moderation of what users share. purpleUMe moderation handles camera images; the ban list, the report flow and any filtering of chat text belong to your backend. Android can also share the screen, but a random chat should keep that off by leaving screen out of the token's sources."
+      "Putting the search and the room in the ViewModel rather than in a composable is what keeps the call alive through a rotation: the Activity is recreated, the ViewModel is not. Compose only renders the state, and the parts that decide words and requests are plain functions with JVM unit tests.",
+      "Google Play's user-generated content policy asks for in-app reporting and moderation of what users share. purpleUMe moderation checks camera images; the ban list, the report flow and any filtering of chat text belong to your server. Leave screen out of the token's sources for a random chat."
     ]
   },
   "ja": {
     "title": "Jetpack Composeでランダムビデオチャットを作る方法",
-    "description": "Jetpack Compose、StateFlowを持つViewModel、purpleUMeのAndroid SDK、マッチングのサーバーで、知らない人と1対1でつなぐAndroidのアプリを作ります。",
-    "keywords": ["ランダムビデオチャット Android", "Jetpack Compose ビデオ通話", "Kotlin ランダムチャット", "Android WebRTC アプリ"],
-    "lede": "1回のタップで知らない人とのビデオ通話に入り、どちらからでも次の人へ進めるAndroidのアプリです。Composeの画面は通話を持つViewModelを見て描き、カメラとマイクはKotlinのAndroid SDKがpurpleUMeへ運びます。マッチング、接続トークン、banは自分のサーバーが受け持ちます。",
+    "description": "Jetpack Compose、StateFlowを持つViewModel、purpleUMeのAndroid SDK、マッチングのサーバーで、知らない人と1対1の映像と文字のチャットでつなぐAndroidのアプリを作ります。",
+    "keywords": [
+      "ランダムビデオチャット Android",
+      "Jetpack Compose ビデオ通話",
+      "Kotlin ランダムチャット",
+      "Android WebRTC アプリ"
+    ],
+    "lede": "1回のタップで知らない2人をビデオ通話に入れ、どちらからでも次の相手に移ったり通報したりできるAndroidのアプリです。Composeの画面は探す処理と通話を持つViewModelを見て描き、KotlinのAndroid SDKがカメラ、マイク、チャットの文字をpurpleUMeで運びます。マッチング、トークン、BAN、モデレーションのWebhookは小さなNode.jsのサーバーが受け持ちます。",
     "build": [
-      "年齢の確認があるルールの画面。同意してから、Activity Result APIでCAMERAとRECORD_AUDIOの許可を求めます。",
-      "進み具合の表示とキャンセルのある探し中の画面。マッチングのエンドポイントを呼ぶコルーチンで動きます。",
-      "通話の画面。相手の映像を端まで広げ、自分のプレビューはドラッグで動かせます。ミュート、カメラの切り替え、Nextを付けます。",
-      "ルームのメッセージをchatのトピックで使うチャットのシート。同じ待ち行列のWebやiPhoneの利用者とも話せます。",
-      "オーバーフローメニューの通報。サーバーがban付きの退出にします。",
-      "モデレーションで相手のカメラがぼかされたときのお知らせと、回線の切り替え中に出す再接続の帯。"
+      "成人の確認がある規約の画面。Startを押したときにrememberLauncherForActivityResultでカメラとマイクの許可を求めます。",
+      "進み具合の表示とStopがある探し中の状態。viewModelScopeのコルーチンが1秒ごとにマッチングのルートに問い合わせます。",
+      "相手の映像を上いっぱいに、自分のプレビューを隅に出し、Next、Report、Stopを並べた通話画面。",
+      "映像の下の文字のチャット。chatのトピックでroom.sendMessageで送り、room.messagesから受け取ります。",
+      "モデレーションが検出した映像の上に出す表示。ぼかしや覆いはSDKがかけます。",
+      "相手が抜けたとき、来なかったとき、通報したときに自動で次を探す動き。"
     ],
     "flow": [
-      { "from": "Androidのアプリ（Compose）", "to": "マッチングのサーバー", "label": "ViewModelから POST /match" },
-      { "from": "マッチングのサーバー", "to": "Androidのアプリ（Compose）", "label": "ルーム名と接続トークン" },
-      { "from": "Androidのアプリ（Compose）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "マッチングのサーバー", "to": "purpleUMe", "label": "通報された参加者をban付きで外す" }
+      {
+        "from": "Androidのアプリ（Compose）",
+        "to": "マッチングのサーバー",
+        "label": "ViewModelからPOST /api/match"
+      },
+      {
+        "from": "マッチングのサーバー",
+        "to": "Androidのアプリ（Compose）",
+        "label": "2人のルームのトークン"
+      },
+      {
+        "from": "Androidのアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "接続、カメラとマイクを送信、チャット"
+      },
+      {
+        "from": "マッチングのサーバー",
+        "to": "purpleUMe",
+        "label": "通報された参加者をBANして退出"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "ViewModelから組のルームに入り、カメラとマイクを送信（publish）し、相手のトラックとイベントを受け取ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーが組の2人に1つずつ作り、チャット用にmessageの権限を付けます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "シートからチャットを送り、届いたメッセージを画面の状態に足します。" },
-      { "name": "moderation event", "doc": "/docs/moderation/", "use": "画面の状態を変え、ぼかされた映像の上にお知らせを出します。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Wi-Fiとモバイル回線が切り替わるときに、再接続の帯を出したり消したりします。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "相手が通報されたときにサーバーから呼びます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "新しい組の片方ずつに、チャット用のmessageの権限（grant）とモデレーションを付けてサーバーが作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "messagesを有効にし、再接続用のgetTokenを渡してViewModelから2人のルームに入り、カメラとマイクを送信（publish）します。"
+      },
+      {
+        "name": "room.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "chatのトピックで文字を送り、room.messagesをUIの状態に集めます。"
+      },
+      {
+        "name": "moderation state",
+        "doc": "/docs/moderation/",
+        "use": "カメラの公開ごとのモデレーションの状態を読み、ぼかされた映像や隠された映像の上に表示を出します。"
+      },
+      {
+        "name": "participants remove with ban",
+        "doc": "/docs/api/",
+        "use": "相手が通報されたときや、moderation.flaggedのWebhookが届いたときにサーバーが呼びます。"
+      }
     ],
     "steps": [
-      "マッチング、トークンの発行、通報にはrandom-chatのサーバー（か自前のサーバー）を動かし、AndroidのアプリにはそのHTTPSのアドレスだけを渡します。",
-      "Composeのプロジェクトを作り、MavenのリポジトリからpurpleUMeのAndroid SDKを入れ、マニフェストにCAMERA、RECORD_AUDIO、INTERNETを書きます。",
-      "CallViewModelを書きます。画面の状態（ルール、探し中、通話中、終了と、チャットやフラグ）をStateFlowで出し、viewModelScopeでマッチングを呼び、ルームを持ちます。",
-      "Navigation Composeで画面を作り、collectAsStateWithLifecycleで状態を集め、ルールの画面ではrememberLauncherForActivityResultで許可を求めます。",
-      "映像はSDKの描画用のビューをAndroidViewで包んで相手とプレビューに使い、onReleaseで解放します。",
-      "ライフサイクルがON_STOPになったらViewModelでルームを出て、onClearedでも切断し、閉じた画面が通話を持ち続けないようにします。",
-      "チャット、通報、モデレーションのお知らせを足し、Google Playの内部テストのトラックに出して、いくつかの端末と回線で試します。"
+      "server/のサーバーを動かします。訪問者のキーを配り、2人を新しいルームに組み、トークンを作り、通報とWebhookを扱います。",
+      "ComposeのプロジェクトにpurpleUMeのMavenリポジトリーとcom.purpleume:rtcを足し、マニフェストにCAMERAとRECORD_AUDIOを書きます。",
+      "状態、2つの映像、表示、チャットの行を1つのStateFlowで出すChatViewModelを書きます。マッチングのループはviewModelScopeで回し、ルームもそこに置きます。",
+      "組ができたらConnectOptions(getToken, messages = true)で接続して送信し、ParticipantLeftが届いたときや15秒たっても相手が来ないときは次を探します。",
+      "映像はSDKのTextureViewRendererをAndroidViewで包んで出します。factoryでつなぎ、onReleaseで外して手放します。",
+      "messagesStateがOPENの間だけ使えるチャット欄と、相手のBANをサーバーに頼んでから次を探すReportを足します。",
+      "同じサーバーにつないだエミュレーターか実機の2台で、回転、Next、Reportも含めて試します。"
     ],
     "notes": [
-      "ルームをcomposableでなくViewModelに置くので、画面の回転やダークモードの切り替えでも通話は続きます。Activityは作り直されますが、ViewModelは残ります。Composeは状態を描くだけなので、偽のイベントを流してViewModelを単体でテストできます。",
-      "Google Playの利用者投稿のポリシーは、アプリ内の通報、ブロック、共有される内容のモデレーションを求めます。カメラの映像はpurpleUMeのモデレーションが見ますが、banの一覧、通報の流れ、チャットの文字の扱いはサーバーの側です。Androidは画面共有もできますが、ランダムチャットではトークンのsourcesにscreenを入れずに止めておきます。"
+      "探す処理とルームをコンポーザブルではなくViewModelに置くことで、回転しても通話が続きます。Activityは作り直されますが、ViewModelは残ります。Composeは状態を描くだけで、文言やリクエストを決める部分は普通の関数にしてJVMの単体テストを付けています。",
+      "Google Playのユーザー生成コンテンツのポリシーは、アプリ内の通報と、共有される内容のモデレーションを求めます。purpleUMeのモデレーションはカメラの映像を確かめます。BANの一覧、通報の流れ、チャットの文字のフィルターはあなたのサーバーの役目です。ランダムチャットではトークンのsourcesにscreenを入れないでおきます。"
     ]
   }
 }

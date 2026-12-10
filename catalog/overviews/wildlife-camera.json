@@ -2,80 +2,82 @@
   "name": "wildlife-camera",
   "en": {
     "title": "How to build an outdoor wildlife camera with a Raspberry Pi or Jetson",
-    "description": "Stream a bird feeder or trail camera from a Raspberry Pi or Jetson over WHIP, and only send video while someone is watching the page.",
-    "keywords": ["raspberry pi wildlife camera stream", "jetson nature camera webrtc", "bird feeder live stream", "whip raspberry pi"],
-    "lede": "A camera at a pond or feeder runs on a small board with a slow, metered uplink. This design keeps the board idle until a visitor opens the page: your server sees a viewer arrive, tells the board to start pushing WHIP, and stops it a few minutes after the last viewer leaves.",
+    "description": "Stream a bird feeder or trail camera from a Raspberry Pi or Jetson with the Go SDK, and only come online while someone is watching the page.",
+    "keywords": ["raspberry pi wildlife camera stream", "jetson nature camera webrtc", "bird feeder live stream", "on demand camera stream", "solar camera webrtc"],
+    "lede": "A camera at a bird feeder or a pond stays offline until a visitor opens the page. The visitor's token request wakes it, a Go program on the Raspberry Pi or Jetson joins the room and publishes the camera, and it leaves by itself once the last visitor has gone, so a solar battery and a data plan last.",
     "build": [
-      "A Raspberry Pi 5 or Jetson Orin Nano with a weatherproof camera, running FFmpeg or GStreamer to publish H.264 Constrained Baseline over WHIP.",
-      "An on-demand switch: the board polls your server or keeps a small outbound connection, and starts the stream only when viewers are present.",
-      "A public watch page that joins the room with a publish-false token, plays the video and shows how many people are watching.",
-      "A schedule that pauses the stream at night or uses an infrared camera, set per site in your database.",
-      "An optional Jetson step that runs an animal detector on the board and posts sightings as room messages for a caption under the video."
+      "A Go server whose visitor token route also marks the camera as wanted for 90 seconds.",
+      "A small state route the camera polls every few seconds with its device key, and a token route for the camera.",
+      "A Go program for the device that joins with the rtc package, runs rpicam-vid or a GStreamer command and writes its H.264 pictures to a camera track.",
+      "An idle clock that leaves the room after thirty seconds without visitors, counted from joining.",
+      "A visitors' page that connects at once, shows that the camera is waking, and disconnects when the page closes.",
+      "A systemd unit, and a camera command for the Pi and one for a Jetson with the hardware encoder."
     ],
     "flow": [
-      { "from": "Watch page", "to": "Your server", "label": "asks for a viewer token" },
-      { "from": "Your server", "to": "Camera board (Pi or Jetson)", "label": "start streaming" },
-      { "from": "Camera board (Pi or Jetson)", "to": "purpleUMe", "label": "WHIP: H.264 video" },
-      { "from": "Watch page", "to": "purpleUMe", "label": "joins with publish false and plays the camera" },
-      { "from": "purpleUMe", "to": "Your server", "label": "participant.left webhook: count viewers" }
+      { "from": "Visitor's browser", "to": "Your Go server", "label": "passcode: token, wakes the camera" },
+      { "from": "Camera (Go program)", "to": "Your Go server", "label": "polls: stream now?" },
+      { "from": "Camera (Go program)", "to": "purpleUMe", "label": "rtc.Connect, H.264 camera track" },
+      { "from": "Visitor's browser", "to": "purpleUMe", "label": "Room.connect, watch" },
+      { "from": "Camera (Go program)", "to": "purpleUMe", "label": "leaves when nobody watches" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send the camera from the board with FFmpeg's whip muxer or GStreamer's whipsink." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint viewer tokens with publish false and a camera token for the board's WHIP request." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Play the camera in the watch page and attach it to a video element." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Keep a viewer count so the server knows when to start and stop the board." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "From your server, post sightings from the board's detector as captions on a sightings topic." }
+      { "name": "rtc.Connect / Room.Publish", "doc": "/docs/join-from-server/", "use": "The camera joins only when wanted, without subscribing, and publishes the pictures of its camera command." },
+      { "name": "Room.Participants", "doc": "/docs/join-from-server/", "use": "Counts the visitors in the room, so the camera knows when the last one has left." },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "Signs the camera's token with the camera source only, and visitor tokens that cannot publish." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "The visitor waits in the room and sees the camera's video as soon as trackSubscribed arrives." }
     ],
     "steps": [
-      "Install FFmpeg 8 or GStreamer on the board and test a WHIP push from the camera to a room, encoding H.264 Constrained Baseline at 720p and a low frame rate such as 15 fps.",
-      "Write a small agent on the board that keeps an outbound connection to your server and runs or stops the encoder when told, so the board needs no open inbound port.",
-      "On your server, mint viewer tokens for the site's room and count viewers from participant.joined and participant.left webhooks.",
-      "When the count goes above zero, tell the board to start; when it reaches zero, wait a few minutes and tell it to stop, so short page reloads do not restart the encoder.",
-      "Build the watch page: show a still image and a Starting camera message while the board connects, then play the track when trackSubscribed fires.",
-      "On a Jetson, add a detector that posts species names to your server, which sends them to the room as messages for the caption line."
+      "Add the visitor token route behind a passcode or your sign-in, and have it note the time until which the camera is wanted.",
+      "Add the device routes behind the device key: one that answers whether to stream, one that mints a one-hour camera-only token.",
+      "Write the camera program's loop: poll, and when wanted, join with rtc.Connect and GetToken and publish an H.264 LocalTrack.",
+      "Run the camera command, rpicam-vid with baseline profile and a keyframe every second or a GStreamer pipeline on a Jetson, and write each picture with WriteSample.",
+      "Count the other participants every two seconds and close the room after thirty seconds without any, which also stops the camera.",
+      "Build the visitors' page: connect at once, show that the camera is waking, play its video, and disconnect on pagehide.",
+      "Cross-compile for arm64, install the systemd unit, and size the battery and data plan for your expected hours online."
     ],
     "notes": [
-      "Hardware encoding matters on small boards. The Jetson and the Raspberry Pi 4 can encode H.264 in hardware; the Raspberry Pi 5 has no H.264 encoder, so it encodes in software and 720p at 15 fps is a sensible ceiling. Keep the keyframe interval short so new viewers see a picture quickly.",
-      "Remote sites lose power and network. Run the agent under systemd so it restarts after a reboot, and let the page say the camera is offline when the board has not checked in. Point the camera away from paths and houses so it only shows wildlife."
+      "The camera is a participant only while it is online, so a camera watched a few hours a day costs a fraction of one that streams around the clock. Every visitor is a participant too; a public page without a sign-in should limit how often an address may wake the camera.",
+      "The visitor waits a few seconds while the camera wakes: the polling interval plus joining. A shorter interval wakes it sooner and costs a little more power and data while it waits."
     ]
   },
   "ja": {
     "title": "Raspberry PiやJetsonで野生動物の屋外カメラを作る方法",
-    "description": "Raspberry PiやJetsonから巣箱や水辺のカメラをWHIPで送り、見ている人がいるときだけ映像を流します。",
-    "keywords": ["Raspberry Pi 野鳥カメラ 配信", "Jetson ライブカメラ WebRTC", "野生動物 ライブ配信", "WHIP Raspberry Pi"],
-    "lede": "池や餌台のカメラは、小さなボードと遅くて従量制の回線で動くことが多いものです。この構成では、訪問者がページを開くまでボードは何も送りません。サーバーが視聴者の来訪を知るとボードにWHIPの送信を始めさせ、最後の視聴者が去って数分たつと止めます。",
+    "description": "Raspberry PiやJetsonから巣箱や水辺のカメラをGo SDKで送り、ページを見ている人がいるときだけオンラインにします。",
+    "keywords": ["Raspberry Pi 野鳥カメラ 配信", "Jetson ライブカメラ WebRTC", "野生動物 ライブ配信", "見るときだけ配信 カメラ"],
+    "lede": "巣箱や水辺のカメラは、訪れた人がページを開くまでオフラインのままです。訪れた人の接続トークンの要求がカメラを起こし、Raspberry PiやJetsonのGoのプログラムがルームに入ってカメラを送信（publish）します。最後の人がいなくなると自分で抜けるので、太陽電池のバッテリーとデータ通信の容量が長くもちます。",
     "build": [
-      "防水カメラを付けたRaspberry Pi 5またはJetson Orin Nano。FFmpegかGStreamerでH.264 Constrained BaselineをWHIPで送ります。",
-      "見る人がいるときだけ送る仕組み。ボードがサーバーに問い合わせるか外向きの接続を保ち、視聴者がいるときだけ配信を始めます。",
-      "公開の視聴ページ。publishがfalseのトークンでルームに入り、映像を再生して見ている人数を出します。",
-      "夜は止めるか赤外線カメラに切り替える時間割。設置場所ごとにデータベースで設定します。",
-      "Jetsonなら、ボードの上で動物の検出を動かし、見つけたものをルームのメッセージで送って映像の下に表示することもできます。"
+      "訪れた人のトークンを出すルートで、カメラを90秒間「求められている」状態にするGoのサーバー。",
+      "カメラが端末の鍵で数秒ごとに問い合わせる状態のルートと、カメラ用のトークンのルート。",
+      "rtcパッケージでルームに入り、rpicam-vidかGStreamerのコマンドを動かして、そのH.264の絵をcameraのトラックに書く端末用のGoのプログラム。",
+      "入ってから数えて、訪れた人のいない時間が30秒続いたらルームを抜ける仕組み。",
+      "すぐに接続してカメラが起きるまでを表示し、ページを閉じたら切断する、訪れた人向けのページ。",
+      "systemdのユニットと、Pi用とハードウェアエンコーダーを使うJetson用のカメラのコマンド。"
     ],
     "flow": [
-      { "from": "視聴ページ", "to": "自社のサーバー", "label": "視聴用の接続トークンを求める" },
-      { "from": "自社のサーバー", "to": "カメラのボード（PiかJetson）", "label": "配信を始める指示" },
-      { "from": "カメラのボード（PiかJetson）", "to": "purpleUMe", "label": "WHIPでH.264の映像" },
-      { "from": "視聴ページ", "to": "purpleUMe", "label": "publish falseで参加しカメラを再生" },
-      { "from": "purpleUMe", "to": "自社のサーバー", "label": "participant.left のWebhookで人数を数える" }
+      { "from": "訪れた人のブラウザー", "to": "自分のGoサーバー", "label": "合言葉でトークン、カメラを起こす" },
+      { "from": "カメラ（Goのプログラム）", "to": "自分のGoサーバー", "label": "今送るか問い合わせる" },
+      { "from": "カメラ（Goのプログラム）", "to": "purpleUMe", "label": "rtc.ConnectしてH.264のトラック" },
+      { "from": "訪れた人のブラウザー", "to": "purpleUMe", "label": "Room.connectして見る" },
+      { "from": "カメラ（Goのプログラム）", "to": "purpleUMe", "label": "誰も見ていなければ抜ける" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "FFmpegのwhipマルチプレクサーかGStreamerのwhipsinkで、ボードからカメラを送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "publishがfalseの視聴用トークンと、ボードのWHIP送信用のトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "視聴ページでカメラを受信し、video要素につないで再生します。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "視聴者の人数を数え、ボードをいつ動かしいつ止めるかをサーバーが判断します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ボードの検出結果をサーバーからsightingsのトピックでルームに送り、字幕として出します。" }
+      { "name": "rtc.Connect / Room.Publish", "doc": "/docs/join-from-server/", "use": "カメラは求められたときだけ、受信（subscribe）せずに入り、カメラのコマンドの絵を送ります。" },
+      { "name": "Room.Participants", "doc": "/docs/join-from-server/", "use": "ルームにいる訪れた人を数え、最後の人が抜けたことを知ります。" },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "カメラのトークンはcameraのソースだけに、訪れた人のトークンは送信できないように署名します。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "訪れた人はルームで待ち、trackSubscribedが来たらすぐにカメラの映像を見ます。" }
     ],
     "steps": [
-      "ボードにFFmpeg 8かGStreamerを入れ、カメラからルームへのWHIP送信を試します。H.264 Constrained Baselineで720p、15fpsほどの低めのフレームレートにします。",
-      "ボードに小さな常駐プログラムを書きます。サーバーへの外向きの接続を保ち、指示に合わせてエンコーダーを動かしたり止めたりするので、ボード側で受けのポートを開ける必要がありません。",
-      "サーバーでは設置場所のルームの視聴用トークンを作り、participant.joinedとparticipant.leftのWebhookで視聴者を数えます。",
-      "人数が1人以上になったらボードに開始を伝え、0人になったら数分待ってから停止を伝えます。ページの再読み込みのたびにエンコーダーが起動し直さないようにするためです。",
-      "視聴ページを作ります。ボードがつながるまでは静止画と「カメラを起動中」を出し、trackSubscribedが来たら映像を再生します。",
-      "Jetsonでは検出器を足し、見つけた種類の名前をサーバーに送ります。サーバーはそれをメッセージとしてルームに流し、字幕の行に出します。"
+      "合言葉か自分のログインの後ろに訪れた人のトークンのルートを足し、カメラを求める期限の時刻を記録させます。",
+      "端末の鍵の後ろに端末用のルートを足します。送るべきかを答えるものと、1時間のcameraだけのトークンを作るものです。",
+      "カメラのプログラムのループを書きます。問い合わせ、求められていればGetTokenを渡してrtc.Connectで入り、H.264のLocalTrackを送信します。",
+      "カメラのコマンドを動かします。baselineプロファイルで1秒ごとにキーフレームを出すrpicam-vidか、JetsonならGStreamerのパイプラインで、絵を1枚ずつWriteSampleで書きます。",
+      "2秒ごとにほかの参加者を数え、誰もいない時間が30秒続いたらルームを閉じます。これでカメラも止まります。",
+      "訪れた人のページを作ります。すぐに接続し、カメラが起きるまでを表示し、映像を再生して、pagehideで切断します。",
+      "arm64向けにビルドしてsystemdのユニットを入れ、見込みのオンライン時間に合わせてバッテリーとデータ通信の容量を決めます。"
     ],
     "notes": [
-      "小さなボードではハードウェアのエンコーダーが重要です。JetsonとRaspberry Pi 4はH.264をハードウェアでエンコードできますが、Raspberry Pi 5にはH.264のエンコーダーがなくソフトウェアで処理するので、720p・15fpsあたりが上限の目安です。新しい視聴者がすぐ映像を見られるよう、キーフレームの間隔は短くします。",
-      "屋外では電源もネットワークも途切れます。常駐プログラムはsystemdで動かして再起動後も立ち上がるようにし、ボードからの連絡が途絶えたらページに「カメラはオフラインです」と出します。カメラは道や家に向けず、動物だけが映るように置きます。"
+      "カメラはオンラインの間だけ参加者なので、1日に数時間見られるカメラは、1日中送るカメラの何分の一かで済みます。訪れた人もそれぞれ参加者です。ログインのない公開ページなら、1つのアドレスがカメラを起こせる回数を制限します。",
+      "カメラが起きるまで、訪れた人は数秒待ちます。問い合わせの間隔と入るまでの時間です。間隔を短くすると早く起きますが、待っている間の電力と通信が少し増えます。"
     ]
   }
 }

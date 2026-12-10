@@ -2,78 +2,78 @@
   "name": "recipe-mute-unmute-flutter",
   "en": {
     "title": "How to build mute and camera-off controls in Flutter",
-    "description": "Mute and unmute microphone and camera in a Flutter call on purpleUMe, show others' muted state and let a host mute through your backend.",
+    "description": "Mute and unmute microphone and camera in a Flutter call on purpleUMe, show everyone muted state on their tile, and let a host mute others through your backend.",
     "keywords": ["flutter mute microphone video call", "flutter camera off toggle", "flutter muted participant indicator", "flutter webrtc call controls"],
-    "lede": "This recipe adds mute controls to a Flutter call screen and makes every tile show whether that person's microphone or camera is off. The purpleUMe Flutter SDK reports track mute changes; a host mute goes from your backend through the REST API, and on Flutter the notice reaches the muted person through your own channel.",
+    "lede": "This recipe adds mute controls to a Flutter call screen and makes every tile show whether that person's microphone or camera is off. A host long-presses a tile to mute someone through your backend and the REST API; the muted person's app reads mutedByServer from the Flutter SDK and explains why the button no longer unmutes.",
     "build": [
-      "A row of IconButtons for microphone and camera whose icons come from the call state, not from local widget state.",
-      "Per-participant tiles with a microphone-off badge and an avatar when the camera is off.",
-      "A host action on a tile's long press that asks your backend to mute that participant.",
-      "A notice to the muted person delivered through your backend, for example a WebSocket or Firebase Cloud Messaging.",
-      "Semantics labels on the controls so TalkBack and VoiceOver read muted or unmuted.",
-      "Camera muted while the app is paused and restored on resume if it was on."
+      "A microphone button and a camera button whose icon and label come from the publication, so a host mute shows there too.",
+      "Tiles with a microphone-off badge, and initials instead of the video while the camera is off or not received yet.",
+      "A host role from a second passcode, and a long press on a tile that mutes or allows that person's microphone or camera.",
+      "A backend route that checks the host and calls the REST API to mute one source of one participant.",
+      "A notice for the muted person from the SDK's own state, and a forbidden error turned into a sentence when they try to unmute.",
+      "Semantics labels on tiles and buttons, so TalkBack and VoiceOver read the state."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "purpleUMe", "label": "mute or unmute local tracks" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "track mute changes for each participant" },
-      { "from": "Flutter app", "to": "Your backend", "label": "host mute request, notice channel" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "REST: mute a track" }
+      { "from": "Flutter app", "to": "purpleUMe", "label": "setMuted on your own tracks" },
+      { "from": "purpleUMe", "to": "Flutter app", "label": "TrackMuted for every participant" },
+      { "from": "Flutter app", "to": "Your backend", "label": "host mute request with the host passcode" },
+      { "from": "Your backend", "to": "purpleUMe", "label": "REST: mute one source of a participant" }
     ],
     "apis": [
-      { "name": "Flutter SDK: tracks and events", "doc": "/docs/flutter-sdk/", "use": "Listen for track mute changes and update the call state that the tiles read." },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "Mute another participant's microphone from your backend after checking that the caller is the host." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Keep your backend's list of who is in which room, so the host action can target the right identity." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens on your backend and keep the host role in your session store." }
+      { "name": "Flutter SDK: setMuted and TrackMuted", "doc": "/docs/flutter-sdk/", "use": "Mute your own tracks and redraw the tiles from each publication's muted state." },
+      { "name": "Flutter SDK: mutedByServer", "doc": "/docs/flutter-sdk/", "use": "Tell the muted person that the host muted them; setMuted with false throws forbidden meanwhile." },
+      { "name": "participants.mute", "doc": "/docs/api/", "use": "Mute or allow one source of one participant from the backend after checking the host." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign guest and host tokens, with the role in the identity the server makes." }
     ],
     "steps": [
-      "Create a CallState with an immutable map of identity to muted flags, held in a ChangeNotifier, Riverpod or Bloc, whichever the app already uses.",
-      "Subscribe to the Flutter SDK's track events in the controller and update the map on each mute change; dispose the subscription with the controller.",
-      "Build the control row as a widget that reads CallState and calls mute or unmute on the local tracks; wrap each button in Semantics with the current state.",
-      "Add a WidgetsBindingObserver that mutes the camera on paused and restores it on resumed if it was on.",
-      "Write a backend endpoint for host mute that checks the role, mutes the target's microphone with the REST API and pushes a notice to that identity over your own channel.",
-      "Show the notice in a SnackBar; the microphone icon itself already changed from the mute event."
+      "Mint tokens on the backend with a user- or host- identity depending on the passcode, and return whether the caller is a host.",
+      "Build the tile state as a plain function of the microphone and camera publications, and unit-test it without a room.",
+      "Rebuild the grid from the room, which is a ChangeNotifier, so a TrackMuted from anyone updates the right tile.",
+      "Call setMuted from the buttons and read mutedByPublisher and mutedByServer to choose the icon and the label.",
+      "Add a host-only backend route that checks the host passcode and calls participants.mute with one source.",
+      "Open the host menu on a long press, and let the tile change when the room reports the mute, not when the request returns."
     ],
     "notes": [
-      "On Flutter, anything beyond the mute itself (who muted you, please unmute requests, raised hands) travels through your backend. A small WebSocket per call screen is enough; Firebase Cloud Messaging also works when the app may be in the background.",
-      "Use select-style rebuilds (Selector, ref.watch with select, BlocSelector) so that one participant's mute change rebuilds one tile, not the grid."
+      "A mute from the server holds for that identity and source until the room closes, even if the person publishes again or rejoins, and only the server can lift it. A track the person muted themselves stays muted when the host lifts theirs.",
+      "The SDK pauses the camera by itself while the app is in the background, so the screen needs no lifecycle code for that. Keep the host role in your own records; the passcode here stands in for your sign-in."
     ]
   },
   "ja": {
     "title": "Flutterでミュートとカメラオフの操作を作る方法",
-    "description": "FlutterのpurpleUMeの通話で、マイクとカメラのミュートを切り替え、相手のミュートを表示し、ホストがバックエンド経由でミュートできるようにします。",
+    "description": "FlutterのpurpleUMeの通話で、マイクとカメラのミュートを切り替え、全員のミュートをタイルに表示し、ホストがバックエンド経由でミュートできるようにします。",
     "keywords": ["Flutter マイク ミュート 通話", "Flutter カメラ オフ", "Flutter ミュート 表示", "Flutter WebRTC 通話 操作"],
-    "lede": "このレシピでは、Flutterの通話画面にミュートの操作を付け、どの枠にもその人のマイクやカメラが切れているかを表示します。トラックのミュートの変化はpurpleUMeのFlutter SDKが伝えます。ホストによるミュートは自社のバックエンドからREST APIで行い、Flutterでは、お知らせは自社の経路で本人に届けます。",
+    "lede": "このレシピは、Flutterの通話画面にミュートの操作を足し、タイルごとにマイクやカメラがオフかどうかを表示します。ホストはタイルを長押ししてバックエンドとREST APIで相手をミュートし、ミュートされた側のアプリはFlutter SDKのmutedByServerを読んで、ボタンで解除できない理由を伝えます。",
     "build": [
-      "マイクとカメラのIconButtonの列。アイコンはウィジェットの中の状態ではなく、通話の状態から決めます。",
-      "参加者ごとの枠。マイクが切れていればバッジを、カメラが切れていればアバターを出します。",
-      "枠の長押しで出すホスト用の操作。その参加者のミュートを自社のバックエンドに依頼します。",
-      "ミュートされた本人へのお知らせ。WebSocketやFirebase Cloud Messagingなど、自社のバックエンドから届けます。",
-      "操作にSemanticsのラベルを付け、TalkBackやVoiceOverがミュート中かどうかを読み上げます。",
-      "アプリが一時停止している間はカメラをミュートし、再開したら元々オンのときだけ戻します。"
+      "アイコンと説明をトラックの状態から決める、マイクとカメラのボタン。ホストによるミュートもそこに表れます。",
+      "マイクがオフのときのバッジと、カメラがオフか未受信のときに映像の代わりに出す頭文字。",
+      "二つ目の合言葉で決まるホストの役割と、タイルの長押しで相手のマイクやカメラを止めたり許したりする操作。",
+      "ホストかどうかを確かめ、REST APIで一人の参加者の一つのソースをミュートするバックエンドのルート。",
+      "SDKの状態から出すミュートされた人への知らせと、解除しようとしたときのforbiddenを文にする処理。",
+      "TalkBackとVoiceOverが状態を読み上げるための、タイルとボタンのSemantics。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "自分のトラックをミュート・解除" },
-      { "from": "purpleUMe", "to": "Flutterのアプリ", "label": "参加者ごとのトラックのミュートの変化" },
-      { "from": "Flutterのアプリ", "to": "自社のバックエンド", "label": "ホストのミュート依頼、お知らせの経路" },
-      { "from": "自社のバックエンド", "to": "purpleUMe", "label": "REST: トラックのミュート" }
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "自分のトラックにsetMuted" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "全参加者のTrackMuted" },
+      { "from": "Flutterアプリ", "to": "バックエンド", "label": "ホストの合言葉つきのミュート依頼" },
+      { "from": "バックエンド", "to": "purpleUMe", "label": "REST: 参加者の一つのソースをミュート" }
     ],
     "apis": [
-      { "name": "Flutter SDK: tracks and events", "doc": "/docs/flutter-sdk/", "use": "トラックのミュートの変化を受け、枠が読む通話の状態を更新します。" },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "呼んだ人がホストであることを確かめてから、バックエンドでほかの参加者のマイクをミュートします。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "どのルームに誰がいるかをバックエンドで把握し、ホストの操作が正しい相手に届くようにします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドで接続トークンを作り、ホストの役割は自社のセッションに置きます。" }
+      { "name": "Flutter SDK: setMuted and TrackMuted", "doc": "/docs/flutter-sdk/", "use": "自分のトラックをミュートし、各トラックのmutedからタイルを描き直します。" },
+      { "name": "Flutter SDK: mutedByServer", "doc": "/docs/flutter-sdk/", "use": "ホストにミュートされたことを本人に伝えます。その間、falseでのsetMutedはforbiddenになります。" },
+      { "name": "participants.mute", "doc": "/docs/api/", "use": "ホストであることを確かめてから、バックエンドで一人の参加者の一つのソースを止めたり許したりします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ゲストとホストのトークンに署名し、役割はサーバーが作るidentityに入れます。" }
     ],
     "steps": [
-      "参加者のIDからミュートのフラグへの変更できないマップを持つCallStateを作り、アプリですでに使っているChangeNotifier・Riverpod・Blocのどれかで保持します。",
-      "コントローラーでFlutter SDKのトラックのイベントを購読し、ミュートが変わるたびにマップを更新します。購読はコントローラーと一緒に破棄します。",
-      "操作の列は、CallStateを読んで自分のトラックのミュートと解除を呼ぶウィジェットとして作り、各ボタンを今の状態付きのSemanticsで包みます。",
-      "WidgetsBindingObserverを足し、pausedでカメラをミュートし、resumedで元々オンだったときだけ戻します。",
-      "ホストのミュート用のエンドポイントをバックエンドに書きます。役割を確かめ、REST APIで相手のマイクをミュートし、自社の経路でその人にお知らせを送ります。",
-      "お知らせはSnackBarで出します。マイクのアイコン自体は、ミュートのイベントですでに変わっています。"
+      "バックエンドで、合言葉に応じてuser-かhost-のidentityでトークンを作り、ホストかどうかも返します。",
+      "タイルの状態をマイクとカメラのトラックから決める普通の関数にし、ルームなしで単体テストします。",
+      "ChangeNotifierであるルームからグリッドを描き直し、誰のTrackMutedでも該当するタイルが変わるようにします。",
+      "ボタンからsetMutedを呼び、mutedByPublisherとmutedByServerでアイコンと説明を選びます。",
+      "ホストの合言葉を確かめ、一つのソースでparticipants.muteを呼ぶ、ホスト専用のルートを足します。",
+      "長押しでホストのメニューを開き、タイルは依頼の応答ではなく、ルームがミュートを知らせたときに変えます。"
     ],
     "notes": [
-      "Flutterでは、ミュートそのもの以外のこと（誰がミュートしたか、解除のお願い、挙手）は自社のバックエンドを通ります。通話画面ごとに小さなWebSocketが1本あれば足ります。アプリが裏にいる可能性があるならFirebase Cloud Messagingも使えます。",
-      "Selector、selectを付けたref.watch、BlocSelectorのように必要な部分だけを作り直す仕組みを使い、1人のミュートの変化で作り直すのはその人の枠だけにします。"
+      "サーバーからのミュートは、その参加者とソースについてルームが閉じるまで続き、送信し直しても入り直しても変わらず、解除できるのはサーバーだけです。本人が自分で止めたトラックは、ホストが解除してもミュートのままです。",
+      "アプリがバックグラウンドの間はSDKがカメラを止めるので、そのためのライフサイクルのコードは要りません。ホストの役割は自分の記録で持ち、ここの合言葉はログインの代わりです。"
     ]
   }
 }

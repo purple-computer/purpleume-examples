@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bird feeder camera</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem; font: 16px/1.5 system-ui, sans-serif; color: #1f2a1d; background: #f3f6ef; }
+    h1 { margin: 0 0 1rem; font-size: 1.35rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c3cdb9; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3d6b35; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #dfe7d7; color: #1f2a1d; }
+    #stage { position: relative; max-width: 960px; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; color: #ddd; }
+    #status { min-height: 1.5em; color: #4f5e4a; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Bird feeder camera</h1>
+
+  <form id="watch-form">
+    <label>Passcode <input id="passcode" type="password" required minlength="12" autocomplete="current-password"></label>
+    <button id="watch">Watch</button>
+  </form>
+
+  <section id="viewer" hidden>
+    <div id="stage"><p id="placeholder"></p></div>
+    <p><button class="secondary" id="leave">Stop watching</button></p>
+  </section>
+  <p id="status" role="status"></p>
+
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    // Asking for a token is also what wakes the camera.
+    async function watchToken() {
+      const res = await fetch('/api/watch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      return body;
+    }
+
+    function waiting(text) {
+      $('stage').querySelectorAll('video').forEach((el) => el.remove());
+      $('placeholder').textContent = text;
+      $('placeholder').hidden = false;
+    }
+
+    $('watch-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('watch').disabled = true;
+      show('Connecting...');
+      try {
+        const { token, camera } = await watchToken();
+        room = await Room.connect(token, { getToken: async () => (await watchToken()).token });
+        $('watch-form').hidden = true;
+        $('viewer').hidden = false;
+        show('');
+        waiting('Waking the camera. It goes online within a few seconds of the first visitor.');
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          if (participant.identity !== camera || track.kind !== 'video') return;
+          const el = track.attach();
+          el.muted = true;
+          el.playsInline = true;
+          $('stage').prepend(el);
+          $('placeholder').hidden = true;
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant }) => {
+          if (participant.identity === camera) waiting('The camera went offline. Reload the page to wake it again.');
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(''));
+        room.on('disconnected', ({ reason }) => show(`Disconnected: ${reason}`));
+      } catch (err) {
+        $('watch').disabled = false;
+        show(err.message);
+      }
+    };
+
+    // Leaving promptly lets the camera stop sooner: it goes offline once
+    // nobody has watched for IDLE_SECONDS.
+    $('leave').onclick = async () => {
+      await room?.disconnect();
+      room = undefined;
+      $('viewer').hidden = true;
+      $('watch-form').hidden = false;
+      $('watch').disabled = false;
+    };
+    addEventListener('pagehide', () => { room?.disconnect(); });
+  </script>
+</body>
+</html>

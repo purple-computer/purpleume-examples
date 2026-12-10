@@ -4,80 +4,82 @@
     "title": "How to build a desktop video call app with Tauri",
     "description": "A small desktop video call in Tauri: the purpleUMe Web SDK runs in the system WebView, Rust handles the app shell, and tokens come from your server.",
     "keywords": ["tauri video call", "tauri webrtc", "rust desktop video chat", "tauri webview camera"],
-    "lede": "A desktop call app with a small installer, built on the operating system's own WebView instead of a bundled browser. The front end joins purpleUMe rooms with the Web SDK, Rust commands handle what the WebView cannot, and your server issues the tokens.",
+    "lede": "A desktop call app with a small installer, built on the operating system's own WebView instead of a bundled browser. The page joins purpleUMe rooms with the Web SDK, a few Rust commands look after the window and the token server's address, and your server issues the tokens.",
     "build": [
-      "A Tauri v2 app with a web front end (any framework, or plain TypeScript) for sign-in, the room list and the call.",
-      "A call view using @purpleume/rtc for the camera, microphone and remote tiles.",
-      "A Rust command that stores the user's session in the operating system's keychain and returns it to the front end.",
-      "A content security policy in tauri.conf.json that allows connections to purpleUMe and your token server only.",
+      "A Tauri 2 app whose page, built with Vite and plain JavaScript, joins a room, shows a tile per participant, and offers mute, camera on and off, a camera menu and leave.",
+      "A Rust command that reads TOKEN_SERVER_URL at start, accepts only an http or https origin, and hands it to the page.",
+      "Leaving on close: the Rust side holds the window, asks the page to call room.disconnect(), and closes it when the page answers or after 1.5 seconds.",
+      "A content security policy in tauri.conf.json that loads only the app's own scripts and limits where the page may connect.",
       "macOS camera and microphone usage strings and entitlements, so the system prompts appear in the signed build.",
-      "A per-platform check at startup that tells the user if their WebView lacks what the call needs."
+      "A Node token server with a passcode that allows the app's page through CORS, deployable as a Vercel Function or a container."
     ],
     "flow": [
-      { "from": "Tauri front end (WebView)", "to": "Tauri Rust core", "label": "invoke get_session" },
-      { "from": "Tauri front end (WebView)", "to": "Your token server", "label": "POST /token with the session" },
-      { "from": "Your token server", "to": "Tauri front end (WebView)", "label": "connection token" },
-      { "from": "Tauri front end (WebView)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" }
+      { "from": "Tauri page (WebView)", "to": "Tauri Rust core", "label": "invoke token_server" },
+      { "from": "Tauri page (WebView)", "to": "Your token server", "label": "POST /api/token with the passcode" },
+      { "from": "Your token server", "to": "Tauri page (WebView)", "label": "connection token and identity" },
+      { "from": "Tauri page (WebView)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
+      { "from": "Tauri Rust core", "to": "Tauri page (WebView)", "label": "leave-call when the window closes" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server after checking the session the app sends." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the WebView with getToken fetching a new token from the server." },
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "Run a connection check on the first launch and show the result in settings." },
-      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "Report the error code from a failed join in the app's log for support." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Point users with connection problems to the browser test to compare against the app." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token on your server after checking the passcode, with camera and microphone only and a stable identity for reconnections." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the WebView with getToken asking the token server again for the same identity." },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the chosen camera by deviceId, and publish again when the user picks another one from the menu." },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "Fill the camera menu again when a USB camera is plugged in or removed." },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "Leave when the window closes, so the others see the participant go at once." }
     ],
     "steps": [
-      "Create the app with create-tauri-app, choose your front-end template, and install @purpleume/rtc in the front end.",
-      "Write a Rust command that reads and writes the session with a keychain crate, and register it in the builder; never put the API key secret in the Rust code or the bundle.",
-      "Set the CSP in tauri.conf.json so connect-src covers your token server and the purpleUMe endpoints, and allow media in the front end's permissions.",
-      "On macOS, add NSCameraUsageDescription and NSMicrophoneUsageDescription to the bundle's Info.plist and the camera and audio-input entitlements for the hardened runtime.",
-      "Build the call view: invoke the session command, fetch the token, Room.connect, publish, and attach remote tracks.",
-      "Test on Windows (WebView2), macOS (WKWebView) and each Linux distribution you support (WebKitGTK), and hide features the WebView there does not offer.",
-      "Sign the builds for each platform and ship updates with Tauri's updater plugin."
+      "Create the app with the Tauri CLI and a Vite page, and install @purpleume/rtc and @tauri-apps/api.",
+      "Write the Rust commands: token_server returns the checked TOKEN_SERVER_URL, set_in_call and left let the page tell the core when it is in a call and when it has left.",
+      "Handle CloseRequested in on_window_event: during a call, prevent the close, emit leave-call, and close the window after the page answers or a short timeout.",
+      "Set the CSP in tauri.conf.json: the app's own scripts, connect-src for https, wss and the local token server, and media from blob and mediastream.",
+      "Write the token server: check the passcode or your sign-in, allow the app's origins (tauri://localhost, http://tauri.localhost and the dev server), and sign the token.",
+      "Build the call page: fetch the token, Room.connect with getToken, publish the camera and microphone, and attach remote tracks.",
+      "On macOS, keep NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist and the camera and audio-input entitlements, then build and sign the installers with tauri build."
     ],
     "notes": [
-      "Tauri does not ship a browser, so WebRTC support is whatever the user's WebView provides. WebView2 on Windows is Chromium and behaves like Chrome; WKWebView on macOS behaves like Safari, including its autoplay rules; WebKitGTK on Linux varies by distribution and version, and screen capture there may be missing. Check getDisplayMedia before showing a share button.",
-      "Rust is a good place for the session and for native integrations like a tray icon or global shortcuts, but media stays in the WebView, since the SDK is a web library. Keep tokens flowing from your server to the front end; the Rust side only needs to know who is signed in."
+      "Tauri does not ship a browser, so WebRTC support is whatever the user's WebView provides. WebView2 on Windows is Chromium and behaves like Chrome; WKWebView on macOS follows Safari, including its autoplay rules; WebKitGTK on Linux depends on whether the distribution built it with WebRTC. Test a call on every system you ship to.",
+      "The page's origin differs by platform (http://tauri.localhost on Windows, tauri://localhost elsewhere), and the token server's CORS list has to name them. Media stays in the WebView, since the SDK is a web library; Rust is the place for native parts such as a tray icon, global shortcuts or keeping a session in the keychain."
     ]
   },
   "ja": {
     "title": "Tauriでデスクトップのビデオ通話アプリを作る方法",
     "description": "Tauriで小さなデスクトップのビデオ通話を作ります。Web SDKはOSのWebViewで動き、アプリの外枠はRustが受け持ち、トークンはサーバーから受け取ります。",
     "keywords": ["Tauri ビデオ通話", "Tauri WebRTC", "Rust デスクトップ ビデオチャット", "Tauri WebView カメラ"],
-    "lede": "ブラウザーを同梱せず、OSのWebViewの上に作るので、インストーラーが小さいデスクトップの通話アプリです。フロントエンドはWeb SDKでpurpleUMeのルームに入り、WebViewでできないことはRustのコマンドが受け持ち、トークンはあなたのサーバーが発行します。",
+    "lede": "同梱のブラウザーではなくOSのWebViewを使う、インストーラーの小さいデスクトップの通話アプリです。ページはWeb SDKでpurpleUMeのルームに入り、いくつかのRustのコマンドがウィンドウとトークンサーバーのアドレスを受け持ち、接続トークンは自社のサーバーが出します。",
     "build": [
-      "ログイン、ルームの一覧、通話をWebのフロントエンド（どのフレームワークでも、素のTypeScriptでも）で作るTauri v2のアプリ。",
-      "@purpleume/rtcでカメラ、マイク、相手のタイルを扱う通話の画面。",
-      "ユーザーのセッションをOSのキーチェーンに保存し、フロントエンドに返すRustのコマンド。",
-      "tauri.conf.jsonのコンテンツセキュリティポリシー。接続先はpurpleUMeとトークンサーバーだけに絞ります。",
-      "macOSのカメラとマイクの説明文とエンタイトルメント。署名したビルドでもシステムの確認が出るようにします。",
-      "起動時にプラットフォームごとに調べ、WebViewに通話で必要なものが無ければ知らせる確認。"
+      "ViteとそのままのJavaScriptで作ったページを持つTauri 2のアプリ。ルームに入り、参加者ごとにタイルを出し、ミュート、カメラのオンとオフ、カメラの選択、退出を用意します。",
+      "起動時にTOKEN_SERVER_URLを読み、httpかhttpsのオリジンだけを受け付けてページに渡すRustのコマンド。",
+      "閉じるときの退出。Rust側がウィンドウを止め、ページにroom.disconnect()を呼んでもらい、返事が来るか1.5秒たったら閉じます。",
+      "tauri.conf.jsonのコンテンツセキュリティポリシー。アプリ自身のスクリプトだけを読み込み、ページの接続先を絞ります。",
+      "macOSのカメラとマイクの利用目的の文言とエンタイトルメント。署名したビルドでもシステムの確認が出ます。",
+      "合言葉付きのNodeのトークンサーバー。アプリのページをCORSで許し、Vercel Functionかコンテナーで公開できます。"
     ],
     "flow": [
-      { "from": "Tauriのフロントエンド（WebView）", "to": "TauriのRustのコア", "label": "get_session を invoke" },
-      { "from": "Tauriのフロントエンド（WebView）", "to": "トークンサーバー", "label": "セッション付きで POST /token" },
-      { "from": "トークンサーバー", "to": "Tauriのフロントエンド（WebView）", "label": "接続トークン" },
-      { "from": "Tauriのフロントエンド（WebView）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" }
+      { "from": "Tauriのページ（WebView）", "to": "TauriのRustのコア", "label": "invoke token_server" },
+      { "from": "Tauriのページ（WebView）", "to": "トークンサーバー", "label": "合言葉付きで POST /api/token" },
+      { "from": "トークンサーバー", "to": "Tauriのページ（WebView）", "label": "接続トークンとidentity" },
+      { "from": "Tauriのページ（WebView）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
+      { "from": "TauriのRustのコア", "to": "Tauriのページ（WebView）", "label": "ウィンドウを閉じるとき leave-call" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリが送ったセッションを確かめてから、サーバーでトークンを作ります。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "WebViewからルームに入ります。getTokenはサーバーから新しいトークンを取ります。" },
-      { "name": "listRegions / measureRtt", "doc": "/docs/web-sdk/", "use": "初回の起動時に回線を確かめ、結果を設定画面に出します。" },
-      { "name": "PurpleumeError", "doc": "/docs/web-sdk/", "use": "参加に失敗したときのエラーのcodeをアプリのログに残し、問い合わせに使います。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "接続に困っているユーザーには、ブラウザーでの確認を案内してアプリと比べてもらいます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "合言葉を確かめてからサーバーでトークンを作ります。カメラとマイクだけで、再接続でも変わらないidentityを付けます。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "WebViewからルームに入ります。getTokenは同じidentityでもう一度トークンサーバーに尋ねます。" },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "選んだカメラをdeviceIdで送信（publish）し、メニューで別のカメラを選んだら送り直します。" },
+      { "name": "devicesChanged", "doc": "/docs/web-sdk/", "use": "USBカメラを抜き差ししたら、カメラのメニューを作り直します。" },
+      { "name": "room.disconnect", "doc": "/docs/web-sdk/", "use": "ウィンドウを閉じるときに退出し、ほかの参加者にすぐ抜けたことが伝わるようにします。" }
     ],
     "steps": [
-      "create-tauri-appでアプリを作ってフロントエンドのテンプレートを選び、フロントエンドに@purpleume/rtcを入れます。",
-      "キーチェーンのクレートでセッションを読み書きするRustのコマンドを書き、ビルダーに登録します。APIキーのシークレットはRustのコードにもバンドルにも入れません。",
-      "tauri.conf.jsonのCSPでconnect-srcにトークンサーバーとpurpleUMeの接続先を入れ、フロントエンドの権限でメディアを許可します。",
-      "macOSでは、バンドルのInfo.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書き、Hardened Runtime用にカメラと音声入力のエンタイトルメントを付けます。",
-      "通話の画面を作ります。セッションのコマンドをinvokeし、トークンを取得してRoom.connectし、送信して相手のトラックをつなぎます。",
-      "Windows（WebView2）、macOS（WKWebView）、対応するLinuxの各ディストリビューション（WebKitGTK）で試し、そのWebViewに無い機能は隠します。",
-      "プラットフォームごとにビルドに署名し、更新はTauriのupdaterプラグインで配ります。"
+      "TauriのCLIとViteのページでアプリを作り、@purpleume/rtcと@tauri-apps/apiを入れます。",
+      "Rustのコマンドを書きます。token_serverは確かめたTOKEN_SERVER_URLを返し、set_in_callとleftで、ページが通話中かどうかと退出したことをコアに伝えます。",
+      "on_window_eventでCloseRequestedを受けます。通話中なら閉じるのを止めてleave-callを送り、ページが返事をするか少したったらウィンドウを閉じます。",
+      "tauri.conf.jsonにCSPを書きます。スクリプトはアプリ自身のものだけ、connect-srcはhttpsとwssと手元のトークンサーバー、メディアはblobとmediastreamです。",
+      "トークンサーバーを書きます。合言葉か自社のログインを確かめ、アプリのオリジン（tauri://localhost、http://tauri.localhost、開発用のサーバー）を許し、トークンを作ります。",
+      "通話のページを作ります。トークンを取り、getToken付きでRoom.connectし、カメラとマイクを送り、相手のトラックをつなぎます。",
+      "macOSではInfo.plistのNSCameraUsageDescriptionとNSMicrophoneUsageDescription、カメラとaudio-inputのエンタイトルメントを残したまま、tauri buildでインストーラーを作って署名します。"
     ],
     "notes": [
-      "Tauriはブラウザーを同梱しないので、WebRTCで何ができるかはユーザーのWebView次第です。WindowsのWebView2はChromiumなのでChromeと同じように動きます。macOSのWKWebViewはSafariと同じ振る舞いで、自動再生の決まりも同じです。LinuxのWebKitGTKはディストリビューションやバージョンで差があり、画面のキャプチャーが使えないこともあります。共有ボタンを出す前にgetDisplayMediaがあるかを確かめます。",
-      "Rustはセッションの管理や、トレイのアイコン、グローバルなショートカットといったネイティブの連携に向いています。ただしSDKはWebのライブラリーなので、映像と音声はWebViewに置いたままにします。トークンはサーバーからフロントエンドに渡し、Rustの側は誰がログインしているかだけを知っていれば足ります。"
+      "Tauriはブラウザーを同梱しないので、WebRTCで何ができるかは利用者のWebView次第です。WindowsのWebView2はChromiumでChromeと同じように動き、macOSのWKWebViewは自動再生の決まりも含めてSafariに従います。LinuxのWebKitGTKは、ディストリビューションがWebRTCを有効にしてビルドしたかどうかで変わります。配るすべてのOSで通話を試します。",
+      "ページのオリジンはOSで違い（Windowsはhttp://tauri.localhost、ほかはtauri://localhost）、トークンサーバーのCORSの一覧にその両方を書く必要があります。SDKはWebのライブラリなので、メディアはWebViewの中に置きます。トレイのアイコン、全体のショートカット、キーチェーンでのセッションの保存のようなネイティブの部分はRustが向いています。"
     ]
   }
 }

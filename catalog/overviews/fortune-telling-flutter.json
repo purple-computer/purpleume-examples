@@ -2,84 +2,82 @@
   "name": "fortune-telling-flutter",
   "en": {
     "title": "How to build a pay-per-minute video reading app with Flutter",
-    "description": "A Flutter app for paid video readings on iOS and Android with purpleUMe: Cloud Functions mint tokens and bill minutes from participant webhooks.",
-    "keywords": ["fortune telling app flutter", "flutter video call app", "pay per minute video flutter", "flutter webrtc consultation", "firebase video call billing"],
-    "lede": "One Flutter codebase gives clients and readers a phone app for paid video readings. The purpleUMe Flutter SDK carries the call; a small backend, here Cloud Functions for Firebase with the Node server SDK, mints tokens and turns participant.joined and participant.left webhooks into billed minutes that the app reads from Firestore.",
+    "description": "A Flutter readings app for Android and iOS with purpleUMe and Stripe: a card hold, minutes counted from participant webhooks, and a charge for the minutes used.",
+    "keywords": ["fortune telling app flutter", "flutter video call app", "pay per minute video flutter", "flutter stripe hold capture", "flutter paid video reading"],
+    "lede": "A reader marks themselves available in the app. A client chooses the longest the reading may last, puts a hold for that amount on their card with Stripe Checkout, and the two meet in a one-to-one video call. A Node.js server counts the seconds the two were in the room together from purpleUMe's participant.joined and participant.left webhooks, then charges only the minutes used and releases the rest of the hold.",
     "build": [
-      "A reader list and profile screens, with availability streamed from Firestore so a busy reader disappears from the list.",
-      "A credit balance per client, topped up in the app with the payment flow your store listing allows.",
-      "A full-screen call with the reader's video, the client's own preview in a corner, mute and camera-flip buttons.",
-      "A remaining-time bar fed by a Firestore document that the backend updates from the webhook ledger.",
-      "An end screen with the minutes billed and a rating, and a reader mode that switches the same app to the reader's queue.",
-      "The call ends from the server when credit runs out, and the app shows why it was ended."
+      "A client tab with the price of a minute, the longest reading (10, 20 or 30 minutes) and the way to Stripe.",
+      "A reader tab with sign-in, an Available switch that tells the server every 10 seconds, and the clients who are waiting.",
+      "A reading screen with the status from the server, the minutes so far, Join and End the reading.",
+      "A one-to-one call with mute, camera off, switch camera, and notices when moderation hides a video or is paused.",
+      "A Node.js server that counts time together from participant webhooks, ends readings, captures the minutes used and releases the rest.",
+      "A return page that links back to the app with a custom scheme after Checkout."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Cloud Functions", "label": "callable startReading" },
-      { "from": "Cloud Functions", "to": "Flutter app", "label": "room name and token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "join the room with the Flutter SDK" },
-      { "from": "purpleUMe", "to": "Cloud Functions", "label": "participant.joined / participant.left" },
-      { "from": "Cloud Functions", "to": "purpleUMe", "label": "remove the client at zero credit" }
+      { "from": "Flutter app", "to": "Node.js server", "label": "start a reading with a hold, then a token" },
+      { "from": "purpleUMe", "to": "Node.js server", "label": "participant.joined and participant.left, signed" },
+      { "from": "Node.js server", "to": "Stripe", "label": "capture the minutes used, release the rest" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "join the one-to-one call with moderation on" }
     ],
     "apis": [
-      { "name": "Flutter SDK: connect and publish", "doc": "/docs/flutter-sdk/", "use": "Join the reading's room, publish camera and microphone, and render the reader's video in a widget." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token inside a callable Cloud Function after checking the Firebase Auth user and the credit balance." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "An HTTPS function verifies the signature on the raw body and writes billing intervals to Firestore once per event id." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the client's call from the backend when credit is used up." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin after the phone moves between Wi-Fi and mobile data, asking the callable for a fresh token." }
+      { "name": "Flutter SDK: Room.connect and publish", "doc": "/docs/flutter-sdk/", "use": "Join with the token, publish the camera and microphone, and show notices from the Moderation event; the SDK blurs or hides a flagged video." },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "The server verifies each delivery on the raw body and counts the seconds a reader and a client connection were both in the room, out of order and twice included." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a five-minute token for the room reading-{id} with the identity reader or client, moderation on, and only while the reading is paid for and open." },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "Close the room when the reading ends, so nothing after the end counts." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Both videos are checked; the fail mode decides whether video keeps flowing while moderation is paused." }
     ],
     "steps": [
-      "Create the Flutter app, add the purpleUMe Flutter SDK and Firebase, and set up Firebase Auth so every request to the backend carries a user.",
-      "Add camera and microphone permission strings to Info.plist and the permissions to AndroidManifest.xml, and ask for them on the screen before the first reading.",
-      "Write a callable function startReading with the Node server SDK: check credit, create the reading document, and return the room name and a token; the API key secret lives in the functions' secret storage.",
-      "Build the call screen as a StatefulWidget (or a Riverpod or Bloc state) that connects in initState, shows remote and local video, and disconnects in dispose.",
-      "Write an HTTPS function for webhooks that verifies the signature, stores the event id, and opens or closes the interval in a Firestore transaction.",
-      "Run a scheduled function every minute that charges intervals, writes the remaining time to the reading document, and removes the client when credit reaches zero.",
-      "Listen to the reading document in the app to show the remaining time and the end reason, then ship test builds through TestFlight and the Play Console internal track."
+      "Create the Flutter app, add purpleume, permission_handler and url_launcher, and register the custom scheme for the return link.",
+      "Write the server's readings in memory or Upstash Redis, with a reader availability that expires when the app stops telling the server.",
+      "Create a Stripe Checkout Session with capture_method manual for the chosen minutes, and mark the reading paid for only from payment_intent.amount_capturable_updated.",
+      "Give a token only for a reading that is paid for and has not ended; the server picks the room and the identity.",
+      "Record participant.joined and participant.left per connection, and count the time together: the first 30 seconds free, then every started minute, never more than the hold.",
+      "End readings on End the reading, used-up minutes, an empty room or no-show, close the room, and capture the minutes or cancel the hold.",
+      "Deploy the server, add the purpleUMe and Stripe webhook endpoints, and build the app with --dart-define=SERVER_URL."
     ],
     "notes": [
-      "This port puts shared state, the timer and the end reason, in Firestore, which a Flutter app already listens to with streams.",
-      "Check your app store rules for how a paid live session between two people may be charged before choosing the top-up flow, and keep the API key secret out of the app bundle: only the backend mints tokens."
+      "The minutes come from purpleUMe's webhook, so the server needs a public https address; on your computer, use a tunnel. Without the webhook every reading is released without a charge.",
+      "Apple and Google have rules on purchases paid outside their in-app payments, and consumer-protection rules can apply to paid readings. Check both for the places you serve."
     ]
   },
   "ja": {
     "title": "Flutterで分単位課金のビデオ占いアプリを作る方法",
-    "description": "FlutterとpurpleUMeで、iOSとAndroidの有料ビデオ鑑定アプリを作ります。Cloud Functionsでトークン発行と、Webhookによる分単位の課金を行います。",
-    "keywords": ["占いアプリ Flutter", "Flutter ビデオ通話", "分課金 アプリ", "Flutter WebRTC", "Firebase ビデオ通話"],
-    "lede": "1つのFlutterのコードから、相談者と占い師が使う有料ビデオ鑑定のスマホアプリを作ります。通話はpurpleUMeのFlutter SDKが運びます。小さなバックエンド（ここではNodeのサーバーSDKを使うCloud Functions for Firebase）がトークンを作り、participant.joinedとparticipant.leftのWebhookを請求する分数に変えて、アプリはそれをFirestoreから読みます。",
+    "description": "FlutterとpurpleUMeとStripeで、AndroidとiOSの占いアプリを作ります。カードの与信、参加者のwebhookで数える分数、使った分だけの請求です。",
+    "keywords": ["占いアプリ Flutter", "Flutter ビデオ通話", "分課金 アプリ", "Flutter Stripe 与信", "Flutter 有料 ビデオ鑑定"],
+    "lede": "占い師がアプリで受付中にします。相談者は鑑定の最長の長さを選び、その金額の与信をStripe Checkoutでカードに置き、2人は1対1のビデオ通話で会います。Node.jsのサーバーがpurpleUMeのparticipant.joinedとparticipant.leftのwebhookから2人が一緒にいた秒数を数え、使った分だけを請求して残りの与信を解きます。",
     "build": [
-      "占い師の一覧とプロフィールの画面。受付状況はFirestoreから流し、鑑定中の占い師は一覧から消えます。",
-      "相談者ごとのクレジット残高。アプリ内で、ストアの規約が認める支払い方法でチャージします。",
-      "全画面の通話。占い師の映像、隅に自分のプレビュー、ミュートとカメラ切り替えのボタンがあります。",
-      "残り時間のバー。Webhookの台帳からバックエンドが更新するFirestoreのドキュメントを表示します。",
-      "請求した分数と評価を出す終了画面。占い師モードに切り替えると、同じアプリが占い師の受付画面になります。",
-      "クレジットがなくなるとサーバー側から通話を終え、アプリは終わった理由を表示します。"
+      "1分の料金、鑑定の最長（10分、20分、30分）、Stripeへの道を出す相談者のタブ。",
+      "サインイン、10秒ごとにサーバーへ知らせる受付中のスイッチ、待っている相談者を出す占い師のタブ。",
+      "サーバーからの状態、ここまでの分数、Join、End the reading を出す鑑定の画面。",
+      "ミュート、カメラのオフ、カメラの切り替え、モデレーションが映像を隠したときや止まっているときの表示を持つ1対1の通話。",
+      "参加者のwebhookから一緒にいた時間を数え、鑑定を終え、使った分を確定して残りを解くNode.jsのサーバー。",
+      "Checkoutの後に独自スキームでアプリへ戻るリンクを出す戻りページ。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "Cloud Functions", "label": "callableのstartReading" },
-      { "from": "Cloud Functions", "to": "Flutterのアプリ", "label": "ルーム名と接続トークン" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "Flutter SDKでルームに参加" },
-      { "from": "purpleUMe", "to": "Cloud Functions", "label": "participant.joined・participant.left" },
-      { "from": "Cloud Functions", "to": "purpleUMe", "label": "クレジット0で相談者を外す" }
+      { "from": "Flutterのアプリ", "to": "Node.jsのサーバー", "label": "与信付きで鑑定を始め、トークンを求める" },
+      { "from": "purpleUMe", "to": "Node.jsのサーバー", "label": "署名付きの participant.joined と participant.left" },
+      { "from": "Node.jsのサーバー", "to": "Stripe", "label": "使った分を確定し、残りを解く" },
+      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "モデレーション付きの1対1の通話に参加" }
     ],
     "apis": [
-      { "name": "Flutter SDK: connect and publish", "doc": "/docs/flutter-sdk/", "use": "鑑定のルームに入り、カメラとマイクを送信（publish）し、受信（subscribe）した占い師の映像をウィジェットに表示します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "callableのCloud Functionの中で、Firebase Authのユーザーとクレジット残高を確かめてからトークンを作ります。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "HTTPSの関数が生の本文で署名を確かめ、イベントIDごとに1回だけ課金の区間をFirestoreに書きます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "クレジットを使い切ったら、バックエンドから相談者の通話を終えます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "スマホがWi-Fiとモバイル回線を行き来したとき、SDKがcallableから新しいトークンを取って入り直します。" }
+      { "name": "Flutter SDK: Room.connect と送信", "doc": "/docs/flutter-sdk/", "use": "トークンで参加し、カメラとマイクを送信し、Moderationのイベントで知らせを出します。引っかかった映像はSDKがぼかすか隠します。" },
+      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "サーバーは届くたびに生の本文で確かめ、占い師と相談者の接続が両方ルームにいた秒数を数えます。順番の乱れや重複も扱います。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルーム reading-{id}、identityはreaderかclient、モデレーションをオンにした5分のトークンを、支払い済みで終わっていない鑑定にだけ作ります。" },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "鑑定が終わったらルームを閉じるので、終わりの後は数えません。" },
+      { "name": "モデレーション", "doc": "/docs/moderation/", "use": "両者の映像を確かめます。モデレーションが止まっている間に映像を流すかどうかはフェイルモードで決まります。" }
     ],
     "steps": [
-      "Flutterのアプリを作り、purpleUMeのFlutter SDKとFirebaseを入れます。Firebase Authを設定し、バックエンドへのリクエストに必ずユーザーが付くようにします。",
-      "Info.plistにカメラとマイクの説明文を、AndroidManifest.xmlに権限を書き、最初の鑑定の前の画面で許可を求めます。",
-      "NodeのサーバーSDKでcallableの関数startReadingを書きます。クレジットを確かめ、鑑定のドキュメントを作り、ルーム名とトークンを返します。APIキーのシークレットは関数のシークレットの保管場所に置きます。",
-      "通話の画面をStatefulWidget（またはRiverpodやBlocの状態）で作ります。initStateで接続し、相手と自分の映像を出し、disposeで切断します。",
-      "Webhook用のHTTPSの関数を書きます。署名を確かめ、イベントIDを保存し、Firestoreのトランザクションで区間を開け閉めします。",
-      "毎分動くスケジュール関数で区間を請求し、残り時間を鑑定のドキュメントに書き、クレジットが0になったら相談者を外します。",
-      "アプリで鑑定のドキュメントを監視して残り時間と終了理由を表示し、TestFlightとPlay Consoleの内部テストでビルドを配ります。"
+      "Flutterのアプリを作り、purpleume、permission_handler、url_launcherを入れ、戻りリンクの独自スキームを登録します。",
+      "サーバーの鑑定をメモリーかUpstash Redisに持ちます。占い師の受付中は、アプリが知らせなくなると切れるようにします。",
+      "選んだ分数でcapture_method manualのStripe Checkout Sessionを作り、payment_intent.amount_capturable_updatedが来たときだけ支払い済みにします。",
+      "トークンは支払い済みで終わっていない鑑定にだけ渡します。ルームとidentityはサーバーが決めます。",
+      "participant.joinedとparticipant.leftを接続ごとに記録し、一緒にいた時間を数えます。最初の30秒は無料、その後は始まった1分ごと、与信の分数までです。",
+      "End the reading、分数の使い切り、空のルーム、来なかったときに鑑定を終え、ルームを閉じ、使った分を確定するか与信を取り消します。",
+      "サーバーを置き、purpleUMeとStripeのwebhookの宛先を足し、--dart-define=SERVER_URLでアプリをビルドします。"
     ],
     "notes": [
-      "この版では共有する状態（タイマーと終了理由）をFirestoreに置きます。FlutterのアプリはもともとStreamでFirestoreを監視するので、無理のない形です。",
-      "チャージの方法を決める前に、2人の間の有料のライブセッションをどう課金してよいかアプリストアの規約を確かめてください。APIキーのシークレットはアプリに入れず、トークンを作るのはバックエンドだけにします。"
+      "分数はpurpleUMeのwebhookから数えるので、サーバーには公開のhttpsの場所が要ります。手元ではトンネルを使います。webhookがないと、どの鑑定も請求なしで与信を解きます。",
+      "AppleとGoogleにはアプリ内課金の外で払う購入についての決まりがあり、有料の鑑定には消費者保護の決まりがかかることがあります。提供する場所ごとに両方を確かめてください。"
     ]
   }
 }

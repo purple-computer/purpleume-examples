@@ -2,82 +2,154 @@
   "name": "telehealth-jetpack-compose",
   "en": {
     "title": "How to build a telehealth video visit app with Jetpack Compose",
-    "description": "An Android patient app in Jetpack Compose with a ViewModel and StateFlow, a Ktor backend that requests tokens over REST, a lobby and purpleUMe.",
-    "keywords": ["telehealth app jetpack compose", "android video consultation app", "compose video call", "kotlin telemedicine webrtc"],
-    "lede": "Android patients open the visit, grant camera and microphone, and wait until the clinician admits them. A Kotlin backend built with Ktor requests the connection token from purpleUMe's REST API at admission, and the Compose app joins with the Android SDK, keeping the call alive in a foreground service.",
+    "description": "An Android clinic app in Jetpack Compose with a ViewModel and StateFlow, a Node.js server that keeps the waiting room and mints tokens, and a purpleUMe video visit.",
+    "keywords": [
+      "telehealth app jetpack compose",
+      "android video consultation app",
+      "compose video call",
+      "kotlin telemedicine webrtc"
+    ],
+    "lede": "Patients type the visit id their clinician sent, grant camera and microphone, and wait until the clinician admits them; clinicians create visits, see who is waiting and for how long, admit and join. A Node.js server keeps the waiting room and mints the patient's token only after Admit, and the Compose app joins with the purpleUMe Android SDK.",
     "build": [
-      "Navigation Compose destinations for appointments, device check, lobby and visit, with the visit id as a navigation argument.",
-      "A permission step using rememberLauncherForActivityResult with RequestMultiplePermissions, and a rationale card when the user has declined once.",
-      "A lobby that collects an admission Flow from the ViewModel, which polls the backend until a token is returned.",
-      "The visit composable: remote video through an AndroidView hosting the SDK's renderer, the local preview in a corner, and the call controls.",
-      "A foreground service with an ongoing notification while the visit is active, so the microphone keeps working when the patient checks another app.",
-      "A notes panel for written instructions carried as room messages."
+      "A first screen to choose patient or clinician, then a form or a passcode sign-in, switched by the ViewModel's state.",
+      "A patient form that asks for CAMERA and RECORD_AUDIO with rememberLauncherForActivityResult and checks in with the visit id and a name.",
+      "A waiting room that asks the server every three seconds from viewModelScope and offers Keep waiting after an hour.",
+      "A clinician list with New visit (the id is copied), each patient's waiting time, Admit and Join, refreshed every few seconds.",
+      "The visit screen for both sides: the other person's video through AndroidView, your preview in a corner, Mute, Video off, Leave, and End visit for the clinician.",
+      "A reconnecting notice, and a sentence when the visit ends or the connection is lost."
     ],
     "flow": [
-      { "from": "Compose app", "to": "Ktor backend", "label": "check in, poll admission" },
-      { "from": "Ktor backend", "to": "purpleUMe", "label": "POST /v1/tokens for the visit room" },
-      { "from": "Ktor backend", "to": "Compose app", "label": "token after admission" },
-      { "from": "Compose app", "to": "purpleUMe", "label": "join, publish camera and microphone" }
+      {
+        "from": "Compose app (patient)",
+        "to": "Your server",
+        "label": "check in, then status every 3 seconds"
+      },
+      {
+        "from": "Compose app (clinician)",
+        "to": "Your server",
+        "label": "Admit"
+      },
+      {
+        "from": "Your server",
+        "to": "Compose app (patient)",
+        "label": "token after Admit"
+      },
+      {
+        "from": "Compose app (patient)",
+        "to": "purpleUMe",
+        "label": "join, publish camera and microphone"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect to the visit room from the ViewModel, publish camera and microphone, and render tracks in the visit composable." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Request the patient's token from the Ktor backend with the API key as Bearer, since there is no Kotlin server SDK." },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "Choose the room, identity, ttl and grants for the patient, including message for the notes panel." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Show the clinician's notes, sent on a notes topic, in a panel under the video." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin after a network change, getting a new token from the admission endpoint." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the patient's token only after Admit, with the room, identity and name from the server, and the clinician's token for the same room."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "Join the visit room from the ViewModel with getToken, and publish the camera and the microphone each on its own."
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "End visit closes the room on the server, which disconnects both sides."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Let the SDK rejoin after a network change, getting a new token through the same admission check."
+      }
     ],
     "steps": [
-      "Add the purpleUMe Android SDK to the app module's Gradle file and declare CAMERA, RECORD_AUDIO, FOREGROUND_SERVICE and the camera and microphone foreground service types in AndroidManifest.xml.",
-      "Write the Ktor backend: a check-in route, an admission route guarded by the clinician's Admit action, and a call to POST /v1/tokens with the API key as Bearer that returns the token to the app.",
-      "Create a VisitViewModel exposing a StateFlow of the visit phase, and a repository that polls the admission route in a coroutine and stops once a token is returned.",
-      "Build the permission step with RequestMultiplePermissions; if shouldShowRequestPermissionRationale is true, explain why before asking again, and link to app settings when permission is permanently denied.",
-      "When the token arrives, start the foreground service, connect from viewModelScope, publish camera and microphone, and expose the remote track to the composable.",
-      "Render the video with AndroidView and release the renderer in onRelease; collect notes messages into a list shown in a LazyColumn.",
-      "On leave or when the clinician closes the room, disconnect, stop the foreground service and navigate to the summary destination."
+      "Run the server in server/: the clinicians' passcode, visits with a random id, check-in with a sealed patient session, status, Admit, End visit and the two token routes.",
+      "Add the purpleUMe Maven repository and com.purpleume:rtc to the Compose project, and declare CAMERA and RECORD_AUDIO in AndroidManifest.xml.",
+      "Write a ClinicViewModel exposing one StateFlow for the role, the waiting room, the clinician's list and the visit; keep the polling jobs and the room in viewModelScope.",
+      "On the patient's screen, request permissions with RequestMultiplePermissions and say which one is missing; check in, then poll the status until it is admitted or ended.",
+      "When the patient is admitted, connect with the token route as getToken and publish; the clinician joins the same way with the clinician's token route.",
+      "Render the videos with the SDK's TextureViewRenderer inside AndroidView and release it in onRelease; leave the room on Leave or the back button.",
+      "End visit asks the server to close the room; both apps show that the visit has ended."
     ],
     "notes": [
-      "Recent Android versions require a typed foreground service to keep using the camera and microphone outside the visible activity. Declare the types the visit needs and start the service before connecting, or the system may stop capture when the patient switches apps.",
-      "Kotlin has no purpleUMe server SDK, so the Ktor backend either calls POST /v1/tokens or signs the JWT itself as described in the concepts page. Clinical compliance and record keeping remain the builder's responsibility and are outside this guide."
+      "The waiting room is your app's state, not a purpleUMe feature: the patient is outside the room until the token route answers, so nobody enters early and waiting costs nothing. When the app goes to the background the SDK pauses the camera; start the SDK's RoomForegroundService if a visit should continue with the screen off.",
+      "Kotlin has no purpleUMe server SDK, so this sample's server is Node.js. A Ktor backend would call POST /v1/tokens or sign the JWT as the concepts page describes. Clinical compliance and record keeping remain the builder's responsibility and are outside this guide."
     ]
   },
   "ja": {
     "title": "Jetpack Composeでオンライン診療アプリを作る方法",
-    "description": "Jetpack ComposeのAndroidアプリで、ViewModelとStateFlow、RESTでトークンを取るKtorのバックエンド、待合、purpleUMeでの通話を作ります。",
-    "keywords": ["オンライン診療 Jetpack Compose", "Android ビデオ通話 アプリ", "Compose 遠隔診療", "Kotlin WebRTC"],
-    "lede": "Androidの患者アプリで診察を開き、カメラとマイクを許可して、医師が入室を許可するまで待ちます。Ktorで作るKotlinのバックエンドが、入室許可の時点でpurpleUMeのREST APIから接続トークンを受け取り、ComposeのアプリはAndroid SDKで参加します。通話はフォアグラウンドサービスで維持します。",
+    "description": "Jetpack ComposeのAndroidアプリで、ViewModelとStateFlow、待合とトークンを受け持つNode.jsのサーバー、purpleUMeでの通話を作ります。",
+    "keywords": [
+      "オンライン診療 Jetpack Compose",
+      "Android ビデオ通話 アプリ",
+      "Compose 遠隔診療",
+      "Kotlin WebRTC"
+    ],
+    "lede": "患者は医療者から届いた診察のIDを入れ、カメラとマイクを許可して、医療者が通すまで待ちます。医療者は診察を作り、誰がどれだけ待っているかを見て、入室を許可して参加します。待合はNode.jsのサーバーが持ち、患者のトークンは許可のあとにだけ作ります。ComposeのアプリはpurpleUMeのAndroid SDKで参加します。",
     "build": [
-      "予約一覧、機器チェック、待合、診察のNavigation Composeの行き先。診察のIDはナビゲーションの引数で渡します。",
-      "rememberLauncherForActivityResultとRequestMultiplePermissionsを使う許可の手順。一度断られたら理由を説明するカードを出します。",
-      "ViewModelの入室許可のFlowを集める待合。ViewModelはトークンが返るまでバックエンドに問い合わせます。",
-      "診察のコンポーザブル。SDKのレンダラーをAndroidViewに載せて相手の映像を出し、自分のプレビューを隅に置き、通話のボタンを並べます。",
-      "診察中は常駐の通知を出すフォアグラウンドサービス。患者がほかのアプリを見てもマイクが止まりません。",
-      "ルームのメッセージで届く書面の指示を出すメモ欄。"
+      "患者か医療者かを選ぶ最初の画面と、その先のフォームや合言葉のサインイン。ViewModelの状態で切り替えます。",
+      "rememberLauncherForActivityResultでCAMERAとRECORD_AUDIOを求め、診察のIDと名前で受付をする患者のフォーム。",
+      "viewModelScopeから3秒ごとにサーバーに問い合わせ、1時間たつと待ち続けるかを聞く待合。",
+      "新しい診察（IDはコピーされます）、患者ごとの待ち時間、許可と参加が並び、数秒ごとに新しくなる医療者の一覧。",
+      "両方に共通の診察画面。相手の映像をAndroidViewで、自分のプレビューを隅に出し、ミュート、映像オフ、退出、医療者には診察の終了を並べます。",
+      "再接続中の表示と、診察が終わったときや接続が切れたときの一文。"
     ],
     "flow": [
-      { "from": "Composeアプリ", "to": "Ktorのバックエンド", "label": "受付し、入室許可を問い合わせる" },
-      { "from": "Ktorのバックエンド", "to": "purpleUMe", "label": "POST /v1/tokens で診察のルームのトークン" },
-      { "from": "Ktorのバックエンド", "to": "Composeアプリ", "label": "許可後のトークン" },
-      { "from": "Composeアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" }
+      {
+        "from": "Composeのアプリ（患者）",
+        "to": "サーバー",
+        "label": "受付、その後3秒ごとに状態"
+      },
+      {
+        "from": "Composeのアプリ（医療者）",
+        "to": "サーバー",
+        "label": "入室の許可"
+      },
+      {
+        "from": "サーバー",
+        "to": "Composeのアプリ（患者）",
+        "label": "許可のあとにトークン"
+      },
+      {
+        "from": "Composeのアプリ（患者）",
+        "to": "purpleUMe",
+        "label": "参加、カメラとマイクを送信"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "ViewModelから診察のルームに接続し、カメラとマイクを送信（publish）し、診察のコンポーザブルにトラックを表示します。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "KotlinのサーバーSDKはないので、KtorのバックエンドからAPIキーをBearerにして患者のトークンを受け取ります。" },
-      { "name": "Concepts: tokens", "doc": "/docs/concepts/", "use": "患者のルーム、identity、期限、権限（grant）を決めます。メモ欄のためにmessageも付けます。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "notesのトピックで送られた医師のメモを映像の下の欄に出します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わってもSDKが入り直し、入室許可のエンドポイントから新しいトークンを受け取ります。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "患者のトークンは許可のあとにだけ、サーバーが決めたルーム、ID、名前で作ります。医療者のトークンも同じルームで作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "ViewModelからgetToken付きで診察のルームに入り、カメラとマイクを1つずつ送信（publish）します。"
+      },
+      {
+        "name": "rooms close",
+        "doc": "/docs/api/",
+        "use": "診察の終了でサーバーがルームを閉じ、両方の接続を切ります。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "回線が変わったあとSDKが入り直せるよう、同じ許可の確認を通して新しいトークンを取ります。"
+      }
     ],
     "steps": [
-      "アプリのモジュールのGradleファイルにpurpleUMeのAndroid SDKを加え、AndroidManifest.xmlにCAMERA、RECORD_AUDIO、FOREGROUND_SERVICEと、カメラとマイクのフォアグラウンドサービスの種類を書きます。",
-      "Ktorのバックエンドを書きます。受付のルート、医師のAdmitで開く入室許可のルート、APIキーをBearerにしたPOST /v1/tokensの呼び出しを用意し、受け取ったトークンをアプリに返します。",
-      "診察の段階をStateFlowで出すVisitViewModelと、コルーチンで入室許可のルートに問い合わせ、トークンが返ったら止めるリポジトリを作ります。",
-      "許可の手順はRequestMultiplePermissionsで作ります。shouldShowRequestPermissionRationaleがtrueなら理由を説明してから求め直し、完全に拒否されたらアプリの設定へ案内します。",
-      "トークンが届いたらフォアグラウンドサービスを始め、viewModelScopeで接続してカメラとマイクを送信し、相手のトラックをコンポーザブルに渡します。",
-      "映像はAndroidViewで描き、onReleaseでレンダラーを解放します。メモのメッセージはリストに集め、LazyColumnで表示します。",
-      "退出したときや医師がルームを閉じたときは切断し、フォアグラウンドサービスを止めて、まとめの画面へ移ります。"
+      "server/のサーバーを動かします。医療者の合言葉、ランダムなIDの診察、患者のセッションを封じる受付、状態、許可、診察の終了、2つのトークンのルートがあります。",
+      "ComposeのプロジェクトにpurpleUMeのMavenリポジトリーとcom.purpleume:rtcを足し、AndroidManifest.xmlにCAMERAとRECORD_AUDIOを書きます。",
+      "役割、待合、医療者の一覧、診察を1つのStateFlowで出すClinicViewModelを書きます。問い合わせのジョブとルームはviewModelScopeに置きます。",
+      "患者の画面ではRequestMultiplePermissionsで許可を求め、足りないものを伝えます。受付のあと、許可されるか終わるまで状態を問い合わせます。",
+      "患者が許可されたら、トークンのルートをgetTokenにして接続し送信します。医療者も医療者用のトークンのルートで同じように入ります。",
+      "映像はSDKのTextureViewRendererをAndroidViewで包んで描き、onReleaseで手放します。退出のボタンか戻るボタンでルームを出ます。",
+      "診察の終了ではサーバーにルームを閉じてもらい、両方のアプリに診察が終わったと出します。"
     ],
     "notes": [
-      "最近のAndroidでは、画面に出ていないところでカメラとマイクを使い続けるには、種類を指定したフォアグラウンドサービスが必要です。診察に要る種類を宣言し、接続の前にサービスを始めておかないと、患者がアプリを切り替えたときにOSが取り込みを止めることがあります。",
-      "KotlinにはpurpleUMeのサーバーSDKがないので、KtorのバックエンドはPOST /v1/tokensを呼ぶか、コンセプトのページのとおりにJWTを自分で署名します。医療として使う場合の規制や記録の扱いは作る側の責任で、このガイドの範囲外です。"
+      "待合はpurpleUMeの機能ではなく、アプリの状態です。トークンのルートが答えるまで患者はルームの外にいるので、早く入る人はおらず、待っている間は費用もかかりません。アプリがバックグラウンドに回るとSDKはカメラを止めます。画面を消しても診察を続けるなら、SDKのRoomForegroundServiceを使います。",
+      "KotlinのpurpleUMeのサーバーSDKはないので、このサンプルのサーバーはNode.jsです。Ktorで書くなら、POST /v1/tokensを呼ぶか、コンセプトのページのとおりにJWTに署名します。診療の法令への対応や記録の管理は作る側の責任で、このガイドでは扱いません。"
     ]
   }
 }

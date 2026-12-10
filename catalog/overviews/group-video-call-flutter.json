@@ -2,82 +2,80 @@
   "name": "group-video-call-flutter",
   "en": {
     "title": "How to build a group video meeting app with Flutter",
-    "description": "A Flutter group meeting app for iOS and Android with purpleUMe: a GridView of tiles, tap to spotlight, and a Go backend that mints tokens.",
-    "keywords": ["group video call flutter", "flutter video conference app", "flutter webrtc group call", "flutter meeting app", "flutter video grid"],
-    "lede": "Team members join a meeting from their phones and see everyone in a scrolling grid, with one person in the spotlight. The purpleUMe Flutter SDK runs the call on iOS and Android; a small Go service with the Go server SDK checks the user and mints the token. Screens shared by people on the web or Android show up in the same room as a large tile.",
+    "description": "A Flutter meeting app for Android and iOS with purpleUMe: a grid with pages, tap to spotlight, and a small Node.js server that makes meeting ids and tokens.",
+    "keywords": ["group video call flutter", "flutter video conference app", "flutter meeting app", "flutter video grid", "flutter group call token server"],
+    "lede": "The host creates a meeting id with a passcode and sends it around. Everyone who types it with a name joins the same grid on Android or iOS. The purpleUMe Flutter package runs the call; a small Node.js server in the sample's server folder makes the meeting ids, keeps the API key secret, and signs a short token for each attendee. It needs no database and deploys to Vercel or Railway.",
     "build": [
-      "A meetings list screen and a pre-join screen with a camera preview and microphone and camera switches.",
-      "A GridView of participant tiles that switches between two and three columns with the screen width.",
-      "Tap a tile to put that person in the spotlight above the grid; tap again to return to the grid.",
-      "Muted and camera-off badges on each tile, driven by the SDK's track events.",
-      "A large tile for a screen shared by a participant on the web or Android, labelled with the sharer's name.",
-      "A leave button and a reconnecting overlay while the phone changes networks."
+      "A home screen with the meeting id and your name, and a host passcode with a New meeting button that copies the new id.",
+      "A grid whose columns follow the number of people, with pages of nine tiles once the meeting grows.",
+      "Tap a tile to show that person large with everyone else in a strip below; tap again to go back to the grid.",
+      "A name, a muted microphone icon and a connection quality dot on each tile.",
+      "Mute, camera off, switch camera and leave, with a banner while the SDK restores a lost connection.",
+      "A Node.js server with three routes: a new meeting, join with a name, and a token for the meeting's room."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Go token service", "label": "GET /meetings/{id}/token with the user's session" },
-      { "from": "Go token service", "to": "Flutter app", "label": "token for the meeting room" },
+      { "from": "Flutter app", "to": "Node.js server", "label": "POST /api/meetings/{id}/join, then /token with the session" },
+      { "from": "Node.js server", "to": "Flutter app", "label": "token for the room meet-{random}, ten minutes" },
       { "from": "Flutter app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "participants, camera and screen tracks" }
+      { "from": "purpleUMe", "to": "Flutter app", "label": "participants and their tracks" }
     ],
     "apis": [
-      { "name": "Flutter SDK: connect and publish", "doc": "/docs/flutter-sdk/", "use": "Join the meeting room, publish camera and microphone, and render each participant's video in a tile widget." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token in the Go service with sources camera and microphone for phone users." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let phones on mobile data receive lower layers so a grid of many cameras keeps playing." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show the overlay while the SDK rejoins after a network change and fetches a fresh token." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Optionally record attendance in the Go service for a meeting history screen." }
+      { "name": "Flutter SDK: Room.connect and publish", "doc": "/docs/flutter-sdk/", "use": "Join with the token, publish the camera and microphone, and draw each participant with VideoView; Room is a ChangeNotifier, so the grid rebuilds after every event." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token on the server with the room and identity the server chose, sources camera and microphone, and messages off." },
+      { "name": "Reconnection and getToken", "doc": "/docs/reconnection/", "use": "The app passes the token request as getToken, so the SDK fetches a fresh token when it rejoins after a network change." },
+      { "name": "Plan limits", "doc": "/pricing/", "use": "Room size follows the plan of the account: Free 10, Pro 25 and Business 100 participants per room." }
     ],
     "steps": [
-      "Create the Flutter app, add the purpleUMe Flutter SDK and permission_handler, and add camera and microphone usage strings to Info.plist and permissions to AndroidManifest.xml.",
-      "Write the Go token service with net/http and the Go server SDK: check the app's session token, mint a purpleUMe token for the meeting room, and deploy it on Cloud Run or Render.",
-      "Build the pre-join screen: request permissions, show the local preview, and call the token service when the user taps Join.",
-      "Hold the meeting state in a ChangeNotifier (or Riverpod) that connects, keeps a map of participants and tracks, and notifies the grid on every event.",
-      "Build the grid with GridView.builder and a tile widget; keep the spotlight id in the state and render that participant larger above the grid.",
-      "Handle the app lifecycle with WidgetsBindingObserver: stop the camera in the background and publish it again on resume.",
-      "Test with several phones and a browser sharing a screen, then ship through TestFlight and the Play Console."
+      "Create the Flutter app, add purpleume and permission_handler, and add the camera and microphone usage strings and permissions for iOS and Android.",
+      "Write the server: meeting ids are random characters plus a MAC made with a key derived from the API key secret, so only this server makes valid ones and no database is needed.",
+      "On join, make a random identity and seal it with the meeting id and the name into a session signed by the server; the app sends it back as a Bearer token.",
+      "On the token route, check the meeting id and the session, then mint a ten-minute token for the room meet-{random} with camera and microphone only.",
+      "In the app, ask for permissions, call Room.connect with getToken, then publish the camera and the microphone.",
+      "Build the grid from room.localParticipant and room.remoteParticipants with ceil(sqrt(n)) columns and nine tiles per page, and keep the spotlight on your own screen.",
+      "Deploy the server to Vercel or Railway and build the app with --dart-define=SERVER_URL pointing at it."
     ],
     "notes": [
-      "This app is shaped around what Flutter sends: it is a camera-and-voice meeting on the phone, while screens come from colleagues on the web or Android. Anything you want to broadcast to the room, such as a raised hand, would go through your Go service and your own push or socket channel.",
-      "Grids of many cameras are heavy on phones. Keep the tile widget cheap, render only the visible tiles, and rely on simulcast for the receive side. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "The host passcode stands in for your own sign-in. A meeting id stays valid until you change the API key; if ids should expire, keep meetings in your database and check them in the token route.",
+      "The Flutter package carries camera and microphone. Messages and screen sharing are not part of it, so this sample keeps to the grid; hand raising and chat would go through your own server."
     ]
   },
   "ja": {
     "title": "Flutterでグループビデオ会議アプリを作る方法",
-    "description": "FlutterとpurpleUMeで、iOSとAndroidのグループ会議アプリを作ります。GridViewのタイル、タップでのスポットライト、トークンを作るGoのバックエンドで構成します。",
-    "keywords": ["グループビデオ通話 Flutter", "Flutter ビデオ会議", "Flutter WebRTC", "Flutter 会議アプリ", "Flutter グリッド"],
-    "lede": "チームのメンバーはスマホから会議に入り、全員をスクロールするグリッドで見て、1人をスポットライトに出せます。通話はpurpleUMeのFlutter SDKがiOSとAndroidで動かし、GoのサーバーSDKを使う小さなGoのサービスが利用者を確かめて接続トークンを作ります。WebやAndroidの参加者が共有した画面は、同じルームで大きなタイルとして見えます。",
+    "description": "FlutterとpurpleUMeでAndroidとiOSの会議アプリを作ります。ページ付きのグリッド、タップでスポットライト、会議IDとトークンを作るNode.jsの小さなサーバーです。",
+    "keywords": ["グループビデオ通話 Flutter", "Flutter ビデオ会議", "Flutter 会議アプリ", "Flutter グリッド", "Flutter トークンサーバー"],
+    "lede": "主催者がパスコードで会議IDを作って配ります。そのIDと名前を入れた人は、AndroidでもiOSでも同じグリッドに入ります。通話はpurpleUMeのFlutterパッケージが動かし、サンプルのserverフォルダーにあるNode.jsの小さなサーバーが会議IDを作り、APIキーのシークレットを持ち、参加者ごとに短い接続トークンを作ります。データベースは要らず、VercelかRailwayに置けます。",
     "build": [
-      "会議の一覧の画面と、カメラのプレビュー、マイクとカメラの切り替えがある入室前の画面。",
-      "参加者のタイルを並べるGridView。画面の幅で2列と3列を切り替えます。",
-      "タイルをタップするとその人をグリッドの上のスポットライトに出し、もう一度タップすると戻ります。",
-      "各タイルのミュートとカメラオフの印。SDKのトラックのイベントで動きます。",
-      "WebやAndroidの参加者が共有した画面の大きなタイル。共有している人の名前を付けます。",
-      "退出のボタンと、スマホの回線が切り替わる間の「再接続中」の表示。"
+      "会議IDと名前を入れるホーム画面。主催者のパスコードと「New meeting」で新しいIDを作り、コピーします。",
+      "人数に合わせて列の数が変わるグリッド。人が増えると9枚ずつのページに分かれます。",
+      "タイルをタップするとその人を大きく出し、ほかの人は下の帯に並べます。もう一度タップするとグリッドに戻ります。",
+      "各タイルの名前、マイクのミュートの印、回線の品質を示す点。",
+      "ミュート、カメラのオフ、カメラの切り替え、退出。接続が切れてSDKが戻している間は帯で知らせます。",
+      "新しい会議、名前での参加、会議のルームのトークンの3つの口を持つNode.jsのサーバー。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "Goのトークンサービス", "label": "ユーザーのセッションでGET /meetings/{id}/token" },
-      { "from": "Goのトークンサービス", "to": "Flutterのアプリ", "label": "会議のルームの接続トークン" },
+      { "from": "Flutterのアプリ", "to": "Node.jsのサーバー", "label": "POST /api/meetings/{id}/join、続けてセッションで /token" },
+      { "from": "Node.jsのサーバー", "to": "Flutterのアプリ", "label": "ルーム meet-{random} のトークン（10分）" },
       { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Flutterのアプリ", "label": "参加者、カメラと画面のトラック" }
+      { "from": "purpleUMe", "to": "Flutterのアプリ", "label": "参加者とそのトラック" }
     ],
     "apis": [
-      { "name": "Flutter SDK: connect and publish", "doc": "/docs/flutter-sdk/", "use": "会議のルームに入り、カメラとマイクを送信（publish）し、各参加者の映像をタイルのウィジェットに描きます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Goのサービスで、スマホの利用者向けにcameraとmicrophoneのsourcesでトークンを作ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "モバイル回線のスマホには低い層を届け、カメラの多いグリッドでも再生が続くようにします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わった後にSDKが新しいトークンを取って入り直す間、表示を出します。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "必要ならGoのサービスで出席を記録し、会議の履歴の画面に使います。" }
+      { "name": "Flutter SDK: Room.connect と送信", "doc": "/docs/flutter-sdk/", "use": "トークンで参加し、カメラとマイクを送信し、参加者をVideoViewで描きます。RoomはChangeNotifierなので、イベントのたびにグリッドを描き直します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーが決めたルームとidentityで、sourcesをカメラとマイク、メッセージをオフにしたトークンをサーバーで作ります。" },
+      { "name": "再接続と getToken", "doc": "/docs/reconnection/", "use": "トークンの取得をgetTokenとして渡すので、回線が変わって入り直すときSDKが新しいトークンを取りに行きます。" },
+      { "name": "プランの上限", "doc": "/pricing/", "use": "1ルームの人数はアカウントのプランに従います。Freeは10人、Proは25人、Businessは100人です。" }
     ],
     "steps": [
-      "Flutterのアプリを作り、purpleUMeのFlutter SDKとpermission_handlerを入れ、Info.plistにカメラとマイクの説明文を、AndroidManifest.xmlに権限を書きます。",
-      "net/httpとGoのサーバーSDKでトークンサービスを書きます。アプリのセッションを確かめ、会議のルームのpurpleUMeのトークンを作ります。Cloud RunかRenderに公開します。",
-      "入室前の画面を作ります。権限を求め、自分のプレビューを出し、参加をタップしたらトークンサービスを呼びます。",
-      "会議の状態はChangeNotifier（またはRiverpod）に持ちます。接続し、参加者とトラックの対応を保ち、イベントのたびにグリッドへ知らせます。",
-      "GridView.builderとタイルのウィジェットでグリッドを作ります。スポットライトのIDを状態に持ち、その参加者をグリッドの上に大きく描きます。",
-      "WidgetsBindingObserverでアプリのライフサイクルを扱い、バックグラウンドではカメラを止め、戻ったら送信し直します。",
-      "複数のスマホと画面を共有するブラウザーで試してから、TestFlightとPlay Consoleで配ります。"
+      "Flutterのアプリを作り、purpleumeとpermission_handlerを入れ、iOSとAndroidにカメラとマイクの説明文と権限を足します。",
+      "サーバーを書きます。会議IDはランダムな文字と、APIキーのシークレットから導いた鍵によるMACでできているので、正しいIDを作れるのはこのサーバーだけで、データベースは要りません。",
+      "参加の口ではランダムなidentityを作り、会議IDと名前と一緒にサーバーが署名したセッションに封じます。アプリはそれをBearerで送り返します。",
+      "トークンの口では会議IDとセッションを確かめ、ルーム meet-{random} の10分のトークンをカメラとマイクだけで作ります。",
+      "アプリでは権限を求め、getToken付きでRoom.connectを呼び、カメラとマイクを送信します。",
+      "グリッドはroom.localParticipantとroom.remoteParticipantsから作ります。列はceil(sqrt(n))、1ページ9枚で、スポットライトは自分の画面だけのものです。",
+      "サーバーをVercelかRailwayに置き、--dart-define=SERVER_URLでその場所を指してアプリをビルドします。"
     ],
     "notes": [
-      "このアプリは、Flutterが送るものに合わせた形です。スマホではカメラと声の会議にし、画面はWebやAndroidの同僚から届きます。挙手のようにルーム全体に知らせたいものは、Goのサービスと自前のプッシュやソケットを通します。",
-      "カメラの多いグリッドはスマホには重い処理です。タイルのウィジェットを軽く保ち、見えているタイルだけを描き、受信側はサイマルキャストに任せます。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "主催者のパスコードは自社のサインインの代わりです。会議IDはAPIキーを変えるまで使えます。期限を付けたいときは会議を自社のデータベースに持ち、トークンの口で確かめます。",
+      "Flutterパッケージが扱うのはカメラとマイクです。メッセージと画面共有は入っていないので、このサンプルはグリッドに絞っています。挙手やチャットは自社のサーバーを通します。"
     ]
   }
 }

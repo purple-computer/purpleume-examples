@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jetson camera</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.35rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    #stage { position: relative; max-width: 960px; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #stage video { object-fit: contain; }
+    #stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #ddd; }
+    #objects { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0; padding: 0; list-style: none; min-height: 1.8rem; }
+    #objects li { padding: .1rem .55rem; border-radius: 999px; background: #e3e1f0; font-size: .9rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Jetson camera</h1>
+
+  <form id="join-form">
+    <label>Your name <input id="name" maxlength="40" autocomplete="nickname"></label>
+    <label>Passcode <input id="passcode" type="password" required minlength="12" autocomplete="current-password"></label>
+    <button id="join">Watch</button>
+  </form>
+
+  <section id="viewer" hidden>
+    <div id="stage"><p id="placeholder">Waiting for the camera...</p><canvas id="overlay"></canvas></div>
+    <ul id="objects" aria-label="What the camera sees"></ul>
+  </section>
+  <p id="status" role="status"></p>
+
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let video;
+    let boxes = [];
+    let boxesAt = 0;
+
+    async function getToken() {
+      const res = await fetch('/api/viewer-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value, name: $('name').value }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `token: HTTP ${res.status}`);
+      return body;
+    }
+
+    // Boxes are fractions of the picture: map them onto the part of the
+    // canvas the video fills (object-fit: contain leaves bars).
+    function draw() {
+      const canvas = $('overlay');
+      const ctx = canvas.getContext('2d');
+      const { clientWidth: w, clientHeight: h } = canvas;
+      canvas.width = w * devicePixelRatio;
+      canvas.height = h * devicePixelRatio;
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const fresh = Date.now() - boxesAt < 1500; // stale boxes would point at nothing
+      if (video?.videoWidth && fresh) {
+        const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+        const vw = video.videoWidth * scale;
+        const vh = video.videoHeight * scale;
+        const ox = (w - vw) / 2;
+        const oy = (h - vh) / 2;
+        ctx.lineWidth = 2;
+        ctx.font = '14px system-ui, sans-serif';
+        for (const o of boxes) {
+          const [x, y, bw, bh] = o.box;
+          ctx.strokeStyle = ctx.fillStyle = '#39e58c';
+          ctx.strokeRect(ox + x * vw, oy + y * vh, bw * vw, bh * vh);
+          ctx.fillText(`${o.label} ${Math.round(o.score * 100)}%`, ox + x * vw + 3, oy + y * vh + 15);
+        }
+      }
+      requestAnimationFrame(draw);
+    }
+
+    function list(objects) {
+      const counts = new Map();
+      for (const o of objects) counts.set(o.label, (counts.get(o.label) ?? 0) + 1);
+      $('objects').replaceChildren(...[...counts].map(([label, n]) => {
+        const li = document.createElement('li');
+        li.textContent = n > 1 ? `${label} x${n}` : label; // text, never HTML
+        return li;
+      }));
+    }
+
+    $('join-form').onsubmit = async (event) => {
+      event.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        const { token, camera } = await getToken();
+        // messages: true receives the detections; the token cannot send any.
+        const room = await Room.connect(token, { getToken: async () => (await getToken()).token, messages: true });
+        $('join-form').hidden = true;
+        $('viewer').hidden = false;
+        show('');
+        requestAnimationFrame(draw);
+
+        room.on('trackSubscribed', ({ participant, track }) => {
+          if (participant.identity !== camera || track.kind !== 'video') return;
+          video = track.attach();
+          video.muted = true;
+          video.playsInline = true;
+          $('stage').prepend(video);
+          $('placeholder').hidden = true;
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        // Trust the sender the server names, not the payload: only the
+        // camera's messages draw boxes.
+        room.on('message', ({ topic, from, payload }) => {
+          if (topic !== 'detections' || from?.identity !== camera) return;
+          try {
+            const { objects } = JSON.parse(payload);
+            if (!Array.isArray(objects)) return;
+            boxes = objects.filter((o) => typeof o.label === 'string' && Array.isArray(o.box) && o.box.length === 4);
+            boxesAt = Date.now();
+            list(boxes);
+          } catch { /* not JSON: ignore */ }
+        });
+        room.on('participantLeft', ({ participant, reason }) => {
+          if (participant.identity !== camera) return;
+          video = undefined;
+          boxes = [];
+          list([]);
+          $('placeholder').hidden = false;
+          $('placeholder').textContent = `The camera went offline (${reason}).`;
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(''));
+        room.on('disconnected', ({ reason }) => show(`Disconnected: ${reason}`));
+      } catch (err) {
+        $('join').disabled = false;
+        show(err.message);
+      }
+    };
+  </script>
+</body>
+</html>

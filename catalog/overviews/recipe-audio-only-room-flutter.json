@@ -2,82 +2,76 @@
   "name": "recipe-audio-only-room-flutter",
   "en": {
     "title": "How to build an audio-only room in Flutter",
-    "description": "A Flutter voice room for language practice: audio-only tokens from a Dart backend through POST /v1/tokens, with room state in a ChangeNotifier.",
+    "description": "A Flutter voice room on purpleUMe: tokens with maxResolution audio and the microphone as the only source, a member list with mute state, and reconnecting shown.",
     "keywords": ["flutter voice chat", "flutter audio call webrtc", "flutter audio only room", "dart voice room app"],
-    "lede": "A language-exchange app puts two to six learners in a voice room for a timed conversation. The Flutter SDK joins the room from one Dart codebase for iOS and Android; the backend, also in Dart, gets audio-only tokens from the REST API with a plain HTTP call.",
+    "lede": "A voice room for iOS and Android from one Dart codebase. The token server signs every token with maxResolution audio and the microphone as the only source, so the room carries sound only and its minutes are billed at the audio rate. The Flutter app asks for the microphone alone and shows a list of members instead of video tiles.",
     "build": [
-      "A lobby that lists open practice rooms by language and level, and a room screen with avatars and a countdown.",
-      "Tokens with maxResolution audio and the microphone as the only source, requested from a Dart backend.",
-      "A mute button and a visible state for each member: connected, muted, reconnecting.",
-      "A timer shared through your backend: when the slot ends, the backend closes the room for everyone.",
-      "A prompt card per round (a topic to talk about), fetched from your backend rather than sent through the room.",
-      "Leaving the room or losing the network for good returns the learner to the lobby with a short note."
+      "A token server that signs tokens with maxResolution audio and grants.sources set to the microphone only.",
+      "A join flow that asks for the microphone permission alone and publishes the microphone after Room.connect.",
+      "A member list rebuilt from the room, with Microphone on, Muted or Listening for each person and you first.",
+      "A mute button on your microphone and a line that says Reconnecting while the SDK restores the call.",
+      "A clear message when a spending limit closes the room, and Leave, back and closing the screen all leave the room."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Dart backend", "label": "join a practice slot" },
-      { "from": "Dart backend", "to": "purpleUMe", "label": "POST /v1/tokens with maxResolution audio" },
+      { "from": "Flutter app", "to": "Token server", "label": "passcode, room and name" },
+      { "from": "Token server", "to": "Flutter app", "label": "token with maxResolution audio" },
       { "from": "Flutter app", "to": "purpleUMe", "label": "connects and publishes the microphone" },
-      { "from": "Dart backend", "to": "purpleUMe", "label": "closes the room when the slot ends" }
+      { "from": "purpleUMe", "to": "Flutter app", "label": "members and their microphones" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mint audio-only tokens from the Dart backend with a plain HTTP call and the API key as Bearer." },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect, publish the microphone, mute and follow participant events from one Dart codebase." },
-      { "name": "Rooms: close", "doc": "/docs/api/", "use": "End the practice slot for every member at the same time when the timer runs out." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "Mark the slot as done in your database once the room has really ended." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show a reconnecting state while the SDK restores the call after a network change." }
+      { "name": "AccessToken.mint with maxResolution", "doc": "/docs/server-sdks/", "use": "Sign audio-only tokens with maxResolution audio and the microphone as the only source." },
+      { "name": "Concepts: room resolution", "doc": "/docs/concepts/", "use": "The first participant fixes a room resolution; tokens with another value are refused, so all tokens say audio." },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect, publish the microphone, mute and rebuild the member list from the room." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show the reconnecting state while the SDK restores the call after a network change." }
     ],
     "steps": [
-      "Add the Flutter SDK to pubspec.yaml, put the microphone usage description in the iOS Info.plist and RECORD_AUDIO in the Android manifest, and request the permission before joining.",
-      "In the Dart backend (for example shelf or dart_frog), add a route that checks the learner's slot and calls POST /v1/tokens with maxResolution audio and sources microphone.",
-      "Hold the room in a ChangeNotifier (or a Riverpod notifier) that exposes members, mute state and connection state, and rebuild the room screen from it.",
-      "Connect when the room screen opens and disconnect in dispose, so leaving the screen always leaves the room.",
-      "Store the slot's end time in your backend and run the countdown from it on every phone; at the end the backend closes the room through the REST API.",
-      "Load the round's topic card from your backend over HTTP; on Flutter, anything shared beyond audio goes through your own API.",
-      "Enable the audio background mode on iOS and a microphone foreground service on Android, then test with the screen locked."
+      "Put the microphone usage description in the iOS Info.plist and RECORD_AUDIO in the Android manifest, and declare no camera.",
+      "On the server, check the passcode and mint tokens with maxResolution audio and grants.sources containing the microphone only.",
+      "In the app, request the microphone permission, connect with getToken and publish the microphone.",
+      "Rebuild the member list from remoteParticipants after every event, and keep the state rules in a small Dart file with unit tests.",
+      "Show room.state reconnecting under the title and read the Disconnected reason, including a spending limit, when the room ends.",
+      "Add the iOS audio background mode and an Android microphone foreground service if people keep the room running with the screen locked."
     ],
     "notes": [
-      "On Flutter, the room carries audio and video, and text goes through your backend. Plan where each piece of text goes: topic cards, ratings at the end and reports all use your backend. If you later need live text between members, that is your own WebSocket or a push channel.",
-      "Closing the room from the backend is what makes the timer fair; a countdown that only runs on phones can drift or be ignored. Keep the API key secret on the backend only, never inside the Flutter app."
+      "An audio room and a video room cannot share a name while open: the first token fixes the resolution and a different one is refused with room_resolution_mismatch. Use room names that only this app uses.",
+      "On Flutter, the room carries the audio, and text such as topics or ratings goes through your own backend, because the Flutter SDK has no messages. Keep the API key secret on the server only."
     ]
   },
   "ja": {
     "title": "Flutterで音声だけのルームを作る方法",
-    "description": "iOSとAndroidで動く語学練習用のFlutterボイスルームです。DartのバックエンドがPOST /v1/tokensで音声だけのトークンを取り、状態はChangeNotifierで持ちます。",
+    "description": "FlutterのpurpleUMeのボイスルームです。maxResolution audioとマイクだけを認めるトークンで入り、参加者の一覧とミュート、再接続中の表示を持ちます。",
     "keywords": ["Flutter ボイスチャット", "Flutter 音声通話", "Flutter 音声のみ ルーム", "Dart ボイスルーム"],
-    "lede": "語学交換のアプリで、2〜6人の学習者を時間を決めた会話のボイスルームに入れます。Flutter SDKを使うと、iOSとAndroidの両方から1つのDartのコードでルームに入れます。バックエンドもDartで書き、音声だけの接続トークンはHTTPでREST APIを呼んで受け取ります。",
+    "lede": "一つのDartのコードでiOSとAndroidに対応するボイスルームです。トークンサーバーはすべてのトークンにmaxResolution audioとマイクだけのソースを付けるので、ルームは音声だけを運び、分数は音声の単価で数えられます。Flutterのアプリはマイクの権限だけを求め、映像のタイルの代わりに参加者の一覧を表示します。",
     "build": [
-      "言語とレベルで練習のルームを並べるロビーと、アバターとカウントダウンのあるルームの画面。",
-      "Dartのバックエンドから受け取る、maxResolutionがaudioでソースがmicrophoneだけのトークン。",
-      "ミュートボタンと、メンバーごとの状態表示（接続中・ミュート・再接続中）。",
-      "バックエンドが持つタイマー。枠の時間が終わると、バックエンドが全員のルームを閉じます。",
-      "回ごとのお題カード。ルームではなくバックエンドから取得します。",
-      "退室したときや回線が戻らないときは、短い説明を添えてロビーに戻します。"
+      "maxResolution audioと、マイクだけのgrants.sourcesでトークンに署名するトークンサーバー。",
+      "マイクの権限だけを求め、Room.connectの後にマイクを送信（publish）する参加の流れ。",
+      "ルームから描き直す参加者の一覧。自分を先頭に、マイクオン、ミュート、聞いているだけを表示します。",
+      "自分のマイクのミュートボタンと、SDKが通話を戻している間の再接続中の表示。",
+      "利用上限でルームが閉じたときの説明と、退出ボタン、戻るボタン、画面を閉じる操作のどれでも退出する作り。"
     ],
     "flow": [
-      { "from": "Flutterアプリ", "to": "Dartのバックエンド", "label": "練習の枠に参加" },
-      { "from": "Dartのバックエンド", "to": "purpleUMe", "label": "maxResolutionをaudioにしてPOST /v1/tokens" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "接続してマイクを送信" },
-      { "from": "Dartのバックエンド", "to": "purpleUMe", "label": "枠の終わりにルームを閉じる" }
+      { "from": "Flutterアプリ", "to": "トークンサーバー", "label": "合言葉、ルーム、名前" },
+      { "from": "トークンサーバー", "to": "Flutterアプリ", "label": "maxResolution audioのトークン" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "接続してマイクを送信（publish）" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "参加者とそのマイクの状態" }
     ],
     "apis": [
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "DartのバックエンドからHTTPで呼び、APIキーをBearerにして音声だけのトークンを発行します。" },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "1つのDartのコードで接続、マイクの送信、ミュート、参加者のイベントの受け取りを行います。" },
-      { "name": "Rooms: close", "doc": "/docs/api/", "use": "タイマーが切れたら、全員の練習を同時に終えます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "ルームが本当に終わったことを受けて、データベースの枠を終了にします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わってSDKが通話を戻している間、再接続中と表示します。" }
+      { "name": "AccessToken.mint with maxResolution", "doc": "/docs/server-sdks/", "use": "maxResolution audioとマイクだけのソースで、音声だけのトークンに署名します。" },
+      { "name": "Concepts: room resolution", "doc": "/docs/concepts/", "use": "最初の参加者がルームの解像度を決め、違う値のトークンは断られるので、すべてaudioにします。" },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "接続、マイクの送信、ミュートを行い、ルームから参加者の一覧を描き直します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "ネットワークが変わった後、SDKが通話を戻している間は再接続中と表示します。" }
     ],
     "steps": [
-      "pubspec.yamlにFlutter SDKを入れ、iOSのInfo.plistにマイクの利用目的、AndroidのマニフェストにRECORD_AUDIOを書き、参加の前に許可を求めます。",
-      "Dartのバックエンド（shelfやdart_frogなど）にルートを足し、学習者の枠を確かめてから、maxResolutionをaudio、ソースをmicrophoneにしてPOST /v1/tokensを呼びます。",
-      "ルームはChangeNotifier（またはRiverpodのNotifier）に持たせ、メンバー、ミュート、接続の状態を公開して、ルームの画面をそこから組み立て直します。",
-      "ルームの画面を開いたら接続し、disposeで切断します。画面を離れればルームからも必ず出ます。",
-      "枠の終了時刻はバックエンドに置き、どの端末もそこからカウントダウンします。終わったらバックエンドがREST APIでルームを閉じます。",
-      "回ごとのお題はバックエンドからHTTPで取ります。Flutterでは、音声以外のやり取りは自前のAPIを通します。",
-      "iOSはaudioのバックグラウンドモード、Androidはマイクのフォアグラウンドサービスを有効にし、画面をロックした状態で試します。"
+      "iOSのInfo.plistにマイクの利用目的を、AndroidのマニフェストにRECORD_AUDIOを書き、カメラは宣言しません。",
+      "サーバーで合言葉を確かめ、maxResolution audioとマイクだけのgrants.sourcesでトークンを作ります。",
+      "アプリでマイクの権限を求め、getTokenつきで接続してマイクを送信します。",
+      "毎回のイベントの後にremoteParticipantsから一覧を描き直し、状態の決め方は小さなDartのファイルにして単体テストします。",
+      "タイトルの下にroom.stateのreconnectingを表示し、ルームが終わったらDisconnectedの理由を読みます。利用上限による終了も含みます。",
+      "画面をロックしたまま使うなら、iOSのaudioのバックグラウンドモードと、Androidのマイクのフォアグラウンドサービスを足します。"
     ],
     "notes": [
-      "Flutterでは、ルームが運ぶのは音声と映像で、文字はバックエンドを通します。文字のやり取りをどこに置くかは決めておきます。お題カード、終わったあとの評価、通報はどれもバックエンドを使います。メンバー同士でリアルタイムに文字を送りたくなったら、自前のWebSocketかプッシュの経路を用意します。",
-      "タイマーを公平にするのは、バックエンドからルームを閉じる処理です。端末だけで動くカウントダウンはずれたり無視されたりします。APIキーのシークレットはバックエンドにだけ置き、Flutterのアプリには入れません。"
+      "開いている間は、音声のルームと映像のルームで同じ名前を使えません。最初のトークンが解像度を決め、違う値はroom_resolution_mismatchで断られるので、このアプリだけが使うルーム名にします。",
+      "Flutterではルームが音声を運び、話題やあとの評価などの文字はバックエンドを通します。Flutter SDKにはメッセージが無いためです。APIキーのシークレットはサーバーにだけ置きます。"
     ]
   }
 }

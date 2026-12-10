@@ -2,78 +2,82 @@
   "name": "recipe-participant-list-flutter",
   "en": {
     "title": "How to show a live participant list in a Flutter video call",
-    "description": "Build a participant list for a Flutter video call with the purpleUMe Flutter SDK: a ChangeNotifier fed by room events and a ListView that rebuilds only changed rows.",
+    "description": "A participant list for a Flutter call: a ChangeNotifier synced from the room's events and a ListView whose rows rebuild only when they change.",
     "keywords": ["flutter participant list video call", "flutter webrtc attendees", "flutter purpleume sdk", "flutter video call people list"],
-    "lede": "Flutter apps tend to keep call state in one model that widgets listen to. This recipe puts the participant list there: a ChangeNotifier (or a Riverpod notifier) that the purpleUMe Flutter SDK's participant and track events update, and a ListView in a side drawer that shows who is in the room and whether their microphone and camera are on.",
+    "lede": "A list of who is in the call, next to the video: you first, then everyone else in the order they came, each with a microphone and a camera badge and a connection quality dot. When someone leaves, a line says why. The list follows the purpleUMe Flutter SDK's room state, and only the rows that changed are rebuilt.",
     "build": [
-      "A drawer or bottom sheet listing everyone in the room with name, avatar and media icons.",
-      "A participant count in the app bar that updates as people join and leave.",
-      "A SnackBar when someone leaves, worded by the reason.",
-      "Tapping a row pins that participant's video to the main area.",
-      "The same widget tree on Android and iOS, with permissions requested before joining."
+      "One row per participant, you first and the others in order of arrival, with the count in the app bar.",
+      "Microphone and camera badges with three states: not published, muted, on.",
+      "A coloured dot from each participant's connection quality.",
+      "A line when someone leaves, from the reason the server gives: left, removed, banned, lost their connection, joined from another device.",
+      "The list greyed out while the SDK reconnects, then brought up to date with a line for people who left meanwhile.",
+      "A Mute button that mutes rather than unpublishes, so the others see muted, not off."
     ],
     "flow": [
-      { "from": "Your API", "to": "Flutter app", "label": "token and display names" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "participant joined and left events" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "track published and muted events" }
+      { "from": "Flutter app", "to": "Token server", "label": "passcode, room and name" },
+      { "from": "Token server", "to": "Flutter app", "label": "token with the name" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "joins, publishes camera and microphone" },
+      { "from": "purpleUMe", "to": "Flutter app", "label": "joins, leaves, tracks, mutes, quality" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the room from Dart and receive participant and track events." },
-      { "name": "participantJoined", "doc": "/docs/flutter-sdk/", "use": "Add a participant to the notifier's map and notify listeners." },
-      { "name": "participantLeft", "doc": "/docs/flutter-sdk/", "use": "Remove them and pass the reason to the SnackBar." },
-      { "name": "trackMuted", "doc": "/docs/flutter-sdk/", "use": "Update one row's microphone or camera icon." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your backend with the user id as identity, so the app can look up names." }
+      { "name": "Room.remoteParticipants", "doc": "/docs/flutter-sdk/", "use": "Filled when Room.connect returns; the list starts from it and from room.localParticipant." },
+      { "name": "ParticipantLeft", "doc": "/docs/flutter-sdk/", "use": "The reason (left, kicked, banned, timeout, replaced, or null after a reconnect) becomes the line under the list." },
+      { "name": "TrackPublication.muted", "doc": "/docs/flutter-sdk/", "use": "With getPublication per source, gives the off, muted or on state of each badge." },
+      { "name": "connectionQuality", "doc": "/docs/flutter-sdk/", "use": "The colour of each participant's dot, refreshed on ConnectionQualityChanged." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Put the display name in the token, so every participant sees it as participant.name." }
     ],
     "steps": [
-      "Add the purpleUMe Flutter SDK, set the iOS camera and microphone usage strings in Info.plist and the Android permissions in the manifest, and request them with a permissions plugin before connecting.",
-      "Fetch a token and the room's display names from your backend; the token's identity is your user id.",
-      "Create a CallModel that holds a Map of participants, fills it from the room after connecting, and updates it in the SDK's participant joined, participant left and track muted callbacks, calling notifyListeners after each change.",
-      "Provide the model above the call screen with Provider or Riverpod, and build the drawer with ListView.builder, using the identity as the ValueKey.",
-      "Wrap each row in a Selector (or watch a family provider per participant) so a mute change rebuilds one row, not the whole list.",
-      "Dispose the room and the model when the call screen is popped, and clear the map on disconnect."
+      "Write the token server: check the passcode and mint a token with the name typed at join and a new identity.",
+      "Define an immutable Member with value equality: identity, name, whether it is you, the microphone and camera states and the quality.",
+      "Write a Roster that extends ChangeNotifier: sync(members) adds newcomers at the end, updates each row's ValueNotifier in place, drops who is gone, and notifies only when the set of people changed.",
+      "After Room.connect, sync from room.localParticipant and room.remoteParticipants; ParticipantJoined fires only for people who come later.",
+      "On every room event, build the members from the room's state and sync; on ParticipantLeft also add a line from its reason.",
+      "Show the list with a ListenableBuilder on the roster around a ListView.builder, and a ValueListenableBuilder per row keyed by identity.",
+      "On Reconnecting grey the list out; on Reconnected sync again and add a line for each member that sync dropped."
     ],
     "notes": [
-      "On Flutter, anything beyond who is present and their media state, such as raised hands or roles that change mid-call, comes from your own backend, for example over a WebSocket or by polling your API.",
-      "Screen sharing comes from participants on the web, and the list can mark them as presenting when that track arrives."
+      "Room is a ChangeNotifier that notifies after every event, including each quality change. A list that listens to the room directly rebuilds every row each time; comparing Member values in a ValueNotifier per row rebuilds the one row that changed.",
+      "Names come from the token, so decide them on the server from your user's profile. The identity stays an id you can look people up by; two people may have the same name."
     ]
   },
   "ja": {
     "title": "Flutterのビデオ通話で参加者の一覧をリアルタイムに表示する方法",
-    "description": "purpleUMeのFlutter SDKで、ルームのイベントで更新するChangeNotifierと、変わった行だけを作り直すListViewを使って参加者の一覧を作ります。",
+    "description": "ルームのイベントで同期するChangeNotifierと、変わった行だけを作り直すListViewで、Flutterの通話の参加者一覧を作ります。",
     "keywords": ["Flutter 参加者一覧", "Flutter ビデオ通話", "Flutter WebRTC 参加者", "Flutter purpleUMe SDK"],
-    "lede": "Flutterのアプリでは、通話の状態をウィジェットが聞く1つのモデルに置くことが多いです。このレシピでは参加者の一覧をそこに置きます。purpleUMeのFlutter SDKの参加者とトラックのイベントで更新するChangeNotifier（またはRiverpodのnotifier）と、横のドロワーにあるListViewで、誰がルームにいて、マイクとカメラが入っているかを見せます。",
+    "lede": "映像の横に、通話にいる人の一覧を出します。自分が先頭、ほかの人は入った順で、それぞれにマイクとカメラの状態と接続品質の点を付けます。誰かが抜けたら、その理由を一言で伝えます。一覧はpurpleUMeのFlutter SDKのルームの状態に合わせて動き、変わった行だけが作り直されます。",
     "build": [
-      "ルームの全員を名前・アイコン・メディアのアイコン付きで並べるドロワーかボトムシート。",
-      "入退室に合わせて変わる、アプリバーの人数表示。",
-      "誰かが抜けたときの、理由に応じた文言のSnackBar。",
-      "行をタップすると、その参加者の映像をメインの場所に固定します。",
-      "AndroidとiOSで同じウィジェットのツリー。入室前に権限を求めます。"
+      "参加者ごとに1行。自分が先頭、ほかの人は入った順で、人数はアプリバーに出します。",
+      "マイクとカメラの3つの状態（送信していない・ミュート・オン）。",
+      "各参加者の接続品質から色を決める点。",
+      "抜けた人の一言。サーバーが伝える理由から、退出、削除、BAN、接続切れ、別の端末から参加し直し、を書き分けます。",
+      "SDKが再接続している間は一覧を薄くし、戻ったら最新にして、その間に抜けた人の一言を出す作り。",
+      "送信をやめずにミュートするボタン。相手には「オフ」ではなく「ミュート」と見えます。"
     ],
     "flow": [
-      { "from": "自分のAPI", "to": "Flutterアプリ", "label": "トークンと表示名" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "参加者の入室・退室のイベント" },
-      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "トラックの公開・ミュートのイベント" }
+      { "from": "Flutterアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・名前" },
+      { "from": "トークンサーバー", "to": "Flutterアプリ", "label": "名前入りのトークン" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "入室・退出・トラック・ミュート・品質" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Dartからルームに入り、参加者とトラックのイベントを受け取ります。" },
-      { "name": "participantJoined", "doc": "/docs/flutter-sdk/", "use": "notifierのMapに参加者を足し、リスナーに知らせます。" },
-      { "name": "participantLeft", "doc": "/docs/flutter-sdk/", "use": "参加者を外し、理由をSnackBarに渡します。" },
-      { "name": "trackMuted", "doc": "/docs/flutter-sdk/", "use": "1行分のマイクかカメラのアイコンを更新します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドでユーザーIDをIDにしたトークンを作り、アプリが名前を引けるようにします。" }
+      { "name": "Room.remoteParticipants", "doc": "/docs/flutter-sdk/", "use": "Room.connectが返った時点で埋まっています。一覧はこれとroom.localParticipantから始めます。" },
+      { "name": "ParticipantLeft", "doc": "/docs/flutter-sdk/", "use": "理由（left・kicked・banned・timeout・replaced、再接続の後はnull）を一覧の下の一言にします。" },
+      { "name": "TrackPublication.muted", "doc": "/docs/flutter-sdk/", "use": "ソースごとのgetPublicationと合わせて、オフ・ミュート・オンの状態を決めます。" },
+      { "name": "connectionQuality", "doc": "/docs/flutter-sdk/", "use": "各参加者の点の色です。ConnectionQualityChangedで更新します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "表示名をトークンに入れ、全員がparticipant.nameとして見られるようにします。" }
     ],
     "steps": [
-      "purpleUMeのFlutter SDKを入れ、iOSはInfo.plistにカメラとマイクの説明文、AndroidはマニフェストにPermissionを書き、接続の前に権限のプラグインで求めます。",
-      "バックエンドからトークンとルームの表示名を取ります。トークンのIDは自分のユーザーIDです。",
-      "参加者のMapを持つCallModelを作ります。接続後にルームから埋め、SDKの入室・退室・ミュートのコールバックで更新し、変えるたびにnotifyListenersを呼びます。",
-      "ProviderかRiverpodで通話の画面より上にモデルを置き、ドロワーはListView.builderで作り、ValueKeyにIDを使います。",
-      "行をSelectorで包む（または参加者ごとのfamilyのproviderを見る）ことで、ミュートが変わっても一覧全体ではなく1行だけを作り直します。",
-      "通話の画面を閉じたらルームとモデルを破棄し、切断したらMapを空にします。"
+      "トークンサーバーを書きます。合言葉を確かめ、参加時に入力された名前と新しいidentityでトークンを作ります。",
+      "値で比べられる不変のMemberを定義します。identity、名前、自分かどうか、マイクとカメラの状態、品質を持たせます。",
+      "ChangeNotifierを継承したRosterを書きます。sync(members)は新しい人を末尾に足し、各行のValueNotifierをその場で更新し、いなくなった人を消し、顔ぶれが変わったときだけ通知します。",
+      "Room.connectの後、room.localParticipantとroom.remoteParticipantsからsyncします。ParticipantJoinedは後から来た人にしか発火しません。",
+      "ルームのイベントのたびに、ルームの状態からMemberを作ってsyncします。ParticipantLeftでは理由から一言も足します。",
+      "一覧はRosterを見るListenableBuilderでListView.builderを包み、行ごとにidentityをキーにしたValueListenableBuilderを置きます。",
+      "Reconnectingで一覧を薄くし、Reconnectedでもう一度syncして、syncが消した人ごとに一言を足します。"
     ],
     "notes": [
-      "Flutterでは、誰がいるかとメディアの状態以外の情報、たとえば挙手や通話中に変わる役割は、自分のバックエンドからWebSocketやAPIの定期的な取得で届けます。",
-      "画面共有はWebの参加者が行い、そのトラックが届いたら一覧で「発表中」と示せます。"
+      "Roomは品質の変化も含めイベントのたびに通知するChangeNotifierです。一覧がルームを直接見ると毎回全部の行を作り直します。行ごとのValueNotifierでMemberを値として比べれば、作り直すのは変わった1行だけです。",
+      "名前はトークンから来るので、サーバーで利用者のプロフィールから決めます。identityは人を引くためのIDのままにします。同じ名前の人が2人いることもあります。"
     ]
   }
 }

@@ -107,6 +107,12 @@ const STACKS = {
   bot: { label: 'Node.js (bot)', kind: 'server' },
 };
 
+// DEPLOY_OVERRIDE: samples whose server is not what their stack suggests.
+// recipe-active-speaker-flutter: a long-lived Go service with WebSockets.
+const DEPLOY_OVERRIDE = {
+  'recipe-active-speaker-flutter': { primary: 'railway', also: [], part: 'token-server' },
+};
+
 // deployOf: where a sample of this kind deploys best (plan section 5-3).
 // null: no deploy button (mobile app bodies, devices, other hosts).
 function deployOf(stack, { redis = false, multi = false } = {}) {
@@ -536,7 +542,7 @@ export function build() {
       stackLabel: STACKS[e.stack].label,
       status: e.existing || hasCode(e.name) ? 'code' : 'overview',
       brief: e.brief,
-      deploy: deployOf(e.stack, { redis: !!e.redis }),
+      deploy: DEPLOY_OVERRIDE[e.name] || deployOf(e.stack, { redis: !!e.redis }),
       related: relatedOf(e),
     };
     if (e.category === 'recipe') {

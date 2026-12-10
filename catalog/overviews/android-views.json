@@ -3,81 +3,143 @@
   "en": {
     "title": "How to build a video call app with Android XML views",
     "description": "A video call in an Android app built with XML layouts: an Activity and ViewModel own the purpleUMe room, and a RecyclerView adapter manages the video tiles.",
-    "keywords": ["android video call xml layout", "android recyclerview video grid", "kotlin activity video call", "android views webrtc"],
-    "lede": "For an existing Android app built on Activities, Fragments and XML layouts. A CallActivity hosts the call, a ViewModel keeps the room across configuration changes, and a RecyclerView adapter binds each participant's video to a tile. Tokens come from your server.",
+    "keywords": [
+      "android video call xml layout",
+      "android recyclerview video grid",
+      "kotlin activity video call",
+      "android views webrtc"
+    ],
+    "lede": "A video call for apps that still build their screens with XML layouts and Activities. The host makes a meeting id, everyone who types it with a name joins the same grid, and each camera is a tile in a RecyclerView. A ViewModel owns the purpleUMe room so a rotation does not drop the call, and the adapter attaches and detaches the SDK's video tracks as views are recycled.",
     "build": [
-      "A CallActivity with an XML layout: a RecyclerView of tiles, a local preview in a corner and a row of ImageButtons.",
-      "ViewBinding for the activity and the tile layout, so views are typed and null-safe.",
-      "A ListAdapter with DiffUtil keyed by participant identity, binding the SDK's video view in each ViewHolder.",
-      "A CallViewModel that owns the room and exposes LiveData or StateFlow for the participants and connection state.",
-      "Runtime permissions for the camera and microphone requested with registerForActivityResult before joining.",
-      "A notification while the call is in progress, so the user can return to it from anywhere in the app."
+      "Two Activities with view binding: one for the meeting id, your name and the host's passcode, one for the call.",
+      "A RecyclerView with GridLayoutManager: ceil(sqrt(n)) columns and tiles that fill the screen until they would get too small.",
+      "Each tile is the SDK's TextureViewRenderer declared in item_tile.xml, with the name and a muted marker.",
+      "A ListAdapter with DiffUtil that keeps each person's tile in place and never shows a recycled view with two tracks.",
+      "Mute, Camera off, Switch camera and Leave, and a status line while the SDK reconnects.",
+      "A Node.js server that makes meeting ids without a database and signs the tokens."
     ],
     "flow": [
-      { "from": "Android app (Activity)", "to": "Your token server", "label": "POST /token" },
-      { "from": "Your token server", "to": "Android app (Activity)", "label": "connection token" },
-      { "from": "Android app (Activity)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Android app (Activity)", "label": "participant and track events" }
+      {
+        "from": "Android app (Views)",
+        "to": "Node.js server",
+        "label": "join with a name, then ask for a token with the session"
+      },
+      {
+        "from": "Node.js server",
+        "to": "Android app (Views)",
+        "label": "token for the meeting's room, camera and microphone"
+      },
+      {
+        "from": "Android app (Views)",
+        "to": "purpleUMe",
+        "label": "join, publish camera and microphone, subscribe to the others"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server; the app sends its session, never the API key." },
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect, publish the camera and microphone, and render remote video in each ViewHolder." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Provide a token callback so the SDK reconnects on its own after the network changes." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Let a host mute someone's microphone through your server." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Rely on layers so small tiles on a slow connection receive a lower resolution." }
+      {
+        "name": "Android SDK: Room.connect, publishCamera and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "Join from viewModelScope with getToken, publish both tracks, and rebuild the list of tiles after every room event."
+      },
+      {
+        "name": "Track.attach and TextureViewRenderer",
+        "doc": "/docs/android-sdk/",
+        "use": "Attach a track to the tile's renderer in onBindViewHolder, detach it in onViewRecycled, and release the renderers in onDestroy."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token with the room and identity decided by the server and sources camera and microphone."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "The SDK reconnects by itself and calls getToken for a fresh token; the Activity shows Reconnecting meanwhile."
+      }
     ],
     "steps": [
-      "Add the Android SDK to the app module, declare CAMERA, RECORD_AUDIO and INTERNET in the manifest, and turn on viewBinding.",
-      "Write activity_call.xml and item_tile.xml, with a FrameLayout in the tile that will hold the SDK's video view.",
-      "Write CallViewModel: fetch the token with your HTTP client, connect, publish, and turn SDK events into a list of participant items.",
-      "In CallActivity.onCreate, request permissions with registerForActivityResult; when both are granted, tell the ViewModel to join.",
-      "Write the adapter: in onBindViewHolder attach the participant's video track to the tile's view, and in onViewRecycled detach it and release the renderer.",
-      "Observe the ViewModel with repeatOnLifecycle(STARTED), submit new lists to the adapter, and disconnect in onCleared or from the hang-up button.",
-      "Test rotation, split screen, a phone call arriving during the call, and many joins and leaves from a second device."
+      "Write the server: meeting ids as random characters plus a MAC, a join route that seals a random identity and the name into a session, and a token route that checks both.",
+      "Create the project with AppCompat, Material, RecyclerView and view binding in a version catalog, and add com.purpleume:rtc from its Maven repository.",
+      "In MainActivity, ask for CAMERA and RECORD_AUDIO with registerForActivityResult, join, and start CallActivity with the session.",
+      "Write a CallViewModel that connects, publishes the camera and microphone, and exposes a StateFlow of tiles: identity, name, camera track and mute state.",
+      "Write the adapter: a holder remembers the track it shows, detaches it before showing another and when it is recycled.",
+      "In CallActivity, collect the state with repeatOnLifecycle, set the span count and tile height, and submit the list.",
+      "Release every renderer in onDestroy, and let the ViewModel disconnect in onCleared when the Activity finishes."
     ],
     "notes": [
-      "An Activity is destroyed and recreated on rotation by default. With the room in the ViewModel, rotation only rebinds the tiles; if you put it in the Activity, the call reconnects each time. Avoid android:configChanges as a shortcut, because it also skips the resource changes your layouts rely on.",
-      "RecyclerView recycles views aggressively; every bind must attach and every recycle must detach, or a tile will show a participant who already left. For a call that continues while the user browses other screens of the app, show an ongoing notification and decide whether the camera stays on when the Activity is stopped."
+      "A track keeps the renderers attached to it and the call outlives the Activity, so detach in onViewRecycled and release in onDestroy; otherwise the old Activity stays in memory after a rotation. TextureViewRenderer works inside a scrolling RecyclerView and blurs a flagged video on Android 12 and later.",
+      "Without a foreground service Android pauses the camera and may silence the microphone when the app leaves the screen. For calls that continue in the background, start the SDK's RoomForegroundService."
     ]
   },
   "ja": {
     "title": "AndroidのXMLのビューでビデオ通話アプリを作る方法",
-    "description": "XMLのレイアウトで作るAndroidのアプリにビデオ通話を入れます。ActivityとViewModelがルームを持ち、RecyclerViewのアダプターが映像のタイルを扱います。",
-    "keywords": ["Android ビデオ通話 XML", "RecyclerView 映像 グリッド", "Kotlin Activity 通話", "Android Views WebRTC"],
-    "lede": "Activity、Fragment、XMLのレイアウトで作られた既存のAndroidアプリ向けです。CallActivityが通話を表示し、ViewModelが構成の変更をまたいでルームを保ち、RecyclerViewのアダプターが参加者ごとの映像をタイルにつなぎます。トークンはあなたのサーバーから受け取ります。",
+    "description": "XMLのレイアウトで作るAndroidのアプリにビデオ通話を入れます。ViewModelがpurpleUMeのルームを持ち、RecyclerViewのアダプターが映像のタイルを扱います。",
+    "keywords": [
+      "Android ビデオ通話 XML",
+      "RecyclerView 映像 グリッド",
+      "Kotlin Activity 通話",
+      "Android Views WebRTC"
+    ],
+    "lede": "画面をXMLのレイアウトとActivityで作っているアプリ向けのビデオ通話です。ホストが会議IDを作り、それと名前を入れた人が同じグリッドに入り、カメラ1つがRecyclerViewのタイル1枚になります。ViewModelがpurpleUMeのルームを持つので画面を回しても通話は切れず、アダプターはビューの再利用に合わせてSDKの映像トラックをattachしたりdetachしたりします。",
     "build": [
-      "XMLのレイアウトを持つCallActivity。タイルのRecyclerView、隅の自分のプレビュー、ImageButtonの列があります。",
-      "Activityとタイルのレイアウトに使うViewBinding。ビューを型付きでnullの心配なく扱えます。",
-      "参加者のIDをキーにしたDiffUtil付きのListAdapter。ViewHolderごとにSDKのビデオのビューをつなぎます。",
-      "ルームを持ち、参加者と接続の状態をLiveDataかStateFlowで出すCallViewModel。",
-      "参加の前にregisterForActivityResultで求める、カメラとマイクの実行時の許可。",
-      "通話中に出す通知。アプリのどこにいても通話へ戻れます。"
+      "ビューバインディングを使う2つのActivity。会議ID・名前・ホストのパスコードの画面と、通話の画面。",
+      "GridLayoutManagerのRecyclerView。列はceil(sqrt(n))で、小さくなりすぎるまでは画面いっぱいにタイルを並べます。",
+      "item_tile.xmlに書いたSDKのTextureViewRendererのタイル。名前とミュートの印を出します。",
+      "DiffUtilのListAdapter。人ごとのタイルの位置を保ち、再利用したビューに2つのトラックが映らないようにします。",
+      "ミュート、カメラのオフ、カメラの切り替え、退出。SDKが再接続している間は状態の行に表示します。",
+      "データベースなしで会議IDを作り、トークンを作るNode.jsのサーバー。"
     ],
     "flow": [
-      { "from": "Androidのアプリ（Activity）", "to": "トークンサーバー", "label": "POST /token" },
-      { "from": "トークンサーバー", "to": "Androidのアプリ（Activity）", "label": "接続トークン" },
-      { "from": "Androidのアプリ（Activity）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Androidのアプリ（Activity）", "label": "参加者とトラックのイベント" }
+      {
+        "from": "Androidアプリ（Views）",
+        "to": "Node.jsのサーバー",
+        "label": "名前で参加し、セッションでトークンを求める"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "Androidアプリ（Views）",
+        "label": "会議のルームのトークン。カメラとマイク"
+      },
+      {
+        "from": "Androidアプリ（Views）",
+        "to": "purpleUMe",
+        "label": "参加し、カメラとマイクを送信、ほかの人を受信"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンはサーバーで作ります。アプリが送るのはセッションで、APIキーは送りません。" },
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "接続し、カメラとマイクを送信（publish）して、各ViewHolderに相手の映像を表示します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "トークンを返すコールバックを渡し、回線が変わってもSDKが自分でつなぎ直せるようにします。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "ホストがサーバーを通して、参加者のマイクをミュートできるようにします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "遅い回線の小さなタイルには、低い解像度の層が届くようにします。" }
+      {
+        "name": "Android SDK: Room.connect, publishCamera and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "viewModelScopeからgetToken付きで接続し、2つのトラックを送信（publish）し、ルームのイベントのたびにタイルの一覧を作り直します。"
+      },
+      {
+        "name": "Track.attach and TextureViewRenderer",
+        "doc": "/docs/android-sdk/",
+        "use": "onBindViewHolderでタイルのレンダラーにトラックをattachし、onViewRecycledでdetachし、onDestroyでレンダラーをreleaseします。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーが決めたルームとidentity、カメラとマイクのソースでトークンを作ります。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "SDKは自分で再接続し、getTokenで新しいトークンを取ります。その間ActivityはReconnectingと出します。"
+      }
     ],
     "steps": [
-      "アプリのモジュールにAndroidのSDKを足し、マニフェストにCAMERA・RECORD_AUDIO・INTERNETを書いて、viewBindingを有効にします。",
-      "activity_call.xmlとitem_tile.xmlを書きます。タイルにはSDKのビデオのビューを入れるFrameLayoutを置きます。",
-      "CallViewModelを書きます。HTTPクライアントでトークンを取得して接続し、送信して、SDKのイベントを参加者の項目の一覧に変えます。",
-      "CallActivity.onCreateでregisterForActivityResultを使って許可を求め、両方そろったらViewModelに参加を指示します。",
-      "アダプターを書きます。onBindViewHolderで参加者の映像トラックをタイルのビューにつなぎ、onViewRecycledで外してレンダラーを手放します。",
-      "repeatOnLifecycle(STARTED)でViewModelを監視して新しい一覧をアダプターに渡し、onClearedか通話終了のボタンで切断します。",
-      "回転、画面分割、通話中の電話の着信、もう1台の端末からの入退室の繰り返しを試します。"
+      "サーバーを書きます。会議IDはランダムな文字とそのMAC、参加のルートはランダムなidentityと名前をセッションに封じ、トークンのルートは両方を確かめます。",
+      "AppCompat・Material・RecyclerView・ビューバインディングをバージョンカタログでそろえ、MavenリポジトリからAndroid SDKを追加します。",
+      "MainActivityでregisterForActivityResultを使ってCAMERAとRECORD_AUDIOを求め、参加してからセッションを付けてCallActivityを開きます。",
+      "CallViewModelで接続し、カメラとマイクを送信し、identity・名前・カメラのトラック・ミュートの状態を持つタイルの一覧をStateFlowで出します。",
+      "アダプターを書きます。ホルダーは映しているトラックを覚え、別の人を映す前と再利用されるときにdetachします。",
+      "CallActivityでrepeatOnLifecycleを使って状態を受け取り、列の数とタイルの高さを決めて一覧を渡します。",
+      "onDestroyですべてのレンダラーをreleaseし、Activityが終わるとViewModelのonClearedで切断します。"
     ],
     "notes": [
-      "Activityは標準では回転のたびに破棄されて作り直されます。ルームをViewModelに置けば、回転してもタイルをつなぎ直すだけで済みます。Activityに置くと、そのたびに通話がつなぎ直しになります。手っ取り早くandroid:configChangesで回避するのはやめておきます。レイアウトが頼りにしているリソースの切り替えまで飛ばしてしまうからです。",
-      "RecyclerViewはビューを積極的に使い回します。bindのたびにつなぎ、recycleのたびに外さないと、もう出た参加者がタイルに映り続けます。ユーザーがアプリのほかの画面を見ている間も通話を続けるなら、通話中の通知を出し、Activityが止まったときにカメラを続けるかどうかを決めておきます。"
+      "トラックはattachされたレンダラーを持ち続け、通話はActivityより長く続きます。onViewRecycledでdetachし、onDestroyでreleaseしないと、画面を回したあとも古いActivityがメモリに残ります。TextureViewRendererはスクロールするRecyclerViewの中でも使え、Android 12以降ではフラグの立った映像にぼかしをかけます。",
+      "フォアグラウンドサービスがないと、アプリが画面から外れたときにAndroidはカメラを止め、マイクを無音にすることがあります。裏でも通話を続けるなら、SDKのRoomForegroundServiceを動かしてください。"
     ]
   }
 }

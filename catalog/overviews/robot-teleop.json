@@ -4,82 +4,86 @@
     "title": "How to build robot teleoperation with a Go participant",
     "description": "Drive a robot from a browser: its camera reaches the operator through a purpleUMe room, and drive commands and telemetry travel as room messages to a Go program.",
     "keywords": ["robot teleoperation webrtc", "remote robot control browser", "go webrtc robot", "teleop video low latency", "robot camera over webrtc"],
-    "lede": "An operator opens a page, sees what the robot sees, and steers it with the keyboard or a gamepad. On the robot, a Go program built on the SDK's rtc package joins the room, publishes the camera and listens for drive commands sent as room messages; it answers with telemetry such as battery and speed on another topic.",
+    "lede": "An operator opens a page, sees what the robot sees, and steers it with the keyboard, a gamepad or on-screen buttons. On the robot, a Go program built on the SDK's rtc package joins the room, publishes the camera and follows drive commands sent as room messages; it answers with its speed and whether it is stopped on another topic.",
     "build": [
-      "A Go program on the robot that joins its own room, publishes video from the onboard camera, and receives commands on a cmd topic.",
-      "An operator page that shows the video, reads the gamepad API, and sends velocity commands several times a second.",
-      "A watchdog on the robot: if no command arrives for a short time, or the connection is reconnecting, the motors stop.",
+      "A Go program on the robot that joins its own room, publishes VP8 video that ffmpeg encodes from a V4L2 camera or a test pattern, and receives commands on a cmd topic.",
+      "An operator page that shows the video and sends velocity commands ten times a second while the keys, the buttons or the gamepad are held.",
+      "A watchdog on the robot: if no command arrives for 500 ms, the controlling operator leaves, or the connection is reconnecting, the motors stop.",
       "Telemetry from the robot on a telemetry topic, drawn as an overlay on the operator's video.",
-      "A control lock: only one operator identity may drive; others in the room can watch.",
-      "An alternative camera path for robots without Go: GStreamer whipsink for video, while the Go program handles only commands."
+      "A control lock: one operator may drive each robot, checked against who is in the room; others join as watchers whose tokens cannot send messages.",
+      "A Motor interface with a stand-in that logs each call, so the whole loop runs on one computer before it goes on hardware."
     ],
     "flow": [
+      { "from": "Robot (Go program)", "to": "Your server", "label": "POST /api/robot-token" },
       { "from": "Robot (Go program)", "to": "purpleUMe", "label": "join, publish camera" },
+      { "from": "Operator browser", "to": "Your server", "label": "POST /api/token, role drive or watch" },
       { "from": "Operator browser", "to": "purpleUMe", "label": "Room.connect, subscribe to camera" },
       { "from": "Operator browser", "to": "Robot (Go program)", "label": "message on cmd topic (to: robot)" },
       { "from": "Robot (Go program)", "to": "Operator browser", "label": "message on telemetry topic" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join from the robot, publish the camera, and receive message events for commands." },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "Join from the robot with Messages on, publish a VP8 camera track with NewLocalTrack and Publish, and receive commands in OnMessage." },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send drive commands from the operator page with to set to the robot's identity, so watchers do not receive them." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Give the driving operator the message grant and watchers message: false, so only one person can send commands." },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Stop the robot while its link is reconnecting and show a stalled state to the operator." },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Warn the operator and cap speed when the link quality falls." },
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Send the camera from GStreamer instead when the robot's media stack is not in Go." }
+      { "name": "TokenMinter.Mint (Go)", "doc": "/docs/server-sdks/", "use": "Sign the robot's token (publish the camera, send messages) and the operators' tokens, where only the driver gets message: true." },
+      { "name": "Participants list (REST)", "doc": "/docs/api/", "use": "Before giving control to someone else, check whether the current driver is still in the room." },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "Stop the robot while its link is reconnecting and ignore commands until it is back." },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "Cap the operator's top speed while the page's own link is poor, and stop sending when it is lost." }
     ],
     "steps": [
-      "Give each robot an identity such as robot-07 and a room of its own, and write a server route that mints tokens: one for the robot, one for the operator who holds control, subscribe-only ones for watchers.",
-      "Write the Go program with the rtc package: fetch the robot's token from your server, join, and publish the camera track at a modest resolution.",
-      "Subscribe to message events on the cmd topic; decode each command into linear and angular velocity and pass it to the motor controller with a timestamp.",
-      "Add a watchdog loop that stops the motors when the last command is older than a few hundred milliseconds or the room is reconnecting.",
-      "Build the operator page with @purpleume/rtc: attach the robot's video, read the gamepad with requestAnimationFrame, and send commands with room.sendMessage to the robot's identity.",
-      "Publish telemetry from the robot once or twice a second on a telemetry topic and draw it over the video.",
-      "Add a handover flow on your server: to give control to another operator, mint them a token with message on and remove the previous driver or reconnect them as a watcher."
+      "Give each robot an identity such as robot-07 that is also its room, and write two token routes on your server: one for robots, behind a robot credential, and one for operators, with a drive or watch role.",
+      "In the operator route, remember who drives each robot; when someone else asks to drive, list the room's participants with the REST API and refuse while the driver is still there.",
+      "Write the robot program with the rtc package: fetch its token, connect with Messages on and no subscriptions, and publish a VP8 camera track.",
+      "Start ffmpeg to capture the camera and encode VP8 with a keyframe every second into an IVF stream on stdout, and write each frame to the track.",
+      "In OnMessage, take the cmd topic only from senders the server identified, parse the two velocities, clamp them, and pass them to the Motor interface.",
+      "Add the watchdog that stops the motors after 500 ms of silence, on Reconnecting, and when the controlling operator leaves, and send telemetry twice a second.",
+      "Build the operator page with @purpleume/rtc: attach the robot's video, read the keys and the gamepad, and send commands with room.sendMessage to the robot only."
     ],
     "notes": [
-      "Messages are the right channel for small, frequent commands, but no network is instant. Send absolute targets (velocity now) rather than increments, so a lost or late message does not add up, and let the robot decide that silence means stop. Keep a physical stop on the robot that does not depend on the network.",
-      "Robots on mobile networks change addresses often; the SDK reconnects on its own, and the watchdog keeps the robot still while it does. Measure the link with connectionQuality during trials and pick a camera resolution that holds up on the weakest site you expect, not the strongest."
+      "Messages suit small, frequent commands, but no network is instant. The page sends absolute velocities rather than increments, so a lost or late message does not add up, and the robot treats silence as stop. Ten commands a second stays under the per-participant message rate. Keep a physical stop on the robot that does not depend on the network.",
+      "The robot is a participant whenever it is in the room, also with nobody watching, so decide whether it stays in all day or joins when an operator asks. libvpx encodes in software: pick a camera size and frame rate that the robot's processor and its weakest expected network can carry, and measure both during trials."
     ]
   },
   "ja": {
     "title": "Goの参加者でロボットの遠隔操作を作る方法",
     "description": "ブラウザーからロボットを操作します。カメラはpurpleUMeのルームで操作者に届き、操作の指令と状態はルームのメッセージでGoのプログラムとやり取りします。",
     "keywords": ["ロボット 遠隔操作 WebRTC", "ロボット ブラウザー 操作", "Go WebRTC ロボット", "遠隔操縦 映像 低遅延"],
-    "lede": "操作者はページを開き、ロボットが見ている景色を見ながら、キーボードやゲームパッドで動かします。ロボットの上では、SDKのrtcパッケージで作ったGoのプログラムがルームに入り、カメラを送り、ルームのメッセージで届く走行の指令を待ちます。電池や速度などの状態は別のトピックで返します。",
+    "lede": "操作者はページを開き、ロボットが見ている景色を見ながら、キーボードやゲームパッド、画面のボタンで動かします。ロボットの上では、SDKのrtcパッケージで作ったGoのプログラムがルームに入り、カメラを送り、ルームのメッセージで届く走行の指令に従います。速度と止まっているかどうかは別のトピックで返します。",
     "build": [
-      "ロボット上のGoのプログラム。自分のルームに入り、搭載カメラの映像を送り、cmdのトピックで指令を受けます。",
-      "映像を出し、ゲームパッドのAPIを読み、1秒に何回か速度の指令を送る操作者のページ。",
-      "ロボット側の見張り。しばらく指令が来ないときや再接続中は、モーターを止めます。",
+      "ロボット上のGoのプログラム。自分のルームに入り、V4L2のカメラかテスト映像をffmpegでVP8にした映像を送り、cmdのトピックで指令を受けます。",
+      "映像を出し、キーやボタン、ゲームパッドを押している間、1秒に10回速度の指令を送る操作者のページ。",
+      "ロボット側の見張り。500ミリ秒指令が来ないとき、操作している人が抜けたとき、再接続中は、モーターを止めます。",
       "telemetryのトピックでロボットから届く状態を、操作者の映像に重ねて描きます。",
-      "操作の権限の一本化。動かせるのは1人の操作者のidentityだけで、ほかの人は見るだけです。",
-      "Goで映像を扱えないロボット向けの別の道。映像はGStreamerのwhipsinkで送り、Goのプログラムは指令だけを受け持ちます。"
+      "操作の権限の一本化。1台を動かせるのは1人で、ルームにいるかどうかで確かめます。ほかの人はメッセージを送れないトークンで見るだけです。",
+      "呼ばれた内容をログに書く代わりのモーター付きのMotorインターフェース。実機に載せる前に、1台のパソコンで全体を動かせます。"
     ],
     "flow": [
+      { "from": "ロボット（Goのプログラム）", "to": "自社のサーバー", "label": "POST /api/robot-token" },
       { "from": "ロボット（Goのプログラム）", "to": "purpleUMe", "label": "入室してカメラを送信" },
+      { "from": "操作者のブラウザー", "to": "自社のサーバー", "label": "POST /api/token（driveかwatch）" },
       { "from": "操作者のブラウザー", "to": "purpleUMe", "label": "Room.connectしてカメラを受信" },
       { "from": "操作者のブラウザー", "to": "ロボット（Goのプログラム）", "label": "cmdのトピックでメッセージ（to: ロボット）" },
       { "from": "ロボット（Goのプログラム）", "to": "操作者のブラウザー", "label": "telemetryのトピックでメッセージ" }
     ],
     "apis": [
-      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "ロボットから入室してカメラを送り、指令をmessageイベントで受け取ります。" },
+      { "name": "rtc package (Go)", "doc": "/docs/join-from-server/", "use": "ロボットからMessagesを有効にして入室し、NewLocalTrackとPublishでVP8のカメラのトラックを送り、指令をOnMessageで受け取ります。" },
       { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "操作者のページから、toにロボットのidentityを入れて指令を送ります。見ているだけの人には届きません。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "操作する人にはmessageの権限（grant）を付け、見る人はmessage: falseにして、指令を送れるのを1人にします。" },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "ロボットの回線が再接続している間は止め、操作者に止まっていることを見せます。" },
-      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "回線の質が落ちたら操作者に知らせ、速度に上限をかけます。" },
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "ロボットのメディアの処理がGoでないときは、代わりにGStreamerから映像を送ります。" }
+      { "name": "TokenMinter.Mint (Go)", "doc": "/docs/server-sdks/", "use": "ロボットのトークン（カメラの送信とメッセージ）と操作者のトークンを作ります。message: trueは操作する人だけに付けます。" },
+      { "name": "Participants list (REST)", "doc": "/docs/api/", "use": "別の人に操作を渡す前に、今の操作者がまだルームにいるかを確かめます。" },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "ロボットの回線が再接続している間は止め、戻るまで指令を受け付けません。" },
+      { "name": "connectionQuality", "doc": "/docs/web-sdk/", "use": "操作者のページの回線が悪いときは最高速度を抑え、切れたら指令を送るのをやめます。" }
     ],
     "steps": [
-      "ロボットごとにrobot-07のようなidentityと専用のルームを決め、トークンを作るサーバーのルートを書きます。ロボット用、操作権を持つ操作者用、見る人向けの受信専用の3種類です。",
-      "rtcパッケージでGoのプログラムを書きます。サーバーからロボットのトークンを取って入室し、控えめな解像度でカメラのトラックを送ります。",
-      "cmdのトピックのmessageイベントを受け、指令を前進と旋回の速度に直し、時刻を付けてモーターの制御に渡します。",
-      "最後の指令が数百ミリ秒より古いときやルームが再接続中のときにモーターを止める、見張りのループを足します。",
-      "@purpleume/rtcで操作者のページを作ります。ロボットの映像をつなぎ、requestAnimationFrameでゲームパッドを読み、room.sendMessageでロボットのidentity宛てに指令を送ります。",
-      "ロボットから1秒に1、2回、telemetryのトピックで状態を送り、映像の上に描きます。",
-      "サーバーに操作の引き継ぎを作ります。別の操作者に渡すときは、その人にmessageありのトークンを作り、前の操作者を外すか見る人として入り直してもらいます。"
+      "ロボットごとにrobot-07のようなidentityを決め、それをルーム名にもします。サーバーにトークンのルートを2つ書きます。ロボット用の認証の付いたものと、driveかwatchの役割を受け取る操作者用です。",
+      "操作者のルートで、どのロボットを誰が操作しているかを覚えます。別の人が操作を求めたら、REST APIでルームの参加者を一覧し、今の操作者がいる間は断ります。",
+      "rtcパッケージでロボットのプログラムを書きます。トークンを取り、Messagesを有効にして受信（subscribe）なしで接続し、VP8のカメラのトラックを送信（publish）します。",
+      "ffmpegを起動してカメラを取り込み、1秒ごとにキーフレームを入れたVP8をIVFで標準出力に書かせ、1フレームずつトラックに書きます。",
+      "OnMessageでは、サーバーが送り主を確かめたcmdのトピックだけを受け、2つの速度を読み、範囲に収めてMotorインターフェースに渡します。",
+      "500ミリ秒指令がないとき、Reconnectingのとき、操作している人が抜けたときにモーターを止める見張りを足し、1秒に2回状態を送ります。",
+      "@purpleume/rtcで操作者のページを作ります。ロボットの映像をつなぎ、キーとゲームパッドを読み、room.sendMessageでロボットだけに指令を送ります。"
     ],
     "notes": [
-      "小さく頻繁な指令にはメッセージが向いていますが、遅れのないネットワークはありません。差分ではなく「今の速度」のような絶対的な目標を送り、届かなかったり遅れたりしたメッセージが積み上がらないようにします。指令が途絶えたら止まると、ロボット側で決めておきます。ネットワークに頼らない物理的な停止ボタンもロボットに付けます。",
-      "モバイル回線のロボットはアドレスがよく変わります。SDKは自分で再接続し、その間は見張りがロボットを止めておきます。試験中にconnectionQualityで回線を測り、いちばん良い現場ではなく、想定するいちばん悪い現場でも保てるカメラの解像度を選びます。"
+      "小さく頻繁な指令にはメッセージが向いていますが、遅れのないネットワークはありません。ページは差分ではなく今の速度を送るので、届かなかったり遅れたりしたメッセージが積み上がりません。指令が途絶えたら止まるのはロボット側の決まりです。1秒に10回なら参加者ごとのメッセージの上限に収まります。ネットワークに頼らない物理的な停止ボタンもロボットに付けます。",
+      "ロボットはルームにいる間、見ている人がいなくても参加者として数えられます。一日中入れておくか、操作者が求めたときだけ入るかを決めます。libvpxはソフトウェアで符号化します。ロボットの処理能力と、想定するいちばん悪い回線で保てるカメラの大きさとフレームレートを選び、試験で測ります。"
     ]
   }
 }

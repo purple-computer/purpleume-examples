@@ -4,78 +4,76 @@
     "title": "How to share the screen from an Android app with Jetpack Compose",
     "description": "Share the phone screen from a Jetpack Compose app into a purpleUMe room: MediaProjection consent, a foreground service and a stop control.",
     "keywords": ["android screen share webrtc", "mediaprojection video call", "jetpack compose screen sharing", "android foreground service screen capture"],
-    "lede": "Sharing an Android screen means asking the system for MediaProjection consent, running a foreground service while capture is on, and giving the person a way to stop from anywhere. This recipe builds that flow in a Jetpack Compose app and publishes the screen into a purpleUMe room with the Android SDK, so people in the browser or on other phones see it next to the camera tiles.",
+    "lede": "Sharing an Android screen means asking the system for MediaProjection consent, running a foreground service while capture is on, and noticing when the person stops from the status bar. The purpleUMe Android SDK brings the service and the capture; this recipe adds the Compose side: the consent launcher, a button with four states, and the stop paths.",
     "build": [
-      "A Share screen button that launches the system consent dialog through an activity result launcher.",
-      "A foreground service of the media projection type that runs while sharing, with a notification and a Stop action.",
-      "The screen published into the room alongside the camera, so viewers can show both.",
-      "A banner inside the app while sharing, reminding the person that everything on screen is visible, including notifications.",
-      "Clean stop paths: the in-app button, the notification action, and the system ending the projection.",
-      "A token from your backend that includes the screen source only for people allowed to share."
+      "A Share screen button that opens the system consent dialog with rememberLauncherForActivityResult and StartActivityForResult.",
+      "publishScreen with the consent result, which starts the SDK's foreground service of type mediaProjection with a notification.",
+      "A Stop sharing button that unpublishes the screen track, which stops the capture and the service.",
+      "A button that turns back by itself when the person stops from the system's cast chip, through TrackUnpublished.",
+      "A small state machine for the button (idle, asking, starting, sharing), unit-tested on the JVM.",
+      "A token from your backend whose grants include the screen source, next to the microphone the app publishes."
     ],
     "flow": [
-      { "from": "Compose app", "to": "Android system", "label": "MediaProjection consent" },
-      { "from": "Android system", "to": "Compose app", "label": "consent result, foreground service started" },
-      { "from": "Compose app", "to": "purpleUMe", "label": "publishes the screen track" },
-      { "from": "purpleUMe", "to": "Viewers", "label": "screen track next to the camera tiles" }
+      { "from": "Compose app", "to": "Android system", "label": "screen capture consent" },
+      { "from": "Android system", "to": "Compose app", "label": "single-use consent result" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "publishScreen: a video track with source screen" },
+      { "from": "purpleUMe", "to": "Viewers", "label": "the screen, as a video track" }
     ],
     "apis": [
-      { "name": "Android SDK: screen share", "doc": "/docs/android-sdk/", "use": "Publish the captured screen as a screen track after the consent result arrives." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Include the screen source in grants for presenters only; others cannot publish a screen even from a modified app." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "On browser viewers, recognise the screen source and show it large." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "A tall phone screen is sent in layers, and viewers on slow links get one that fits." },
-      { "name": "track.unpublished", "doc": "/docs/webhooks/", "use": "Record on your server when the share ended, whichever path stopped it." }
+      { "name": "Android SDK: publishScreen", "doc": "/docs/android-sdk/", "use": "Publish the screen with the consent Intent; the SDK runs ScreenCaptureService and MediaProjection." },
+      { "name": "Android SDK: TrackUnpublished", "doc": "/docs/android-sdk/", "use": "Notice that the share ended from the system's cast chip and turn the button back." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Put the screen source in the grants of those who may share; without it publishScreen fails with FORBIDDEN." },
+      { "name": "Web SDK: trackSubscribed", "doc": "/docs/web-sdk/", "use": "On browser viewers, the publication's source is screen, so the page can show it large." }
     ],
     "steps": [
-      "Declare FOREGROUND_SERVICE and FOREGROUND_SERVICE_MEDIA_PROJECTION in the manifest, and a service with foregroundServiceType mediaProjection.",
-      "In the Compose screen, register a launcher with rememberLauncherForActivityResult and launch the intent from MediaProjectionManager.createScreenCaptureIntent when Share is tapped.",
-      "When the result is OK, start the foreground service first, then hand the result to the Android SDK to publish the screen; on Android 14 and later, the order matters and a reused consent result is rejected.",
-      "Add a notification with a Stop action that ends the share through the same ViewModel method as the in-app button.",
-      "Register a MediaProjection callback so that when the system stops the projection, the ViewModel unpublishes and the service stops.",
-      "On your backend, mint the token with the screen source for presenters, and handle track.unpublished if you keep a share log."
+      "Add com.purpleume:rtc from the purpleUMe Maven repository; its manifest brings ScreenCaptureService and the foreground service permissions, so the app declares only RECORD_AUDIO and POST_NOTIFICATIONS.",
+      "Sign tokens on the backend with screen and microphone in the grants, join with Room.connect and publish the microphone.",
+      "Register a StartActivityForResult launcher and launch it with ScreenShare.createPermissionIntent when the person taps Share screen.",
+      "In the result, call localParticipant.publishScreen with the returned Intent while the activity is in front, and turn a failure into a sentence.",
+      "Call localParticipant.unpublish with TrackSource.SCREEN for Stop sharing, and listen for TrackUnpublished of your own screen to catch a stop from the system.",
+      "Ask for the consent again for every share: on Android 14 and later the result works only once."
     ],
     "notes": [
-      "Screen share audio is not sent, so sound from a game or a video reaches viewers only through the microphone. Android 14 also lets people share a single app instead of the whole screen; the system dialog offers it, and your code does not need a separate path.",
-      "A phone screen is portrait while most viewers are on landscape screens. Fit the shared track into the viewer's stage without cropping, and consider pausing the camera while sharing to save upload bandwidth on mobile data."
+      "Android does not let a background app start a mediaProjection service, so publishScreen has to run while the activity is visible. The notification of that service shows only with POST_NOTIFICATIONS on Android 13 and later; capture works without it. Screen shares are sent as one encoding, scaled to what the room forwards, and the screen's own sound is not captured.",
+      "Everything on the screen is shared, notifications included, and some apps protect their windows so the viewers see black. Google Play asks apps that declare a mediaProjection service to explain it, so say what is shared and with whom."
     ]
   },
   "ja": {
     "title": "Jetpack ComposeのAndroidアプリから画面を共有する方法",
     "description": "Jetpack ComposeのアプリからpurpleUMeのルームへ端末の画面を共有します。MediaProjectionの同意、フォアグラウンドサービス、停止の操作。",
     "keywords": ["Android 画面共有 WebRTC", "MediaProjection ビデオ通話", "Jetpack Compose 画面共有", "Android フォアグラウンドサービス 画面キャプチャ"],
-    "lede": "Androidの画面を共有するには、システムにMediaProjectionの同意を求め、取り込んでいる間はフォアグラウンドサービスを動かし、どこからでも止められる手段を用意する必要があります。このレシピでは、その流れをJetpack Composeのアプリに作り、Android SDKで画面をpurpleUMeのルームに送信します。ブラウザーやほかの端末の人には、カメラの枠と並んで見えます。",
+    "lede": "Androidで画面を共有するには、システムにMediaProjectionの同意を求め、キャプチャの間はフォアグラウンドサービスを動かし、ステータスバーから止められたことに気付く必要があります。サービスとキャプチャはpurpleUMeのAndroid SDKが持っているので、このレシピはComposeの側を作ります。同意のランチャー、四つの状態を持つボタン、そして止め方です。",
     "build": [
-      "アクティビティの結果のランチャーからシステムの同意の確認を出す「画面を共有」ボタン。",
-      "共有の間だけ動くメディアプロジェクションの種類のフォアグラウンドサービス。通知と「停止」の操作を持ちます。",
-      "カメラと並べてルームに送信（publish）する画面。見る人は両方を表示できます。",
-      "共有中にアプリの中で出す帯。通知も含めて画面に出るものはすべて見えていることを思い出してもらいます。",
-      "止める道をすべて正しく扱います。アプリ内のボタン、通知の操作、システムによる終了です。",
-      "共有してよい人にだけscreenのsourceを含める、バックエンドが作るトークン。"
+      "rememberLauncherForActivityResultとStartActivityForResultでシステムの同意のダイアログを開く「画面を共有」のボタン。",
+      "同意の結果を渡すpublishScreen。SDKの、種類がmediaProjectionのフォアグラウンドサービスが通知付きで始まります。",
+      "画面のトラックの送信をやめ、キャプチャとサービスを止める「共有をやめる」のボタン。",
+      "システムのキャストのチップから止められたとき、TrackUnpublishedでひとりでに元に戻るボタン。",
+      "ボタンの小さな状態遷移（待機、確認中、開始中、共有中）。JVMで単体テストします。",
+      "アプリが送信するマイクに加えて、画面のソースを権限（grant）に含めるバックエンドのトークン。"
     ],
     "flow": [
-      { "from": "Composeのアプリ", "to": "Androidのシステム", "label": "MediaProjectionの同意" },
-      { "from": "Androidのシステム", "to": "Composeのアプリ", "label": "同意の結果、フォアグラウンドサービス開始" },
-      { "from": "Composeのアプリ", "to": "purpleUMe", "label": "画面のトラックを送信" },
-      { "from": "purpleUMe", "to": "見る人", "label": "カメラの枠と並ぶ画面のトラック" }
+      { "from": "Composeアプリ", "to": "Androidのシステム", "label": "画面のキャプチャの同意" },
+      { "from": "Androidのシステム", "to": "Composeアプリ", "label": "一度だけ使える同意の結果" },
+      { "from": "Composeアプリ", "to": "purpleUMe", "label": "publishScreen: ソースがscreenの映像トラック" },
+      { "from": "purpleUMe", "to": "視聴者", "label": "映像トラックとしての画面" }
     ],
     "apis": [
-      { "name": "Android SDK: screen share", "doc": "/docs/android-sdk/", "use": "同意の結果が届いたら、取り込んだ画面を画面のトラックとして送信します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "発表者の権限（grant）にだけscreenのsourceを含めます。ほかの人は、アプリを改造しても画面を送れません。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "ブラウザーで見る人の側で、screenのsourceを見分けて大きく出します。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "縦長のスマートフォンの画面も複数の層で送られ、回線の遅い人には合う層が届きます。" },
-      { "name": "track.unpublished", "doc": "/docs/webhooks/", "use": "どの道で止まった場合でも、共有が終わった時刻をサーバーに残します。" }
+      { "name": "Android SDK: publishScreen", "doc": "/docs/android-sdk/", "use": "同意のIntentで画面を送信（publish）します。ScreenCaptureServiceとMediaProjectionはSDKが動かします。" },
+      { "name": "Android SDK: TrackUnpublished", "doc": "/docs/android-sdk/", "use": "システムのキャストのチップから共有が終わったことに気付き、ボタンを戻します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "共有してよい人の権限に画面のソースを入れます。ないとpublishScreenはFORBIDDENになります。" },
+      { "name": "Web SDK: trackSubscribed", "doc": "/docs/web-sdk/", "use": "ブラウザーの視聴者側ではトラックのソースがscreenなので、大きく表示できます。" }
     ],
     "steps": [
-      "マニフェストにFOREGROUND_SERVICEとFOREGROUND_SERVICE_MEDIA_PROJECTIONを宣言し、foregroundServiceTypeがmediaProjectionのサービスを置きます。",
-      "Composeの画面でrememberLauncherForActivityResultのランチャーを登録し、共有が押されたらMediaProjectionManager.createScreenCaptureIntentのインテントで起動します。",
-      "結果がOKなら、先にフォアグラウンドサービスを始めてから、結果をAndroid SDKに渡して画面を送信します。Android 14以降はこの順番が大事で、同意の結果の使い回しは断られます。",
-      "「停止」の操作付きの通知を足し、アプリ内のボタンと同じViewModelの処理で共有を終えます。",
-      "MediaProjectionのコールバックを登録し、システムが取り込みを止めたら、ViewModelが送信をやめてサービスを止めるようにします。",
-      "バックエンドでは発表者向けにscreenのsourceを含むトークンを作り、共有の記録を残すならtrack.unpublishedを処理します。"
+      "purpleUMeのMavenリポジトリからcom.purpleume:rtcを足します。そのマニフェストがScreenCaptureServiceとフォアグラウンドサービスの権限を持ち込むので、アプリが宣言するのはRECORD_AUDIOとPOST_NOTIFICATIONSだけです。",
+      "バックエンドで画面とマイクを権限に入れてトークンに署名し、Room.connectで参加してマイクを送信します。",
+      "StartActivityForResultのランチャーを登録し、「画面を共有」が押されたらScreenShare.createPermissionIntentで開きます。",
+      "結果を受けたら、アクティビティが前面にある間に返ったIntentでlocalParticipant.publishScreenを呼び、失敗は文にして伝えます。",
+      "「共有をやめる」ではTrackSource.SCREENでlocalParticipant.unpublishを呼び、自分の画面のTrackUnpublishedでシステムからの停止にも気付くようにします。",
+      "共有のたびに同意を求め直します。Android 14以降では、同意の結果は一度しか使えません。"
     ],
     "notes": [
-      "画面共有の音声は送られないので、ゲームや動画の音が届くのはマイク経由だけです。Android 14では画面全体ではなく1つのアプリだけを共有することもできます。これはシステムの確認の中で選べるので、コードで別の道を作る必要はありません。",
-      "スマートフォンの画面は縦長ですが、見る人の多くは横長の画面です。共有のトラックは切り取らずに見る人の大きな表示に収め、モバイル回線では上りの帯域を節約するため、共有中はカメラを止めることも考えます。"
+      "Androidは裏にいるアプリにmediaProjectionのサービスを始めさせないので、publishScreenはアクティビティが見えている間に呼びます。そのサービスの通知は、Android 13以降ではPOST_NOTIFICATIONSがないと出ませんが、キャプチャはできます。画面の共有は一つのエンコードで、ルームが転送する大きさに縮めて送られ、画面の音は取り込まれません。",
+      "通知も含めて画面に出ているものはすべて共有され、ウィンドウを保護しているアプリは相手に黒く映ります。Google PlayはmediaProjectionのサービスを宣言するアプリに説明を求めるので、何を誰に共有するのかを書いてください。"
     ]
   }
 }

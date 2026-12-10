@@ -4,35 +4,35 @@
     "title": "How to add text chat to a Jetpack Compose video call",
     "description": "Android in-call chat: ConnectOptions(messages = true), collect room.messages in a ViewModel, show a LazyColumn, and send with room.sendMessage.",
     "keywords": ["android video call chat", "jetpack compose chat webrtc", "purpleume android sendMessage", "kotlin in-call messages"],
-    "lede": "A chat pane for an Android call screen in Jetpack Compose. The ViewModel opens the room with messages enabled, collects the room.messages SharedFlow into a list held in a StateFlow, and sends lines with the suspend function room.sendMessage on a chat topic; Compose renders them in a LazyColumn beside or below the video.",
+    "lede": "A chat under the video of an Android call in Jetpack Compose. The ViewModel opens the room with messages enabled, collects the room.messages SharedFlow on a chat topic into a list held in a StateFlow, and sends lines with the suspend function room.sendMessage; Compose renders them in a LazyColumn that follows the newest line.",
     "build": [
-      "An adaptive layout: on phones the chat is a ModalBottomSheet, on tablets and foldables a pane next to the video, chosen from the window size class.",
       "A LazyColumn of lines with sender, time and text, scrolling to the newest line with animateScrollToItem.",
-      "An OutlinedTextField with an IME send action, disabled while messagesState is not open.",
-      "Private messages to one participant through a dropdown of current participants.",
-      "An unread count on the chat button, reset when the sheet or pane is opened."
+      "An OutlinedTextField with an IME send action, enabled only while the message connection is open and the token allows sending.",
+      "A placeholder that says what the chat is doing: connecting, open, not offered in the room, or not allowed by the token.",
+      "Your own lines marked sending, then sent or not sent, from the result of room.sendMessage.",
+      "Lines from your server through the REST API, shown as coming from Server.",
+      "The newest 200 lines kept in the ViewModel, so rotation and fold changes keep the conversation."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Your backend", "label": "token with the message grant" },
+      { "from": "Android app (Compose)", "to": "Token server", "label": "token with the message grant" },
       { "from": "Android app (Compose)", "to": "purpleUMe", "label": "Room.connect with ConnectOptions(messages = true)" },
       { "from": "Android app (Compose)", "to": "purpleUMe", "label": "room.sendMessage(text, topic = \"chat\")" },
       { "from": "purpleUMe", "to": "Android app (Compose)", "label": "room.messages SharedFlow" }
     ],
     "apis": [
-      { "name": "ConnectOptions messages", "doc": "/docs/android-sdk/", "use": "messages = true opens the message connection; the default is false." },
-      { "name": "room.messages", "doc": "/docs/messages/", "use": "SharedFlow of RoomMessage values, collected in viewModelScope." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Suspend function taking payload, topic and an optional list of identities in to." },
+      { "name": "ConnectOptions messages", "doc": "/docs/android-sdk/", "use": "messages = true opens the message connection next to the call; the default is false." },
+      { "name": "room.messages", "doc": "/docs/messages/", "use": "SharedFlow of RoomMessage values, collected in viewModelScope and filtered on the chat topic." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Suspend function taking the payload and the topic; its recipients count marks the line as sent." },
       { "name": "room.messagesState", "doc": "/docs/android-sdk/", "use": "StateFlow that tells the composer whether lines can be sent right now." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message to the participants who may chat." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message to the participants who may chat; canSendMessages follows it." }
     ],
     "steps": [
-      "Mint tokens with message: true in the grants on your backend.",
+      "Mint tokens with message: true in the grants on your token server.",
       "In the CallViewModel, connect with ConnectOptions(messages = true, getToken = ...) and keep the Room in the ViewModel.",
-      "Collect room.messages in viewModelScope, filter on topic == \"chat\", and append to a MutableStateFlow<List<ChatLine>> capped at a few hundred lines.",
-      "Expose a send(text, to) function that launches a coroutine calling room.sendMessage, marking the line pending, sent or failed.",
-      "In Compose, collectAsStateWithLifecycle the lines and messagesState; render a LazyColumn and scroll to the last index in a LaunchedEffect keyed on the line count.",
-      "Choose a bottom sheet or a side pane with the window size class from material3-adaptive.",
-      "Give each line a stable key in items() so recomposition does not redraw the whole list."
+      "Copy room.messagesState into a StateFlow, and read localParticipant.permissions.canSendMessages once connected.",
+      "Collect room.messages in viewModelScope, filter on topic == \"chat\", and append to a MutableStateFlow<List<ChatLine>> capped at 200 lines.",
+      "Expose send(text) that adds the line as sending, calls room.sendMessage in a coroutine, and marks it sent or not sent.",
+      "In Compose, collectAsStateWithLifecycle the lines and the state; render a LazyColumn with a stable key per line and scroll to the last index in a LaunchedEffect keyed on the line count."
     ],
     "notes": [
       "The ViewModel outlives rotation and fold changes, so the chat survives them as long as the lines live there and not in remember. Keep the list immutable when you emit it, so Compose can skip unchanged rows.",
@@ -43,35 +43,35 @@
     "title": "Jetpack Composeのビデオ通話にテキストチャットを付ける方法",
     "description": "ConnectOptions(messages = true)で入り、ViewModelでroom.messagesを集めてLazyColumnに出し、room.sendMessageで送るAndroidの通話中チャットです。",
     "keywords": ["Android ビデオ通話 チャット", "Jetpack Compose チャット", "purpleUMe Android sendMessage", "Kotlin 通話中 メッセージ"],
-    "lede": "Jetpack Composeで作る、Androidの通話画面のチャットの欄です。ViewModelがメッセージを有効にしてルームを開き、room.messagesのSharedFlowをStateFlowの一覧に集め、suspend関数のroom.sendMessageでchatのトピックに送ります。Composeは映像の横か下のLazyColumnに発言を描きます。",
+    "lede": "Jetpack Composeで作る、Androidの通話の映像の下に置くチャットです。ViewModelがメッセージを有効にしてルームを開き、chatのトピックのroom.messagesをStateFlowの一覧に集め、suspend関数のroom.sendMessageで送ります。Composeは最新の発言を追いかけるLazyColumnに描きます。",
     "build": [
-      "画面の大きさで変わる配置。スマートフォンではModalBottomSheet、タブレットや折りたたみ端末では映像の横の欄にし、ウィンドウサイズクラスで選びます。",
       "送り手・時刻・本文を並べるLazyColumn。animateScrollToItemで最新の発言までスクロールします。",
-      "IMEの送信アクション付きのOutlinedTextField。messagesStateがopenでないあいだは使えなくします。",
-      "いまの参加者のドロップダウンから選んで送る、1人だけへの個別のメッセージ。",
-      "チャットボタンの未読の数。シートや欄を開くと0に戻します。"
+      "IMEの送信アクション付きのOutlinedTextField。メッセージの接続が開いていて、トークンが送信を許すときだけ使えます。",
+      "チャットの状態を伝える入力欄の案内。接続中、開いている、このルームでは使えない、トークンが許していない、を書き分けます。",
+      "自分の発言は送信中と出し、room.sendMessageの結果で送信済みか未送信にします。",
+      "サーバーからREST APIで送った発言は、送り手をServerとして出します。",
+      "最新の200行をViewModelに持ち、回転や折りたたみの変化でも会話が残ります。"
     ],
     "flow": [
-      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "messageの権限付きのトークン" },
+      { "from": "Androidアプリ（Compose）", "to": "トークンサーバー", "label": "messageの権限付きのトークン" },
       { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "ConnectOptions(messages = true)でRoom.connect" },
       { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "room.sendMessage(text, topic = \"chat\")" },
       { "from": "purpleUMe", "to": "Androidアプリ（Compose）", "label": "room.messagesのSharedFlow" }
     ],
     "apis": [
-      { "name": "ConnectOptions messages", "doc": "/docs/android-sdk/", "use": "messages = trueでメッセージの接続を開きます。既定はfalseです。" },
-      { "name": "room.messages", "doc": "/docs/messages/", "use": "RoomMessageのSharedFlowで、viewModelScopeで集めます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "payload、topic、toに入れるidentityの一覧（省略可）を取るsuspend関数です。" },
+      { "name": "ConnectOptions messages", "doc": "/docs/android-sdk/", "use": "messages = trueで通話の横にメッセージの接続を開きます。既定はfalseです。" },
+      { "name": "room.messages", "doc": "/docs/messages/", "use": "RoomMessageのSharedFlowで、viewModelScopeで集めてchatのトピックで絞ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "payloadとtopicを取るsuspend関数です。返るrecipientsの数を見て、行を送信済みにします。" },
       { "name": "room.messagesState", "doc": "/docs/android-sdk/", "use": "今送れるかを入力欄に伝えるStateFlowです。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "チャットできる参加者にmessageの権限（grant）を付けます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "チャットできる参加者にmessageの権限（grant）を付けます。canSendMessagesはこれに従います。" }
     ],
     "steps": [
-      "バックエンドで、grantsにmessage: trueを含めたトークンを作ります。",
+      "トークンサーバーで、grantsにmessage: trueを含めたトークンを作ります。",
       "CallViewModelでConnectOptions(messages = true, getToken = ...)を渡してつなぎ、RoomはViewModelに持ちます。",
-      "viewModelScopeでroom.messagesを集め、topic == \"chat\"で絞り、数百行で打ち切るMutableStateFlow<List<ChatLine>>に足します。",
-      "コルーチンでroom.sendMessageを呼ぶsend(text, to)を用意し、行を送信中・送信済み・失敗で表します。",
-      "ComposeでcollectAsStateWithLifecycleして発言とmessagesStateを読み、LazyColumnを描き、行数をキーにしたLaunchedEffectで最後の位置へスクロールします。",
-      "material3-adaptiveのウィンドウサイズクラスで、ボトムシートか横の欄かを選びます。",
-      "items()で行ごとに変わらないkeyを渡し、再コンポーズで一覧全体を描き直さないようにします。"
+      "room.messagesStateをStateFlowに写し、つながったらlocalParticipant.permissions.canSendMessagesを読みます。",
+      "viewModelScopeでroom.messagesを集め、topic == \"chat\"で絞り、200行で打ち切るMutableStateFlow<List<ChatLine>>に足します。",
+      "send(text)を用意します。行を送信中として足し、コルーチンでroom.sendMessageを呼び、送信済みか未送信にします。",
+      "ComposeでcollectAsStateWithLifecycleして発言と状態を読み、行ごとに変わらないkeyを付けたLazyColumnを描き、行数をキーにしたLaunchedEffectで最後の位置へスクロールします。"
     ],
     "notes": [
       "ViewModelは画面の回転や折りたたみの変化を越えて生きるので、発言をrememberではなくViewModelに置けばチャットも残ります。一覧は変更できない形で流し、Composeが変わらない行を飛ばせるようにします。",

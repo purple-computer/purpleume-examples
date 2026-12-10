@@ -2,78 +2,80 @@
   "name": "recipe-camera-mic-permissions-flutter",
   "en": {
     "title": "How to request camera and microphone permissions in Flutter",
-    "description": "A Flutter permission flow for video calls: permission_handler on iOS and Android, denied and permanently denied states, then a purpleUMe room.",
+    "description": "A Flutter permission gate for video calls: permission_handler on iOS and Android, denied and permanently denied, a microphone-only join, then a purpleUMe room.",
     "keywords": ["flutter camera permission", "flutter microphone permission", "permission_handler video call", "flutter webrtc permissions"],
-    "lede": "A Flutter app has one Dart codebase but two permission systems underneath. This recipe wraps both in a small permission service and a widget that decides what to show: the call, a polite request, or a route to the system settings. The call itself joins a purpleUMe room with the Flutter SDK once the camera and microphone are available.",
+    "lede": "A Flutter app has one Dart codebase but two permission systems underneath. This recipe turns both into one state for the screen: explain and ask, offer a microphone-only call when the camera is refused, or send the person to the system settings. The call then joins a purpleUMe room with a token that allows exactly what the person allowed.",
     "build": [
-      "A PermissionService class that requests camera and microphone together and returns a single status for the screen.",
-      "A gate widget that rebuilds on that status: request, explain, open settings or continue to the call.",
-      "Handling for permanently denied on Android and for denied on iOS, where the system will not ask again.",
-      "A lifecycle observer that re-checks the status when the app resumes from Settings.",
-      "An audio-only option when only the microphone is granted, joining with a token that allows the microphone source only.",
-      "A message for devices where no camera is found, instead of a silent black tile."
+      "A decide function that maps the camera and microphone statuses to ask, ready, microphoneOnly, askAgain or openSettings.",
+      "A PermissionService that checks without a dialog and asks for both permissions at once with permission_handler.",
+      "A gate screen with one line and the right buttons for each state, including Open settings through openAppSettings.",
+      "A lifecycle observer that reads the statuses again when the app returns from the system settings.",
+      "A token server that accepts camera and microphone, or the microphone only, and writes that into the token grants.",
+      "A call screen that says in words when the device has no camera or another app holds it, and keeps the microphone going."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Phone OS", "label": "permission_handler request" },
-      { "from": "Phone OS", "to": "Flutter app", "label": "granted, denied, permanentlyDenied" },
-      { "from": "Flutter app", "to": "Your backend", "label": "token request with the allowed sources" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "joins and publishes with the Flutter SDK" }
+      { "from": "Flutter app", "to": "Phone OS", "label": "permission_handler status and request" },
+      { "from": "Phone OS", "to": "Flutter app", "label": "granted, denied or permanentlyDenied" },
+      { "from": "Flutter app", "to": "Token server", "label": "passcode, room and the allowed sources" },
+      { "from": "Token server", "to": "Flutter app", "label": "token for those sources only" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "joins and publishes what was allowed" }
     ],
     "apis": [
-      { "name": "Flutter SDK: join a room", "doc": "/docs/flutter-sdk/", "use": "Join and publish only after the gate widget reports that the camera and microphone are granted." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server and narrow the sources to what the person allowed." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Rely on the SDK to reconnect after the app was in the background on the settings page." },
-      { "name": "Concepts: tracks and grants", "doc": "/docs/concepts/", "use": "Decide which sources and which maxResolution the token carries for video and for audio-only joins." }
+      { "name": "Flutter SDK: Room.connect and publishCamera", "doc": "/docs/flutter-sdk/", "use": "Join after the gate, publish the camera only when allowed, and read deviceNotFound and deviceInUse." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token on the server with grants.sources narrowed to camera and microphone, or the microphone only." },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "Write the grants out, because a token without grants allows every source." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass getToken so the SDK fetches a fresh token for the same participant when it reconnects." }
     ],
     "steps": [
-      "Add the camera and microphone usage strings to ios/Runner/Info.plist and the CAMERA and RECORD_AUDIO permissions to android/app/src/main/AndroidManifest.xml.",
-      "If you use permission_handler, enable the camera and microphone macros in the iOS Podfile; without them the plugin reports denied on iOS even after the person allowed access.",
-      "Write a PermissionService that calls request on both permissions at once and maps the result to ready, audioOnly, askAgain or openSettings.",
-      "Build a gate widget with a FutureBuilder or your state management of choice, and add a WidgetsBindingObserver that re-checks on AppLifecycleState.resumed.",
-      "Call openAppSettings for the openSettings state, with one line explaining which switch to turn on.",
-      "When ready or audioOnly, fetch a token from your backend and join with the Flutter SDK, publishing the tracks the person allowed."
+      "Add NSCameraUsageDescription and NSMicrophoneUsageDescription to ios/Runner/Info.plist and the CAMERA and RECORD_AUDIO permissions to the Android manifest.",
+      "With Swift Package Manager, permission_handler enables its camera and microphone code from those Info.plist keys; with CocoaPods, add PERMISSION_CAMERA and PERMISSION_MICROPHONE to the Podfile.",
+      "Write decide(camera, microphone, asked) as a plain function and unit-test every pair of statuses, including the state before the first question.",
+      "Build the gate screen from that state and add a WidgetsBindingObserver that checks again on AppLifecycleState.resumed.",
+      "On the server, accept a sources list that is a non-empty subset of camera and microphone and mint the token with exactly those sources.",
+      "Join with Room.connect, publish the camera only when it was allowed, and turn deviceNotFound into a sentence instead of an empty tile."
     ],
     "notes": [
-      "A Flutter app publishes its camera and microphone, so this gate deals with those two, and anything like a raised hand goes through your own backend. Keep the permission logic in one service class so that the call screen and the settings screen read the same state.",
-      "On Android, a denial with the never-ask-again box returns permanentlyDenied; on iOS, any denial does. Treat both as a request to open settings, and test with a fresh install each time, because the operating system keeps the earlier answer."
+      "Android asks twice and then answers permanentlyDenied; iOS asks once and any refusal is permanentlyDenied. Treat both as a route to the settings, and test each answer from a fresh install, because the operating system keeps the earlier one.",
+      "The purpleUMe SDK never asks for a permission by itself. Keeping the decision in one function makes the gate testable without a device and keeps the call screen free of permission code."
     ]
   },
   "ja": {
     "title": "Flutterでカメラとマイクの権限を求める方法",
-    "description": "Flutterのビデオ通話で、permission_handlerを使ってiOSとAndroidのカメラ・マイクの権限を求め、拒否に対応してからpurpleUMeのルームに入ります。",
+    "description": "Flutterのビデオ通話で、permission_handlerを使ってカメラとマイクの権限を求め、拒否やマイクだけの参加に対応してからpurpleUMeのルームに入ります。",
     "keywords": ["Flutter カメラ 権限", "Flutter マイク 権限", "permission_handler ビデオ通話", "Flutter WebRTC 権限"],
-    "lede": "FlutterのアプリはDartのコードが1つでも、その下には2つの権限の仕組みがあります。このレシピでは両方を小さな権限サービスとウィジェットで包み、通話に進むか、丁寧に許可を求めるか、システムの設定に案内するかを決めます。カメラとマイクが使えるようになったら、Flutter SDKでpurpleUMeのルームに入ります。",
+    "lede": "Flutterのアプリはコードが一つでも、その下にはiOSとAndroidの二つの権限の仕組みがあります。このレシピは両方の答えを画面用の一つの状態にまとめ、説明して求める、カメラを断られたらマイクだけで参加する、もう尋ねられないなら設定へ案内する、のどれかを表示します。通話は、本人が許可したものだけを認める接続トークンでpurpleUMeのルームに入ります。",
     "build": [
-      "カメラとマイクをまとめて求め、画面向けに1つの状態を返すPermissionServiceクラス。",
-      "その状態に応じて作り直す関門のウィジェット。許可を求める、説明する、設定を開く、通話に進む、のいずれかを出します。",
-      "Androidの「今後表示しない」と、iOSの拒否への対応。どちらもシステムがもう確認を出さない状態です。",
-      "設定から戻ってアプリが再開したときに状態を確かめ直す、ライフサイクルの監視。",
-      "マイクだけが許可されたときの音声だけの参加。マイクのsourceだけを許すトークンで入ります。",
-      "カメラが見つからない機器では、黒い枠のまま黙らずにメッセージを出します。"
+      "カメラとマイクの状態をask、ready、microphoneOnly、askAgain、openSettingsの五つに分けるdecide関数。",
+      "ダイアログなしで状態を読み、permission_handlerで二つの権限をまとめて求めるPermissionService。",
+      "状態ごとに一行の説明とボタンを出す画面。openAppSettingsで設定を開くボタンも含みます。",
+      "設定から戻ってきたときに状態を読み直すライフサイクルの監視。",
+      "カメラとマイク、またはマイクだけを受け付け、それを権限（grant）に書き込むトークンサーバー。",
+      "カメラが無い端末やほかのアプリが使用中のときに言葉で伝え、マイクで通話を続ける通話画面。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "スマートフォンのOS", "label": "permission_handlerで要求" },
-      { "from": "スマートフォンのOS", "to": "Flutterのアプリ", "label": "granted・denied・permanentlyDenied" },
-      { "from": "Flutterのアプリ", "to": "自社のバックエンド", "label": "許可されたsourcesでトークンを要求" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "Flutter SDKで参加して送信" }
+      { "from": "Flutterアプリ", "to": "スマートフォンのOS", "label": "permission_handlerで状態の確認と要求" },
+      { "from": "スマートフォンのOS", "to": "Flutterアプリ", "label": "granted、denied、permanentlyDenied" },
+      { "from": "Flutterアプリ", "to": "トークンサーバー", "label": "合言葉、ルーム、許可されたソース" },
+      { "from": "トークンサーバー", "to": "Flutterアプリ", "label": "そのソースだけを認めるトークン" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "参加し、許可されたものを送信（publish）" }
     ],
     "apis": [
-      { "name": "Flutter SDK: join a room", "doc": "/docs/flutter-sdk/", "use": "関門のウィジェットがカメラとマイクの許可を確かめてから、ルームに入って送信（publish）します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで接続トークンを作り、本人が許可した内容にsourcesを絞ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "設定の画面を開いてアプリが裏に回ったあとも、SDKの再接続に任せます。" },
-      { "name": "Concepts: tracks and grants", "doc": "/docs/concepts/", "use": "映像ありの参加と音声だけの参加で、トークンに載せるsourcesとmaxResolutionを決めます。" }
+      { "name": "Flutter SDK: Room.connect and publishCamera", "doc": "/docs/flutter-sdk/", "use": "画面の判定の後に参加し、許可されたときだけカメラを送信し、deviceNotFoundやdeviceInUseを読みます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーでgrants.sourcesをカメラとマイク、またはマイクだけに絞ってトークンに署名します。" },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "権限を省くとすべてのソースが許されるので、必ず書き出します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenを渡し、再接続のときに同じ参加者の新しいトークンをSDKが取れるようにします。" }
     ],
     "steps": [
-      "ios/Runner/Info.plistにカメラとマイクの利用目的の文を、android/app/src/main/AndroidManifest.xmlにCAMERAとRECORD_AUDIOを書きます。",
-      "permission_handlerを使うなら、iOSのPodfileでカメラとマイクのマクロを有効にします。これがないと、本人が許可してもiOSではdeniedが返ります。",
-      "2つの権限を一度にrequestし、結果をready・audioOnly・askAgain・openSettingsに振り分けるPermissionServiceを書きます。",
-      "FutureBuilderか、使っている状態管理で関門のウィジェットを作り、WidgetsBindingObserverでAppLifecycleState.resumedのときに確かめ直します。",
-      "openSettingsの状態ではopenAppSettingsを呼び、どのスイッチを入れればよいかを1行で添えます。",
-      "readyかaudioOnlyになったら、バックエンドからトークンを受け取ってFlutter SDKで参加し、許可されたトラックを送信します。"
+      "ios/Runner/Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを、AndroidのマニフェストにCAMERAとRECORD_AUDIOを書きます。",
+      "Swift Package Managerではpermission_handlerがInfo.plistのキーからカメラとマイクのコードを有効にします。CocoaPodsならPodfileにPERMISSION_CAMERAとPERMISSION_MICROPHONEを足します。",
+      "decide(camera, microphone, asked)を普通の関数として書き、最初に尋ねる前の状態も含めて状態の組み合わせを単体テストします。",
+      "その状態から画面を組み立て、WidgetsBindingObserverでAppLifecycleState.resumedのときに読み直します。",
+      "サーバーでは、カメラとマイクの空でない部分集合だけを受け付け、そのソースだけでトークンを作ります。",
+      "Room.connectで参加し、許可されたときだけカメラを送信し、deviceNotFoundは空のタイルではなく文で伝えます。"
     ],
     "notes": [
-      "Flutterのアプリが送るのはカメラとマイクなので、この関門ではその2つを扱います。挙手のような機能は自社のバックエンドで作ります。権限の処理は1つのサービスクラスにまとめ、通話の画面と設定の画面が同じ状態を読むようにします。",
-      "Androidでは「今後表示しない」にチェックして拒否するとpermanentlyDeniedが返り、iOSでは一度の拒否で同じ状態になります。どちらも設定を開いてもらう合図として扱います。OSは前の答えを覚えているので、試すときは毎回アプリを入れ直します。"
+      "Androidは二回尋ねた後にpermanentlyDeniedを返し、iOSは一回だけ尋ねて、断ればpermanentlyDeniedになります。どちらも設定へ案内する合図として扱い、OSが前の答えを覚えているので、試すたびにアプリを入れ直します。",
+      "purpleUMeのSDKは権限を自分では求めません。判定を一つの関数にまとめると、端末なしでテストでき、通話画面に権限のコードが混ざりません。"
     ]
   }
 }

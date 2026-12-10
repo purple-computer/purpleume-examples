@@ -2,84 +2,177 @@
   "name": "audio-rooms-jetpack-compose",
   "en": {
     "title": "How to build audio rooms in an Android app with Jetpack Compose",
-    "description": "Live audio rooms on Android with Jetpack Compose, a ViewModel and the purpleUMe Android SDK: listeners, speakers, raised hands and a host who invites people up.",
-    "keywords": ["audio rooms jetpack compose", "android live audio app", "clubhouse clone android", "kotlin audio chat rooms", "compose webrtc audio"],
-    "lede": "Listeners tune in to a live conversation, raise a hand, and move up to speak when the host invites them. The Compose app joins rooms with the purpleUMe Android SDK on audio-only tokens, and a ViewModel turns room events into state that the screens collect.",
+    "description": "Live audio rooms on Android with Jetpack Compose, a ViewModel and the purpleUMe Android SDK: raised hands as room messages and a host who invites people up.",
+    "keywords": [
+      "audio rooms jetpack compose",
+      "android live audio app",
+      "clubhouse clone android",
+      "kotlin audio chat rooms",
+      "compose webrtc audio"
+    ],
+    "lede": "A host opens a talk with a topic and speaks. Listeners pick it from the list of live talks, raise a hand, and move up to speak when the host invites them. The Compose app joins audio-only rooms with the purpleUMe Android SDK; a ViewModel collects the room's events and messages into one StateFlow, and raised hands and invitations travel as room messages, so nothing is polled or stored.",
     "build": [
-      "A room list screen with live topics, the host's name and the number of people in each room.",
-      "A stage screen: speakers in a LazyVerticalGrid with a ring that pulses while they talk, listeners counted underneath.",
-      "Two kinds of token from your backend: listeners cannot publish, speakers may publish the microphone only.",
-      "Raise hand and Lower hand, sent as room messages; the host's screen shows the queue in order with an Invite button.",
-      "On invite, the listener requests a speaker token and rejoins; on Move to audience, the speaker rejoins as a listener.",
-      "Listening continues with the screen off, backed by a foreground service with a notification and a Leave action."
+      "A home screen with the live talks, who is on the stage and how many listen, plus the host's topic and passcode.",
+      "A talk screen in a LazyColumn that splits the room into the stage and the audience from each participant's role in the token metadata.",
+      "Raise hand for listeners, sent to the host as a room message; the host sees the queue in the order the hands came.",
+      "Invite, To audience, Mute, Remove and Ban for the host, done by the server through the REST API and room messages from the server.",
+      "Join the stage for an invited listener: the microphone permission, then a new connection with a speaker token.",
+      "Listening and speaking go on with the screen off, held by the SDK's RoomForegroundService with a notification."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Your backend", "label": "request listener or speaker token" },
-      { "from": "Your backend", "to": "Android app (Compose)", "label": "token with maxResolution audio" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "connect, subscribe to speakers' audio" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "raise hand on the hands topic" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "host action: mute track or remove" }
+      {
+        "from": "Android app (Compose)",
+        "to": "Node.js server",
+        "label": "listen or sign in, then ask for a token for the role"
+      },
+      {
+        "from": "Node.js server",
+        "to": "Android app (Compose)",
+        "label": "audio-only token; listeners cannot publish"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "join, hear the stage, raise a hand to the host by message"
+      },
+      {
+        "from": "Node.js server",
+        "to": "purpleUMe",
+        "label": "host action: mute or remove, and the invitation as a message to one listener"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "Node.js server",
+        "label": "speaker token with the invitation"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint audio-only tokens; listeners get publish false, speakers get sources limited to microphone." },
-      { "name": "Android SDK room connection", "doc": "/docs/android-sdk/", "use": "Connect from a ViewModel coroutine, publish the microphone when on stage, and expose room events as a StateFlow." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Carry raised hands, invitations and Move to audience between the host and the listeners." },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Mute a speaker's microphone track or remove a participant when the host asks the backend to." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Use room.started and room.finished to show and hide rooms in the list without polling." }
+      {
+        "name": "Android SDK: Room.connect and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "Connect from viewModelScope with messages on and getToken, publish the microphone on the stage, and read mutedByServer for the host's mute."
+      },
+      {
+        "name": "room.sendMessage and room.messages",
+        "doc": "/docs/messages/",
+        "use": "Send a raised hand to the host only, and receive the server's stage messages, which have no sender."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign host, speaker and listener tokens with maxResolution audio and the message grant; listeners get publish false."
+      },
+      {
+        "name": "REST API: rooms, participants and messages",
+        "doc": "/docs/api/",
+        "use": "List the live talks, mute a speaker, remove or ban a listener, and send the invitation to one identity with rooms.sendMessage."
+      },
+      {
+        "name": "Plan limits",
+        "doc": "/pricing/",
+        "use": "Every listener is a participant: Free allows 10 per room, Pro 25 and Business 100."
+      }
     ],
     "steps": [
-      "Write the token endpoint on your backend with a server SDK: it reads the signed-in user, looks up whether they are host, speaker or listener, and mints a token with maxResolution audio and the matching grants.",
-      "Create the Android project with Compose, add the purpleUMe Android SDK from its Maven repository, and declare RECORD_AUDIO, INTERNET and the foreground service permissions in the manifest.",
-      "Write a RoomViewModel that connects in viewModelScope, collects SDK events and exposes one StateFlow of UiState: speakers, listener count, raised hands and whether this user is on stage.",
-      "Build the composables: RoomListScreen and StageScreen wired with Navigation Compose, each collecting state with collectAsStateWithLifecycle.",
-      "Request RECORD_AUDIO with rememberLauncherForActivityResult at the moment of promotion; if the user declines, keep them as a listener and tell the host.",
-      "Implement promotion and demotion in the ViewModel: fetch the new token, disconnect, reconnect, and keep the UI on the stage screen during the switch.",
-      "Start a foreground service of type microphone (or mediaPlayback for listeners) while connected, so Android does not stop audio when the app goes to the background."
+      "Write the server's talk ids as random characters plus a MAC, so the room talk-{random} needs no database; the host's token carries the topic in its metadata.",
+      "Mint three kinds of token with maxResolution audio and the message grant: the host and speakers publish the microphone only, listeners have publish false.",
+      "Create the Android project with Compose and a version catalog, add com.purpleume:rtc from its Maven repository, and declare RECORD_AUDIO and the foreground service permissions.",
+      "Write a TalkViewModel that connects in viewModelScope with ConnectOptions(messages = true, getToken = ...) and collects room.events, room.messages and room.messagesState into one StateFlow.",
+      "Send Raise hand with room.sendMessage to the host's identity once messagesState is OPEN; on the host, keep the queue by sentAt and ask listeners to send their hands again whenever its messages open.",
+      "On Invite, have the server lift any mute and send a signed invitation to that listener with rooms.sendMessage; the app asks for the microphone and connects again with a speaker token.",
+      "On To audience, mute the speaker through the REST API first, then send the audience message so the app connects again as a listener.",
+      "Start RoomForegroundService while the talk runs, deploy the server to Vercel or Railway, and build the app with -PserverUrl."
     ],
     "notes": [
-      "Keep the connection in the ViewModel, not in a composable, so rotation and theme changes do not drop the call. When the user leaves the stage screen for good, disconnect in onCleared and stop the foreground service in the same place.",
-      "A speaker's rights come from the token, so the backend is the only place that decides who is on stage. The host's Invite button sends a message, but the speaker token is only minted after the backend checks that the host really invited that user."
+      "Keep the connection in the ViewModel, not in a composable, so a rotation does not drop the talk; leave when the screen goes away for good. A change of role is a new token, so the app disconnects and connects again, which takes a moment.",
+      "Trust a stage message only when it has no sender: participants can send any topic, but only your server sends messages without from. The speaker token is minted only after the server checks the invitation, so the host's app and the listener's app never decide who speaks."
     ]
   },
   "ja": {
     "title": "Jetpack ComposeのAndroidアプリで音声ルームを作る方法",
-    "description": "Jetpack Compose・ViewModel・purpleUMeのAndroid SDKで、聞き手と登壇者に分かれる音声ルームを作ります。挙手とホストからの招待も扱います。",
-    "keywords": ["音声ルーム Jetpack Compose", "Android 音声配信 アプリ", "Kotlin 音声チャット", "Compose WebRTC"],
-    "lede": "聞き手はライブの会話を聞き、手を挙げ、ホストに招かれると壇上で話します。ComposeのアプリはpurpleUMeのAndroid SDKで音声だけの接続トークンを使ってルームに入り、ViewModelがルームのイベントを画面用の状態に変えます。",
+    "description": "Jetpack Compose・ViewModel・purpleUMeのAndroid SDKで、聞き手と登壇者に分かれる音声ルームを作ります。挙手はルームのメッセージで送り、ホストが壇上に招きます。",
+    "keywords": [
+      "音声ルーム Jetpack Compose",
+      "Android 音声配信 アプリ",
+      "Kotlin 音声チャット",
+      "Compose WebRTC"
+    ],
+    "lede": "ホストがテーマを付けてトークを開き、話します。聞き手は開催中のトークの一覧から選んで聞き、手を挙げ、ホストに招かれると壇上で話します。ComposeのアプリはpurpleUMeのAndroid SDKで音声だけのルームに入り、ViewModelがルームのイベントとメッセージを1つのStateFlowにまとめます。挙手と招待はルームのメッセージで届くので、問い合わせを繰り返すことも、サーバーに保存することもありません。",
     "build": [
-      "ルームの一覧画面。開催中のテーマ、ホストの名前、各ルームの人数を出します。",
-      "壇上の画面。登壇者をLazyVerticalGridに並べ、話している間は輪を光らせ、下に聞き手の人数を出します。",
-      "バックエンドが2種類のトークンを出します。聞き手は送信できず、登壇者はマイクだけ送信できます。",
-      "挙手と取り下げはルームのメッセージで送ります。ホストの画面には順番どおりに並び、Inviteボタンが付きます。",
-      "招かれた聞き手は登壇者のトークンをもらって入り直し、「聴衆に戻す」と言われた登壇者は聞き手として入り直します。",
-      "画面を消しても聞き続けられます。通知と退出ボタンの付いたフォアグラウンドサービスで支えます。"
+      "開催中のトーク、壇上の人、聞いている人数を並べ、ホストのテーマとパスコードを入れるホーム画面。",
+      "接続トークンのメタデータにある役割から、ルームを壇上と聞き手に分けるLazyColumnのトーク画面。",
+      "聞き手の挙手。ホストにだけルームのメッセージで送り、ホストの画面では挙げた順に並びます。",
+      "ホストの招待、聞き手に戻す、ミュート、退出、BAN。サーバーがREST APIとサーバーからのメッセージで行います。",
+      "招かれた聞き手の「Join the stage」。マイクの許可を求め、登壇者のトークンで入り直します。",
+      "画面を消しても聞く・話すを続けられるよう、SDKのRoomForegroundServiceを通知付きで動かします。"
     ],
     "flow": [
-      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "聞き手か登壇者のトークンを求める" },
-      { "from": "バックエンド", "to": "Androidアプリ（Compose）", "label": "maxResolutionがaudioのトークン" },
-      { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "接続し、登壇者の音声を受信" },
-      { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "handsのトピックで挙手" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "ホストの操作でミュートか退出" }
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "Node.jsのサーバー",
+        "label": "名前を入れるかサインインし、役割のトークンを求める"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "Androidアプリ（Compose）",
+        "label": "音声だけのトークン。聞き手は送信できない"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "参加して壇上の声を聞き、ホストに挙手のメッセージ"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "purpleUMe",
+        "label": "ホストの操作。ミュートや退出、聞き手1人への招待メッセージ"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "Node.jsのサーバー",
+        "label": "招待を添えて登壇者のトークン"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "音声だけのトークンを作ります。聞き手はpublishをfalse、登壇者はsourcesをmicrophoneだけにします。" },
-      { "name": "Android SDK room connection", "doc": "/docs/android-sdk/", "use": "ViewModelのコルーチンから接続し、壇上ではマイクを送信し、ルームのイベントをStateFlowで画面に渡します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "挙手、招待、「聴衆に戻す」をホストと聞き手の間で運びます。" },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "ホストに頼まれたバックエンドが、登壇者のマイクのトラックをミュートしたり参加者を外したりします。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "room.startedとroom.finishedで、一覧にルームを出したり消したりします。ポーリングは要りません。" }
+      {
+        "name": "Android SDK: Room.connect and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "viewModelScopeからメッセージを有効にしてgetToken付きで接続し、壇上ではマイクを送信（publish）します。ホストのミュートはmutedByServerで分かります。"
+      },
+      {
+        "name": "room.sendMessage and room.messages",
+        "doc": "/docs/messages/",
+        "use": "挙手をホストだけに送り、送り主のないサーバーからのstageメッセージを受け取ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ホスト・登壇者・聞き手のトークンをmaxResolution audioと送信権限（message）付きで作ります。聞き手はpublish falseです。"
+      },
+      {
+        "name": "REST API: rooms, participants and messages",
+        "doc": "/docs/api/",
+        "use": "開催中のトークの一覧、登壇者のミュート、聞き手の退出とBAN、rooms.sendMessageでの1人への招待を行います。"
+      },
+      {
+        "name": "Plan limits",
+        "doc": "/pricing/",
+        "use": "聞き手も参加者に数えます。1ルームの人数はFreeが10人、Proが25人、Businessが100人です。"
+      }
     ],
     "steps": [
-      "バックエンドにサーバーSDKでトークンのエンドポイントを作ります。ログイン中の利用者がホスト・登壇者・聞き手のどれかを調べ、maxResolutionをaudioにして、それに合う権限（grant）でトークンを作ります。",
-      "ComposeのAndroidプロジェクトを作り、MavenリポジトリからpurpleUMeのAndroid SDKを入れます。マニフェストにRECORD_AUDIO、INTERNET、フォアグラウンドサービスの権限を書きます。",
-      "RoomViewModelを書きます。viewModelScopeで接続し、SDKのイベントを集めて、登壇者・聞き手の人数・挙手・自分が壇上かどうかをまとめたUiStateを1つのStateFlowで出します。",
-      "コンポーザブルを作ります。RoomListScreenとStageScreenをNavigation Composeでつなぎ、それぞれcollectAsStateWithLifecycleで状態を受け取ります。",
-      "RECORD_AUDIOの許可は、登壇に招かれたときにrememberLauncherForActivityResultで求めます。断られたら聞き手のままにし、ホストに伝えます。",
-      "登壇と降壇をViewModelに書きます。新しいトークンを取り、切断して接続し直し、その間も画面は壇上のままにします。",
-      "接続している間はフォアグラウンドサービスを動かします（登壇者はmicrophone、聞き手はmediaPlaybackの種類）。アプリが裏に回ってもAndroidが音声を止めません。"
+      "サーバーのトークIDをランダムな文字とそのMACで作ります。ルームはtalk-{ランダム部分}で、データベースは要りません。ホストのトークンのメタデータにテーマを入れます。",
+      "maxResolution audioと送信権限（message）付きで3種類のトークンを作ります。ホストと登壇者はマイクだけ送信でき、聞き手はpublish falseです。",
+      "ComposeとバージョンカタログでAndroidのプロジェクトを作り、MavenリポジトリからAndroid SDKを追加し、RECORD_AUDIOとフォアグラウンドサービスの権限を宣言します。",
+      "TalkViewModelでConnectOptions(messages = true, getToken = ...)を付けてviewModelScopeから接続し、room.events・room.messages・room.messagesStateを1つのStateFlowにまとめます。",
+      "messagesStateがOPENになったら、挙手をroom.sendMessageでホストのidentityに送ります。ホストはsentAtの順に並べ、自分のメッセージが開くたびに聞き手へ挙手の送り直しを頼みます。",
+      "招待では、サーバーがミュートを解いてから、署名した招待をrooms.sendMessageでその聞き手だけに送ります。アプリはマイクの許可を求め、登壇者のトークンで入り直します。",
+      "聞き手に戻すときは、先にREST APIでマイクをミュートし、そのあとaudienceのメッセージを送ってアプリを聞き手として入り直させます。",
+      "トークの間はRoomForegroundServiceを動かします。サーバーをVercelかRailwayに置き、アプリは-PserverUrlで作ります。"
     ],
     "notes": [
-      "接続はコンポーザブルではなくViewModelに持たせます。画面の回転やテーマの切り替えで通話が切れません。壇上の画面を本当に離れるときは、onClearedで切断し、同じ場所でフォアグラウンドサービスも止めます。",
-      "登壇者の権利はトークンで決まるので、誰が壇上に立つかを決めるのはバックエンドだけです。ホストのInviteはメッセージを送るだけで、登壇者用のトークンは、ホストが本当にその人を招いたことをバックエンドが確かめてから作ります。"
+      "接続はComposableでなくViewModelに持たせます。画面を回してもトークは切れず、画面を本当に閉じたときに退出します。役割が変わると新しいトークンが要るので、アプリは切断して入り直します。その間は少し待ちます。",
+      "stageのメッセージは送り主がないときだけ信じます。参加者はどのトピックでも送れますが、fromのないメッセージを送れるのは自社のサーバーだけです。登壇者のトークンはサーバーが招待を確かめてから作るので、誰が話すかをアプリが決めることはありません。"
     ]
   }
 }

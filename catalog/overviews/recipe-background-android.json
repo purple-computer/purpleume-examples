@@ -4,74 +4,74 @@
     "title": "How to keep an Android call running in the background",
     "description": "Keep a purpleUMe call alive when a Jetpack Compose app leaves the screen: the Android SDK's foreground service, an ongoing-call notification, a room outside the UI.",
     "keywords": ["android call background foreground service", "jetpack compose video call background", "keep webrtc call alive android", "ongoing call notification android"],
-    "lede": "Users switch to another app during a call and expect to keep talking. Android stops background apps unless they run a foreground service with a visible notification. This recipe keeps a purpleUMe call alive in a Jetpack Compose app with the Android SDK's foreground service, and holds the room outside the composables so the call outlives the screen.",
+    "lede": "Users switch to another app during a call and expect to keep talking. Without a foreground service Android pauses the camera and may give a background app silence from the microphone. This recipe holds the room in an app-wide object outside the composables and starts the Android SDK's RoomForegroundService right after joining, so the microphone and the camera keep going behind an ongoing-call notification.",
     "build": [
-      "A call that keeps its audio running when the user goes home, opens another app or turns the screen off.",
-      "An ongoing-call notification with the room name, a tap that returns to the call screen, and a Hang up action.",
-      "The camera paused while the app is out of sight and resumed when the user comes back, which the SDK does itself.",
-      "The room held in a ViewModel or an app-scoped holder, so rotating or leaving the call screen does not disconnect.",
-      "The service stopped and the notification removed when the call ends, from either side."
+      "A call that keeps sending your microphone and camera when the user presses Home or opens another app.",
+      "An ongoing-call notification with the room and the number of people, a tap that returns to the call screen, and a Leave action.",
+      "The room held in an application-wide CallHolder, so rotating or the activity being destroyed does not disconnect.",
+      "Foreground-service types microphone, camera and mediaPlayback declared in the manifest, used only when their permission is granted.",
+      "The service stopped and the notification removed when the call ends, from the screen, the notification or the server."
     ],
     "flow": [
-      { "from": "Compose app", "to": "Your API server", "label": "asks for a token" },
-      { "from": "Your API server", "to": "Compose app", "label": "connection token" },
-      { "from": "Compose app", "to": "purpleUMe", "label": "joins, starts the foreground service while visible" },
-      { "from": "purpleUMe", "to": "Compose app", "label": "audio keeps flowing in the background" }
+      { "from": "Compose app", "to": "Token server", "label": "passcode, room and name" },
+      { "from": "Token server", "to": "Compose app", "label": "connection token" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "joins, then starts RoomForegroundService while visible" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "microphone and camera keep flowing in the background" }
     ],
     "apis": [
-      { "name": "RoomForegroundService", "doc": "/docs/android-sdk/", "use": "Declare it in the manifest, start it with your ongoing-call notification while the activity is visible, and stop it when the call ends." },
-      { "name": "Android SDK room", "doc": "/docs/android-sdk/", "use": "Join and publish; camera capture pauses by itself in the background and resumes on return." },
-      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "Stop the service and clear the notification when the call ends from the other side or the user is removed." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens long enough for the call's join, and let getToken fetch fresh ones on reconnect." }
+      { "name": "RoomForegroundService", "doc": "/docs/android-sdk/", "use": "Declared by the app in its manifest, started with the ongoing-call notification while the activity is visible, and stopped when the call ends." },
+      { "name": "Room.connect", "doc": "/docs/android-sdk/", "use": "Called from the app-wide holder with ConnectOptions(getToken = ...), so the room belongs to no screen." },
+      { "name": "RoomEvent.Disconnected", "doc": "/docs/reconnection/", "use": "Stops the service and clears the notification when the call ends without the user, for example when they are removed." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs the token for the camera and the microphone on your server; getToken fetches a fresh one on reconnect." }
     ],
     "steps": [
-      "Add the purpleUMe Android SDK, request CAMERA and RECORD_AUDIO at runtime, and POST_NOTIFICATIONS on Android 13 and later so the call notification can be shown.",
-      "Declare the SDK's foreground service in AndroidManifest.xml as the Android SDK docs describe.",
-      "Create the room in a ViewModel scoped to the call, or an app-level holder, and expose its state as StateFlow that the composables collect.",
-      "Build a notification channel and an ongoing notification with a content intent back to the call activity and a Hang up action handled by a BroadcastReceiver.",
-      "Start the foreground service with that notification right after joining, while the activity is still visible; Android does not allow starting it from the background.",
-      "On hang up, on the disconnected event and in onCleared, disconnect the room and stop the service."
+      "Add the purpleUMe Android SDK and ask for CAMERA and RECORD_AUDIO at runtime, and POST_NOTIFICATIONS on Android 13 and later, before the user joins.",
+      "Declare com.purpleume.rtc.RoomForegroundService in AndroidManifest.xml with foregroundServiceType microphone|camera|mediaPlayback and the matching FOREGROUND_SERVICE_* permissions; remove the screen-share service if the app does not share the screen.",
+      "Create an application-wide CallHolder with its own CoroutineScope that connects, publishes and collects room.events, and expose its phase and videos as StateFlows for the composables.",
+      "Build a notification channel and an ongoing notification with a content intent back to the activity and a Leave action handled by a BroadcastReceiver.",
+      "Start RoomForegroundService with that notification right after joining, while the activity is still visible; update the notification later by posting it again under the same id.",
+      "On Leave, on RoomEvent.Disconnected and on any failure, disconnect the room and call RoomForegroundService.stop."
     ],
     "notes": [
-      "Start the service while the activity is visible: recent Android versions refuse foreground services that begin in the background, and the user would lose the call the moment they switched apps. Starting it at join rather than in onStop avoids that race.",
-      "A Compose screen is the wrong owner for a call: composables leave the composition on navigation and rotation. Keep the room in a ViewModel or a holder tied to the application, and let the UI only observe it. Video is not sent from the background, so tell the other side why the camera stopped."
+      "Android 14 and later refuse to start a microphone or camera foreground service from the background and refuse a type whose runtime permission is missing. The SDK asks only for the granted types, so start the service at join, with the permissions already granted, not in onStop.",
+      "A Compose screen is the wrong owner for a call: composables leave the composition on navigation and rotation. Keep the room in a holder tied to the application, let the UI only observe it, and detach renderers when the activity goes. Google Play asks apps that declare microphone or camera foreground services to say why in the Play Console."
     ]
   },
   "ja": {
     "title": "Androidで通話をバックグラウンドでも続ける方法",
     "description": "Jetpack Composeのアプリが画面から離れてもpurpleUMeの通話を続けます。Android SDKのフォアグラウンドサービス、通話中の通知、UIの外に置くルームを使います。",
     "keywords": ["Android 通話 バックグラウンド", "フォアグラウンドサービス 通話", "Jetpack Compose ビデオ通話", "Android 通話中 通知"],
-    "lede": "利用者は通話中に別のアプリへ移っても話し続けられると思っています。Androidは、通知を出すフォアグラウンドサービスを動かしていないアプリをバックグラウンドで止めます。このレシピでは、Jetpack Composeのアプリで、Android SDKのフォアグラウンドサービスを使ってpurpleUMeの通話を保ち、ルームをコンポーザブルの外に置いて、画面より長く通話が続くようにします。",
+    "lede": "利用者は通話中に別のアプリへ移っても話し続けられると思っています。フォアグラウンドサービスがないと、Androidはカメラを止め、バックグラウンドのアプリのマイクを無音にすることがあります。このレシピでは、ルームをコンポーザブルの外のアプリ全体のオブジェクトに置き、入室の直後にAndroid SDKのRoomForegroundServiceを始めて、通話中の通知の下でマイクとカメラを続けます。",
     "build": [
-      "ホームに戻る、別のアプリを開く、画面を消すといった操作の後も、通話の音声が続きます。",
-      "ルーム名を出す通話中の通知。タップで通話の画面に戻り、Hang upの操作も付けます。",
-      "アプリが見えない間はカメラを止め、戻ったら再開します。これはSDKが自分で行います。",
-      "ルームはViewModelかアプリ全体の保持役に置き、回転や画面の移動で切断されないようにします。",
-      "どちらの側から通話が終わっても、サービスを止めて通知を消します。"
+      "ホームに戻ったり別のアプリを開いたりしても、マイクとカメラを送り続ける通話。",
+      "ルーム名と人数を出す通話中の通知。タップで通話の画面に戻り、Leaveの操作で通話を終えます。",
+      "ルームはアプリ全体のCallHolderに置き、回転やアクティビティの破棄で切断されないようにします。",
+      "マニフェストに宣言したフォアグラウンドサービスの種類（microphone・camera・mediaPlayback）。許可が出ている種類だけが使われます。",
+      "画面・通知・サーバーのどこから通話が終わっても、サービスを止めて通知を消します。"
     ],
     "flow": [
-      { "from": "Composeのアプリ", "to": "APIサーバー", "label": "トークンを求める" },
-      { "from": "APIサーバー", "to": "Composeのアプリ", "label": "接続トークン" },
-      { "from": "Composeのアプリ", "to": "purpleUMe", "label": "入室し、表示中にフォアグラウンドサービスを開始" },
-      { "from": "purpleUMe", "to": "Composeのアプリ", "label": "バックグラウンドでも音声が流れ続ける" }
+      { "from": "Composeのアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・名前" },
+      { "from": "トークンサーバー", "to": "Composeのアプリ", "label": "接続トークン" },
+      { "from": "Composeのアプリ", "to": "purpleUMe", "label": "入室し、表示中にRoomForegroundServiceを開始" },
+      { "from": "Composeのアプリ", "to": "purpleUMe", "label": "バックグラウンドでもマイクとカメラが流れ続ける" }
     ],
     "apis": [
-      { "name": "RoomForegroundService", "doc": "/docs/android-sdk/", "use": "マニフェストに宣言し、アクティビティが見えている間に通話中の通知と一緒に開始し、通話が終わったら止めます。" },
-      { "name": "Android SDK room", "doc": "/docs/android-sdk/", "use": "入室して送信（publish）します。カメラの撮影はバックグラウンドで自動的に止まり、戻ると再開します。" },
-      { "name": "disconnected", "doc": "/docs/reconnection/", "use": "相手側から通話が終わったときや外されたときに、サービスを止めて通知を消します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "入室に足りる期限のトークンを作り、再接続ではgetTokenで新しいものを取ります。" }
+      { "name": "RoomForegroundService", "doc": "/docs/android-sdk/", "use": "アプリのマニフェストに宣言し、アクティビティが見えている間に通話中の通知と一緒に始め、通話が終わったら止めます。" },
+      { "name": "Room.connect", "doc": "/docs/android-sdk/", "use": "アプリ全体の保持役からConnectOptions(getToken = ...)を渡して呼び、ルームをどの画面にも属させません。" },
+      { "name": "RoomEvent.Disconnected", "doc": "/docs/reconnection/", "use": "退出させられたときなど、利用者の操作なしに通話が終わったときに、サービスを止めて通知を消します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーでカメラとマイクのトークンに署名します。再接続ではgetTokenが新しいトークンを取ります。" }
     ],
     "steps": [
-      "purpleUMeのAndroid SDKを入れ、実行時にCAMERAとRECORD_AUDIOを、Android 13以降では通話の通知を出すためにPOST_NOTIFICATIONSも求めます。",
-      "Android SDKのドキュメントのとおりに、SDKのフォアグラウンドサービスをAndroidManifest.xmlに宣言します。",
-      "ルームは通話の間だけ生きるViewModelか、アプリ全体の保持役で作り、状態をStateFlowで公開してコンポーザブルからcollectします。",
-      "通知チャンネルと通話中の通知を作ります。タップで通話のアクティビティに戻るインテントと、BroadcastReceiverで受けるHang upの操作を付けます。",
-      "入室の直後、アクティビティがまだ見えているうちに、その通知でフォアグラウンドサービスを開始します。Androidはバックグラウンドからの開始を認めません。",
-      "Hang up、disconnectedイベント、onClearedのそれぞれで、ルームを切断してサービスを止めます。"
+      "purpleUMeのAndroid SDKを入れ、入室の前にCAMERAとRECORD_AUDIO、Android 13以降ではPOST_NOTIFICATIONSも実行時に求めます。",
+      "AndroidManifest.xmlにcom.purpleume.rtc.RoomForegroundServiceを、foregroundServiceTypeをmicrophone|camera|mediaPlaybackにして宣言し、対応するFOREGROUND_SERVICE_*の権限も書きます。画面共有をしないアプリは画面共有のサービスを外します。",
+      "自分のCoroutineScopeを持つアプリ全体のCallHolderを作り、そこで入室・送信（publish）・room.eventsの収集を行い、状態と映像をStateFlowでコンポーザブルに見せます。",
+      "通知チャンネルと通話中の通知を作ります。タップでアクティビティに戻るインテントと、BroadcastReceiverで受けるLeaveの操作を付けます。",
+      "入室の直後、アクティビティが見えている間にその通知でRoomForegroundServiceを始めます。後で通知を変えるときは、同じIDでもう一度出します。",
+      "Leave、RoomEvent.Disconnected、失敗のどれでも、ルームを切ってRoomForegroundService.stopを呼びます。"
     ],
     "notes": [
-      "サービスはアクティビティが見えている間に開始します。最近のAndroidはバックグラウンドで始まるフォアグラウンドサービスを拒むので、onStopで始めると、利用者が別のアプリへ移った瞬間に通話が切れることがあります。入室の時点で始めれば、この競合は起きません。",
-      "Composeの画面は通話の持ち主に向きません。コンポーザブルは画面の移動や回転でコンポジションから外れます。ルームはViewModelかアプリに結び付いた保持役に置き、UIは見るだけにします。バックグラウンドでは映像は送られないので、カメラが止まった理由を相手に伝える表示も用意します。"
+      "Android 14以降は、バックグラウンドからmicrophoneやcameraのフォアグラウンドサービスを始めることも、実行時の許可がない種類を使うことも拒みます。SDKは許可のある種類だけを求めるので、onStopではなく、許可をもらった後の入室の時点でサービスを始めます。",
+      "Composeの画面は通話の持ち主に向きません。コンポーザブルは画面の移動や回転でコンポジションから外れます。ルームはアプリに結びついた保持役に置き、UIは見るだけにし、アクティビティが去るときは描画先を外します。microphoneやcameraのフォアグラウンドサービスを宣言するアプリは、Google PlayのPlay Consoleで用途の申告を求められます。"
     ]
   }
 }

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Raspberry Pi cameras</title>
+  <!-- The browser SDK from a CDN, pinned to one version and checked by its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1.25rem; font: 16px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    h1 { margin: 0 0 1rem; font-size: 1.35rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    ul { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: .5rem; max-width: 34rem; }
+    li { display: flex; align-items: center; gap: .75rem; padding: .6rem .8rem; background: #fff; border-radius: 8px; }
+    li .dot { width: .7rem; height: .7rem; border-radius: 50%; background: #b9b6c9; flex: none; }
+    li.online .dot { background: #1f9d55; }
+    li .name { font-weight: 600; }
+    li small { color: #5c5873; margin-left: auto; }
+    #stage { position: relative; max-width: 960px; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 16 / 9; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #stage p { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: #ddd; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>Raspberry Pi cameras</h1>
+
+  <form id="sign-in">
+    <label>Passcode <input id="passcode" type="password" required minlength="12" autocomplete="current-password"></label>
+    <button>Show cameras</button>
+  </form>
+
+  <section id="list-view" hidden>
+    <ul id="devices"></ul>
+  </section>
+
+  <section id="watch-view" hidden>
+    <p><button class="secondary" id="back">All cameras</button> <strong id="watching"></strong></p>
+    <div id="stage"><p id="placeholder">Waiting for the camera...</p></div>
+  </section>
+
+  <p id="status" role="status"></p>
+
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let passcode = '';
+    let room;
+    let refresh;
+
+    async function post(path, body) {
+      const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `${path}: HTTP ${res.status}`);
+      return data;
+    }
+
+    function ago(iso) {
+      const s = Math.round((Date.now() - new Date(iso)) / 1000);
+      if (s < 90) return `${s} s ago`;
+      if (s < 5400) return `${Math.round(s / 60)} min ago`;
+      return new Date(iso).toLocaleString();
+    }
+
+    // The list of cameras, with what the webhooks said about each.
+    async function loadDevices() {
+      const { devices, webhooks } = await post('/api/devices', { passcode });
+      $('devices').replaceChildren(...devices.map((d) => {
+        const li = document.createElement('li');
+        li.className = d.online ? 'online' : '';
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = d.name;
+        const state = document.createElement('small');
+        state.textContent = !webhooks ? '' : d.online ? `streaming since ${ago(d.since)}` : d.since ? `offline since ${ago(d.since)} (${d.reason || 'left'})` : 'not seen yet';
+        const watch = document.createElement('button');
+        watch.textContent = 'Watch';
+        watch.onclick = () => watchCamera(d.name);
+        li.append(dot, name, state, watch);
+        return li;
+      }));
+    }
+
+    $('sign-in').onsubmit = async (event) => {
+      event.preventDefault();
+      passcode = $('passcode').value;
+      try {
+        await loadDevices();
+        $('sign-in').hidden = true;
+        $('list-view').hidden = false;
+        show('');
+        refresh = setInterval(() => loadDevices().catch((err) => show(err.message)), 15000);
+      } catch (err) {
+        show(err.message);
+      }
+    };
+
+    async function watchCamera(device) {
+      clearInterval(refresh);
+      $('list-view').hidden = true;
+      $('watch-view').hidden = false;
+      $('watching').textContent = device;
+      $('placeholder').textContent = 'Connecting...';
+      const getToken = async () => (await post('/api/viewer-token', { passcode, device })).token;
+      try {
+        const { token, camera } = await post('/api/viewer-token', { passcode, device });
+        room = await Room.connect(token, { getToken });
+        $('placeholder').textContent = 'Waiting for the camera...';
+        room.on('trackSubscribed', ({ participant, track }) => {
+          if (participant.identity !== camera || track.kind !== 'video') return;
+          const el = track.attach();
+          el.muted = true;
+          el.playsInline = true;
+          $('stage').prepend(el);
+          $('placeholder').hidden = true;
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('participantLeft', ({ participant, reason }) => {
+          if (participant.identity !== camera) return;
+          $('placeholder').hidden = false;
+          $('placeholder').textContent = `The camera went offline (${reason}). It comes back when the Pi reconnects.`;
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(''));
+        room.on('disconnected', ({ reason }) => show(`Disconnected: ${reason}`));
+      } catch (err) {
+        $('placeholder').textContent = err.message;
+      }
+    }
+
+    $('back').onclick = async () => {
+      await room?.disconnect();
+      room = undefined;
+      $('stage').querySelectorAll('video').forEach((el) => el.remove());
+      $('placeholder').hidden = false;
+      $('watch-view').hidden = true;
+      $('list-view').hidden = false;
+      show('');
+      await loadDevices().catch((err) => show(err.message));
+      refresh = setInterval(() => loadDevices().catch((err) => show(err.message)), 15000);
+    };
+  </script>
+</body>
+</html>

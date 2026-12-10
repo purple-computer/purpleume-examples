@@ -2,82 +2,154 @@
   "name": "jetpack-compose",
   "en": {
     "title": "How to build a video call app in Jetpack Compose",
-    "description": "A Jetpack Compose video call on Android: a ViewModel owns the purpleUMe room and exposes StateFlow, composables draw the tiles, and your server mints tokens.",
-    "keywords": ["jetpack compose video call", "android compose webrtc", "kotlin video chat app", "compose video grid"],
-    "lede": "A Kotlin Android app with a Compose UI where people join a video call by room name. A ViewModel owns the connection so it survives rotation, composables collect its state, and each purpleUMe token comes from your server.",
+    "description": "A Jetpack Compose video call on Android: a ViewModel owns the purpleUMe room and exposes a StateFlow, composables draw the tiles, and your server mints tokens.",
+    "keywords": [
+      "jetpack compose video call",
+      "android compose webrtc",
+      "kotlin video chat app",
+      "compose video grid"
+    ],
+    "lede": "A Kotlin Android app with a Compose UI where two people join a video call by typing the same room name. A ViewModel owns the connection so it survives rotation, composables collect its state, and each purpleUMe token comes from a small Node.js server that checks a passcode first.",
     "build": [
-      "A join screen and a call screen in Navigation Compose.",
-      "A CallViewModel holding the room, with a StateFlow of participants, mute state and connection state.",
-      "A LazyVerticalGrid of tiles, each embedding the SDK's video renderer through AndroidView.",
-      "Runtime permission requests for CAMERA and RECORD_AUDIO with rememberLauncherForActivityResult.",
-      "Mute, camera flip, screen share and hang-up buttons in a bottom bar.",
-      "A snackbar that shows reconnecting while the SDK restores the call after a network change."
+      "A join screen with a passcode, a name and a room name, and a call screen, switched by the ViewModel's state.",
+      "A CallViewModel holding the room, with one StateFlow of tiles, mute state and the reconnecting flag.",
+      "Two people each on half of the screen, and a LazyVerticalGrid when more join; each tile embeds the SDK's TextureViewRenderer through AndroidView.",
+      "Runtime permission requests for CAMERA and RECORD_AUDIO with rememberLauncherForActivityResult before joining.",
+      "Mute, video off, camera flip and end buttons in a bottom row.",
+      "A notice while the SDK restores the call after a network change, and a sentence saying why the call ended."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Your token server", "label": "POST /token" },
-      { "from": "Your token server", "to": "Android app (Compose)", "label": "connection token" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Android app (Compose)", "label": "participant and track events into StateFlow" }
+      {
+        "from": "Android app (Compose)",
+        "to": "Your token server",
+        "label": "POST /api/sign-in, then POST /api/token"
+      },
+      {
+        "from": "Your token server",
+        "to": "Android app (Compose)",
+        "label": "connection token"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "connect, publish camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Android app (Compose)",
+        "label": "participant and track events into StateFlow"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token on your server for the signed-in user and the chosen room." },
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect from the ViewModel, publish the camera and microphone, and render remote video." },
-      { "name": "Screen share", "doc": "/docs/android-sdk/", "use": "Share the device screen after the user accepts Android's screen capture prompt." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Supply a suspend function that fetches a fresh token so reconnects need no user action." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send reactions on a reactions topic and float them over the sender's tile." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a token on the server for the room the app names, with the identity from the signed session."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "Join from viewModelScope, publish the camera and microphone, and collect room.events into UI state."
+      },
+      {
+        "name": "Track.attach",
+        "doc": "/docs/android-sdk/",
+        "use": "Attach each video track to a TextureViewRenderer inside AndroidView, and detach it in onRelease."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Pass getToken so the SDK fetches a fresh token from the server when it reconnects."
+      }
     ],
     "steps": [
-      "Add the Android SDK to build.gradle.kts, and declare CAMERA, RECORD_AUDIO and INTERNET in AndroidManifest.xml.",
-      "Write a token repository with Ktor or Retrofit that posts the room and the user's session and returns the token.",
-      "Write CallViewModel: in viewModelScope, fetch the token, connect, publish, and map SDK events into a MutableStateFlow of an immutable UI state.",
-      "In the call screen, request permissions with rememberLauncherForActivityResult and RequestMultiplePermissions, and connect only after both are granted.",
-      "Collect the state with collectAsStateWithLifecycle and render tiles with LazyVerticalGrid keyed by participant identity; wrap the SDK's renderer in AndroidView and release it in onRelease.",
-      "Disconnect in onCleared and from the hang-up button; mute the camera when the app goes to the background with a lifecycle observer.",
-      "Test on a real device with a second phone or a browser joining the same room, including rotation and switching between Wi-Fi and mobile data."
+      "Add the purpleUMe Maven repository to settings.gradle.kts and com.purpleume:rtc to the version catalog, and declare CAMERA and RECORD_AUDIO in AndroidManifest.xml.",
+      "Write the token server: a sign-in that seals a server-made identity into a session, and a token route that mints for the room the app sends.",
+      "Write a small HTTP client for the two routes, behind an interface so JVM unit tests can pass a fake.",
+      "Write CallViewModel: in viewModelScope, fetch the token on Dispatchers.IO, connect with getToken, publish, and rebuild an immutable UI state from the room after every event.",
+      "In the join screen, request permissions with rememberLauncherForActivityResult and RequestMultiplePermissions, then join with what was allowed.",
+      "Collect the state with collectAsStateWithLifecycle and draw tiles keyed by identity; wrap the SDK's renderer in AndroidView and release it in onRelease.",
+      "Disconnect from the end button and in onCleared, then test with a second emulator, a phone or a browser in the same room, including rotation."
     ],
     "notes": [
-      "Keep the room in the ViewModel, not in a composable: remember is cleared on configuration change, and a room created inside composition would reconnect every time the phone rotates. Use stable keys in the grid so a recomposition after someone joins does not move renderers between participants.",
-      "Screen sharing on Android goes through the system capture prompt, and recent Android versions require a foreground service for it; test on the versions you support. If one user calls another, the ringing is your app's notification and full-screen intent, and the app connects after the user answers."
+      "Keep the room in the ViewModel, not in a composable: remember is cleared on configuration change, and a room created inside composition would reconnect every time the phone rotates. Use stable keys for the tiles so a recomposition after someone joins does not move renderers between participants.",
+      "The SDK pauses the camera while the app is in the background. If the call should continue with the screen off, start the SDK's RoomForegroundService. This app removes the SDK's screen-capture service from its manifest because it never shares the screen."
     ]
   },
   "ja": {
     "title": "Jetpack Composeでビデオ通話アプリを作る方法",
     "description": "Jetpack ComposeでAndroidのビデオ通話を作ります。ViewModelがルームを持ってStateFlowを公開し、コンポーザブルがタイルを描き、トークンはサーバーで発行します。",
-    "keywords": ["Jetpack Compose ビデオ通話", "Android Compose WebRTC", "Kotlin ビデオチャット", "Compose 映像 グリッド"],
-    "lede": "ルーム名を入れてビデオ通話に入る、ComposeのUIを持つKotlinのAndroidアプリです。画面を回転しても切れないようにViewModelが接続を持ち、コンポーザブルはその状態を集めて描きます。purpleUMeの接続トークンは、毎回あなたのサーバーから受け取ります。",
+    "keywords": [
+      "Jetpack Compose ビデオ通話",
+      "Android Compose WebRTC",
+      "Kotlin ビデオチャット",
+      "Compose 映像 グリッド"
+    ],
+    "lede": "2人が同じルーム名を入れてビデオ通話に入る、ComposeのUIを持つKotlinのAndroidアプリです。画面を回転しても切れないようにViewModelが接続を持ち、コンポーザブルはその状態を集めて描きます。purpleUMeの接続トークンは、合言葉を確かめる小さなNode.jsのサーバーから毎回受け取ります。",
     "build": [
-      "Navigation Composeでつないだ参加画面と通話画面。",
-      "ルームを持ち、参加者、ミュートの状態、接続の状態をStateFlowで出すCallViewModel。",
-      "LazyVerticalGridで並べるタイル。各タイルはAndroidViewでSDKの映像のレンダラーを埋め込みます。",
-      "rememberLauncherForActivityResultで求める、CAMERAとRECORD_AUDIOの実行時の許可。",
-      "下のバーに並ぶミュート、カメラの切り替え、画面共有、通話終了のボタン。",
-      "回線が変わってSDKが通話を戻している間、再接続中と出すスナックバー。"
+      "合言葉、名前、ルーム名を入れる参加画面と通話画面。ViewModelの状態で切り替えます。",
+      "ルームを持ち、タイル、ミュートの状態、再接続中かどうかを1つのStateFlowで出すCallViewModel。",
+      "2人なら画面を半分ずつ、3人以上ならLazyVerticalGridで並べるタイル。各タイルはAndroidViewでSDKのTextureViewRendererを埋め込みます。",
+      "参加の前にrememberLauncherForActivityResultで求める、CAMERAとRECORD_AUDIOの実行時の許可。",
+      "下の列に並ぶミュート、映像オフ、カメラの切り替え、終了のボタン。",
+      "回線が変わってSDKが通話を戻している間の表示と、通話が終わった理由の一文。"
     ],
     "flow": [
-      { "from": "Androidのアプリ（Compose）", "to": "トークンサーバー", "label": "POST /token" },
-      { "from": "トークンサーバー", "to": "Androidのアプリ（Compose）", "label": "接続トークン" },
-      { "from": "Androidのアプリ（Compose）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Androidのアプリ（Compose）", "label": "参加者とトラックのイベントをStateFlowへ" }
+      {
+        "from": "Androidのアプリ（Compose）",
+        "to": "トークンサーバー",
+        "label": "POST /api/sign-in、POST /api/token"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "Androidのアプリ（Compose）",
+        "label": "接続トークン"
+      },
+      {
+        "from": "Androidのアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "接続、カメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Androidのアプリ（Compose）",
+        "label": "参加者とトラックのイベントをStateFlowへ"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ログイン中のユーザーと選ばれたルームのトークンを、サーバーで作ります。" },
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "ViewModelから接続し、カメラとマイクを送信（publish）して、相手の映像を表示します。" },
-      { "name": "Screen share", "doc": "/docs/android-sdk/", "use": "Androidの画面キャプチャーの確認にユーザーが応じたら、端末の画面を共有します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "新しいトークンを取るsuspend関数を渡し、再接続にユーザーの操作が要らないようにします。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "reactionsのトピックでリアクションを送り、送った人のタイルの上に浮かべます。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "アプリが指定したルームのトークンを、署名したセッションのIDでサーバーが作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/android-sdk/",
+        "use": "viewModelScopeから参加し、カメラとマイクを送信（publish）して、room.eventsをUIの状態にまとめます。"
+      },
+      {
+        "name": "Track.attach",
+        "doc": "/docs/android-sdk/",
+        "use": "映像のトラックをAndroidViewの中のTextureViewRendererにつなぎ、onReleaseで外します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "getTokenを渡し、再接続のときにSDKがサーバーから新しいトークンを取れるようにします。"
+      }
     ],
     "steps": [
-      "build.gradle.ktsにAndroidのSDKを足し、AndroidManifest.xmlにCAMERA・RECORD_AUDIO・INTERNETを書きます。",
-      "KtorかRetrofitでトークンのリポジトリーを書きます。ルーム名とユーザーのセッションを送り、トークンを返します。",
-      "CallViewModelを書きます。viewModelScopeでトークンを取得して接続し、送信して、SDKのイベントを変更不可のUIの状態にしてMutableStateFlowに流します。",
-      "通話画面でrememberLauncherForActivityResultとRequestMultiplePermissionsを使って許可を求め、両方そろってから接続します。",
-      "collectAsStateWithLifecycleで状態を集め、参加者のIDをキーにしたLazyVerticalGridでタイルを描きます。SDKのレンダラーはAndroidViewで包み、onReleaseで手放します。",
-      "onClearedと通話終了のボタンで切断します。ライフサイクルのオブザーバーで、アプリがバックグラウンドに回ったらカメラをミュートします。",
-      "もう1台の端末かブラウザーから同じルームに入ってもらい、実機で試します。回転と、Wi-Fiとモバイル回線の切り替えも確かめます。"
+      "settings.gradle.ktsにpurpleUMeのMavenリポジトリーを、バージョンカタログにcom.purpleume:rtcを足し、AndroidManifest.xmlにCAMERAとRECORD_AUDIOを書きます。",
+      "トークンサーバーを書きます。サーバーが作ったIDをセッションに封じるサインインと、アプリが送ったルームのトークンを作るルートの2つです。",
+      "2つのルートを呼ぶ小さなHTTPクライアントを書きます。インターフェースの裏に置き、JVMの単体テストで偽物を渡せるようにします。",
+      "CallViewModelを書きます。viewModelScopeでDispatchers.IOを使ってトークンを取り、getToken付きで接続して送信し、イベントのたびにルームから変更不可のUIの状態を作り直します。",
+      "参加画面でrememberLauncherForActivityResultとRequestMultiplePermissionsを使って許可を求め、許された分で参加します。",
+      "collectAsStateWithLifecycleで状態を集め、IDをキーにしてタイルを描きます。SDKのレンダラーはAndroidViewで包み、onReleaseで手放します。",
+      "終了のボタンとonClearedで切断し、2台目のエミュレーター、実機、ブラウザーのどれかから同じルームに入って、回転も含めて試します。"
     ],
     "notes": [
-      "ルームはコンポーザブルではなくViewModelに置きます。rememberの値は構成の変更で消えるので、コンポジションの中で作ったルームは、端末を回転するたびにつなぎ直しになります。グリッドには変わらないキーを付け、誰かが入ったあとの再コンポーズでレンダラーが別の参加者に移らないようにします。",
-      "Androidの画面共有はシステムのキャプチャーの確認を通り、最近のAndroidではフォアグラウンドサービスも必要です。対応するバージョンで試します。ユーザー同士で呼び出すなら、着信は通知と全画面のインテントでアプリが鳴らし、応答してから接続します。"
+      "ルームはコンポーザブルではなくViewModelに置きます。rememberの値は構成の変更で消えるので、コンポジションの中で作ったルームは、端末を回転するたびにつなぎ直しになります。タイルには変わらないキーを付け、誰かが入ったあとの再コンポーズでレンダラーが別の参加者に移らないようにします。",
+      "アプリがバックグラウンドに回るとSDKはカメラを止めます。画面を消しても通話を続けるなら、SDKのRoomForegroundServiceを使います。このアプリは画面を共有しないので、SDKの画面キャプチャーのサービスをマニフェストから外しています。"
     ]
   }
 }
