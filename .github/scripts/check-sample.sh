@@ -36,8 +36,22 @@ trap write_result EXIT
 cd "$dir"
 echo "::group::$dir"
 
+# Many jobs fetch from Maven Central at once, and it answers 429 Too Many
+# Requests now and then: run ci.sh again after a pause when that was why it
+# failed (up to three times).
+run_ci() {
+  local log attempt
+  log=$(mktemp)
+  for attempt in 1 2 3; do
+    if bash ci.sh 2>&1 | tee "$log"; then rm -f "$log"; return 0; fi
+    if [ "$attempt" = 3 ] || ! grep -q 'status code 429' "$log"; then rm -f "$log"; return 1; fi
+    echo "::warning::$dir: 429 from a package repository, trying again (attempt $((attempt + 1)))"
+    sleep $((attempt * 60 + RANDOM % 30))
+  done
+}
+
 if [ -x ci.sh ] || [ -f ci.sh ]; then
-  bash ci.sh
+  run_ci
   checks+=(ci.sh)
   echo "::endgroup::"
   exit 0
