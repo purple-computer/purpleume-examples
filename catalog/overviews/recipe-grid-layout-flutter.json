@@ -2,80 +2,82 @@
   "name": "recipe-grid-layout-flutter",
   "en": {
     "title": "How to build a responsive video grid in Flutter",
-    "description": "A Flutter video grid for purpleUMe calls: LayoutBuilder picks the columns, GridView holds the native video views, and state is kept in a ChangeNotifier.",
+    "description": "A Flutter video grid for purpleUMe calls: LayoutBuilder picks the columns, GridView holds the native video views, and a ChangeNotifier keeps pages and order.",
     "keywords": ["flutter video grid", "flutter video call layout", "flutter webrtc conference grid", "flutter gridview video tiles"],
-    "lede": "The Flutter SDK draws each video in a native platform view, which makes layout decisions in Dart cheap but each extra view costly. This recipe arranges purpleUMe participants with LayoutBuilder and GridView, keeps the room state in one ChangeNotifier, and limits how many native video views exist at a time.",
+    "lede": "A grid that fits one person or many on a phone or a tablet. It picks the column count that makes the 16:9 tiles largest in the space there is, keeps you first and everyone else in the order they came, shows initials when someone has no video, and splits large rooms into pages whose hidden cameras are not received at all, using the purpleUMe Flutter SDK.",
     "build": [
-      "One tile per participant with the SDK's video widget, a name label and a muted icon drawn in Flutter on top.",
-      "A LayoutBuilder that chooses the column count from the available width, height and number of tiles, so the grid works on phones, tablets and desktop windows.",
-      "Your own camera as a small overlay in a Stack, mirrored, above the grid.",
-      "Tiles with initials for participants whose camera is off, so the grid does not shift when a camera stops.",
-      "A page size: beyond it the grid shows pages, and only the visible page holds native video views.",
-      "Camera and microphone permission prompts on Android and iOS before joining."
+      "A tile per participant from the moment they join, with initials until video arrives.",
+      "The column count from bestGrid: every count is tried and the one with the largest 16:9 tile that fits the box wins, again on every resize and every join or leave.",
+      "A stable order: you first, everyone else by when they were first seen, so tiles do not jump when somebody leaves.",
+      "Initials while a camera is muted or while the server pauses it for bandwidth, with \"paused\" under the name.",
+      "Pages above nine tiles; cameras on other pages are unsubscribed so their video is not received, while their audio still is.",
+      "The simulcast layer chosen from the tile width with setQuality: small tiles take the low layer, a single large tile the full one."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your API server", "label": "asks for a token" },
-      { "from": "Your API server", "to": "Flutter app", "label": "connection token" },
+      { "from": "Flutter app", "to": "Token server", "label": "passcode, room and name" },
       { "from": "Flutter app", "to": "purpleUMe", "label": "joins, publishes camera and microphone" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "participant and track events update the notifier" }
+      { "from": "purpleUMe", "to": "Flutter app", "label": "joins, leaves, tracks, pauses" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "subscribe, unsubscribe and setQuality per camera" }
     ],
     "apis": [
-      { "name": "Flutter SDK room", "doc": "/docs/flutter-sdk/", "use": "Join the room with the token from your server and listen for participants and tracks." },
-      { "name": "Flutter SDK video view", "doc": "/docs/flutter-sdk/", "use": "Show each subscribed camera track inside a grid tile." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server with publish and subscribe for the call's room." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Small tiles in a large grid need only a low layer from each sender." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Know which video tracks may be covered by blur or block, and keep the tile's label visible above the cover." }
+      { "name": "VideoView", "doc": "/docs/flutter-sdk/", "use": "The SDK's native video view, sized by the GridView like any widget." },
+      { "name": "RemoteTrackPublication.subscribe / unsubscribe", "doc": "/docs/flutter-sdk/", "use": "Receive the cameras on the current page only." },
+      { "name": "RemoteTrackPublication.setQuality", "doc": "/docs/simulcast/", "use": "Ask for the low, medium or high layer depending on the width of the tiles." },
+      { "name": "TrackPaused / TrackResumed", "doc": "/docs/flutter-sdk/", "use": "Show initials while the server holds a camera back because the downlink cannot carry it." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token for the room with the name each tile shows." }
     ],
     "steps": [
-      "Add the purpleUMe Flutter SDK, declare camera and microphone usage in Info.plist and AndroidManifest.xml, and request both permissions before joining.",
-      "Fetch a token from your server and join; put the room, the participant list and the map of video tracks in a CallState ChangeNotifier, updated from the SDK's participant and track events.",
-      "Provide CallState above the call screen with provider or Riverpod, and rebuild only the grid when the list changes.",
-      "Inside LayoutBuilder, compute the column count that gives the largest 16:9 tile for the constraints and the tile count, and pass it to GridView.builder with a fixed childAspectRatio.",
-      "Build ParticipantTile with a Stack: the SDK's video widget at the bottom, a label and muted icon above it, and initials when there is no track.",
-      "Add pagination with a PageView of grids and build video widgets only for the current page; put your own preview in a Positioned overlay."
+      "Write the token server: check the passcode and mint a token with the name and a new identity.",
+      "Write the layout as pure Dart: bestGrid(count, width, height), a TileOrder with sequence numbers, pageOf and pageCount, a subscription plan, the layer for a width, and initials.",
+      "Create a GridController that extends ChangeNotifier and holds the Room, the page and the order.",
+      "Wrap the grid in a LayoutBuilder and a ListenableBuilder on both the room and the controller; compute the fit from the box and give a GridView.builder that many columns.",
+      "In each tile, show the VideoView when the camera publication has a track and is neither muted nor paused, and initials otherwise.",
+      "After joins, leaves, new tracks, page changes and reconnects, subscribe the cameras on the page and unsubscribe the rest.",
+      "After each layout, call setQuality on the subscribed cameras with the layer for the tile width."
     ],
     "notes": [
-      "Each video tile is a native platform view, and platform views are more expensive than Flutter widgets on both Android and iOS. Give tiles stable keys based on identity so Flutter does not recreate views on reorder, and keep the number on screen modest; pagination is the main tool for large calls.",
-      "The Flutter SDK carries video and audio. A grid that needs a raised-hand badge or a shared screen tile gets that state from your own backend, for example a WebSocket next to the token endpoint, or uses another SDK for presenters."
+      "The web SDK can watch the size of a video element and pick the layer itself; in Flutter the app knows the tile size from LayoutBuilder and passes it on with setQuality. Whichever layer is asked for, the server never sends more than the downlink can carry.",
+      "Unsubscribing a camera stops its video from reaching the phone at all, which saves data and battery in large rooms; a tile that only hides its VideoView keeps receiving. Audio stays subscribed for everyone, so people on other pages are still heard."
     ]
   },
   "ja": {
     "title": "Flutterでレスポンシブなビデオグリッドを作る方法",
-    "description": "purpleUMeの通話をFlutterでグリッドに並べます。列数はLayoutBuilder、映像はGridViewの中のネイティブビュー、状態はChangeNotifierで持ちます。",
+    "description": "purpleUMeの通話をFlutterでグリッドに並べます。列数はLayoutBuilder、映像はGridViewの中のネイティブビュー、ページと順番はChangeNotifierで持ちます。",
     "keywords": ["Flutter ビデオグリッド", "Flutter ビデオ通話 レイアウト", "Flutter WebRTC 会議", "GridView 映像"],
-    "lede": "FlutterのSDKは映像を1本ずつネイティブのプラットフォームビューで描きます。そのためDartでのレイアウトの計算は軽く、ビューが1つ増えるごとの負担は重くなります。このレシピでは、purpleUMeの参加者をLayoutBuilderとGridViewで並べ、ルームの状態を1つのChangeNotifierにまとめ、同時に存在するネイティブの映像ビューの数を抑えます。",
+    "lede": "スマートフォンでもタブレットでも、1人から大人数までに合うグリッドです。使える広さで16:9のタイルが最も大きくなる列数を選び、自分を先頭、ほかの人を入った順に並べ、映像のない人には頭文字を出します。人数が多いときはページに分け、見えていないページのカメラは受信しません。purpleUMeのFlutter SDKで作ります。",
     "build": [
-      "参加者ごとに1枚のタイル。SDKの映像ウィジェットの上に、名前のラベルとミュートのアイコンをFlutterで重ねます。",
-      "使える幅と高さ、タイルの数から列数を選ぶLayoutBuilder。スマートフォン、タブレット、デスクトップのウィンドウで同じグリッドが使えます。",
-      "自分のカメラはStackでグリッドの上に重ねた小さな左右反転の映像にします。",
-      "カメラを止めた人は頭文字のタイルにし、カメラが止まってもグリッドがずれないようにします。",
-      "1ページの人数を超えたらページに分け、表示中のページだけがネイティブの映像ビューを持ちます。",
-      "入室の前に、AndroidとiOSでカメラとマイクの許可を求めます。"
+      "参加した時点で1人1枚のタイル。映像が届くまでは頭文字を出します。",
+      "bestGridで決める列数。すべての列数を試し、枠に収まる16:9のタイルが最も大きいものを選びます。画面の大きさが変わるたび、人が出入りするたびに選び直します。",
+      "崩れない並び。自分が先頭、ほかの人は最初に見えた順なので、誰かが抜けてもタイルが跳びません。",
+      "カメラがミュートの間や、帯域のためにサーバーが止めている間は頭文字を出し、名前の下に「paused」と添えます。",
+      "9枚を超えたらページに分けます。ほかのページのカメラは受信（subscribe）をやめるので映像は届かず、音声は届き続けます。",
+      "タイルの幅からsetQualityでサイマルキャストの層を選びます。小さなタイルは低い層、大きな1枚はフルの映像です。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "APIサーバー", "label": "トークンを求める" },
-      { "from": "APIサーバー", "to": "Flutterのアプリ", "label": "接続トークン" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "入室、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Flutterのアプリ", "label": "参加者とトラックのイベントでnotifierを更新" }
+      { "from": "Flutterアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・名前" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "入室・退出・トラック・一時停止" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "カメラごとのsubscribe・unsubscribe・setQuality" }
     ],
     "apis": [
-      { "name": "Flutter SDK room", "doc": "/docs/flutter-sdk/", "use": "サーバーから受け取ったトークンでルームに入り、参加者とトラックの変化を受け取ります。" },
-      { "name": "Flutter SDK video view", "doc": "/docs/flutter-sdk/", "use": "受信した（subscribe）カメラのトラックを、グリッドのタイルの中に映します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "通話のルームに送信（publish）と受信ができるトークンを、自分のサーバーで作ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "大きなグリッドの小さなタイルには、送る人ごとの低い層で足ります。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "ぼかしやブロックで覆われる映像があることを踏まえ、タイルのラベルは覆いの上に残します。" }
+      { "name": "VideoView", "doc": "/docs/flutter-sdk/", "use": "SDKのネイティブの映像ビューです。ほかのウィジェットと同じくGridViewが大きさを決めます。" },
+      { "name": "RemoteTrackPublication.subscribe / unsubscribe", "doc": "/docs/flutter-sdk/", "use": "今のページのカメラだけを受信します。" },
+      { "name": "RemoteTrackPublication.setQuality", "doc": "/docs/simulcast/", "use": "タイルの幅に応じて低・中・高の層を求めます。" },
+      { "name": "TrackPaused / TrackResumed", "doc": "/docs/flutter-sdk/", "use": "下り回線が足りずサーバーがカメラを止めている間、頭文字を出します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "タイルに出す名前を入れて、ルームのトークンに署名します。" }
     ],
     "steps": [
-      "purpleUMeのFlutter SDKを入れ、Info.plistとAndroidManifest.xmlにカメラとマイクの利用を書き、入室の前に両方の許可を求めます。",
-      "自分のサーバーからトークンを取って入ります。ルーム、参加者の一覧、映像トラックの対応表はCallStateというChangeNotifierに置き、SDKの参加者とトラックのイベントで更新します。",
-      "providerかRiverpodで通話の画面の上にCallStateを渡し、一覧が変わったときはグリッドだけを作り直します。",
-      "LayoutBuilderの中で、制約とタイルの数から16:9のタイルがいちばん大きくなる列数を計算し、childAspectRatioを固定したGridView.builderに渡します。",
-      "ParticipantTileはStackで組みます。下にSDKの映像ウィジェット、その上にラベルとミュートのアイコン、トラックが無いときは頭文字です。",
-      "グリッドを並べたPageViewでページに分け、今のページだけ映像ウィジェットを作ります。自分のプレビューはPositionedで重ねます。"
+      "トークンサーバーを書きます。合言葉を確かめ、名前と新しいidentityでトークンを作ります。",
+      "レイアウトは画面から分けたDartで書きます。bestGrid(count, width, height)、通し番号を持つTileOrder、pageOfとpageCount、受信の計画、幅に合う層、頭文字です。",
+      "ChangeNotifierを継承したGridControllerを作り、Room、今のページ、並びを持たせます。",
+      "グリッドはLayoutBuilderと、ルームとコントローラーの両方を見るListenableBuilderで包みます。枠の大きさから列数を出し、その列数でGridView.builderを作ります。",
+      "各タイルでは、カメラのパブリケーションにトラックがあり、ミュートでも一時停止でもなければVideoViewを、そうでなければ頭文字を出します。",
+      "入室、退出、新しいトラック、ページの切り替え、再接続の後に、今のページのカメラを受信し、それ以外の受信をやめます。",
+      "レイアウトのたびに、受信中のカメラにタイルの幅に合う層をsetQualityで伝えます。"
     ],
     "notes": [
-      "映像のタイルはそれぞれネイティブのプラットフォームビューで、AndroidでもiOSでもFlutterのウィジェットより重くなります。並べ替えでビューが作り直されないようにidentityから作った安定したkeyを付け、画面に出す数は控えめにします。大人数の通話ではページ分けがいちばん効きます。",
-      "FlutterのSDKが運ぶのは映像と音声です。挙手のバッジや画面共有のタイルが要るグリッドでは、その状態をトークンのエンドポイントの横に置いたWebSocketなど自前のバックエンドから受け取るか、発表する人には別のSDKを使います。"
+      "WebのSDKは映像の要素の大きさを見て層を自分で選べます。Flutterではタイルの大きさをLayoutBuilderから知っているアプリが、setQualityでそれを伝えます。どの層を求めても、サーバーは下り回線が運べる以上は送りません。",
+      "カメラの受信をやめると映像は端末に届かなくなり、大人数のルームで通信量と電池を節約できます。VideoViewを隠すだけでは受信は続きます。音声は全員分を受信したままなので、ほかのページの人の声も聞こえます。"
     ]
   }
 }

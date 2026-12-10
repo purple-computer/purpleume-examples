@@ -2,82 +2,166 @@
   "name": "group-video-call-jetpack-compose",
   "en": {
     "title": "How to build a group video meeting app with Jetpack Compose",
-    "description": "An Android group meeting app with Jetpack Compose and purpleUMe: a ViewModel with StateFlow, LazyVerticalGrid tiles and full screen share.",
-    "keywords": ["group video call jetpack compose", "android video conference kotlin", "compose webrtc group call", "android screen share mediaprojection", "kotlin meeting app"],
-    "lede": "An Android app for team meetings: a grid of cameras, a speaker you can pin, and sharing of the whole phone screen. The purpleUMe Android SDK runs the call from a ViewModel that exposes StateFlow to Compose, and your backend mints the token, here a Ktor service that calls the token endpoint of the REST API.",
+    "description": "An Android group meeting app with Jetpack Compose and purpleUMe: a ViewModel with StateFlow, LazyVerticalGrid tiles and a share of the whole screen.",
+    "keywords": [
+      "group video call jetpack compose",
+      "android video conference kotlin",
+      "compose webrtc group call",
+      "android screen share mediaprojection",
+      "kotlin meeting app"
+    ],
+    "lede": "The host makes a meeting id and sends it around; everyone who types it with a name joins the same grid of cameras. Any participant can share the whole phone screen, and the share fills the screen of everyone else. The Compose app keeps the purpleUMe room in a ViewModel, renders each video with the SDK's TextureViewRenderer inside AndroidView, and a small Node.js server signs the tokens.",
     "build": [
-      "A join screen that asks for camera and microphone permission with the Activity Result API and shows a preview.",
-      "A LazyVerticalGrid of tiles with adaptive columns, a pinned tile spanning the full width, and muted badges.",
-      "Share screen that sends the whole phone screen, with a persistent notification while sharing.",
-      "Remote screens from laptops shown in a presenter pane above the grid.",
-      "A chat sheet with room messages, for links and questions during the meeting.",
-      "The call survives rotation and configuration changes without reconnecting."
+      "A home screen with the meeting id and your name, and for the host a passcode and New meeting.",
+      "A LazyVerticalGrid with one tile per camera and ceil(sqrt(n)) columns, each with the name and a muted marker.",
+      "Share screen through the system's MediaProjection consent; the share is its own tile spanning the row.",
+      "A spotlight: tap a tile to fill the screen, tap again for the grid; a new screen share takes the spotlight when it is free.",
+      "Mute, Camera off, Switch camera and Leave, with a Reconnecting line while the SDK restores the call.",
+      "A Node.js server that makes meeting ids without a database and tokens with camera, microphone and screen."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Ktor backend", "label": "POST /meetings/{id}/token" },
-      { "from": "Ktor backend", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
-      { "from": "Ktor backend", "to": "Android app (Compose)", "label": "token for the meeting room" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "join, publish camera, microphone, screen" }
+      {
+        "from": "Android app (Compose)",
+        "to": "Node.js server",
+        "label": "join with a name, then ask for a token with the session"
+      },
+      {
+        "from": "Node.js server",
+        "to": "Android app (Compose)",
+        "label": "token: camera, microphone and screen for the meeting's room"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "join, publish camera and microphone, subscribe to the others"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "publishScreen with the MediaProjection consent"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Connect, publish camera and microphone, render remote video, and collect participant and track events in the ViewModel." },
-      { "name": "Screen share (Android)", "doc": "/docs/android-sdk/", "use": "Publish the phone screen after the user grants MediaProjection consent." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Get tokens from the Kotlin backend with the API key as Bearer, since there is no Kotlin server SDK." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines from the chat sheet on a chat topic; the token carries the message grant." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Give the SDK a token provider that calls the backend again after a network change." }
+      {
+        "name": "Android SDK: Room.connect, publishCamera and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "Join from viewModelScope with getToken, publish both tracks, and rebuild the tiles from the participants after every room event."
+      },
+      {
+        "name": "Android SDK: publishScreen and ScreenShare",
+        "doc": "/docs/android-sdk/",
+        "use": "Ask for the system's consent with ScreenShare.createPermissionIntent and pass the result to publishScreen; the SDK runs its mediaProjection service."
+      },
+      {
+        "name": "Track.attach and TextureViewRenderer",
+        "doc": "/docs/android-sdk/",
+        "use": "Show a video inside AndroidView, attached in update and detached and released in onRelease."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token with the room and identity from the server and sources camera, microphone and screen."
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "The camera is sent in several layers, so small tiles in a large grid receive a lower one."
+      }
     ],
     "steps": [
-      "Create an Android project with Compose, add the purpleUMe Android SDK from its Maven repository, and declare CAMERA, RECORD_AUDIO and INTERNET in the manifest.",
-      "Write the Ktor backend: authenticate the app's session, call POST /v1/tokens for the meeting room and the user's identity, and return the token.",
-      "Write MeetingViewModel: connect in viewModelScope, keep participants, tracks, pinned id and chat in a StateFlow of an immutable UI state, and disconnect in onCleared.",
-      "Build the screen with collectAsStateWithLifecycle, LazyVerticalGrid with GridCells.Adaptive, and AndroidView wrapping the SDK's video renderer for each tile.",
-      "Request permissions with rememberLauncherForActivityResult before joining, and show a rationale if the user declines.",
-      "Add screen share: request MediaProjection consent, run a foreground service of type mediaProjection as Android 14 requires, then publish the screen.",
-      "Test rotation, backgrounding and network changes on real devices, then publish through the Play Console."
+      "Write the server: meeting ids as random characters plus a MAC, a join route that seals a random identity and the name into a session, and a token route that checks both.",
+      "Create the Compose project with a version catalog, add com.purpleume:rtc from its Maven repository, and declare CAMERA, RECORD_AUDIO and POST_NOTIFICATIONS.",
+      "Ask for the permissions on the home screen with rememberLauncherForActivityResult before the meeting opens; the SDK never asks by itself.",
+      "Write a CallViewModel that connects in viewModelScope, publishes the camera and microphone and turns the room into a list of tiles in a StateFlow after every event.",
+      "Build VideoTile: TextureViewRenderer in AndroidView, remember the attached track in the view's tag, and detach and release it in onRelease.",
+      "Lay the tiles out in a LazyVerticalGrid with GridItemSpan for screen shares, and keep the spotlight key in the state.",
+      "Add Share screen: launch the consent intent, call publishScreen with the result, and unpublish the screen source to stop."
     ],
     "notes": [
-      "Holding the room in a ViewModel is what lets the call survive rotation: the Activity is recreated, the ViewModel is not, and the Compose tree reattaches to the same tracks. Do not tie the connection to a composable's lifecycle.",
-      "Android shares the whole screen, so remind people with a visible banner that notifications are visible to the meeting; screen share audio is not sent. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "The MediaProjection consent is single-use, so every share asks again, and publishScreen must be called while the app is on screen. The SDK declares and runs its own mediaProjection foreground service; Google Play asks apps that declare one to say what it is for.",
+      "Keep tracks and renderers apart from the composition's lifetime: a track holds the renderers attached to it, so a tile that leaves the grid must detach. Keeping the room in the ViewModel lets a rotation pass without a reconnect."
     ]
   },
   "ja": {
     "title": "Jetpack Composeでグループビデオ会議アプリを作る方法",
     "description": "Jetpack ComposeとpurpleUMeでAndroidのグループ会議アプリを作ります。StateFlowのViewModel、LazyVerticalGridのタイル、画面全体の共有で構成します。",
-    "keywords": ["グループビデオ通話 Jetpack Compose", "Android ビデオ会議 Kotlin", "Compose WebRTC", "Android 画面共有", "Kotlin 会議アプリ"],
-    "lede": "Androidのチーム会議アプリです。カメラのグリッド、ピン留めできる話者、スマホの画面全体の共有があります。通話はpurpleUMeのAndroid SDKがViewModelから動かし、ComposeにはStateFlowを渡します。接続トークンはバックエンドが作ります。ここではREST APIのトークンのエンドポイントを呼ぶKtorのサービスです。",
+    "keywords": [
+      "グループビデオ通話 Jetpack Compose",
+      "Android ビデオ会議 Kotlin",
+      "Compose WebRTC",
+      "Android 画面共有",
+      "Kotlin 会議アプリ"
+    ],
+    "lede": "ホストが会議IDを作って配り、それと名前を入れた人が同じカメラのグリッドに入ります。参加者は誰でも端末の画面全体を共有でき、ほかの人の画面いっぱいに映ります。ComposeのアプリはpurpleUMeのルームをViewModelに持ち、映像はSDKのTextureViewRendererをAndroidViewに入れて描き、Node.jsの小さなサーバーがトークンを作ります。",
     "build": [
-      "Activity Result APIでカメラとマイクの許可を求め、プレビューを出す入室の画面。",
-      "列数が自動で決まるLazyVerticalGridのタイル。ピン留めしたタイルは横幅いっぱいに広げ、ミュートの印も出します。",
-      "スマホの画面全体を送る画面共有。共有中は通知を出し続けます。",
-      "ノートパソコンから共有された画面を、グリッドの上の発表者の枠に出します。",
-      "会議中のリンクや質問のための、ルームのメッセージを使うチャットのシート。",
-      "回転や設定の変更があっても再接続せずに通話が続きます。"
+      "会議IDと名前、ホストにはパスコードと「New meeting」があるホーム画面。",
+      "カメラごとに1枚のタイルを並べるLazyVerticalGrid。列はceil(sqrt(n))で、名前とミュートの印を出します。",
+      "システムのMediaProjectionの同意で行う画面共有。共有は行いっぱいの専用タイルになります。",
+      "スポットライト。タイルを押すと画面いっぱいになり、もう一度押すとグリッドに戻ります。空いていれば、新しい画面共有が自動で大きく映ります。",
+      "ミュート、カメラのオフ、カメラの切り替え、退出。SDKが通話を戻している間はReconnectingと出します。",
+      "データベースなしで会議IDを作り、カメラ・マイク・画面のトークンを作るNode.jsのサーバー。"
     ],
     "flow": [
-      { "from": "Androidのアプリ（Compose）", "to": "Ktorのバックエンド", "label": "POST /meetings/{id}/token" },
-      { "from": "Ktorのバックエンド", "to": "purpleUMe", "label": "APIキーでPOST /v1/tokens" },
-      { "from": "Ktorのバックエンド", "to": "Androidのアプリ（Compose）", "label": "会議のルームの接続トークン" },
-      { "from": "Androidのアプリ（Compose）", "to": "purpleUMe", "label": "参加し、カメラ・マイク・画面を送信" }
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "Node.jsのサーバー",
+        "label": "名前で参加し、セッションでトークンを求める"
+      },
+      {
+        "from": "Node.jsのサーバー",
+        "to": "Androidアプリ（Compose）",
+        "label": "会議のルームのトークン。カメラ・マイク・画面"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "参加し、カメラとマイクを送信、ほかの人を受信"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "MediaProjectionの同意でpublishScreen"
+      }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "接続し、カメラとマイクを送信（publish）し、受信（subscribe）した映像を描き、参加者とトラックのイベントをViewModelで集めます。" },
-      { "name": "Screen share (Android)", "doc": "/docs/android-sdk/", "use": "利用者がMediaProjectionの同意をした後に、スマホの画面を送信します。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "KotlinのサーバーSDKはないので、KotlinのバックエンドからAPIキーをBearerにしてトークンを取ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "チャットのシートからchatのトピックで送ります。トークンにはmessageの権限（grant）を付けます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わった後にバックエンドをもう一度呼ぶトークンの取得処理をSDKに渡します。" }
+      {
+        "name": "Android SDK: Room.connect, publishCamera and publishMicrophone",
+        "doc": "/docs/android-sdk/",
+        "use": "viewModelScopeからgetToken付きで接続し、2つのトラックを送信（publish）し、イベントのたびに参加者からタイルを作り直します。"
+      },
+      {
+        "name": "Android SDK: publishScreen and ScreenShare",
+        "doc": "/docs/android-sdk/",
+        "use": "ScreenShare.createPermissionIntentでシステムの同意を求め、結果をpublishScreenに渡します。mediaProjectionのサービスはSDKが動かします。"
+      },
+      {
+        "name": "Track.attach and TextureViewRenderer",
+        "doc": "/docs/android-sdk/",
+        "use": "AndroidViewの中に映像を出します。updateでattachし、onReleaseでdetachしてreleaseします。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーが決めたルームとidentity、カメラ・マイク・画面のソースでトークンを作ります。"
+      },
+      {
+        "name": "Simulcast",
+        "doc": "/docs/simulcast/",
+        "use": "カメラは複数の層で送られるので、大きなグリッドの小さなタイルは低い層を受信（subscribe）します。"
+      }
     ],
     "steps": [
-      "ComposeのAndroidプロジェクトを作り、purpleUMeのAndroid SDKをそのMavenリポジトリーから入れ、マニフェストにCAMERA・RECORD_AUDIO・INTERNETを宣言します。",
-      "Ktorのバックエンドを書きます。アプリのセッションを認証し、会議のルームと利用者のidentityでPOST /v1/tokensを呼び、トークンを返します。",
-      "MeetingViewModelを書きます。viewModelScopeで接続し、参加者・トラック・ピン留めのID・チャットを変更不可のUIの状態としてStateFlowに持ち、onClearedで切断します。",
-      "collectAsStateWithLifecycle、GridCells.AdaptiveのLazyVerticalGrid、タイルごとにSDKの映像のレンダラーを包むAndroidViewで画面を作ります。",
-      "参加する前にrememberLauncherForActivityResultで権限を求め、断られたら理由を説明します。",
-      "画面共有を足します。MediaProjectionの同意を求め、Android 14の決まりに従ってmediaProjectionの種類のフォアグラウンドサービスを動かしてから、画面を送信します。",
-      "実機で回転、バックグラウンド、回線の切り替えを試してから、Play Consoleで公開します。"
+      "サーバーを書きます。会議IDはランダムな文字とそのMAC、参加のルートはランダムなidentityと名前をセッションに封じ、トークンのルートは両方を確かめます。",
+      "Composeのプロジェクトをバージョンカタログで作り、MavenリポジトリからAndroid SDKを追加し、CAMERA・RECORD_AUDIO・POST_NOTIFICATIONSを宣言します。",
+      "会議を開く前に、ホーム画面でrememberLauncherForActivityResultを使って権限を求めます。SDKは自分からは求めません。",
+      "CallViewModelでviewModelScopeから接続し、カメラとマイクを送信し、イベントのたびにルームをタイルの一覧にしてStateFlowに流します。",
+      "VideoTileを作ります。TextureViewRendererをAndroidViewに入れ、attachしたトラックをビューのtagに覚え、onReleaseでdetachしてreleaseします。",
+      "タイルをLazyVerticalGridに並べ、画面共有はGridItemSpanで行いっぱいにし、スポットライトのキーを状態に持ちます。",
+      "画面共有を加えます。同意のインテントを起動し、結果でpublishScreenを呼び、止めるときは画面のソースをunpublishします。"
     ],
     "notes": [
-      "ルームをViewModelに持つことで、回転しても通話が続きます。Activityは作り直されてもViewModelは残り、Composeのツリーは同じトラックにつなぎ直されます。接続をコンポーザブルのライフサイクルに結び付けないでください。",
-      "Androidでは画面全体を共有するので、通知も会議に見えることを、目に見える帯で知らせます。画面共有の音声は送られません。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "MediaProjectionの同意は1回限りなので、共有のたびに求め直します。publishScreenはアプリが前面にある間に呼びます。mediaProjectionのフォアグラウンドサービスはSDKが宣言して動かしますが、それを宣言するアプリにはGoogle Playが用途の申告を求めます。",
+      "トラックとレンダラーはコンポジションの寿命と分けて考えます。トラックはattachされたレンダラーを持ち続けるので、グリッドから外れたタイルはdetachします。ルームをViewModelに持てば、画面を回しても再接続は起きません。"
     ]
   }
 }

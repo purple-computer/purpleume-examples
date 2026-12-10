@@ -1,0 +1,8 @@
+{
+  "name": "v4l2-webcam",
+  "file": "webcam.mjs",
+  "lang": "javascript",
+  "start": 64,
+  "end": 86,
+  "code": "/**\n * FFmpeg's arguments: the webcam and the microphone in, H.264 Constrained\n * Baseline without B-frames (a keyframe every second, constant bitrate) and\n * Opus at 48 kHz out, over WHIP with the token as the bearer.\n */\nexport function ffmpegArgs({ video, audio, fps, width, height, bitrate, token, whipUrl }) {\n  const rate = `${bitrate}k`;\n  return [\n    '-hide_banner', '-nostdin', '-loglevel', 'warning',\n    ...video,\n    ...audio,\n    '-map', '0:v:0', ...(audio.length ? ['-map', '1:a:0'] : ['-an']),\n    '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p`,\n    '-r', String(fps),\n    '-c:v', 'libx264', '-profile:v', 'baseline', '-preset', 'veryfast', '-tune', 'zerolatency',\n    '-bf', '0', '-g', String(fps), '-keyint_min', String(fps), '-sc_threshold', '0',\n    '-b:v', rate, '-maxrate', rate, '-bufsize', rate,\n    ...(audio.length ? ['-c:a', 'libopus', '-ar', '48000', '-ac', '2', '-b:a', '64k'] : []),\n    // -pkt_size keeps RTP packets within what the media servers forward; the\n    // larger UDP buffer keeps a keyframe from stopping FFmpeg (\"UDP send blocked\").\n    '-f', 'whip', '-pkt_size', '1200', '-ts_buffer_size', '1048576', '-authorization', token, whipUrl,\n  ];\n}\n"
+}

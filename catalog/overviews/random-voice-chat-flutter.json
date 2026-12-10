@@ -6,78 +6,76 @@
     "keywords": ["random voice chat flutter", "flutter voice call app", "anonymous voice chat app", "flutter audio chat strangers"],
     "lede": "One Flutter codebase gives iPhone and Android users a Talk button that connects them by voice to a stranger, known to each other only by a random nickname. Your backend pairs people and mints audio-only tokens, the Flutter SDK publishes the microphone, and purpleUMe carries the two voices.",
     "build": [
-      "A home screen with Talk, optional interest chips and the rules; the microphone permission is requested on the first tap of Talk, not at launch.",
-      "A random nickname and colour for each call, chosen by the server and used as the token identity, so neither side sees a real name.",
-      "A call screen with the stranger's nickname, a muted badge when they mute, your own mute button, a call timer and Next.",
-      "Report, which sends the room and a per-install id to the server so the ban follows the phone rather than the nickname.",
-      "A reconnect state while the SDK rejoins after a network change, falling back to searching if the stranger does not come back.",
-      "Calls that keep going with the screen locked, using the platforms' background audio settings."
+      "A rules screen, then a Talk button; the microphone permission is requested on the first tap of Talk, not at launch.",
+      "Matching: the app asks the backend once a second until it is paired, and the answer carries a token for a new room made for voice only.",
+      "A random nickname and colour for each call, made by the server from the identity and the room, so neither side sees a real name.",
+      "A call screen with both nicknames, a muted badge when the stranger mutes, your own Mute, Next and Stop.",
+      "Report, which sends nothing but the request: the server knows the match, bans that phone's device id and removes the stranger.",
+      "Banners while the stranger's network drops (the app waits 20 seconds for them) and while your own connection reconnects."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your matching backend", "label": "POST /match with install id and tags" },
-      { "from": "Your matching backend", "to": "Flutter app", "label": "room, nickname, audio-only token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish microphone" },
-      { "from": "Your matching backend", "to": "purpleUMe", "label": "remove reported participant with ban" }
+      { "from": "Flutter app", "to": "Your matching backend", "label": "POST /api/match with the device id" },
+      { "from": "Your matching backend", "to": "Flutter app", "label": "audio-only token, nickname, colour" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish the microphone" },
+      { "from": "Your matching backend", "to": "purpleUMe", "label": "Report: remove the stranger with a ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with maxResolution audio and sources limited to the microphone, with the nickname as identity." },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect, publish the microphone, play the stranger's audio and listen for participant and mute events." },
-      { "name": "participantLeft", "doc": "/docs/flutter-sdk/", "use": "Show that the stranger left and offer Next; on Flutter, leaving the room is the signal." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin on its own and fetch a new token through the app's token callback." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Used by the report endpoint on the backend." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Tokens with maxResolution audio and the microphone as the only source, the nickname as the name and the colour in the metadata." },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect, publish the microphone, play the stranger's voice, and follow ParticipantLeft, TrackMuted and Reconnecting." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "The report route removes the stranger from the room and keeps their token from bringing them back." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK rejoins by itself and calls the app's getToken, which asks the backend for a fresh token for the same match." }
     ],
     "steps": [
-      "Run a matching backend in Node, Python, Go or PHP that pairs callers, picks nicknames and mints audio-only tokens; reuse the random-voice-chat server if you have it.",
-      "Create a Flutter app, add the purpleUMe Flutter SDK and permission_handler, add NSMicrophoneUsageDescription and the audio background mode on iOS, and RECORD_AUDIO on Android.",
-      "Keep the call in one state object (a Riverpod notifier or a ChangeNotifier) with the phases idle, searching, talking and ended, and expose it to the widgets.",
-      "Route between HomeScreen and CallScreen with go_router, and request the microphone on the first Talk tap with a short explanation shown first.",
-      "On CallScreen, connect with the token, publish the microphone, show the stranger's nickname and muted badge, and leave the room on Next or when the stranger leaves.",
-      "Generate an install id on first launch, store it with flutter_secure_storage, and send it with match and report requests so a ban holds even though the nickname changes on every call.",
-      "Build release versions for both stores and test on real phones with the screen locked and while switching between Wi-Fi and mobile data."
+      "Write the matching backend with a server SDK: a queue that pairs two callers into a new room, a nickname made from the identity and the room, audio-only tokens, a fresh-token route, leave, and report. In Redis, match in one script so two arrivals never make a room of three.",
+      "Give each phone an anonymous device id from the first match answer, and make the identity in the room an HMAC of it, so bans follow the phone while the stranger never sees the id.",
+      "Create the Flutter app with the purpleUMe package, permission_handler, http and shared_preferences; add NSMicrophoneUsageDescription on iOS and RECORD_AUDIO on Android.",
+      "Keep the call in one State with the phases idle, searching and talking. Searching is a Timer that asks the backend once a second.",
+      "When matched, connect with the token and getToken, publish the microphone, and show the stranger's nickname from participant.name and the colour from participant.metadata.",
+      "On ParticipantLeft, search again, or wait 20 seconds when the reason is timeout. Next and Report leave the room before telling the backend.",
+      "Test on two emulators or phones, then on real phones while switching between Wi-Fi and mobile data."
     ],
     "notes": [
-      "On Flutter, this version keeps everything that would be a message on the server or in room events: matching tags go in the match request, the nickname comes back with the token, and leaving the room is how the other side learns about Next. If you later want a text side channel, add it through your own backend.",
-      "purpleUMe moderation checks video, and this app sends voice only. Rules, reports, bans by install id and a short cool-down between the same two people are the safety tools of a voice-only random chat."
+      "On Flutter, everything that would be a room message lives on the server or in room events: the nickname comes back with the token, the colour rides in the token's metadata, and leaving the room is how the other side learns about Next. Report needs no payload because the server already knows who was paired.",
+      "purpleUMe moderation checks video, and this app sends voice only. Rules, reports, bans by device id and address, and a five-minute cool-down between the same two people are the safety tools of a voice-only random chat."
     ]
   },
   "ja": {
     "title": "Flutterでランダム音声チャットを作る方法",
     "description": "1つのFlutterのコードで、iOSとAndroidの匿名の音声だけのランダムチャットを作ります。音声だけのトークン、ランダムなニックネーム、Next、通報付きです。",
     "keywords": ["ランダム音声チャット Flutter", "Flutter 音声通話", "匿名 通話アプリ", "Flutter ボイスチャット"],
-    "lede": "1つのFlutterのコードで、iPhoneとAndroidの利用者にTalkのボタンを用意し、知らない人と声だけでつなぎます。お互いに見えるのはランダムなニックネームだけです。サーバーが組を作って音声だけの接続トークンを発行し、Flutter SDKがマイクを送信して、purpleUMeが2人の声を運びます。",
+    "lede": "1つのFlutterのコードで、iPhoneとAndroidの利用者に「Talk」ボタンを用意し、ランダムなニックネームだけで知り合う見知らぬ相手と声でつなぎます。相手を組み合わせて音声だけのトークンを作るのはバックエンド、マイクを送信（publish）するのはFlutterのSDKで、2人の声はpurpleUMeが運びます。",
     "build": [
-      "Talk、好みのタグ、ルールのあるホーム画面。マイクの許可は起動時ではなく、最初にTalkを押したときに求めます。",
-      "通話ごとのランダムなニックネームと色。サーバーが選んでトークンのidentityに使うので、どちらにも本名は見えません。",
-      "通話の画面。相手のニックネーム、相手がミュートしたときの印、自分のミュート、通話時間、Nextがあります。",
-      "通報。ルームとインストールごとのIDをサーバーに送り、banがニックネームではなく端末に付くようにします。",
-      "回線が変わってSDKがつなぎ直している間の再接続の表示。相手が戻らなければ探し中に戻ります。",
-      "画面をロックしても続く通話。各OSのバックグラウンドの音声の設定を使います。"
+      "ルールの画面のあとにTalkのボタン。マイクの許可は起動時ではなく、最初にTalkを押したときに求めます。",
+      "組み合わせ。組み合わさるまでアプリが1秒ごとにバックエンドに問い合わせ、組み合わさると音声だけの新しいルームのトークンが返ります。",
+      "通話ごとのランダムなニックネームと色。サーバーがidentityとルームから作るので、どちらにも本名は見えません。",
+      "通話の画面。2人のニックネーム、相手がミュートしたときの表示、自分のMute、Next、Stopがあります。",
+      "通報。送るのはリクエストだけです。組み合わせはサーバーが知っているので、相手の端末のIDを締め出し、相手をルームから外します。",
+      "相手の回線が切れたとき（20秒待ちます）と、自分の接続が再接続しているときのお知らせ。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "マッチングのサーバー", "label": "インストールIDとタグで POST /match" },
-      { "from": "マッチングのサーバー", "to": "Flutterのアプリ", "label": "ルーム、ニックネーム、音声だけのトークン" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "接続、マイクを送信" },
-      { "from": "マッチングのサーバー", "to": "purpleUMe", "label": "通報された参加者をban付きで外す" }
+      { "from": "Flutterアプリ", "to": "組み合わせのバックエンド", "label": "端末IDを付けてPOST /api/match" },
+      { "from": "組み合わせのバックエンド", "to": "Flutterアプリ", "label": "音声だけのトークン、ニックネーム、色" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "接続し、マイクを送信" },
+      { "from": "組み合わせのバックエンド", "to": "purpleUMe", "label": "通報：相手をban付きで外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにし、sourcesをマイクだけにして、ニックネームをidentityにしたトークンを作ります。" },
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "接続してマイクを送信（publish）し、相手の声を流し、参加者とミュートのイベントを受け取ります。" },
-      { "name": "participantLeft", "doc": "/docs/flutter-sdk/", "use": "相手が抜けたことを出してNextを勧めます。Flutterでは退出そのものが合図です。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKに自動でつなぎ直させ、新しいトークンはアプリのトークン取得のコールバックで取ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "サーバーの通報のエンドポイントから使います。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioに、送れるものをマイクだけにしたトークンです。nameはニックネーム、metadataに色を入れます。" },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "接続してマイクを送信し、相手の声を流し、ParticipantLeft、TrackMuted、Reconnectingを見ます。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報のルートが相手をルームから外し、同じトークンで戻れないようにします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは自分で入り直し、アプリのgetTokenを呼びます。getTokenは同じ組み合わせの新しいトークンをバックエンドに求めます。" }
     ],
     "steps": [
-      "Node、Python、Go、PHPのどれかでマッチングのサーバーを動かします。組を作り、ニックネームを選び、音声だけのトークンを発行します。random-voice-chatのサーバーがあればそのまま使えます。",
-      "Flutterのアプリを作り、purpleUMeのFlutter SDKとpermission_handlerを入れます。iOSにはNSMicrophoneUsageDescriptionとaudioのバックグラウンドモードを、AndroidにはRECORD_AUDIOを書きます。",
-      "通話は1つの状態のオブジェクト（RiverpodのNotifierかChangeNotifier）に持ち、待機、探し中、通話中、終了の段階をウィジェットに見せます。",
-      "go_routerでHomeScreenとCallScreenを切り替え、最初のTalkで短い説明を出してからマイクの許可を求めます。",
-      "CallScreenではトークンで接続してマイクを送信し、相手のニックネームとミュートの印を出し、Nextを押したときか相手が抜けたときにルームを出ます。",
-      "初回起動でインストールIDを作ってflutter_secure_storageに保存し、マッチングと通報のリクエストに付けます。ニックネームが変わってもbanが効きます。",
-      "両方のストア向けにリリースビルドを作り、画面をロックした状態や、Wi-Fiとモバイル回線を切り替えながら実機で試します。"
+      "サーバーSDKで組み合わせのバックエンドを書きます。2人を新しいルームに入れる列、identityとルームから作るニックネーム、音声だけのトークン、新しいトークンのルート、退出、通報です。Redisでは組み合わせを1つのスクリプトで行い、同時に来た2人が3人のルームにならないようにします。",
+      "最初の組み合わせの応答で端末ごとに匿名の端末IDを渡し、ルームでのidentityはそのHMACにします。締め出しは端末についていき、相手には端末IDが見えません。",
+      "FlutterのアプリにpurpleUMeのパッケージ、permission_handler、http、shared_preferencesを入れ、iOSにはNSMicrophoneUsageDescription、AndroidにはRECORD_AUDIOを書きます。",
+      "通話は1つのStateで、待機・相手探し・通話中の段階として持ちます。相手探しは1秒ごとにバックエンドに問い合わせるTimerです。",
+      "組み合わさったらトークンとgetTokenで接続し、マイクを送信し、相手のニックネームをparticipant.nameから、色をparticipant.metadataから出します。",
+      "ParticipantLeftでは相手探しに戻ります。理由がtimeoutなら20秒待ちます。Nextと通報は、ルームを出てからバックエンドに伝えます。",
+      "2台のエミュレーターかスマートフォンで試し、そのあと実機でWi-Fiとモバイル回線を切り替えながら試します。"
     ],
     "notes": [
-      "Flutterでは、メッセージで送りたくなるものはサーバーかルームのイベントに置きます。タグはマッチングのリクエストに、ニックネームはトークンと一緒に返し、Nextは相手の退出で伝わります。あとで文字の連絡手段が欲しくなったら、自分のサーバー経由で足します。",
-      "purpleUMeのモデレーションが見るのは映像で、このアプリが送るのは声だけです。音声だけのランダムチャットでは、ルール、通報、インストールIDでのban、同じ2人をしばらく組ませない待ち時間が安全のための手段です。"
+      "Flutterでは、ルームのメッセージになりそうなものはサーバーかルームのイベントに置きます。ニックネームはトークンと一緒に返り、色はトークンのmetadataに乗り、相手がNextを押したことはルームから出たことでわかります。組み合わせはサーバーが知っているので、通報に中身は要りません。",
+      "purpleUMeのモデレーションが確かめるのは映像で、このアプリは声だけを送ります。ルール、通報、端末IDとアドレスでの締め出し、同じ2人を5分間組み合わせない待ち時間が、声だけのランダムチャットの安全のための道具です。"
     ]
   }
 }

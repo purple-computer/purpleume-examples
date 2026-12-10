@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Match live</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font: 15px/1.5 system-ui, sans-serif; color: #e6e6ea; background: #0d1410; }
+    h1 { margin: 0 0 .75rem; font-size: 1.2rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #34413a; border-radius: 6px; background: #17211b; color: inherit; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #2f8a55; color: #fff; font: inherit; cursor: pointer; }
+    #sound[hidden] { display: none; }
+    #status { min-height: 1.5em; color: #98a69d; }
+    #main { position: relative; width: min(1100px, 100%); aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+    #main video { width: 100%; height: 100%; object-fit: contain; }
+    #main:empty::after { content: 'Waiting for this angle'; position: absolute; inset: 0; display: grid; place-items: center; color: #6b7a71; }
+    #angles { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+    .angle { width: 180px; padding: 0; border: 3px solid transparent; border-radius: 8px; background: #17211b; overflow: hidden; text-align: left; }
+    .angle[aria-pressed="true"] { border-color: #f2c94c; }
+    .angle .thumb { aspect-ratio: 16 / 9; background: #000; }
+    .angle .thumb { position: relative; }
+    .angle .thumb video { width: 100%; height: 100%; object-fit: cover; }
+    .angle[aria-pressed="true"] .thumb:empty::after { content: "on the big screen"; position: absolute; inset: 0; display: grid; place-items: center; font-size: .8rem; color: #98a69d; }
+    .angle span { display: block; padding: .2rem .5rem; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <h1>Match live</h1>
+  <form id="join-form">
+    <label>Ticket code <input id="passcode" type="password" required autocomplete="off"></label>
+    <button id="join" disabled>Watch</button>
+    <button id="sound" type="button" hidden>Turn the sound on</button>
+  </form>
+  <p id="status" role="status">Not connected</p>
+  <div id="main"></div>
+  <div id="angles"></div>
+  <div id="speaker" hidden></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const videos = new Map(); // angle identity -> { publication, element }
+    let room;
+    let angles = [];
+    let chosen = localStorage.getItem('angle');
+
+    // The chosen angle goes big at full quality; the others stay small and,
+    // when OBS sends simulcast layers, at the lowest one.
+    function place() {
+      for (const { identity } of angles) {
+        const video = videos.get(identity);
+        const button = document.querySelector(`.angle[data-identity="${CSS.escape(identity)}"]`);
+        const big = identity === chosen;
+        button.setAttribute('aria-pressed', String(big));
+        if (!video) continue;
+        video.publication.setQuality(big ? 'auto' : 'low');
+        const box = big ? $('main') : button.querySelector('.thumb');
+        if (video.element.parentElement !== box) box.replaceChildren(video.element);
+      }
+      if (!videos.has(chosen)) $('main').replaceChildren();
+    }
+
+    function choose(identity) {
+      chosen = identity;
+      localStorage.setItem('angle', identity);
+      place();
+      show(`Watching: ${angles.find((a) => a.identity === identity)?.label ?? identity}`);
+    }
+
+    async function getToken() {
+      const res = await fetch('/api/viewer-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      angles = data.angles;
+      if (!angles.some((a) => a.identity === chosen)) chosen = angles[0].identity;
+      return data.token;
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        window.room = room;
+        // A button per angle, whether its camera is sending yet or not.
+        $('angles').replaceChildren(...angles.map(({ identity, label }) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'angle';
+          b.dataset.identity = identity;
+          b.innerHTML = '<div class="thumb"></div><span></span>';
+          b.querySelector('span').textContent = label;
+          b.onclick = () => choose(identity);
+          return b;
+        }));
+        room.on('trackSubscribed', ({ participant, publication, track }) => {
+          if (track.kind === 'audio') return $('speaker').replaceChildren(track.attach()); // the sound angle only
+          if (!angles.some((a) => a.identity === participant.identity)) return;
+          videos.set(participant.identity, { publication, element: track.attach() });
+          place();
+        });
+        room.on('trackUnsubscribed', ({ participant, track }) => {
+          track.detach().forEach((el) => el.remove());
+          if (track.kind === 'video') videos.delete(participant.identity);
+          place();
+        });
+        room.on('playbackBlocked', () => { $('sound').hidden = false; });
+        $('sound').onclick = async () => { await room.resumePlayback(); $('sound').hidden = true; };
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => choose(chosen));
+        room.on('disconnected', ({ reason }) => {
+          videos.clear();
+          $('main').replaceChildren();
+          $('angles').replaceChildren();
+          $('join').disabled = false;
+          show(`Disconnected: ${reason}`);
+        });
+        choose(chosen);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

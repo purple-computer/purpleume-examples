@@ -1,81 +1,81 @@
 {
   "name": "jetson-camera",
   "en": {
-    "title": "How to stream an NVIDIA Jetson camera with hardware encoding over WHIP",
-    "description": "Use the Jetson's hardware H.264 encoder in a GStreamer pipeline to publish a CSI or USB camera into a purpleUMe room over WHIP, next to on-device vision.",
-    "keywords": ["jetson webrtc stream", "jetson gstreamer whip", "nvv4l2h264enc webrtc", "jetson camera to browser", "edge ai camera webrtc"],
-    "lede": "A Jetson is often already looking at the camera for a vision model; the same frames can go to people too. A GStreamer pipeline captures with nvarguscamerasrc, encodes on the Jetson's hardware encoder at the baseline profile and publishes with whipsink, leaving the GPU to the model. When the app also needs to send detections, a Python program with purpleume[rtc] can publish the video and send results as room messages.",
+    "title": "How to stream an NVIDIA Jetson camera with hardware encoding",
+    "description": "Encode a CSI or USB camera with the Jetson's nvv4l2h264enc in GStreamer, publish it into a purpleUMe room from a Go program, and send detections as messages.",
+    "keywords": ["jetson webrtc stream", "jetson gstreamer webrtc", "nvv4l2h264enc webrtc", "jetson camera to browser", "edge ai camera webrtc"],
+    "lede": "A Go program on an NVIDIA Jetson joins a room as a participant. GStreamer reads the camera and encodes H.264 with the Jetson's hardware encoder, the program writes the pictures to its camera track, and the results of your vision model travel with them as messages, drawn as boxes on the viewers' page.",
     "build": [
-      "A pipeline that captures from a CSI camera (nvarguscamerasrc) or a USB camera (v4l2src), keeps frames in NVMM memory, and encodes with nvv4l2h264enc.",
-      "A tee that feeds the same frames to your inference pipeline and to the WHIP branch.",
-      "Encoder settings that WebRTC viewers accept: baseline profile, SPS and PPS with every keyframe, a keyframe every second, constant bitrate.",
-      "A token fetched at start from your server with the device's secret, and a systemd unit to keep the stream running.",
-      "A browser page that shows the Jetson feed with the Web SDK.",
-      "Optionally, detections sent as messages on a detections topic from a Python participant and drawn as boxes by the page."
+      "A GStreamer pipeline from nvarguscamerasrc or v4l2src to nvv4l2h264enc at the baseline profile, written to stdout as H.264 access units.",
+      "A Go program built for arm64 that joins with the rtc package, publishes the camera and restarts the pipeline when the camera stops.",
+      "A UDP listener for the vision program's JSON results, checked and sent to the room at most five times a second.",
+      "A Go server that signs the Jetson's token behind its device key and viewer tokens behind a passcode.",
+      "A viewer page that plays the camera and draws the boxes from the camera's messages on a canvas.",
+      "A systemd unit, and a test mode with videotestsrc and x264enc for any Linux machine."
     ],
     "flow": [
-      { "from": "Jetson (GStreamer)", "to": "Your server", "label": "device secret: get a token" },
-      { "from": "Jetson (GStreamer)", "to": "purpleUMe", "label": "whipsink: hardware-encoded H.264" },
-      { "from": "Browser viewer", "to": "purpleUMe", "label": "Room.connect, subscribe" },
-      { "from": "purpleUMe", "to": "Browser viewer", "label": "detections messages (Python option)" }
+      { "from": "Jetson (Go program)", "to": "Your Go server", "label": "device key: get a token" },
+      { "from": "Jetson (Go program)", "to": "purpleUMe", "label": "rtc.Connect, H.264 camera track" },
+      { "from": "Jetson (Go program)", "to": "purpleUMe", "label": "SendMessage: detections" },
+      { "from": "Browser viewer", "to": "purpleUMe", "label": "Room.connect, video and messages" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Publish the hardware-encoded camera from GStreamer's whipsink into the device's room." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the device token with the camera source only, and viewer tokens with publish: false." },
-      { "name": "purpleume[rtc] (Python)", "doc": "/docs/join-from-server/", "use": "When detections must travel with the video, join from Python on the Jetson, publish frames and send results as messages." },
-      { "name": "message", "doc": "/docs/messages/", "use": "The viewer page listens on a detections topic and draws boxes over the video element." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Show the feed in the browser and mark the device offline when it leaves." }
+      { "name": "rtc.Connect / Room.Publish", "doc": "/docs/join-from-server/", "use": "The Jetson joins without subscribing and publishes an H.264 camera track it writes with WriteSample." },
+      { "name": "Room.SendMessage", "doc": "/docs/messages/", "use": "Sends the newest detections with the topic detections, under the per participant message rate." },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "Signs the Jetson's token with the camera source and the message grant, and viewer tokens that cannot publish." },
+      { "name": "Room.connect and the message event", "doc": "/docs/web-sdk/", "use": "Plays the camera and accepts detections only when the sender is the camera's identity." }
     ],
     "steps": [
-      "Install the JetPack GStreamer plugins and the Rust plugins that provide whipsink; confirm the camera with nvarguscamerasrc into a fakesink and check the frame rate.",
-      "Build the WHIP branch: nvarguscamerasrc at 1280x720, nvvidconv if needed, nvv4l2h264enc with profile set to baseline, insert-sps-pps on, idrinterval and iframeinterval at the frame rate, then h264parse and whipsink.",
-      "Write the server route that checks the device secret and returns a token for that device's room; fetch it in the Jetson's start script and pass it to whipsink as the WHIP docs describe.",
-      "Add a tee before the encoder so your inference pipeline (DeepStream or your own) reads the same frames without a second capture.",
-      "Run the script under systemd with automatic restart, and log the encoder's bitrate and dropped frames.",
-      "Build the viewer page with @purpleume/rtc; if you take the Python route for detections, have the page draw message payloads as boxes scaled to the video's size."
+      "Check the camera on the Jetson with a test pipeline into fakesink, and decide on the encoder: nvv4l2h264enc, or x264enc on an Orin Nano, which has no video encoder.",
+      "Add the device token route: one hour, camera source only, message grant on, no subscribing.",
+      "Write the pipeline with profile=0, constant bitrate, an IDR frame with SPS and PPS every second, h264parse and fdsink, and cut its output into access units.",
+      "Join with rtc.Connect, passing GetToken for reconnects, publish an H.264 LocalTrack and write each picture with the frame duration.",
+      "Have your vision program send one JSON datagram per frame with boxes as fractions of the picture, and forward only the newest with SendMessage.",
+      "Build the viewer page: messages on, boxes drawn over the area the video fills, old boxes dropped after a moment.",
+      "Cross-compile for arm64 and install the program as a systemd service that starts after nvargus-daemon."
     ],
     "notes": [
-      "Not every Jetson has a hardware video encoder: the Orin Nano does not, while AGX and NX modules do. On an Orin Nano, x264enc on the CPU is the fallback, and 720p is the realistic size. Check the module before planning a fleet.",
-      "whipsink sends media only, so detections need another path. The Python participant keeps video and results in one room with one identity; the alternative is to post results from the Jetson to your server and forward them with the server message API, which adds a hop but keeps the GStreamer pipeline as it is."
+      "The encoder in a separate GStreamer process cannot be asked for a keyframe, so a keyframe every second is what lets a new viewer see the picture quickly. WHIP has no data channel, which is why this sample joins with the Go SDK: the picture and the detections come from one participant.",
+      "Messages are not stored. Viewers who join later see only new detections, so keep results you need afterwards in your own database."
     ]
   },
   "ja": {
-    "title": "NVIDIA JetsonのカメラをハードウェアエンコードしてWHIPで送る方法",
-    "description": "JetsonのハードウェアH.264エンコーダーをGStreamerで使い、CSIやUSBのカメラをWHIPでpurpleUMeのルームに送ります。機器上の画像認識と並べて動かせます。",
-    "keywords": ["Jetson WebRTC 配信", "Jetson GStreamer WHIP", "nvv4l2h264enc WebRTC", "エッジAI カメラ WebRTC"],
-    "lede": "Jetsonはたいてい、画像認識のモデルのためにすでにカメラを見ています。同じフレームを人にも届けられます。GStreamerのパイプラインがnvarguscamerasrcで取り込み、Jetsonのハードウェアエンコーダーでbaselineプロファイルにして、whipsinkで送ります。GPUはモデルに残せます。検出結果も送りたいなら、purpleume[rtc]を使ったPythonのプログラムで映像を送り、結果をルームのメッセージで送れます。",
+    "title": "NVIDIA Jetsonのカメラをハードウェアエンコードで送る方法",
+    "description": "Jetsonのnvv4l2h264encでCSIやUSBのカメラをGStreamerでエンコードし、Goのプログラムで映像をpurpleUMeのルームに送り、検出結果をメッセージで届けます。",
+    "keywords": ["Jetson WebRTC 配信", "Jetson GStreamer WebRTC", "nvv4l2h264enc WebRTC", "エッジAI カメラ WebRTC"],
+    "lede": "NVIDIA Jetson上のGoのプログラムが、参加者としてルームに入ります。GStreamerがカメラを読み、JetsonのハードウェアエンコーダーでH.264にし、プログラムがその絵をcameraのトラックに書きます。画像認識の結果もメッセージで一緒に届き、見る人のページで枠として描かれます。",
     "build": [
-      "CSIカメラ（nvarguscamerasrc）かUSBカメラ（v4l2src）から取り込み、フレームをNVMMのメモリーに置いたまま、nvv4l2h264encでエンコードするパイプライン。",
-      "同じフレームを推論のパイプラインとWHIPの枝に分けるtee。",
-      "WebRTCの視聴者が受けられるエンコーダーの設定。baselineプロファイル、キーフレームごとのSPSとPPS、1秒ごとのキーフレーム、固定ビットレートです。",
-      "起動時に端末のシークレットでサーバーから取るトークンと、配信を保つsystemdのユニット。",
-      "Web SDKでJetsonの映像を見るブラウザーのページ。",
-      "必要なら、Pythonの参加者からdetectionsのトピックで検出結果を送り、ページで枠として描きます。"
+      "nvarguscamerasrcかv4l2srcから、baselineプロファイルのnvv4l2h264encを通し、H.264のアクセスユニットとして標準出力に書くGStreamerのパイプライン。",
+      "arm64向けにビルドするGoのプログラム。rtcパッケージで入り、カメラを送信（publish）し、カメラが止まればパイプラインを起動し直します。",
+      "画像認識のプログラムが送るJSONの結果を受けるUDPの受け口。中身を確かめ、1秒に5回までルームに送ります。",
+      "Jetsonには端末の鍵の後ろで、見る人には合言葉の後ろで接続トークンを署名するGoのサーバー。",
+      "カメラを再生し、カメラからのメッセージの枠をcanvasに描く見る人のページ。",
+      "systemdのユニットと、どのLinuxでも試せるvideotestsrcとx264encのテストのモード。"
     ],
     "flow": [
-      { "from": "Jetson（GStreamer）", "to": "自分のサーバー", "label": "端末のシークレットでトークンを取る" },
-      { "from": "Jetson（GStreamer）", "to": "purpleUMe", "label": "whipsinkでハードウェアエンコードしたH.264" },
-      { "from": "ブラウザー（見る人）", "to": "purpleUMe", "label": "Room.connectして受信" },
-      { "from": "purpleUMe", "to": "ブラウザー（見る人）", "label": "検出結果のメッセージ（Pythonの場合）" }
+      { "from": "Jetson（Goのプログラム）", "to": "自分のGoサーバー", "label": "端末の鍵でトークンを取る" },
+      { "from": "Jetson（Goのプログラム）", "to": "purpleUMe", "label": "rtc.ConnectしてH.264のトラック" },
+      { "from": "Jetson（Goのプログラム）", "to": "purpleUMe", "label": "SendMessageで検出結果" },
+      { "from": "ブラウザー（見る人）", "to": "purpleUMe", "label": "Room.connectして映像とメッセージ" }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "GStreamerのwhipsinkから、ハードウェアでエンコードしたカメラを端末のルームへ送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "端末にはcameraのソースだけのトークンを、見る人にはpublish: falseのトークンを作ります。" },
-      { "name": "purpleume[rtc] (Python)", "doc": "/docs/join-from-server/", "use": "検出結果を映像と一緒に届けたいときは、JetsonのPythonから入室し、フレームを送って結果をメッセージで送ります。" },
-      { "name": "message", "doc": "/docs/messages/", "use": "見る人のページはdetectionsのトピックを聞き、video要素の上に枠を描きます。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "ブラウザーで映像を出し、端末が抜けたら停止中と表示します。" }
+      { "name": "rtc.Connect / Room.Publish", "doc": "/docs/join-from-server/", "use": "Jetsonは受信（subscribe）せずに入り、WriteSampleで書くH.264のcameraのトラックを送ります。" },
+      { "name": "Room.SendMessage", "doc": "/docs/messages/", "use": "最新の検出結果をdetectionsというtopicで、参加者ごとのメッセージの上限より少なく送ります。" },
+      { "name": "TokenMinter.Mint", "doc": "/docs/server-sdks/", "use": "Jetsonのトークンにはcameraのソースとmessageの権限（grant）を、見る人には送信できないトークンを署名します。" },
+      { "name": "Room.connect and the message event", "doc": "/docs/web-sdk/", "use": "カメラを再生し、送り主がカメラのidentityのときだけ検出結果を受け入れます。" }
     ],
     "steps": [
-      "JetPackのGStreamerのプラグインと、whipsinkの入ったRustのプラグインを入れます。nvarguscamerasrcからfakesinkへのパイプラインでカメラとフレームレートを確かめます。",
-      "WHIPの枝を組みます。nvarguscamerasrcを1280x720にし、必要ならnvvidconv、nvv4l2h264encはprofileをbaseline、insert-sps-ppsを有効、idrintervalとiframeintervalをフレームレートと同じにして、h264parse、whipsinkとつなぎます。",
-      "端末のシークレットを確かめてその端末のルームのトークンを返すサーバーのルートを書きます。Jetsonの起動スクリプトでそれを取り、WHIPのドキュメントのとおりwhipsinkに渡します。",
-      "エンコーダーの手前にteeを入れ、推論のパイプライン（DeepStreamや自前のもの）がもう一度取り込まずに同じフレームを読めるようにします。",
-      "スクリプトを自動で再起動するsystemdで動かし、エンコーダーのビットレートとコマ落ちをログに残します。",
-      "@purpleume/rtcで見る人のページを作ります。検出結果をPythonで送る場合は、メッセージの中身を映像の大きさに合わせた枠として描きます。"
+      "Jetsonでfakesinkへのテスト用パイプラインを流してカメラを確かめ、エンコーダーを決めます。nvv4l2h264encか、ビデオエンコーダーのないOrin Nanoならx264encです。",
+      "端末用のトークンのルートを足します。1時間、cameraのソースだけ、messageの権限あり、受信なしです。",
+      "profile=0、固定ビットレート、1秒ごとにSPSとPPSつきのIDRフレーム、h264parseとfdsinkでパイプラインを組み、その出力をアクセスユニットに切ります。",
+      "再接続のためにGetTokenを渡してrtc.Connectで入り、H.264のLocalTrackを送信して、絵を1枚ずつフレームの長さで書きます。",
+      "画像認識のプログラムからは、1フレームに1つ、枠を画面の割合で表したJSONを送らせ、最新のものだけをSendMessageで送ります。",
+      "見る人のページを作ります。メッセージを有効にし、映像が占める範囲に枠を重ね、古い枠は少しで消します。",
+      "arm64向けにビルドし、nvargus-daemonの後に起動するsystemdのサービスとして入れます。"
     ],
     "notes": [
-      "すべてのJetsonにハードウェアの動画エンコーダーがあるわけではありません。Orin Nanoにはなく、AGXやNXのモジュールにはあります。Orin NanoではCPUのx264encが代わりになり、720pが現実的な大きさです。台数をそろえる前にモジュールを確かめます。",
-      "whipsinkが送るのはメディアだけなので、検出結果には別の道が要ります。Pythonの参加者なら、映像と結果を1つのidentityで1つのルームに置けます。もう1つの方法は、Jetsonから自分のサーバーに結果を送り、サーバーのメッセージAPIで転送することです。1段増えますが、GStreamerのパイプラインはそのままにできます。"
+      "別プロセスのGStreamerのエンコーダーにはキーフレームを頼めないので、1秒ごとのキーフレームで新しい見る人にすぐ絵が出ます。WHIPにはデータチャネルがないため、このサンプルはGo SDKで入り、映像と検出結果を1人の参加者から送ります。",
+      "メッセージは保存されません。後から入った見る人には新しい検出結果だけが届くので、後で使う結果は自分のデータベースに残します。"
     ]
   }
 }

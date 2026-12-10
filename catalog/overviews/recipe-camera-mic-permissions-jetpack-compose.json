@@ -4,76 +4,76 @@
     "title": "How to request camera and microphone permissions in Jetpack Compose",
     "description": "Runtime CAMERA and RECORD_AUDIO requests in Jetpack Compose with rationale, permanent denial and missing devices, then a purpleUMe room.",
     "keywords": ["jetpack compose camera permission", "compose record_audio permission", "android runtime permission video call", "compose webrtc permissions"],
-    "lede": "Android asks for camera and microphone at run time, may show a rationale after the first refusal, and stops asking after the second. This recipe puts that logic in a Compose screen backed by a ViewModel, so the call screen only appears when the app can publish, and joins a purpleUMe room with the Android SDK in Kotlin.",
+    "lede": "Android asks for the camera and the microphone at run time, offers a rationale after the first refusal and stops asking after the second. This recipe turns those answers into one state for a Compose gate screen, lets a person who refused the camera join with the microphone, and joins a purpleUMe room with the Android SDK using a token that allows only what was allowed.",
     "build": [
-      "A permission screen built with rememberLauncherForActivityResult and RequestMultiplePermissions for CAMERA and RECORD_AUDIO.",
-      "A rationale card shown when shouldShowRequestPermissionRationale is true, explaining why the call needs each one.",
-      "A settings path when the system no longer shows the dialog, opening the app's details page.",
-      "A ViewModel that holds the permission state, so rotation and process recreation do not ask twice.",
-      "A check for a camera with PackageManager.FEATURE_CAMERA_ANY, falling back to an audio-only join on devices without one.",
-      "A re-check in a lifecycle observer on ON_RESUME after the person returns from Settings."
+      "A gate screen that asks for CAMERA and RECORD_AUDIO with rememberLauncherForActivityResult and RequestMultiplePermissions, from a button.",
+      "Five states from a plain function: ask, ready, microphone only, ask again, and open settings when Android will not show the dialog again.",
+      "A Join without camera button when only the microphone was allowed, next to Allow camera or Open settings.",
+      "A re-check with LifecycleResumeEffect when the person comes back from the system settings, without a dialog.",
+      "A token request that sends the allowed sources, so the server leaves the camera out of the grants for a microphone-only join.",
+      "A sentence instead of a black tile when the device has no camera or another app holds it."
     ],
     "flow": [
       { "from": "Compose app", "to": "Android", "label": "RequestMultiplePermissions" },
-      { "from": "Android", "to": "Compose app", "label": "grant results per permission" },
-      { "from": "Compose app", "to": "Your backend", "label": "token request with allowed sources" },
-      { "from": "Compose app", "to": "purpleUMe", "label": "joins with the Android SDK and publishes" }
+      { "from": "Android", "to": "Compose app", "label": "granted, rationale, or refused for good" },
+      { "from": "Compose app", "to": "Your backend", "label": "token request with the allowed sources" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "joins and publishes what was allowed" }
     ],
     "apis": [
-      { "name": "Android SDK: join and publish", "doc": "/docs/android-sdk/", "use": "Join the room and publish camera and microphone from the call screen once both permissions are granted." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your backend, leaving the camera out of sources for audio-only joins." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK reconnect after the activity went to the background, with getToken for a fresh token." },
-      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "Map what the person allowed to the token's publish and sources." }
+      { "name": "Android SDK: publishCamera and publishMicrophone", "doc": "/docs/android-sdk/", "use": "Publish only the allowed sources; the SDK never asks and fails with DEVICE_PERMISSION_DENIED without the permission." },
+      { "name": "Android SDK: device errors", "doc": "/docs/android-sdk/", "use": "Turn DEVICE_NOT_FOUND and DEVICE_IN_USE from publishCamera into a sentence and stay in the call with the microphone." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token on your backend with sources set to camera and microphone, or the microphone only." },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "Write the allowed sources into the grants, since a token without grants allows everything." }
     ],
     "steps": [
-      "Declare CAMERA and RECORD_AUDIO in AndroidManifest.xml, and add the Android SDK to the module's Gradle dependencies.",
-      "Create a PermissionViewModel with a StateFlow of the state (needed, rationale, granted, audioOnly, settings) and collect it in the screen with collectAsStateWithLifecycle.",
-      "Register the launcher with rememberLauncherForActivityResult and launch it from a button, not from a LaunchedEffect on first composition.",
-      "After a result, ask the activity for shouldShowRequestPermissionRationale; false together with a denial means the dialog will not appear again, so switch to the settings state.",
-      "Open Settings with an intent for ACTION_APPLICATION_DETAILS_SETTINGS and re-check on ON_RESUME.",
-      "Navigate to the call screen when granted or audioOnly, fetch the token and join with the Android SDK."
+      "Declare CAMERA and RECORD_AUDIO in the manifest, mark the camera feature as not required, and add com.purpleume:rtc from the purpleUMe Maven repository with a pinned version.",
+      "Write answerOf, which turns granted, shouldShowRequestPermissionRationale and a remembered refusal into four answers, and decide, which turns two answers into one state; unit-test both on the JVM.",
+      "Register the launcher with rememberLauncherForActivityResult; after each result, record a refusal that came back without a rationale as a refusal for good in SharedPreferences.",
+      "Read the answers again in LifecycleResumeEffect, so the screen changes when the person returns from ACTION_APPLICATION_DETAILS_SETTINGS.",
+      "Send the allowed sources with the token request; on the server, accept only a non-empty subset of camera and microphone and put it in the grants.",
+      "Join with Room.connect, publish the microphone and then the camera if allowed, and show a sentence when publishCamera throws a device error."
     ],
     "notes": [
-      "shouldShowRequestPermissionRationale returns false both before the first request and after a permanent denial, so the ViewModel has to remember that a request already happened, for example in SavedStateHandle. Without that, the screen cannot tell a new user from one who blocked access.",
-      "The camera and microphone permissions are separate from screen sharing. On Android, screen share uses MediaProjection with its own consent dialog and a foreground service, so leave it out of this screen and ask for it when the person taps Share."
+      "Android has no status for a permanent refusal: shouldShowRequestPermissionRationale is false both before the first question and after the second refusal. The app has to write down that a request came back refused without a rationale, or it cannot tell a new user from one who blocked access. Closing the dialog without an answer reads the same way.",
+      "Turning a permission off in the system settings stops the app's process, so the gate screen starts again from the system's answers. Keep the join form in the ViewModel so it is still filled in when the person leaves the call and comes back to the gate."
     ]
   },
   "ja": {
     "title": "Jetpack Composeでカメラとマイクの権限を求める方法",
     "description": "Jetpack ComposeでCAMERAとRECORD_AUDIOを実行時に求め、理由の説明・恒久的な拒否・機器なしに対応してから、purpleUMeのルームに入ります。",
     "keywords": ["Jetpack Compose カメラ 権限", "Compose RECORD_AUDIO", "Android 実行時権限 ビデオ通話", "Compose WebRTC 権限"],
-    "lede": "Androidはカメラとマイクを実行時に求め、一度断られると理由の説明を出せるようになり、二度目に断られるともう確認を出しません。このレシピでは、その処理をViewModelを持つComposeの画面にまとめ、送信できるときだけ通話の画面を出し、KotlinのAndroid SDKでpurpleUMeのルームに入ります。",
+    "lede": "Androidはカメラとマイクを実行時に尋ね、一度断られると理由の説明を求め、二度断られるともう尋ねません。このレシピは、その答えをComposeの入口の画面のための一つの状態にまとめ、カメラを断った人はマイクだけで参加できるようにし、許された分だけを認める接続トークンでAndroid SDKからpurpleUMeのルームに入ります。",
     "build": [
-      "rememberLauncherForActivityResultとRequestMultiplePermissionsでCAMERAとRECORD_AUDIOを求める権限の画面。",
-      "shouldShowRequestPermissionRationaleがtrueのときに出す説明のカード。通話でそれぞれを何に使うかを書きます。",
-      "システムがもう確認を出さないときの設定への道。アプリの詳細ページを開きます。",
-      "権限の状態を持つViewModel。画面の回転やプロセスの作り直しで二度聞かないようにします。",
-      "PackageManager.FEATURE_CAMERA_ANYでカメラの有無を確かめ、カメラがない機器では音声だけで参加します。",
-      "設定から戻ったら、ライフサイクルのON_RESUMEで確かめ直します。"
+      "ボタンから、rememberLauncherForActivityResultとRequestMultiplePermissionsでCAMERAとRECORD_AUDIOを求める入口の画面。",
+      "普通の関数で決める五つの状態。尋ねる、準備完了、マイクだけ、もう一度尋ねる、そしてAndroidがもう尋ねないときの設定を開く。",
+      "マイクだけが許されたときの「カメラなしで参加」のボタンと、その横の「カメラを許可」または「設定を開く」。",
+      "システムの設定から戻ったときにLifecycleResumeEffectでダイアログなしに読み直す処理。",
+      "許されたソースを送るトークンの依頼。マイクだけの参加では、サーバーが権限（grant）からカメラを外します。",
+      "カメラがない端末や、ほかのアプリがカメラを使っているときに、黒い枠ではなく文で伝える表示。"
     ],
     "flow": [
-      { "from": "Composeのアプリ", "to": "Android", "label": "RequestMultiplePermissions" },
-      { "from": "Android", "to": "Composeのアプリ", "label": "権限ごとの結果" },
-      { "from": "Composeのアプリ", "to": "自社のバックエンド", "label": "許可されたsourcesでトークンを要求" },
-      { "from": "Composeのアプリ", "to": "purpleUMe", "label": "Android SDKで参加して送信" }
+      { "from": "Composeアプリ", "to": "Android", "label": "RequestMultiplePermissions" },
+      { "from": "Android", "to": "Composeアプリ", "label": "許可、理由の説明、恒久的な拒否" },
+      { "from": "Composeアプリ", "to": "自社のバックエンド", "label": "許されたソース付きのトークン依頼" },
+      { "from": "Composeアプリ", "to": "purpleUMe", "label": "参加し、許された分を送信" }
     ],
     "apis": [
-      { "name": "Android SDK: join and publish", "doc": "/docs/android-sdk/", "use": "2つの権限がそろってから、通話の画面でルームに入り、カメラとマイクを送信（publish）します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドで接続トークンを作ります。音声だけの参加ではsourcesからカメラを外します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "アクティビティが裏に回ったあとはSDKが再接続し、getTokenで新しいトークンを取ります。" },
-      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "本人が許可した内容を、トークンのpublishとsourcesに対応させます。" }
+      { "name": "Android SDK: publishCamera and publishMicrophone", "doc": "/docs/android-sdk/", "use": "許されたソースだけを送信（publish）します。SDKは自分では尋ねず、権限がないとDEVICE_PERMISSION_DENIEDになります。" },
+      { "name": "Android SDK: device errors", "doc": "/docs/android-sdk/", "use": "publishCameraのDEVICE_NOT_FOUNDとDEVICE_IN_USEを文にし、マイクで通話を続けます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドで、sourcesをカメラとマイク、またはマイクだけにしてトークンに署名します。" },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "権限のないトークンはすべてを許すので、許されたソースを権限に書き込みます。" }
     ],
     "steps": [
-      "AndroidManifest.xmlにCAMERAとRECORD_AUDIOを宣言し、モジュールのGradleの依存にAndroid SDKを足します。",
-      "状態（必要・説明・許可・音声だけ・設定）をStateFlowで持つPermissionViewModelを作り、画面ではcollectAsStateWithLifecycleで受けます。",
-      "rememberLauncherForActivityResultでランチャーを登録し、最初のコンポジションのLaunchedEffectではなく、ボタンから起動します。",
-      "結果が返ったらアクティビティにshouldShowRequestPermissionRationaleを聞きます。拒否されていてfalseなら、もう確認は出ないので設定の状態に切り替えます。",
-      "ACTION_APPLICATION_DETAILS_SETTINGSのインテントで設定を開き、ON_RESUMEで確かめ直します。",
-      "許可か音声だけになったら通話の画面に移り、トークンを受け取ってAndroid SDKで参加します。"
+      "マニフェストにCAMERAとRECORD_AUDIOを宣言し、カメラの機能は必須にせず、purpleUMeのMavenリポジトリからcom.purpleume:rtcを版を固定して足します。",
+      "許可、shouldShowRequestPermissionRationale、覚えておいた拒否から四つの答えを作るanswerOfと、二つの答えから一つの状態を作るdecideを書き、どちらもJVMで単体テストします。",
+      "rememberLauncherForActivityResultでランチャーを登録し、結果が理由の説明なしの拒否なら、恒久的な拒否としてSharedPreferencesに書きます。",
+      "LifecycleResumeEffectで答えを読み直し、ACTION_APPLICATION_DETAILS_SETTINGSから戻ったときに画面が変わるようにします。",
+      "トークンの依頼で許されたソースを送り、サーバーではカメラとマイクの空でない部分集合だけを受け付けて権限に入れます。",
+      "Room.connectで参加し、マイクを送信し、許されていればカメラも送信します。publishCameraが機器のエラーを投げたら文で伝えます。"
     ],
     "notes": [
-      "shouldShowRequestPermissionRationaleは、最初に求める前にも、恒久的に拒否されたあとにもfalseを返します。そのためViewModelは、すでに一度求めたことをSavedStateHandleなどに覚えておく必要があります。これがないと、新しい利用者とブロックした利用者を区別できません。",
-      "カメラとマイクの権限は、画面共有とは別物です。Androidの画面共有はMediaProjectionを使い、専用の同意の確認とフォアグラウンドサービスが要るので、この画面には含めず、共有ボタンを押したときに求めます。"
+      "Androidには恒久的な拒否を表す状態がありません。shouldShowRequestPermissionRationaleは、最初に尋ねる前も二度目に断られた後もfalseです。理由の説明なしで拒否が返ったことをアプリが書き留めておかないと、新しい利用者とアクセスを止めた人を見分けられません。答えずにダイアログを閉じた場合も同じに見えます。",
+      "システムの設定で権限をオフにするとアプリのプロセスは止まるので、入口の画面はシステムの答えから始め直します。参加のフォームはViewModelに置き、通話を出て入口に戻ったときも入力が残るようにします。"
     ]
   }
 }

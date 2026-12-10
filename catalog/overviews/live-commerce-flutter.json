@@ -2,86 +2,84 @@
   "name": "live-commerce-flutter",
   "en": {
     "title": "How to build a live shopping app with Flutter",
-    "description": "A Flutter live shopping app: the seller streams with the Flutter SDK, product cards come from your backend over your own channel, viewers buy in the app.",
+    "description": "A Flutter live shopping app: the seller streams with the Flutter SDK, product cards and comments come from your backend, viewers buy in the app.",
     "keywords": ["flutter live shopping", "flutter live commerce", "flutter live stream app", "dart live selling", "flutter webrtc shop"],
-    "lede": "A Flutter app for iOS and Android lets a seller stream from the phone while buyers watch and see the product being shown appear under the video. The Flutter SDK carries the video and audio; the product cards and comments travel through your backend over a WebSocket the app opens itself.",
+    "lede": "A Flutter app for iOS and Android lets a host stream from the phone while viewers watch and see the product being presented slide in under the video. The Flutter SDK carries the video and audio; the product card, the comments and the stock live on your backend, which the app asks every two seconds.",
     "build": [
-      "A seller screen with the camera preview, a Go live switch and a horizontal list of products; tapping one features it.",
-      "A buyer screen with the seller's video, a product card that animates in when the featured product changes, and a Buy button.",
-      "A WebSocket from each app to your backend that carries featured-product updates and comments for the show; this channel belongs to the app.",
-      "State in Riverpod or Bloc: the room connection, the seller's track and the current product as separate providers the widgets watch.",
-      "Checkout through your app's existing purchase flow, with the show id kept for attribution.",
-      "An ended-show screen when the room finishes, with the products that were shown."
+      "A join screen: a name, and the host passcode for the person who presents. The backend answers with a signed session the app sends as a Bearer token.",
+      "A host screen with the camera preview, a horizontal strip of today's products and an End show button; tapping a product puts it on screen.",
+      "A viewer screen with the host's video, a product card that slides in when the product changes, and a Buy button that opens a checkout sheet over the stream.",
+      "Comments for everyone and a pinned comment chosen by the host, kept by the backend and read with the same poll as the card.",
+      "A ChangeNotifier that polls the backend's feed and holds the card, the pin and the comments, with the widgets rebuilding from it.",
+      "An ended-show screen with the products that were shown, after the host closes the room."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your backend", "label": "token for the show" },
-      { "from": "Your backend", "to": "Flutter app", "label": "token from AccessToken.mint" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "join; seller publishes camera and microphone" },
-      { "from": "Your backend", "to": "Flutter app", "label": "WebSocket: featured product and comments" },
-      { "from": "purpleUMe", "to": "Your backend", "label": "room.finished webhook" }
+      { "from": "Flutter app", "to": "Your backend", "label": "join with a name (and the host passcode)" },
+      { "from": "Your backend", "to": "Flutter app", "label": "session, then a token from AccessToken.mint" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "join; the host publishes camera and microphone" },
+      { "from": "Flutter app", "to": "Your backend", "label": "every 2 s: card, pin, comments, ended" },
+      { "from": "Your backend", "to": "purpleUMe", "label": "End show: close the room" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the show's room from Dart, publish the seller's camera and microphone, and show the seller's video in a widget on buyers' phones." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The backend mints a publishing token for the seller of this show and publish: false tokens for buyers." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Buyers on weaker mobile connections receive a lower layer of the seller's video." },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "The backend marks the show over and tells connected apps through its WebSocket to show the ended screen." },
-      { "name": "participants list", "doc": "/docs/api/", "use": "The backend reads the number of people in the room for the viewer count it sends over the WebSocket." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects by itself and asks for a fresh token; the app reopens its WebSocket at the same time." }
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the show's room from Dart, publish the host's camera and microphone, and show the host's video with VideoView on viewers' phones." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The backend mints a publishing token for the host and publish: false tokens for viewers, with the identity taken from the signed session." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The host's camera goes out in several layers, so viewers on weaker mobile connections receive a lower one." },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "End show closes the room from the backend; every viewer is disconnected with room_closed and the app shows the ended screen." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects by itself and calls the app's getToken, which asks the backend for a fresh token." }
     ],
     "steps": [
-      "Add the Flutter SDK to pubspec.yaml, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist and the CAMERA and RECORD_AUDIO permissions to AndroidManifest.xml.",
-      "Ask for camera and microphone permission with a package such as permission_handler when the seller opens the seller screen, never on the buyer path.",
-      "Write the backend: a token endpoint with a server SDK, a feature-product endpoint for sellers, and a WebSocket hub per show that broadcasts the current product and comments.",
-      "Build the buyer screen: fetch a token, join the room, render the seller's video track, and listen to the WebSocket for product changes.",
-      "Build the seller screen: preview, publish camera and microphone, and send featured products and replies to comments through the backend.",
-      "Wire the Buy button to your existing purchase flow and include the show id in the order.",
-      "Handle room.finished in the backend webhook, verify the signature on the raw body, and close the show's WebSocket channel."
+      "Add the purpleume package to pubspec.yaml and the purpleUMe Maven repository to android/build.gradle.kts, with NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist and CAMERA and RECORD_AUDIO in AndroidManifest.xml.",
+      "Write the backend: a join route that signs a session, a token route that mints by role, and routes for the feed, Show now, comments, the pin, Buy and End show. Keep the catalog and the stock on the server and use Redis when it runs on serverless functions.",
+      "Build the join screen and keep the session; send it as Authorization: Bearer on every request.",
+      "Build the viewer screen: fetch a token, join with Room.connect and getToken, find the participant whose identity starts with host- and render their camera track.",
+      "Build the host screen: ask for camera and microphone permission with permission_handler only here, publish both, and post the product id when a product is tapped.",
+      "Add the feed: a ChangeNotifier polls the backend, asks only for comments after the last one it received, and the card slides in with an AnimatedSwitcher.",
+      "Wire Buy to your checkout with the show id on the order, and End show to the backend route that closes the room."
     ],
     "notes": [
-      "On Flutter, anything that is not audio or video goes through your own server. A WebSocket per show is the plain answer and also gives late joiners the current product at once, because the server sends it when the socket opens.",
-      "Keep the seller's phone plugged in and on Wi-Fi where possible; a long stream from the camera is heavy on the battery. App stores have rules for payments inside apps, so check which apply to the goods you sell."
+      "The Flutter SDK carries audio and video only, so the card, comments and pin travel through your backend. Polling every two seconds needs nothing beyond plain HTTP routes, runs on Vercel functions as well as on one container, and gives a viewer who joins late the current card with the first answer. For larger audiences, put a WebSocket service next to it and keep the same write routes.",
+      "Only the host is asked for camera and microphone; viewers are never asked. App stores have rules for payments inside apps, so check which apply to the goods you sell before wiring Buy."
     ]
   },
   "ja": {
     "title": "Flutterでライブコマースアプリを作る方法",
-    "description": "Flutterでライブコマースを作ります。出品者はFlutterのSDKで配信し、商品カードはバックエンドから自前の経路で届け、購入者はアプリ内で買います。",
+    "description": "Flutterでライブコマースを作ります。出品者はFlutterのSDKで配信し、商品カードとコメントはバックエンドから届け、購入者はアプリ内で買います。",
     "keywords": ["ライブコマース Flutter", "Flutter ライブ配信", "Dart ライブ販売", "Flutter WebRTC", "ライブコマースアプリ 開発"],
-    "lede": "iOSとAndroid向けのFlutterアプリで、出品者がスマートフォンから配信し、購入者は映像を見ながら、紹介中の商品が映像の下に出てくるのを見ます。映像と音声はFlutterのSDKが運びます。商品カードとコメントはアプリが自分で開くWebSocketでバックエンドを通して届けます。",
+    "lede": "iOSとAndroid向けのFlutterアプリで、出品者がスマートフォンから配信し、購入者は映像を見ながら、紹介中の商品が映像の下に滑り込んでくるのを見ます。映像と音声はFlutterのSDKが運びます。商品カード、コメント、在庫はバックエンドが持ち、アプリが2秒ごとに問い合わせます。",
     "build": [
-      "出品者の画面。カメラのプレビュー、Go liveのスイッチ、横に並ぶ商品の一覧があり、タップした商品を紹介します。",
-      "購入者の画面。出品者の映像、紹介中の商品が変わると動いて出てくる商品カード、購入ボタンがあります。",
-      "各アプリからバックエンドへのWebSocket。番組の紹介中の商品とコメントを運びます。これはアプリの自前の経路です。",
-      "RiverpodかBlocで持つ状態。ルームの接続、出品者のトラック、今の商品を別々のプロバイダーにし、ウィジェットがそれぞれを監視します。",
-      "決済はアプリの既存の購入の流れで行い、どの番組からかを記録するために番組IDを持たせます。",
-      "ルームが終わったときの終了画面。番組で紹介した商品を並べます。"
+      "参加画面。名前と、配信する人だけが入れる出品者の合言葉を入力します。バックエンドは署名付きのセッションを返し、アプリはそれをBearerトークンとして送ります。",
+      "出品者の画面。カメラのプレビュー、今日の商品を横に並べた一覧、配信終了のボタンがあり、商品をタップするとその商品が画面に出ます。",
+      "購入者の画面。出品者の映像、商品が変わると下から滑り込む商品カード、映像の上に決済のシートを開く購入ボタンがあります。",
+      "全員が書けるコメントと、出品者が選ぶピン留めのコメント。バックエンドが持ち、商品カードと同じ問い合わせで読みます。",
+      "バックエンドのフィードを定期的に問い合わせ、商品カード、ピン、コメントを持つChangeNotifier。ウィジェットはそこから描き直します。",
+      "出品者がルームを閉じたあとの終了画面。番組で紹介した商品を並べます。"
     ],
     "flow": [
-      { "from": "Flutterアプリ", "to": "バックエンド", "label": "番組のトークン" },
-      { "from": "バックエンド", "to": "Flutterアプリ", "label": "AccessToken.mintのトークン" },
+      { "from": "Flutterアプリ", "to": "バックエンド", "label": "名前（と出品者の合言葉）で参加" },
+      { "from": "バックエンド", "to": "Flutterアプリ", "label": "セッション、続いてAccessToken.mintのトークン" },
       { "from": "Flutterアプリ", "to": "purpleUMe", "label": "参加。出品者はカメラとマイクを送信" },
-      { "from": "バックエンド", "to": "Flutterアプリ", "label": "WebSocket：紹介中の商品とコメント" },
-      { "from": "purpleUMe", "to": "バックエンド", "label": "room.finished のWebhook" }
+      { "from": "Flutterアプリ", "to": "バックエンド", "label": "2秒ごと：商品カード、ピン、コメント、終了" },
+      { "from": "バックエンド", "to": "purpleUMe", "label": "配信終了：ルームを閉じる" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Dartから番組のルームに入り、出品者のカメラとマイクを送信し、購入者のスマートフォンでは出品者の映像をウィジェットに出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドが、その番組の出品者には送信できるトークンを、購入者にはpublish: falseのトークンを作ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "弱いモバイル回線の購入者には、出品者の映像の低い層が届きます。" },
-      { "name": "room.finished", "doc": "/docs/webhooks/", "use": "バックエンドが番組を終了にし、WebSocketでつながっているアプリに終了画面を出すよう伝えます。" },
-      { "name": "participants list", "doc": "/docs/api/", "use": "バックエンドがルームの人数を読み、視聴者数としてWebSocketで送ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは自分で再接続し、新しいトークンを求めます。アプリは同じタイミングでWebSocketも開き直します。" }
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Dartから番組のルームに入り、出品者のカメラとマイクを送信し、購入者のスマートフォンではVideoViewで出品者の映像を出します。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドが、出品者には送信できるトークンを、購入者にはpublish: falseのトークンを作ります。identityは署名付きのセッションから取ります。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "出品者のカメラは複数の層で送られ、弱いモバイル回線の購入者には低い層が届きます。" },
+      { "name": "rooms close", "doc": "/docs/api/", "use": "配信終了でバックエンドがルームを閉じます。購入者はroom_closedで切断され、アプリは終了画面を出します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは自分で再接続し、アプリのgetTokenを呼びます。getTokenはバックエンドに新しいトークンを求めます。" }
     ],
     "steps": [
-      "pubspec.yamlにFlutterのSDKを足し、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescription、AndroidManifest.xmlにCAMERAとRECORD_AUDIOの権限を書きます。",
-      "カメラとマイクの許可は、permission_handlerなどで出品者が出品者の画面を開いたときに求めます。購入者の流れでは求めません。",
-      "バックエンドを書きます。サーバーSDKを使うトークンのエンドポイント、出品者用の商品紹介のエンドポイント、番組ごとに今の商品とコメントを配るWebSocketのハブです。",
-      "購入者の画面を作ります。トークンを取ってルームに入り、出品者の映像のトラックを出し、WebSocketで商品の変化を待ちます。",
-      "出品者の画面を作ります。プレビュー、カメラとマイクの送信（publish）、紹介する商品とコメントへの返事をバックエンド経由で送る操作です。",
-      "購入ボタンを既存の購入の流れにつなぎ、注文に番組IDを入れます。",
-      "バックエンドのWebhookでroom.finishedを受け、生の本文で署名を確かめ、番組のWebSocketの経路を閉じます。"
+      "pubspec.yamlにpurpleumeパッケージ、android/build.gradle.ktsにpurpleUMeのMavenリポジトリを足し、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescription、AndroidManifest.xmlにCAMERAとRECORD_AUDIOを書きます。",
+      "バックエンドを書きます。セッションに署名する参加のルート、役割ごとにトークンを作るルート、フィード、商品の紹介、コメント、ピン、購入、配信終了のルートです。商品の一覧と在庫はサーバーに置き、サーバーレスで動かすときはRedisを使います。",
+      "参加画面を作ってセッションを保ち、以後のリクエストすべてにAuthorization: Bearerで付けます。",
+      "購入者の画面を作ります。トークンを取ってRoom.connectとgetTokenで入り、identityがhost-で始まる参加者を探してカメラのトラックを出します。",
+      "出品者の画面を作ります。カメラとマイクの許可はここでだけpermission_handlerで求め、両方を送信（publish）し、商品をタップしたら商品IDをバックエンドに送ります。",
+      "フィードを足します。ChangeNotifierがバックエンドを問い合わせ、最後に受け取ったコメントより後だけを求め、商品カードはAnimatedSwitcherで滑り込ませます。",
+      "購入ボタンを決済の流れにつないで注文に番組IDを入れ、配信終了をルームを閉じるバックエンドのルートにつなぎます。"
     ],
     "notes": [
-      "Flutterでは、音声と映像以外のものはすべて自分のサーバーを通します。番組ごとのWebSocketが素直な作り方で、接続したときにサーバーが今の商品を送れば、途中から来た人にもすぐ表示できます。",
-      "出品者のスマートフォンはなるべく充電しながらWi-Fiにつなぎます。カメラで長く配信するとバッテリーを多く使います。アプリ内の決済にはストアごとのルールがあるので、売る商品に当てはまるものを確かめます。"
+      "FlutterのSDKが運ぶのは音声と映像だけなので、商品カード、コメント、ピンはバックエンドを通します。2秒ごとの問い合わせなら普通のHTTPのルートだけで済み、Vercelの関数でも1つのコンテナでも動き、途中から来た購入者にも最初の応答で今の商品カードを出せます。視聴者が多いときはWebSocketのサービスを横に置き、書き込みのルートはそのまま使います。",
+      "カメラとマイクの許可を求めるのは出品者だけで、購入者には求めません。アプリ内の決済にはストアごとのルールがあるので、購入ボタンをつなぐ前に、売る商品に当てはまるものを確かめます。"
     ]
   }
 }

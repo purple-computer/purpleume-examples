@@ -2,78 +2,82 @@
   "name": "recipe-participant-list-jetpack-compose",
   "en": {
     "title": "How to show a live participant list in a Jetpack Compose call",
-    "description": "A Jetpack Compose participant list for a purpleUMe call: the Android SDK's room events turned into a StateFlow in a ViewModel and rendered with LazyColumn.",
+    "description": "A participant list for an Android call: a ViewModel rebuilds rows from the room after every SDK event and a LazyColumn redraws only the rows that changed.",
     "keywords": ["jetpack compose participant list", "android video call participant list", "kotlin webrtc attendees", "purpleume android sdk compose"],
-    "lede": "On Android the call outlives configuration changes only if it lives in a ViewModel. This recipe keeps the purpleUMe room there, turns its participant and track events into a StateFlow of immutable rows, and collects it in a Compose screen that shows who is in the call, their media state and who is sharing their screen.",
+    "lede": "A list of who is in the call, under the video: you first, then everyone else in the order they came, each with a microphone and a camera state and a connection quality dot. When someone leaves, a line says why. A ViewModel turns the purpleUMe Android SDK's room events into a StateFlow of rows, and a LazyColumn keyed by identity draws them.",
     "build": [
-      "A participant panel in a ModalBottomSheet, with the count on the button that opens it.",
-      "Rows with name, avatar, and microphone and camera icons from Material Icons.",
-      "A presenting chip for anyone sharing their screen, including other Android users.",
-      "The list survives rotation and returns correct after the app comes back from background.",
-      "A Snackbar when someone leaves, worded by the reason."
+      "One row per participant, you first and the others in order of arrival, with the count above the list.",
+      "Microphone and camera states with three values: not published, muted, on.",
+      "A coloured dot from each participant's connection quality.",
+      "A line when someone leaves, from the reason the server gives: left, removed, banned, lost their connection, joined again from another device.",
+      "The list greyed out while the SDK reconnects, then brought up to date with a line for each person who left meanwhile.",
+      "A Mute button that mutes rather than unpublishes, so the others see muted, not off."
     ],
     "flow": [
-      { "from": "Your API", "to": "Android app", "label": "token and names for the room" },
-      { "from": "Android app", "to": "purpleUMe", "label": "connect with the Android SDK" },
-      { "from": "purpleUMe", "to": "Android app", "label": "participant joined and left events" },
-      { "from": "purpleUMe", "to": "Android app", "label": "track published and muted events" }
+      { "from": "Compose app", "to": "Token server", "label": "passcode, room and name" },
+      { "from": "Token server", "to": "Compose app", "label": "token with the name" },
+      { "from": "Compose app", "to": "purpleUMe", "label": "Room.connect, publishes camera and microphone" },
+      { "from": "purpleUMe", "to": "Compose app", "label": "room.events: joins, leaves, tracks, mutes, quality" }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Join the room from Kotlin and receive participant and track events." },
-      { "name": "participantJoined", "doc": "/docs/android-sdk/", "use": "Add a row to the ViewModel's state." },
-      { "name": "participantLeft", "doc": "/docs/android-sdk/", "use": "Remove the row and send the reason to a one-off Snackbar event." },
-      { "name": "trackMuted", "doc": "/docs/android-sdk/", "use": "Copy one row with the new media state." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your backend with the user id as identity; the app fetches it with Retrofit or Ktor." }
+      { "name": "room.remoteParticipants", "doc": "/docs/android-sdk/", "use": "Already filled when Room.connect returns; the first sync reads it together with room.localParticipant." },
+      { "name": "room.events", "doc": "/docs/android-sdk/", "use": "SharedFlow of RoomEvent collected in viewModelScope; every event triggers one sync of the rows." },
+      { "name": "RoomEvent.ParticipantLeft", "doc": "/docs/android-sdk/", "use": "Its reason (left, kicked, banned, timeout, replaced) becomes the line under the list." },
+      { "name": "getPublication", "doc": "/docs/android-sdk/", "use": "Per source, with muted on the publication, gives the off, muted or on state of the microphone and the camera." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Puts the display name in the token, so every participant sees it as participant.name." }
     ],
     "steps": [
-      "Add the purpleUMe Android SDK from its Maven repository, declare CAMERA and RECORD_AUDIO in the manifest, and request them with rememberLauncherForActivityResult before joining.",
-      "Create a CallViewModel that fetches the token from your API in viewModelScope and connects the room; disconnect in onCleared.",
-      "Hold the rows in a MutableStateFlow of an immutable list (or a map keyed by identity) and update it with update { } from the SDK's participant and track event callbacks.",
-      "Collect the state in the call screen with collectAsStateWithLifecycle, and render the sheet with LazyColumn, items keyed by identity so Compose only recomposes rows that changed.",
-      "Send leave notices through a separate SharedFlow so a Snackbar shows once, not again after rotation.",
-      "Rebuild the list from the room's current participants after the SDK reports reconnected, and clear it when the call ends."
+      "Write the token server: check the passcode and mint a token with the name typed at join, a new identity and grants for the camera and the microphone.",
+      "Define Member as a data class: identity, name, whether it is you, the microphone and camera states and the connection quality.",
+      "Write orderRoster(previous, current): keep the people already listed in their place, add newcomers at the end and put yourself first.",
+      "In the ViewModel, connect with ConnectOptions(getToken = ...) and sync once from room.localParticipant and room.remoteParticipants.",
+      "Collect room.events in viewModelScope; after each event rebuild the members from the room's state and publish them as a StateFlow. On ParticipantLeft add a line from its reason.",
+      "In Compose, collectAsStateWithLifecycle the members and draw items(members, key = { it.identity }) in a LazyColumn.",
+      "On Reconnecting grey the list out; on Reconnected sync again and add a line for each member the sync dropped."
     ],
     "notes": [
-      "Keeping the room in the ViewModel, not in a composable, is what lets the call survive rotation and dark-mode switches. If the call must keep running while the user is in another app, run it from a foreground service; your app builds that service, the SDK does not provide one.",
-      "Android can share the full screen, so screen tracks may come from phones as well as browsers. Show them as a chip in the list and let a tap pin that track to the main area."
+      "The room's map of participants has no order, so the list keeps its own. Because Member is a data class and each row is keyed by identity, a quality change of one person redraws that row only.",
+      "Names come from the token, so decide them on the server from your user's profile. The identity stays an id you can look people up by; two people may type the same name."
     ]
   },
   "ja": {
     "title": "Jetpack Composeの通話で参加者の一覧をリアルタイムに表示する方法",
-    "description": "purpleUMeのAndroid SDKのルームのイベントをViewModelのStateFlowに変え、Jetpack ComposeのLazyColumnで参加者の一覧を描きます。",
+    "description": "SDKのイベントのたびにViewModelがルームから行を作り直し、LazyColumnが変わった行だけを描き直すAndroidの通話の参加者一覧です。",
     "keywords": ["Jetpack Compose 参加者一覧", "Android ビデオ通話 参加者", "Kotlin WebRTC 参加者リスト", "purpleUMe Android SDK"],
-    "lede": "Androidでは、通話をViewModelに置かないと画面の回転などの構成変更で途切れてしまいます。このレシピではpurpleUMeのルームをViewModelに置き、参加者とトラックのイベントを不変の行のStateFlowに変えて、Composeの画面で集めます。通話に誰がいるか、メディアの状態、誰が画面を共有しているかを表示します。",
+    "lede": "映像の下に、通話にいる人の一覧を出します。自分が先頭、ほかの人は入った順で、それぞれにマイクとカメラの状態と接続品質の点を付けます。誰かが抜けたら、その理由を一言で伝えます。ViewModelがpurpleUMeのAndroid SDKのルームのイベントを行のStateFlowに変え、identityをキーにしたLazyColumnが描きます。",
     "build": [
-      "ModalBottomSheetの参加者のパネル。開くボタンに人数を出します。",
-      "名前・アイコン、Material Iconsのマイクとカメラのアイコンが並ぶ行。",
-      "画面を共有している人の「発表中」のチップ。他のAndroidの利用者も含みます。",
-      "回転しても一覧は残り、バックグラウンドから戻った後も正しく表示されます。",
-      "誰かが抜けたときの、理由に応じた文言のSnackbar。"
+      "参加者ごとに1行。自分が先頭、ほかの人は入った順で、人数は一覧の上に出します。",
+      "マイクとカメラの3つの状態（送信していない・ミュート・オン）。",
+      "各参加者の接続品質から色を決める点。",
+      "抜けた人の一言。サーバーが伝える理由から、退出、削除、BAN、接続切れ、別の端末から参加し直し、を書き分けます。",
+      "SDKが再接続している間は一覧を薄くし、戻ったら最新にして、その間に抜けた人ごとに一言を出す作り。",
+      "送信をやめずにミュートするボタン。相手には「オフ」ではなく「ミュート」と見えます。"
     ],
     "flow": [
-      { "from": "自分のAPI", "to": "Androidアプリ", "label": "トークンとルームの名前の一覧" },
-      { "from": "Androidアプリ", "to": "purpleUMe", "label": "Android SDKで接続" },
-      { "from": "purpleUMe", "to": "Androidアプリ", "label": "参加者の入室・退室のイベント" },
-      { "from": "purpleUMe", "to": "Androidアプリ", "label": "トラックの公開・ミュートのイベント" }
+      { "from": "Composeアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・名前" },
+      { "from": "トークンサーバー", "to": "Composeアプリ", "label": "名前入りのトークン" },
+      { "from": "Composeアプリ", "to": "purpleUMe", "label": "Room.connectし、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "Composeアプリ", "label": "room.events（入室・退出・トラック・ミュート・品質）" }
     ],
     "apis": [
-      { "name": "Android SDK", "doc": "/docs/android-sdk/", "use": "Kotlinからルームに入り、参加者とトラックのイベントを受け取ります。" },
-      { "name": "participantJoined", "doc": "/docs/android-sdk/", "use": "ViewModelの状態に行を足します。" },
-      { "name": "participantLeft", "doc": "/docs/android-sdk/", "use": "行を外し、理由を1回だけのSnackbarのイベントとして送ります。" },
-      { "name": "trackMuted", "doc": "/docs/android-sdk/", "use": "新しいメディアの状態で1行分をコピーし直します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドでユーザーIDをIDにしたトークンを作ります。アプリはRetrofitやKtorで取りに行きます。" }
+      { "name": "room.remoteParticipants", "doc": "/docs/android-sdk/", "use": "Room.connectが返った時点で埋まっています。最初の同期はこれとroom.localParticipantから行います。" },
+      { "name": "room.events", "doc": "/docs/android-sdk/", "use": "RoomEventのSharedFlowで、viewModelScopeで集めます。イベントごとに行を1回同期します。" },
+      { "name": "RoomEvent.ParticipantLeft", "doc": "/docs/android-sdk/", "use": "理由（left・kicked・banned・timeout・replaced）を一覧の下の一言にします。" },
+      { "name": "getPublication", "doc": "/docs/android-sdk/", "use": "ソースごとに呼び、公開のmutedと合わせて、マイクとカメラのオフ・ミュート・オンを決めます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "表示名をトークンに入れ、全員がparticipant.nameとして見られるようにします。" }
     ],
     "steps": [
-      "MavenのリポジトリからpurpleUMeのAndroid SDKを入れ、マニフェストにCAMERAとRECORD_AUDIOを書き、入室の前にrememberLauncherForActivityResultで権限を求めます。",
-      "viewModelScopeで自分のAPIからトークンを取り、ルームに接続するCallViewModelを作ります。onClearedで切断します。",
-      "行は不変のリスト（またはIDをキーにしたMap）のMutableStateFlowに持ち、SDKの参加者とトラックのイベントのコールバックからupdate { }で更新します。",
-      "通話の画面ではcollectAsStateWithLifecycleで状態を集め、シートはLazyColumnで描きます。itemsのkeyにIDを渡し、変わった行だけが再コンポーズされるようにします。",
-      "退室のお知らせは別のSharedFlowで送り、回転した後にSnackbarがもう一度出ないようにします。",
-      "SDKがreconnectedを知らせたらルームの今の参加者から一覧を作り直し、通話が終わったら空にします。"
+      "トークンサーバーを書きます。合言葉を確かめ、参加時に入力された名前、新しいidentity、カメラとマイクの権限（grant）でトークンを作ります。",
+      "Memberをdata classで定義します。identity、名前、自分かどうか、マイクとカメラの状態、接続品質を持たせます。",
+      "orderRoster(previous, current)を書きます。すでに一覧にいる人は同じ位置に置き、新しい人を末尾に足し、自分を先頭にします。",
+      "ViewModelでConnectOptions(getToken = ...)を渡してつなぎ、room.localParticipantとroom.remoteParticipantsから1回同期します。",
+      "viewModelScopeでroom.eventsを集め、イベントのたびにルームの状態からMemberを作り直してStateFlowに流します。ParticipantLeftでは理由から一言を足します。",
+      "ComposeでcollectAsStateWithLifecycleしてMemberを読み、LazyColumnでitems(members, key = { it.identity })を描きます。",
+      "Reconnectingで一覧を薄くし、Reconnectedでもう一度同期して、同期で消えた人ごとに一言を足します。"
     ],
     "notes": [
-      "ルームをcomposableではなくViewModelに置くことで、回転やダークモードの切り替えでも通話が続きます。利用者が別のアプリを使っている間も通話を続けるなら、フォアグラウンドサービスから動かします。このサービスはアプリ側で作るもので、SDKには含まれません。",
-      "Androidは画面全体を共有できるので、画面のトラックはブラウザーだけでなくスマートフォンからも届きます。一覧ではチップで示し、タップでそのトラックをメインの場所に固定できるようにします。"
+      "ルームの参加者の表には順番がないので、一覧が自分で順番を持ちます。Memberがdata classで、各行をidentityでキーにしているので、1人の品質が変わっても描き直すのはその行だけです。",
+      "名前はトークンから来るので、サーバーで利用者のプロフィールから決めます。identityは人を引くためのIDのままにします。同じ名前を入力する人が2人いることもあります。"
     ]
   }
 }
