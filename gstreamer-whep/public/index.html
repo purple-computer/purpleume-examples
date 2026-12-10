@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stage camera</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font: 15px/1.5 system-ui, sans-serif; color: #e6e6ea; background: #101114; }
+    h1 { margin: 0 0 .75rem; font-size: 1.2rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #3a3b42; border-radius: 6px; background: #1c1d22; color: inherit; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #3d6bd6; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #9a9aa6; }
+    #preview { width: min(640px, 100%); aspect-ratio: 16 / 9; background: #000; border-radius: 6px; overflow: hidden; }
+    #preview video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    ul { padding-left: 1.2rem; }
+    li.off { color: #6c6c78; }
+  </style>
+</head>
+<body>
+  <h1>Stage camera</h1>
+  <form id="go-form">
+    <label>Camera passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="go" disabled>Go on stage</button>
+    <button id="stop" type="button" disabled>Leave the stage</button>
+  </form>
+  <p id="status" role="status">Not on stage</p>
+  <div id="preview"></div>
+  <h2>Screens</h2>
+  <ul id="screens"></ul>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    let room;
+
+    // The screens the server knows, marked when their player is in the room.
+    function mark(identity, on) {
+      let li = document.querySelector(`[data-identity="${CSS.escape(identity)}"]`);
+      if (!li) {
+        li = document.createElement('li');
+        li.dataset.identity = identity;
+        li.textContent = identity.replace(/^screen-/, '');
+        $('screens').append(li);
+      }
+      li.className = on ? 'on' : 'off';
+      li.title = on ? 'playing' : 'not connected';
+    }
+
+    async function getToken() {
+      const res = await fetch('/api/camera-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      data.screens.forEach((s) => mark(s, false));
+      return data.token;
+    }
+
+    $('go-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('go').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        window.room = room;
+        for (const p of room.remoteParticipants.values()) if (p.identity.startsWith('screen-')) mark(p.identity, true);
+        room.on('participantJoined', ({ participant }) => participant.identity.startsWith('screen-') && mark(participant.identity, true));
+        room.on('participantLeft', ({ participant }) => participant.identity.startsWith('screen-') && mark(participant.identity, false));
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show('On stage'));
+        room.on('disconnected', ({ reason }) => {
+          $('preview').replaceChildren();
+          $('go').disabled = false;
+          $('stop').disabled = true;
+          show(`Left the stage: ${reason}`);
+        });
+        const camera = await room.localParticipant.publishCamera();
+        await room.localParticipant.publishMicrophone();
+        $('preview').replaceChildren(camera.track.attach());
+        $('stop').disabled = false;
+        show('On stage: the screens show this camera');
+      } catch (err) {
+        await room?.disconnect();
+        $('go').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('stop').onclick = () => room?.disconnect();
+    $('go').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

@@ -2,82 +2,82 @@
   "name": "recipe-reconnection-flutter",
   "en": {
     "title": "How to handle reconnection in a Flutter video call",
-    "description": "Pass getToken in ConnectOptions, react to Reconnecting and Reconnected events, and show the room state in a Flutter call with purpleUMe.",
+    "description": "Pass getToken in ConnectOptions, show Reconnecting and Reconnected in a Flutter call, and end with a screen that offers the right next step.",
     "keywords": ["flutter webrtc reconnect", "flutter video call network drop", "purpleume flutter getToken", "flutter call reconnecting"],
-    "lede": "A Flutter call app for Android and iOS that keeps going when the connection drops for a moment. The app gives the purpleUMe Flutter SDK a getToken callback in ConnectOptions, so the native layer can ask Dart for a fresh token during a reconnect, and the call screen follows the room state from connected to reconnecting and back.",
+    "lede": "Phones switch from Wi-Fi to mobile data, lose signal in a lift, and go to sleep. The purpleUMe Flutter SDK reconnects by itself; this app shows what is going on while it does: a banner with the attempt number, the video dimmed, a line when the call is back, and an end screen that offers Rejoin only when rejoining makes sense.",
     "build": [
-      "A call screen that joins with a token from your backend and ConnectOptions carrying getToken and a reconnect policy.",
-      "A MaterialBanner reading Reconnecting that appears on the Reconnecting event and disappears on Reconnected.",
-      "A grid of video views that keeps its layout through a resumed reconnect and rebuilds from track events when the SDK had to join again.",
-      "An error page for a disconnect with reconnect_failed, with a Try again button that connects from scratch.",
-      "A debug panel listing each reconnect with attempt, delay and whether the session was resumed."
+      "A token server that hands out two-minute tokens, and a seat that brings a reconnect back as the same participant.",
+      "getToken in ConnectOptions, so the SDK can fetch a fresh token for a reconnect after the first one has expired.",
+      "A banner per attempt, such as \"Reconnecting, attempt 2 (after 480 ms)\", with the video dimmed meanwhile.",
+      "A line on Reconnected that tells a resumed session from a new one, in which the camera and the microphone were published again.",
+      "An end screen per DisconnectReason: Rejoin and the network test for reconnect_failed, no Rejoin for kicked, room_closed, replaced or unauthorized.",
+      "Video views keyed by track sid, so no frozen picture stays after a reconnect that changed the sids."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your backend", "label": "token for the first join" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "Room.connect with ConnectOptions(getToken)" },
-      { "from": "purpleUMe", "to": "Flutter app", "label": "connection lost: Reconnecting(attempt, delayMs)" },
-      { "from": "Flutter app", "to": "Your backend", "label": "getToken callback fetches a fresh token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "rejoins: Reconnected(resumed)" }
+      { "from": "Flutter app", "to": "Token server", "label": "first token, then a fresh one with the seat" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "Room.connect with getToken" },
+      { "from": "purpleUMe", "to": "Flutter app", "label": "Reconnecting with attempt and delayMs" },
+      { "from": "purpleUMe", "to": "Flutter app", "label": "Reconnected or Disconnected with a reason" }
     ],
     "apis": [
-      { "name": "ConnectOptions.getToken", "doc": "/docs/flutter-sdk/", "use": "Dart callback the native SDK calls through the platform channel when a reconnect needs a new token." },
-      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "Room events with attempt and delayMs, and resumed, to drive the banner and the debug list." },
-      { "name": "Room state", "doc": "/docs/flutter-sdk/", "use": "connecting, connected, reconnecting, disconnected; the screen switches on it." },
-      { "name": "Disconnect reason", "doc": "/docs/flutter-sdk/", "use": "reconnect_failed, kicked, unauthorized and others select the error page." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token on each request, always for the same identity." }
+      { "name": "ConnectOptions.getToken", "doc": "/docs/flutter-sdk/", "use": "The SDK calls it when a reconnect needs a new token: after the first has expired, after a rejection, after a server restart." },
+      { "name": "ReconnectPolicy", "doc": "/docs/reconnection/", "use": "maxAttempts, initialDelayMs and maxDelayMs, written out with their defaults to show where to tune them." },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "Drive the banner from attempt and delayMs, and tell a resumed session from a new one with resumed." },
+      { "name": "Disconnected", "doc": "/docs/flutter-sdk/", "use": "Pick the end screen from DisconnectReason and the error's reason, such as spending_limit." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign two-minute tokens for the room and the identity kept in the seat." }
     ],
     "steps": [
-      "Add the purpleUMe Flutter package and the camera and microphone permissions for Android and iOS.",
-      "Write a TokenService in Dart that calls your backend with the user's auth header and returns a token string.",
-      "Connect with Room.connect, passing ConnectOptions with getToken pointing at the TokenService, and publish the camera and microphone.",
-      "Listen to the room's event stream in a StreamSubscription held by your state class (a Cubit, a Riverpod notifier or a ChangeNotifier) and map Reconnecting, Reconnected and the room state to a call status.",
-      "Show the MaterialBanner from that status with ScaffoldMessenger, and keep the video grid keyed by track so Flutter keeps widgets that did not change.",
-      "On disconnect, read the reason and push the error page for reconnect_failed; cancel the subscription in dispose.",
-      "Test on devices with airplane mode and by switching between Wi-Fi and mobile data during a call."
+      "Write the token server: check the passcode, mint a token with a ttl of 120 seconds, and return a seat, the identity with an HMAC of it and the room.",
+      "In the app, keep the seat in the token client and send it back on every later request, so getToken always returns a token for the same identity.",
+      "Call Room.connect with ConnectOptions(getToken: ..., reconnect: ReconnectPolicy(...)), then publish the camera and the microphone in a separate try.",
+      "On Reconnecting, show a MaterialBanner with attempt and delayMs and wrap the video in an Opacity of 0.4.",
+      "On Reconnected, remove the banner and show a line that depends on resumed.",
+      "On Disconnected, map the reason to an end screen with a title, a sentence, whether Rejoin makes sense, and whether to show the network test.",
+      "Make Rejoin call Room.connect again: a room is single-use once disconnected."
     ],
     "notes": [
-      "The getToken callback runs in Dart but is called from the native Android or iOS SDK, so it must stay quick and must not depend on a widget's BuildContext that may be gone. Put it in a service that outlives the screen.",
-      "A reconnect here restores the audio and video tracks; if your app keeps chat through your own backend, reconnect that channel separately. Keep the token ttl short: with getToken in place, expiry no longer ends a call."
+      "A token is checked when someone joins, and a reconnect is a join. Short tokens limit what a leaked token can do; getToken keeps reconnects working after they expire. People already in the call stay connected when their token expires.",
+      "With resumed true the others saw nothing. With resumed false the SDK joined as a new session: track sids changed, the others saw you leave and come back, and the SDK published your tracks again. In Flutter, keying each VideoView by its track sid lets the old native views go away."
     ]
   },
   "ja": {
     "title": "Flutterのビデオ通話で再接続を扱う方法",
-    "description": "ConnectOptionsにgetTokenを渡し、ReconnectingとReconnectedのイベントに応じてFlutterの通話画面にルームの状態を出します。",
+    "description": "ConnectOptionsにgetTokenを渡し、Flutterの通話でReconnectingとReconnectedを表示し、最後は次にすべきことを示す画面で終えます。",
     "keywords": ["Flutter WebRTC 再接続", "Flutter ビデオ通話 回線切れ", "purpleUMe Flutter getToken", "Flutter 通話 復帰"],
-    "lede": "接続が一瞬切れても続く、AndroidとiOS向けのFlutterの通話アプリです。purpleUMeのFlutter SDKにConnectOptionsでgetTokenのコールバックを渡しておくと、再接続のときにネイティブ側がDartに新しいトークンを求めます。通話画面はルームの状態を追い、つながっている・再接続中・戻った、を出し分けます。",
+    "lede": "スマートフォンはWi-Fiからモバイル回線に切り替わり、エレベーターで電波を失い、スリープもします。purpleUMeのFlutter SDKは自分で再接続します。このアプリはその間に何が起きているかを見せます。試行回数つきのバナー、暗くした映像、戻ったときの一言、そして再参加に意味があるときだけRejoinを出す終了画面です。",
     "build": [
-      "バックエンドからのトークンと、getTokenと再接続の方針を持つConnectOptionsで入る通話画面。",
-      "Reconnectingで出てReconnectedで消える「再接続中」のMaterialBanner。",
-      "そのまま再開した再接続では並びを保ち、入り直したときはトラックのイベントから組み直す映像の並び。",
-      "reconnect_failedで切れたときのエラー画面。「もう一度試す」で最初からつなぎます。",
-      "再接続ごとの試行回数、待ち時間、再開できたかを並べるデバッグ用の表示。"
+      "2分のトークンと、再接続で同じ参加者に戻すための席（seat）を渡すトークンサーバー。",
+      "ConnectOptionsのgetToken。最初のトークンが切れた後の再接続でも、SDKが新しいトークンを取れます。",
+      "試行ごとのバナー（例「Reconnecting, attempt 2 (after 480 ms)」）と、その間暗くする映像。",
+      "Reconnectedで、同じセッションのまま戻ったのか、カメラとマイクを送り直した新しいセッションなのかを分けて伝える一言。",
+      "DisconnectReasonごとの終了画面。reconnect_failedにはRejoinとネットワークテスト、kicked・room_closed・replaced・unauthorizedにはRejoinを出しません。",
+      "トラックのsidをキーにした映像のビュー。sidが変わる再接続の後に止まった映像が残りません。"
     ],
     "flow": [
-      { "from": "Flutterアプリ", "to": "バックエンド", "label": "最初の入室のトークン" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "ConnectOptions(getToken)でRoom.connect" },
-      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "接続が切れてReconnecting(attempt, delayMs)" },
-      { "from": "Flutterアプリ", "to": "バックエンド", "label": "getTokenが新しいトークンを取る" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "入り直してReconnected(resumed)" }
+      { "from": "Flutterアプリ", "to": "トークンサーバー", "label": "最初のトークン、次は席を付けて新しいトークン" },
+      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "getToken付きのRoom.connect" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "attemptとdelayMs付きのReconnecting" },
+      { "from": "purpleUMe", "to": "Flutterアプリ", "label": "Reconnected、または理由付きのDisconnected" }
     ],
     "apis": [
-      { "name": "ConnectOptions.getToken", "doc": "/docs/flutter-sdk/", "use": "再接続で新しいトークンが要るとき、ネイティブのSDKがプラットフォームチャネル越しに呼ぶDartのコールバックです。" },
-      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "attemptとdelayMs、resumedを持つルームのイベントで、バナーとデバッグの一覧を動かします。" },
-      { "name": "Room state", "doc": "/docs/flutter-sdk/", "use": "connecting・connected・reconnecting・disconnectedで画面を切り替えます。" },
-      { "name": "Disconnect reason", "doc": "/docs/flutter-sdk/", "use": "reconnect_failed・kicked・unauthorizedなどでエラー画面を選びます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "依頼のたびに、いつも同じidentityで短い期限の接続トークンを作ります。" }
+      { "name": "ConnectOptions.getToken", "doc": "/docs/flutter-sdk/", "use": "再接続に新しいトークンが要るとき（最初のトークンの期限切れ、拒否、サーバーの再起動の後）にSDKが呼びます。" },
+      { "name": "ReconnectPolicy", "doc": "/docs/reconnection/", "use": "maxAttempts、initialDelayMs、maxDelayMsを既定値のまま書き出し、調整する場所を示します。" },
+      { "name": "Reconnecting / Reconnected", "doc": "/docs/reconnection/", "use": "attemptとdelayMsでバナーを出し、resumedで同じセッションか新しいセッションかを見分けます。" },
+      { "name": "Disconnected", "doc": "/docs/flutter-sdk/", "use": "DisconnectReasonと、spending_limitのようなエラーのreasonから終了画面を選びます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルームと、席に入ったidentityで2分のトークンに署名します。" }
     ],
     "steps": [
-      "purpleUMeのFlutterパッケージを入れ、AndroidとiOSのカメラとマイクの許可を設定します。",
-      "利用者の認証ヘッダー付きでバックエンドを呼び、トークンの文字列を返すTokenServiceをDartで書きます。",
-      "getTokenにTokenServiceを指したConnectOptionsを渡してRoom.connectで入り、カメラとマイクを送信（publish）します。",
-      "状態を持つクラス（Cubit、RiverpodのNotifier、ChangeNotifierなど）でルームのイベントのStreamSubscriptionを持ち、Reconnecting・Reconnected・ルームの状態を通話の状態に写します。",
-      "その状態からScaffoldMessengerでMaterialBannerを出します。映像の並びはトラックごとのkeyを付け、変わらないウィジェットをFlutterが使い回せるようにします。",
-      "切断されたら理由を読み、reconnect_failedならエラー画面に進みます。disposeでサブスクリプションをキャンセルします。",
-      "実機で、機内モードと、通話中のWi-Fiとモバイル回線の切り替えを試します。"
+      "トークンサーバーを書きます。合言葉を確かめ、ttlが120秒のトークンを作り、identityとそのHMAC（ルームも含む）でできた席を返します。",
+      "アプリのトークンの取得役が席を持ち、2回目以降は必ず送り返します。これでgetTokenはいつも同じidentityのトークンを返します。",
+      "ConnectOptions(getToken: ..., reconnect: ReconnectPolicy(...))でRoom.connectを呼び、カメラとマイクの送信（publish）は別のtryで行います。",
+      "ReconnectingではattemptとdelayMsを入れたMaterialBannerを出し、映像をOpacity 0.4で包みます。",
+      "Reconnectedではバナーを外し、resumedに応じた一言を出します。",
+      "Disconnectedでは理由を終了画面に対応させます。見出し、説明、Rejoinを出すか、ネットワークテストを案内するかを決めます。",
+      "RejoinはRoom.connectをもう一度呼びます。一度切れたルームのオブジェクトは使い回せません。"
     ],
     "notes": [
-      "getTokenのコールバックはDartで動きますが、呼ぶのはAndroidやiOSのネイティブのSDKです。すぐに返し、消えているかもしれないウィジェットのBuildContextに頼らないようにします。画面より長く生きるサービスに置きます。",
-      "ここでの再接続で戻るのは音声と映像のトラックです。チャットを自前のバックエンドで扱っているなら、その通信は別に張り直します。getTokenがあれば期限切れで通話が終わることはないので、トークンのttlは短くしておきます。"
+      "トークンは参加するときに確かめられ、再接続も参加の一種です。短いトークンは漏れたときの被害を小さくし、getTokenがあれば期限切れの後も再接続できます。すでに通話にいる人は、トークンが切れても通話を続けられます。",
+      "resumedがtrueなら相手からは何も見えていません。falseならSDKは新しいセッションとして入り直しており、トラックのsidが変わり、相手からは一度抜けて戻ったように見え、SDKがトラックを送り直しています。FlutterではVideoViewをトラックのsidでキー付けすると、古いネイティブのビューが片付きます。"
     ]
   }
 }

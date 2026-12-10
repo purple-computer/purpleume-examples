@@ -4,80 +4,78 @@
     "title": "How to build a video call app with Ionic and Capacitor",
     "description": "An Ionic app for Android and iOS that runs the purpleUMe Web SDK in the Capacitor WebView, with native permissions and a remote token server.",
     "keywords": ["ionic video call", "capacitor webrtc", "ionic capacitor video chat", "webview video call android ios"],
-    "lede": "One web codebase shipped as Android and iOS apps with Capacitor. The call runs in the WebView with the same Web SDK used on the web, so the work specific to this stack is native permissions, the app lifecycle, and reaching a token server from an app that has no server of its own.",
+    "lede": "One web codebase shipped as Android and iOS apps with Capacitor. The call runs in the WebView with the same Web SDK used on the web, so the work specific to this stack is native permissions, getting a token from inside an app that has no server of its own, and what the WebView allows.",
     "build": [
-      "Ionic pages (Angular, React or Vue) for sign-in, a room list and the call, built once for web, Android and iOS.",
-      "The call page using @purpleume/rtc inside the WebView, with ion-grid tiles for each participant.",
-      "Camera and microphone permission strings in AndroidManifest.xml and Info.plist, requested before joining.",
-      "A token server on your own HTTPS domain that the app calls with the signed-in user's session token.",
-      "Handling of the app going to the background: the camera is muted, and the call resumes when the app returns.",
-      "The same build deployed as a web page, where screen sharing is offered; the native builds hide that button."
+      "An Ionic page built from @ionic/core web components, without a framework: a join form, a grid of video tiles, and a footer with mute, camera, flip and leave.",
+      "The call with @purpleume/rtc inside the WebView, publishing the front camera at 960x540 and switching to the back camera with facingMode.",
+      "Camera and microphone permissions in AndroidManifest.xml and the prompt texts in Info.plist, asked for when the page first calls getUserMedia.",
+      "A token request through Capacitor's native HTTP, so an https://localhost page can reach a token server on the developer's computer or on your HTTPS domain.",
+      "A small Node token server with a passcode, deployable as a Vercel Function or a container, that keeps the API key secret out of the app bundle.",
+      "The same app served in a browser with Vite, which joins the same rooms for testing against the emulator."
     ],
     "flow": [
-      { "from": "Capacitor app (WebView)", "to": "Your token server", "label": "POST /token with the session" },
-      { "from": "Your token server", "to": "Capacitor app (WebView)", "label": "connection token" },
+      { "from": "Capacitor app (WebView)", "to": "Your token server", "label": "CapacitorHttp.post /api/token with the passcode" },
+      { "from": "Your token server", "to": "Capacitor app (WebView)", "label": "connection token and identity" },
       { "from": "Capacitor app (WebView)", "to": "purpleUMe", "label": "Room.connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Capacitor app (WebView)", "label": "reconnecting and reconnected after a network change" }
+      { "from": "purpleUMe", "to": "Capacitor app (WebView)", "label": "trackSubscribed for each person in the room" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens on your server; the app bundle never contains the API key secret." },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the call page in the WebView, with getToken calling the token server again." },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Show a banner when the phone switches between Wi-Fi and mobile data and the SDK reconnects." },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Ask for a tap to start audio when the iOS WebView blocks autoplay." },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "Show a paused camera icon for people whose app went to the background." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the app's token on your server with camera and microphone only and no messages; the app bundle never contains the API key secret." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Join from the page in the WebView, with getToken asking the token server again for the same identity." },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "Publish the phone's camera with facingMode, and publish it again with the other facingMode to flip between front and back." },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "Ask for a tap to start audio when the WebView blocks playback." },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Show a banner when the phone switches between Wi-Fi and mobile data and the SDK reconnects." }
     ],
     "steps": [
-      "Create an Ionic app with Capacitor, add the android and ios platforms, and install @purpleume/rtc.",
-      "Add CAMERA, RECORD_AUDIO and MODIFY_AUDIO_SETTINGS to AndroidManifest.xml, and NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
-      "On Android, grant the WebView's permission request in the native layer (Capacitor's bridge does this when the app holds the runtime permissions); request them before the call page opens.",
-      "Deploy a token server on HTTPS and allow the Capacitor origins (capacitor://localhost on iOS, https://localhost on Android) in its CORS settings.",
-      "Build the call page: fetch the token, Room.connect, publish camera and microphone, and attach remote tracks to video elements with the playsinline attribute.",
-      "Listen to the App plugin's appStateChange: mute the camera when the app goes to the background and unmute when it returns.",
-      "Run on real devices with npx cap run android and npx cap run ios, then ship through the stores."
+      "Create the web app with Vite and @ionic/core, add Capacitor with the android and ios platforms, and install @purpleume/rtc.",
+      "Add CAMERA, RECORD_AUDIO and MODIFY_AUDIO_SETTINGS to AndroidManifest.xml, and NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist; Capacitor's WebView turns the page's request into the system dialog.",
+      "Write the token server: check the passcode or your sign-in, sign a token with camera and microphone sources, and return a stable identity for reconnections.",
+      "Call the token server with CapacitorHttp in the app and fetch in a browser, and allow plain http to 10.0.2.2 in debug builds only, through a network security config in the debug source set.",
+      "Build the call page: Room.connect with getToken, publish the camera and microphone, and attach remote tracks to video elements with playsinline.",
+      "Run it on the emulator against the token server on your computer, join the same room from a browser, then set the server's HTTPS address and build for devices."
     ],
     "notes": [
-      "The WebView decides what works. Video elements need playsinline on iOS or they open full screen, and audio may not start until the user taps. getDisplayMedia is not available in mobile WebViews, so the native builds have no screen sharing even though the same code shares the screen on the web; check the platform with Capacitor.getPlatform and hide the button.",
-      "iOS suspends a backgrounded app's camera, and a long time in the background can end the WebView's connection; the SDK's reconnection with getToken covers short gaps. If calls must keep audio while the app is in the background, add the audio background mode and test it on a device, or consider the native SDKs for that part of the app."
+      "On Android the page is served from https://localhost, so a plain fetch to an http:// token server is blocked as mixed content and a fetch to another origin needs CORS. Capacitor's native HTTP avoids both; in production, the token server is HTTPS anyway. In the emulator the computer is 10.0.2.2, on the iOS Simulator it is localhost, and a phone needs the deployed address.",
+      "The WebView decides what works. Video elements need playsinline on iOS or they open full screen, audio may wait for a tap, and mobile WebViews have no getDisplayMedia, so this app offers no screen sharing. Android and iOS stop the camera of an app in the background; decide whether to mute it then with the App plugin's appStateChange."
     ]
   },
   "ja": {
     "title": "IonicとCapacitorでビデオ通話アプリを作る方法",
     "description": "CapacitorのWebViewの中でpurpleUMeのWeb SDKを動かし、AndroidとiOSのIonicアプリでビデオ通話をします。カメラとマイクの許可はネイティブ側で設定します。",
     "keywords": ["Ionic ビデオ通話", "Capacitor WebRTC", "WebView ビデオチャット", "Ionic Android iOS 通話"],
-    "lede": "1つのWebのコードをCapacitorでAndroidとiOSのアプリにします。通話はWebViewの中で、Webと同じWeb SDKで動きます。このスタックならではの作業は、ネイティブの許可、アプリのライフサイクル、そして自前のサーバーを持たないアプリからトークンサーバーに届くようにすることです。",
+    "lede": "1つのWebのコードをCapacitorでAndroidとiOSのアプリにします。通話はWebViewの中で、Webと同じWeb SDKで動きます。このスタックならではの作業は、ネイティブの許可、自前のサーバーを持たないアプリの中から接続トークンを受け取ること、そしてWebViewが許すことの見極めです。",
     "build": [
-      "ログイン、ルームの一覧、通話のIonicのページ（Angular、React、Vue）。Web・Android・iOS向けに1回だけ作ります。",
-      "WebViewの中で@purpleume/rtcを使う通話のページ。参加者ごとのタイルはion-gridで並べます。",
-      "AndroidManifest.xmlとInfo.plistに書くカメラとマイクの許可の説明文。参加する前に許可を求めます。",
-      "あなたのHTTPSのドメインに置くトークンサーバー。アプリはログイン中のユーザーのセッショントークンを付けて呼びます。",
-      "アプリがバックグラウンドに回ったときの扱い。カメラを止め、戻ってきたら通話を続けます。",
-      "同じビルドをWebページとしても公開します。Webでは画面共有を出し、ネイティブのビルドではボタンを隠します。"
+      "フレームワークを使わず@ionic/coreのWebコンポーネントで組んだIonicのページ。参加のフォーム、映像のタイルの並び、ミュート・カメラ・切り替え・退出のボタンを置いたフッターです。",
+      "WebViewの中で@purpleume/rtcを使う通話。前面カメラを960x540で送信（publish）し、facingModeで背面カメラに切り替えます。",
+      "AndroidManifest.xmlのカメラとマイクの許可と、Info.plistの確認の文言。ページが初めてgetUserMediaを呼んだときに尋ねます。",
+      "Capacitorのネイティブ HTTPでのトークンの取得。https://localhostのページから、開発者のパソコンや自社のHTTPSのドメインのトークンサーバーに届きます。",
+      "合言葉付きの小さなNodeのトークンサーバー。Vercel Functionかコンテナーで公開でき、APIキーのシークレットをアプリに入れずに済みます。",
+      "同じアプリをViteでブラウザーに出し、エミュレーターと同じルームに入って試せるようにします。"
     ],
     "flow": [
-      { "from": "Capacitorのアプリ（WebView）", "to": "トークンサーバー", "label": "セッション付きで POST /token" },
-      { "from": "トークンサーバー", "to": "Capacitorのアプリ（WebView）", "label": "接続トークン" },
+      { "from": "Capacitorのアプリ（WebView）", "to": "トークンサーバー", "label": "合言葉付きで CapacitorHttp.post /api/token" },
+      { "from": "トークンサーバー", "to": "Capacitorのアプリ（WebView）", "label": "接続トークンとidentity" },
       { "from": "Capacitorのアプリ（WebView）", "to": "purpleUMe", "label": "Room.connect、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Capacitorのアプリ（WebView）", "label": "回線が変わったら reconnecting と reconnected" }
+      { "from": "purpleUMe", "to": "Capacitorのアプリ（WebView）", "label": "ルームの参加者ごとに trackSubscribed" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンはサーバーで作ります。アプリの中にAPIキーのシークレットは入れません。" },
-      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "WebViewの中の通話のページからルームに入ります。getTokenはもう一度トークンサーバーを呼びます。" },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Wi-Fiとモバイル回線が切り替わってSDKがつなぎ直す間、お知らせを出します。" },
-      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "iOSのWebViewが自動再生を止めたら、タップして音を出してもらいます。" },
-      { "name": "trackMuted", "doc": "/docs/web-sdk/", "use": "アプリがバックグラウンドに回った人には、カメラ停止のアイコンを出します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリのトークンをサーバーで作ります。カメラとマイクだけでメッセージはなし。アプリの中にAPIキーのシークレットは入れません。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "WebViewの中のページからルームに入ります。getTokenは同じidentityでもう一度トークンサーバーに尋ねます。" },
+      { "name": "publishCamera", "doc": "/docs/web-sdk/", "use": "facingModeを付けてスマートフォンのカメラを送り、反対のfacingModeで送り直して前面と背面を切り替えます。" },
+      { "name": "playbackBlocked", "doc": "/docs/web-sdk/", "use": "WebViewが音の再生を止めたら、タップして音を出してもらいます。" },
+      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Wi-Fiとモバイル回線を切り替えてSDKがつなぎ直す間、お知らせを出します。" }
     ],
     "steps": [
-      "CapacitorでIonicのアプリを作り、androidとiosのプラットフォームを足して、@purpleume/rtcを入れます。",
-      "AndroidManifest.xmlにCAMERA・RECORD_AUDIO・MODIFY_AUDIO_SETTINGSを、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "Androidでは、WebViewからの許可の求めにネイティブ側が応じる必要があります（アプリが実行時の許可を持っていればCapacitorのブリッジが応じます）。通話のページを開く前に許可を求めておきます。",
-      "トークンサーバーをHTTPSで公開し、CORSでCapacitorのオリジン（iOSはcapacitor://localhost、Androidはhttps://localhost）を許可します。",
-      "通話のページを作ります。トークンを取得してRoom.connectし、カメラとマイクを送信して、相手のトラックをplaysinline属性付きのvideo要素につなぎます。",
-      "AppプラグインのappStateChangeを受け、バックグラウンドに回ったらカメラをミュートし、戻ったら解除します。",
-      "npx cap run androidとnpx cap run iosで実機で動かし、ストアに出します。"
+      "Viteと@ionic/coreでWebのアプリを作り、Capacitorにandroidとiosのプラットフォームを足して、@purpleume/rtcを入れます。",
+      "AndroidManifest.xmlにCAMERA・RECORD_AUDIO・MODIFY_AUDIO_SETTINGSを、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。ページからの求めは、CapacitorのWebViewがシステムの確認画面にします。",
+      "トークンサーバーを書きます。合言葉か自社のログインを確かめ、カメラとマイクを送れるトークンを作り、再接続でも変わらないidentityを返します。",
+      "アプリではCapacitorHttp、ブラウザーではfetchでトークンサーバーを呼びます。10.0.2.2への平文のhttpは、debugのソースセットのネットワークセキュリティ設定でデバッグビルドだけ許します。",
+      "通話のページを作ります。getToken付きでRoom.connectし、カメラとマイクを送り、相手のトラックをplaysinline付きのvideo要素につなぎます。",
+      "パソコンのトークンサーバーに向けてエミュレーターで動かし、ブラウザーから同じルームに入って確かめます。そのあとサーバーのHTTPSのアドレスを設定して実機向けにビルドします。"
     ],
     "notes": [
-      "何が動くかはWebViewで決まります。iOSではvideo要素にplaysinlineを付けないと全画面で開き、ユーザーがタップするまで音が出ないこともあります。モバイルのWebViewではgetDisplayMediaが使えないので、同じコードでもWebでは画面を共有できるのに、ネイティブのビルドでは共有できません。Capacitor.getPlatformで判定してボタンを隠します。",
-      "iOSはバックグラウンドのアプリのカメラを止め、長くバックグラウンドにいるとWebViewの接続が切れることもあります。短い切断はgetTokenを使ったSDKの再接続で戻ります。バックグラウンドでも音声を続ける必要があるなら、audioのバックグラウンドモードを足して実機で確かめるか、その部分はネイティブのSDKで作ることを検討します。"
+      "Androidのページはhttps://localhostから出るので、http://のトークンサーバーへの素のfetchは混在コンテンツとして止められ、別のオリジンへのfetchにはCORSが要ります。Capacitorのネイティブ HTTPならどちらも避けられます。本番のトークンサーバーはもともとHTTPSです。エミュレーターからパソコンは10.0.2.2、iOSのシミュレーターからはlocalhostで、実機には公開したアドレスが要ります。",
+      "何が動くかはWebViewで決まります。iOSではvideo要素にplaysinlineを付けないと全画面で開き、音はタップを待つことがあります。モバイルのWebViewにはgetDisplayMediaがないので、このアプリに画面共有はありません。AndroidとiOSはバックグラウンドのアプリのカメラを止めます。そのときにAppプラグインのappStateChangeでカメラをミュートするかを決めます。"
     ]
   }
 }

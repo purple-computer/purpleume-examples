@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Director</title>
+  <!-- The browser SDK from a CDN, pinned to one version and its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 1rem; font: 15px/1.5 system-ui, sans-serif; color: #e6e6ea; background: #101114; }
+    h1 { margin: 0 0 .75rem; font-size: 1.2rem; }
+    form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .75rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #3a3b42; border-radius: 6px; background: #1c1d22; color: inherit; font: inherit; }
+    button { padding: .45rem .9rem; border: 0; border-radius: 6px; background: #3d6bd6; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #9a9aa6; }
+    #cameras { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: .75rem; }
+    .cam { border: 3px solid #2a2b31; border-radius: 8px; overflow: hidden; background: #1c1d22; }
+    .cam.on-air { border-color: #e0383e; }
+    .screen { position: relative; aspect-ratio: 16 / 9; background: #000; }
+    .screen video { width: 100%; height: 100%; object-fit: contain; }
+    .cam.offline .screen::after { content: 'not sending'; position: absolute; inset: 0; display: grid; place-items: center; color: #6c6c78; }
+    .bar { display: flex; justify-content: space-between; align-items: center; padding: .4rem .6rem; gap: .5rem; }
+    .tally { font-size: .75rem; font-weight: 600; color: #e0383e; visibility: hidden; }
+    .cam.on-air .tally { visibility: visible; }
+  </style>
+</head>
+<body>
+  <h1>Director</h1>
+  <form id="join-form">
+    <label>Director passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button id="join" disabled>Open the cameras</button>
+  </form>
+  <p id="status" role="status">Not connected</p>
+  <div id="cameras"></div>
+
+  <script type="module">
+    import { Room, PurpleumeError } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text) => { $('status').textContent = text; };
+    const card = (identity) => document.querySelector(`.cam[data-identity="${CSS.escape(identity)}"]`);
+    let room;
+    let program;
+
+    // A card per camera of CAMERAS, whether its OBS is sending or not.
+    function build(cameras) {
+      $('cameras').replaceChildren(...cameras.map(({ identity, label }) => {
+        const el = document.createElement('div');
+        el.className = 'cam offline';
+        el.dataset.identity = identity;
+        el.innerHTML = '<div class="screen"></div><div class="bar"><strong></strong><span class="tally">ON AIR</span><button type="button">Take</button></div>';
+        el.querySelector('strong').textContent = label;
+        el.querySelector('button').onclick = () => take(identity);
+        return el;
+      }));
+    }
+
+    // The tally light, and the sound: the director hears the camera on air.
+    function onAir(identity) {
+      program = identity;
+      for (const el of document.querySelectorAll('.cam')) {
+        const live = el.dataset.identity === identity;
+        el.classList.toggle('on-air', live);
+        el.querySelector('button').disabled = live;
+        const audio = el.querySelector('audio');
+        if (audio) audio.muted = !live;
+      }
+    }
+
+    async function take(identity) {
+      const res = await fetch('/api/program', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value, camera: identity }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return show(data.error ?? `program: HTTP ${res.status}`);
+      onAir(data.program);
+    }
+
+    async function getToken() {
+      const res = await fetch('/api/director-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ passcode: $('passcode').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? `token: HTTP ${res.status}`);
+      if (!document.querySelector('.cam')) build(data.cameras);
+      onAir(data.program);
+      return data.token;
+    }
+
+    $('join-form').onsubmit = async (e) => {
+      e.preventDefault();
+      $('join').disabled = true;
+      show('Connecting...');
+      try {
+        room = await Room.connect(await getToken(), { getToken, messages: true });
+        window.room = room;
+        room.on('trackSubscribed', ({ participant, track }) => {
+          const el = card(participant.identity);
+          if (!el) return; // not one of the cameras
+          const media = track.attach();
+          if (track.kind === 'video') {
+            el.querySelector('.screen').replaceChildren(media);
+            el.classList.remove('offline');
+          } else {
+            media.muted = participant.identity !== program;
+            el.append(media);
+          }
+        });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((m) => m.remove()));
+        room.on('participantLeft', ({ participant }) => card(participant.identity)?.classList.add('offline'));
+        // Another director page took a camera.
+        room.on('message', ({ topic, payload, from }) => {
+          if (topic === 'program' && !from) onAir(JSON.parse(payload).program);
+        });
+        room.on('reconnecting', () => show('Reconnecting...'));
+        room.on('reconnected', () => show(`Directing ${room.name}`));
+        room.on('disconnected', ({ reason }) => {
+          $('join').disabled = false;
+          show(`Disconnected: ${reason}`);
+        });
+        show(`Directing ${room.name}`);
+      } catch (err) {
+        await room?.disconnect();
+        $('join').disabled = false;
+        show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : err.message);
+      }
+    };
+    $('join').disabled = false; // the SDK has loaded
+  </script>
+</body>
+</html>

@@ -4,82 +4,80 @@
     "title": "How to build a fan meet-and-greet app with Flutter",
     "description": "A Flutter app for timed one-to-one video meetings between a talent and fans in a queue, with the purpleUMe Flutter SDK and a backend that admits one fan at a time.",
     "keywords": ["flutter fan meeting app", "flutter meet and greet video call", "flutter timed video call", "flutter queue video chat", "online meet and greet app flutter"],
-    "lede": "Fans open the app at their event time, wait in line, and get a short one-to-one video call with the talent when their turn comes. One Flutter codebase serves both sides: fans on phones, the talent on a tablet. A backend runs the line and admits fans to the talent's room with the purpleUMe Flutter SDK, and ends each slot through the REST API.",
+    "lede": "Fans enter a ticket code in the app, wait in a queue, and get a short one-to-one video call with the talent when their turn comes. One Flutter codebase serves both sides: fans on their phones, the talent and the staff on a second device. A backend runs the queue and the clock, gives a fan a token only during their turn, and removes them through the REST API when time is up.",
     "build": [
-      "An event screen with the fan's ticket, the start time and a Join the line button that unlocks at the event start.",
-      "A waiting screen with the fan's position, a camera preview to check lighting, and a push notification when they are two places from the front.",
-      "A talent mode on a tablet: the current fan large, the countdown, the next names in line, and Next and Extend.",
-      "A booth room per event, holding the talent and the one fan whose turn it is.",
-      "A countdown on the fan's screen computed from the end time the backend sends, and a goodbye screen when the slot ends.",
-      "Moderation on the fan's camera, with flagged video blurred for the talent."
+      "A fan screen: the ticket code and the name the talent will see, then the place in the queue, polled every two seconds.",
+      "The turn: the talent's video large, your own preview small, and a countdown that starts once the backend has seen you in the room.",
+      "A talent screen for the whole event: the talent's camera, the fan on their turn with the same countdown, the next names in the queue, Pause and End this turn now.",
+      "A tickets screen for the staff that stands in for your checkout: issue tickets with a turn length and copy their codes.",
+      "One room per event, holding the talent and the one fan whose turn it is, with the fan's video moderated.",
+      "A thank-you screen when the backend removes the fan at the end of the turn."
     ],
     "flow": [
-      { "from": "Fan (Flutter app)", "to": "Your backend", "label": "join line, poll position" },
-      { "from": "Your backend", "to": "Fan (Flutter app)", "label": "your turn: token and slot end time" },
-      { "from": "Fan (Flutter app)", "to": "purpleUMe", "label": "join the booth, publish camera" },
-      { "from": "Talent (Flutter tablet)", "to": "Your backend", "label": "Next or Extend" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "remove the fan when time is up" }
+      { "from": "Fan (Flutter app)", "to": "Your backend", "label": "redeem the ticket, poll the turn" },
+      { "from": "Your backend", "to": "Fan (Flutter app)", "label": "your turn: token, then the end time" },
+      { "from": "Fan (Flutter app)", "to": "purpleUMe", "label": "join the talent's room, publish camera" },
+      { "from": "Your backend", "to": "purpleUMe", "label": "is the fan in? remove when time is up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a booth token for the admitted fan with a ttl close to the slot, and one for the talent for the whole event." },
-      { "name": "Flutter SDK room connection", "doc": "/docs/flutter-sdk/", "use": "Join the booth from Dart, publish camera and microphone, and render the other side's video." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Start the slot's clock on the backend when the fan's connection arrives." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the slot by removing the fan from the booth room." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Blur a fan's flagged video for the talent, and disconnect the fan for the most serious categories." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "A token for the called fan with a 60 second ttl to join and moderation on, and one for the talent for the whole event." },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the room from Dart, publish camera and microphone, render the other side with VideoView, and react to Disconnected when the turn ends." },
+      { "name": "participants list", "doc": "/docs/api/", "use": "The backend checks that the called fan is really in the room before it starts the countdown." },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "Ends the turn by removing the fan with ban: true, so the same token cannot bring them back." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The fan's video is checked whatever the project's default is, and blurred or blocked for the talent by the project's settings." }
     ],
     "steps": [
-      "On your backend (Node, Python, Go or PHP with the server SDK), add the line: join, my position, next, extend; next marks a fan admitted and returns their token and slot end time on their next poll.",
-      "Handle participant.joined to set the real start and end of the slot, and run a scheduled check that removes fans whose end time has passed.",
-      "In Flutter, add the purpleUMe Flutter SDK, permission_handler and wakelock_plus; set camera and microphone usage in Info.plist and AndroidManifest.xml.",
-      "Model the fan's journey as a sealed state class (waiting, admitted, inCall, finished) in a Riverpod notifier; the waiting screen polls position every few seconds with a Timer.",
-      "On admitted, request camera and microphone permission, connect with the token, keep the screen awake, and show the countdown from the backend's end time.",
-      "When the SDK reports that the fan was removed, show the goodbye screen; the talent's screen goes back to waiting for Next.",
-      "Build the talent mode as a separate route guarded by the talent's account, using a wider layout for tablets."
+      "Write the backend with a server SDK: tickets with a secret code, the queue, and a tick function that every poll runs to call the next fan, start the countdown and end the turn. Keep the state in Redis when it runs on serverless functions.",
+      "Add the routes: redeem a ticket, the fan's turn, the fan's token only during their turn, and the staff's sign-in, state, token, tickets and controls.",
+      "In Flutter, add the purpleUMe package, permission_handler and http, and set the camera and microphone usage in Info.plist and AndroidManifest.xml.",
+      "Build the fan screen: redeem, keep the ticket code as the Bearer token, poll the turn with a Timer, and map each status to a stage of the screen.",
+      "When the stage becomes called, ask for camera and microphone permission, fetch the token, connect and publish; count down to the backend's end time on the server's clock.",
+      "Show the thank-you screen on Disconnected, which arrives when the backend removes the fan.",
+      "Build the talent screen behind the staff sign-in: join once, poll the state, show the fan's video by the identity fan- plus the ticket id, and add the tickets screen."
     ],
     "notes": [
-      "On Flutter, the countdown and any warnings come from the backend: send the slot end time with the token, and let the app count down locally. The removal through the REST API is what actually ends the call, whatever the phone's clock says.",
-      "Fans may wait for a long time, so polling every few seconds is enough and keeps the backend simple; send a push when someone is close to the front, because many will switch to another app while they wait."
+      "The Flutter SDK has no room messages, so the end time reaches both apps with their next poll. Each app keeps the difference between its clock and the server's, so the talent and the fan see the same number. The removal through the REST API is what ends the call, whatever a phone shows.",
+      "Fans may wait a long time and switch to another app, and the poll stops in the background. Send a push notification when someone is near the front, and decide whether a dropped connection gives back the lost seconds."
     ]
   },
   "ja": {
     "title": "Flutterでファンとのお話し会アプリを作る方法",
     "description": "FlutterのアプリとpurpleUMeのFlutter SDKで、タレントと列に並んだファンが時間を区切って1対1で話すお話し会を作ります。1人ずつ入れるのはバックエンドです。",
     "keywords": ["お話し会 アプリ Flutter", "Flutter ビデオ通話 順番待ち", "オンライン サイン会 アプリ", "Flutter 時間制 通話"],
-    "lede": "ファンはイベントの時間にアプリを開いて列に並び、順番が来るとタレントと短い1対1のビデオ通話をします。1つのFlutterのコードで両方を作ります。ファンはスマートフォン、タレントはタブレットです。列はバックエンドが回し、purpleUMeのFlutter SDKでタレントのルームにファンを入れ、REST APIで各枠を終えます。",
+    "lede": "ファンはアプリにチケットのコードを入れて列に並び、順番が来るとタレントと短い1対1のビデオ通話をします。1つのFlutterのコードで両方の側を作ります。ファンは自分のスマートフォン、タレントとスタッフはもう1台の端末です。列と時計はバックエンドが持ち、順番の間だけファンにトークンを渡し、時間が来たらREST APIでルームから外します。",
     "build": [
-      "イベントの画面。ファンのチケット、開始時刻、開始と同時に押せるようになる「列に並ぶ」ボタン。",
-      "待合の画面。自分の順番、明るさを確かめるカメラのプレビュー、あと2人になったときのプッシュ通知。",
-      "タブレットのタレント用モード。今のファンを大きく、残り時間、次に並ぶ人の名前、次へと延長のボタン。",
-      "イベントごとのブースのルーム。中にいるのはタレントと、順番の来たファン1人だけです。",
-      "ファンの画面の残り時間は、バックエンドが送る終了時刻から計算します。枠が終わるとお礼の画面を出します。",
-      "ファンのカメラにモデレーションをかけ、引っかかった映像はタレントの側でぼかします。"
+      "ファンの画面。チケットのコードとタレントに見せる名前を入れ、そのあとは2秒ごとに問い合わせる列の順番を出します。",
+      "順番の画面。タレントの映像を大きく、自分のプレビューを小さく出し、ルームに入ったことをバックエンドが確かめてから残り時間を数えます。",
+      "イベントの間ずっと使うタレントの画面。タレントのカメラ、順番のファンと同じ残り時間、列の次の名前、一時停止と「この順番を今終える」があります。",
+      "決済の代わりになるスタッフ用のチケットの画面。1人の時間を決めてチケットを発行し、コードをコピーします。",
+      "イベントごとに1つのルーム。中にいるのはタレントと、順番の来たファン1人だけで、ファンの映像はモデレーションにかけます。",
+      "順番の終わりにバックエンドがファンを外したときのお礼の画面。"
     ],
     "flow": [
-      { "from": "ファン（Flutterのアプリ）", "to": "バックエンド", "label": "列に並び、順番を問い合わせる" },
-      { "from": "バックエンド", "to": "ファン（Flutterのアプリ）", "label": "順番が来たらトークンと終了時刻" },
-      { "from": "ファン（Flutterのアプリ）", "to": "purpleUMe", "label": "ブースに入り、カメラを送信" },
-      { "from": "タレント（Flutterのタブレット）", "to": "バックエンド", "label": "次へか延長" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "時間が来たらファンを外す" }
+      { "from": "ファン（Flutterのアプリ）", "to": "バックエンド", "label": "チケットを使い、順番を問い合わせる" },
+      { "from": "バックエンド", "to": "ファン（Flutterのアプリ）", "label": "順番が来たらトークン、続いて終了時刻" },
+      { "from": "ファン（Flutterのアプリ）", "to": "purpleUMe", "label": "タレントのルームに入り、カメラを送信" },
+      { "from": "バックエンド", "to": "purpleUMe", "label": "ファンが入ったか確かめ、時間で外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "呼ばれたファンには枠に近い期限のブースのトークンを、タレントにはイベントの間使えるトークンを作ります。" },
-      { "name": "Flutter SDK room connection", "doc": "/docs/flutter-sdk/", "use": "Dartからブースに入り、カメラとマイクを送信し、相手の映像を描きます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ファンの接続が届いた時点から、バックエンドで枠の時間を計り始めます。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ファンをブースのルームから外して枠を終えます。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "引っかかったファンの映像をタレントの側でぼかし、重いカテゴリーではファンを切断します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "呼ばれたファンには入るまで60秒のttlでモデレーションを有効にしたトークンを、タレントにはイベントの間使うトークンを作ります。" },
+      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Dartからルームに入り、カメラとマイクを送信（publish）し、相手をVideoViewで出し、順番が終わったときのDisconnectedに応じます。" },
+      { "name": "participants list", "doc": "/docs/api/", "use": "残り時間を数え始める前に、呼んだファンが本当にルームにいるかをバックエンドが確かめます。" },
+      { "name": "participants remove", "doc": "/docs/api/", "use": "ban: trueでファンを外して順番を終えます。同じトークンでは戻れません。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "プロジェクトの既定にかかわらずファンの映像を確かめ、設定に従ってタレントの側でぼかすかブロックします。" }
     ],
     "steps": [
-      "バックエンド（サーバーSDKのあるNode・Python・Go・PHP）に列の処理を作ります。並ぶ、自分の順番、次へ、延長の4つで、次へで呼んだファンには、次の問い合わせのときにトークンと枠の終了時刻を返します。",
-      "participant.joinedを受けて枠の本当の開始と終了を決め、終了時刻を過ぎたファンを外す定期の確認を動かします。",
-      "FlutterにpurpleUMeのFlutter SDK、permission_handler、wakelock_plusを入れ、カメラとマイクの用途をInfo.plistとAndroidManifest.xmlに書きます。",
-      "ファンの流れは、RiverpodのNotifierの中のsealedの状態クラス（待機・呼ばれた・通話中・終了）で表します。待合の画面はTimerで数秒ごとに順番を問い合わせます。",
-      "呼ばれたらカメラとマイクの許可を求め、トークンで接続し、画面が消えないようにして、バックエンドの終了時刻から残り時間を出します。",
-      "ファンが外されたことをSDKが知らせたらお礼の画面を出します。タレントの画面は次へを待つ状態に戻ります。",
-      "タレント用のモードは、タレントのアカウントでだけ開ける別のルートにし、タブレット向けの横に広いレイアウトで作ります。"
+      "サーバーSDKでバックエンドを書きます。秘密のコードを持つチケット、列、そして問い合わせのたびに動いて次のファンを呼び、残り時間を始め、順番を終えるtickの関数です。サーバーレスで動かすときは状態をRedisに置きます。",
+      "ルートを足します。チケットを使う、ファンの順番、順番の間だけのファンのトークン、スタッフのサインイン、状態、トークン、チケット、操作です。",
+      "FlutterにpurpleUMeのパッケージ、permission_handler、httpを入れ、カメラとマイクの用途をInfo.plistとAndroidManifest.xmlに書きます。",
+      "ファンの画面を作ります。チケットを使い、そのコードをBearerトークンとして持ち、Timerで順番を問い合わせ、状態ごとに画面の段階を決めます。",
+      "段階が「呼ばれた」になったらカメラとマイクの許可を求め、トークンを取って接続し、送信します。残り時間はバックエンドの終了時刻まで、サーバーの時計で数えます。",
+      "バックエンドがファンを外すと届くDisconnectedで、お礼の画面を出します。",
+      "スタッフのサインインの後ろにタレントの画面を作ります。1度だけ入り、状態を問い合わせ、fan-とチケットIDのidentityでファンの映像を出し、チケットの画面を足します。"
     ],
     "notes": [
-      "Flutterでは、残り時間や知らせはバックエンドから届けます。トークンと一緒に枠の終了時刻を送り、アプリの中で数えます。通話を本当に終わらせるのはREST APIでの退出で、端末の時計がどうであっても変わりません。",
-      "ファンは長く待つこともあるので、数秒ごとの問い合わせで十分で、バックエンドも単純になります。待っている間に別のアプリに移る人が多いので、順番が近づいたらプッシュで知らせます。"
+      "FlutterのSDKにはルームのメッセージがないので、終了時刻は次の問い合わせで両方のアプリに届きます。どちらのアプリも自分の時計とサーバーの時計の差を持つので、タレントとファンには同じ数字が出ます。通話を終えるのはREST APIでの取り外しで、スマートフォンに何が出ていても変わりません。",
+      "ファンは長く待つことがあり、別のアプリに移ると問い合わせは止まります。列の前の方に来たらプッシュ通知を送り、回線が切れた分の時間を返すかどうかを決めておきます。"
     ]
   }
 }

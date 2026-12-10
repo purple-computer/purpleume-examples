@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robot teleoperation</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 1.5rem auto; max-width: 52rem; padding: 0 1rem; }
+    button, input { font: inherit; padding: 0.35rem 0.7rem; }
+    form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+    label { display: flex; flex-direction: column; font-size: 0.85rem; }
+    #stage { position: relative; background: #111; aspect-ratio: 4 / 3; margin-top: 1rem; border-radius: 0.5rem; overflow: hidden; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #telemetry { position: absolute; left: 0.6rem; top: 0.5rem; color: #fff; background: rgb(0 0 0 / 0.55); padding: 0.3rem 0.6rem; border-radius: 0.3rem; font: 14px/1.4 ui-monospace, monospace; white-space: pre; }
+    #telemetry.stopped { color: #fc6; }
+    #pad { display: grid; grid-template-columns: repeat(3, 3.2rem); gap: 0.3rem; margin-top: 0.8rem; }
+    #pad button { height: 3.2rem; touch-action: none; }
+    #pad .gap { visibility: hidden; }
+    .warn { color: #b40; }
+  </style>
+  <!-- The browser SDK is a single ES module without imports. It comes from the
+       npm package @purpleume/rtc through a CDN; the browser checks its hash. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+</head>
+<body>
+  <h1>Robot teleoperation</h1>
+  <form id="join">
+    <label>Robot <input id="robot" value="robot-07" required pattern="[A-Za-z0-9_\-]{1,64}"></label>
+    <label>Your name <input id="name" required maxlength="40"></label>
+    <label>Passcode <input id="passcode" type="password" autocomplete="current-password" required></label>
+    <button id="drive" value="drive">Drive</button>
+    <button id="watch" value="watch">Watch</button>
+    <button id="leave" type="button" hidden>Leave</button>
+  </form>
+  <p id="status" role="status">Not connected</p>
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="telemetry">robot: not in the room</div>
+  </div>
+  <div id="controls" hidden>
+    <p>Drive with W A S D or the arrow keys, a gamepad, or the buttons. Let go and the robot stops.
+      <label style="display:inline-flex;flex-direction:row;gap:0.4rem;align-items:center">Top speed
+        <input id="speed" type="range" min="0.1" max="1" step="0.1" value="0.5"> <output id="speedOut">0.5</output></label></p>
+    <div id="pad">
+      <span class="gap"></span><button data-l="1" data-a="0" aria-label="Forward">&uarr;</button><span class="gap"></span>
+      <button data-l="0" data-a="1" aria-label="Turn left">&larr;</button><button data-l="0" data-a="0" aria-label="Stop">&#9632;</button><button data-l="0" data-a="-1" aria-label="Turn right">&rarr;</button>
+      <span class="gap"></span><button data-l="-1" data-a="0" aria-label="Back">&darr;</button><span class="gap"></span>
+    </div>
+  </div>
+  <script type="module">
+    import { Room } from '@purpleume/rtc';
+
+    const $ = (id) => document.getElementById(id);
+    const show = (text, warn = false) => { $('status').textContent = text; $('status').className = warn ? 'warn' : ''; };
+    let room;
+    let session; // { robot, identity, role, name }
+    let quality = 'good';
+
+    async function fetchToken(role, identity) {
+      const res = await fetch('/api/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${$('passcode').value}` },
+        body: JSON.stringify({ robot: $('robot').value, name: $('name').value, role, identity }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `the server answered ${res.status}`);
+      return json;
+    }
+
+    $('join').onsubmit = async (e) => {
+      e.preventDefault();
+      const role = e.submitter?.value === 'watch' ? 'watch' : 'drive';
+      show('Connecting…');
+      try {
+        const first = await fetchToken(role);
+        session = { ...first, name: $('name').value };
+        room = await Room.connect(first.token, {
+          messages: true,
+          // When the SDK reconnects: a fresh token for the same identity.
+          getToken: async () => (await fetchToken(session.role, session.identity)).token,
+        });
+      } catch (err) {
+        show(err.message, true);
+        return;
+      }
+      wire(room);
+      $('join').querySelectorAll('input, button:not(#leave)').forEach((el) => { el.disabled = true; });
+      $('leave').hidden = false;
+      $('controls').hidden = session.role !== 'drive';
+      show(session.role === 'drive' ? `Driving ${session.robot}` : `Watching ${session.robot}`);
+    };
+
+    function wire(room) {
+      const robot = session.robot;
+      room.on('trackSubscribed', ({ track, participant }) => {
+        if (participant.identity === robot && track.kind === 'video') track.attach($('video'));
+      });
+      room.on('participantLeft', ({ participant }) => {
+        if (participant.identity === robot) $('telemetry').textContent = 'robot: left the room';
+      });
+      // The robot reports its state on the telemetry topic. Trust `from`,
+      // which the server fills in, not anything inside the payload.
+      room.on('message', ({ topic, from, payload }) => {
+        if (topic !== 'telemetry' || from?.identity !== robot) return;
+        let t;
+        try { t = JSON.parse(payload); } catch { return; }
+        const el = $('telemetry');
+        el.className = t.stopped ? 'stopped' : '';
+        el.textContent = [
+          `linear  ${Number(t.linear).toFixed(2)}   angular ${Number(t.angular).toFixed(2)}`,
+          t.stopped ? `stopped: ${String(t.reason ?? '')}` : 'moving',
+          t.controller ? `controller ${t.controller === session.identity ? 'you' : String(t.controller)}` : 'no controller',
+        ].join('\n');
+      });
+      room.on('connectionQuality', ({ participant, quality: q }) => {
+        if (!participant.isLocal) return;
+        quality = q;
+        if (q === 'poor') show('The connection is poor: top speed is capped at 0.3', true);
+        else if (q !== 'lost') show(session.role === 'drive' ? `Driving ${robot}` : `Watching ${robot}`);
+      });
+      room.on('reconnecting', () => show('Reconnecting… the robot stops until the connection is back', true));
+      room.on('reconnected', () => show(session.role === 'drive' ? `Driving ${robot}` : `Watching ${robot}`));
+      room.on('disconnected', ({ reason }) => { show(`Left the room (${reason})`); reset(); });
+    }
+
+    function reset() {
+      room = undefined;
+      $('video').srcObject = null;
+      $('telemetry').textContent = 'robot: not in the room';
+      $('join').querySelectorAll('input, button').forEach((el) => { el.disabled = false; });
+      $('leave').hidden = true;
+      $('controls').hidden = true;
+    }
+    $('leave').onclick = () => room?.disconnect();
+    $('speed').oninput = () => { $('speedOut').textContent = $('speed').value; };
+
+    // Input: keys, on-screen buttons and the first gamepad, read on every frame.
+    const keys = new Set();
+    const KEY = { w: [1, 0], arrowup: [1, 0], s: [-1, 0], arrowdown: [-1, 0], a: [0, 1], arrowleft: [0, 1], d: [0, -1], arrowright: [0, -1] };
+    addEventListener('keydown', (e) => { if (KEY[e.key.toLowerCase()] && !(e.target instanceof HTMLInputElement)) { keys.add(e.key.toLowerCase()); e.preventDefault(); } });
+    addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+    addEventListener('blur', () => keys.clear()); // switching windows lets go of the controls
+    let padButton = null;
+    for (const b of $('pad').querySelectorAll('button')) {
+      b.onpointerdown = () => { padButton = [Number(b.dataset.l), Number(b.dataset.a)]; };
+      b.onpointerup = b.onpointerleave = b.onpointercancel = () => { padButton = null; };
+    }
+
+    function input() {
+      let linear = 0, angular = 0;
+      for (const k of keys) { linear += KEY[k][0]; angular += KEY[k][1]; }
+      if (padButton) [linear, angular] = padButton;
+      const gp = navigator.getGamepads?.().find(Boolean);
+      if (gp) {
+        const dead = (v) => (Math.abs(v) < 0.15 ? 0 : v);
+        if (dead(gp.axes[1]) || dead(gp.axes[0])) { linear = -dead(gp.axes[1]); angular = -dead(gp.axes[0]); }
+      }
+      const top = Math.min(Number($('speed').value), quality === 'poor' ? 0.3 : 1);
+      const clamp = (v) => Math.max(-1, Math.min(1, v)) * top;
+      return { linear: Math.round(clamp(linear) * 100) / 100, angular: Math.round(clamp(angular) * 100) / 100 };
+    }
+
+    // Ten commands a second while the controls are held, and three stops after
+    // they are let go. The robot stops on its own when commands stop coming.
+    let idleSent = 3;
+    setInterval(async () => {
+      if (!room || session?.role !== 'drive' || room.messagesState !== 'open' || quality === 'lost') return;
+      if (document.visibilityState !== 'visible') keys.clear();
+      const cmd = input();
+      const idle = cmd.linear === 0 && cmd.angular === 0;
+      if (idle && idleSent >= 3) return;
+      idleSent = idle ? idleSent + 1 : 0;
+      try {
+        // `to` the robot only: watchers do not receive the commands.
+        await room.sendMessage(JSON.stringify(cmd), { topic: 'cmd', to: session.robot });
+      } catch (err) {
+        if (err.code === 'not_found') show('The robot is not in the room', true);
+        else if (err.code !== 'rate_limited') show(`Command not sent: ${err.code ?? err.message}`, true);
+      }
+    }, 100);
+  </script>
+</body>
+</html>

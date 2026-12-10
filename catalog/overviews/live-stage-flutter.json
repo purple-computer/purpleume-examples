@@ -3,85 +3,173 @@
   "en": {
     "title": "How to build a live stream with guests on stage using Flutter",
     "description": "A Flutter app for live streams with guests: viewers ask to join from their phone, the backend issues a stage token, and the app asks for camera access only then.",
-    "keywords": ["flutter live stream", "flutter live broadcast guests", "flutter raise hand", "dart webrtc stage", "flutter video call app"],
-    "lede": "A mobile app where creators go live and invite viewers up to talk with them on camera. The Flutter SDK plays the stream and, for the viewer who is picked, publishes their camera and microphone; raised hands and stage decisions go through your backend.",
+    "keywords": [
+      "flutter live stream",
+      "flutter live broadcast guests",
+      "flutter raise hand",
+      "dart webrtc stage",
+      "flutter video call app"
+    ],
+    "lede": "A host goes live from the Flutter app and viewers watch on their phones with a token that cannot publish. A viewer raises a hand; the host sees the hands in the same app and brings one on stage. Only then does the viewer's app ask for the camera and the microphone, leave, and join again with a token that can publish, so everyone sees the guest. A TypeScript server keeps the stage and decides every token.",
     "build": [
-      "A live screen for viewers with the host and guests in a vertical layout that changes when a guest comes on stage.",
-      "A Raise hand button that posts to your backend; the creator's app lists hands from the backend over a WebSocket or periodic refresh.",
-      "A stage flow: the chosen viewer gets a prompt, grants camera and microphone access, and the app joins again with a stage token.",
-      "A Leave stage button for the guest and a Send back action for the creator, both ending in a fresh view-only connection.",
-      "A creator mode that publishes the phone's camera, or tells the creator to broadcast from OBS on a computer for a studio setup.",
-      "State held in a ChangeNotifier or Riverpod provider: role (viewer, guest, host), the room and the list of tracks."
+      "One app for both sides: Watch with a name, or Host the stream with the host's passcode.",
+      "Viewers join view-only: `publish: false` and no sources in the token, so nothing they send is accepted, and no permission prompt appears.",
+      "Raise hand and Lower hand through the server; while the hand is up the app asks every 2 seconds where the viewer is.",
+      "The host's screen: their own camera on the stage, the raised hands oldest first with Bring on stage, and the guests with Send back.",
+      "Going on stage: the app asks for camera and microphone, leaves, gets a publishing token for a new stage identity, joins again and publishes.",
+      "Send back: the server removes the stage identity with a ban, and the guest's app joins again to watch."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Your backend", "label": "raise hand" },
-      { "from": "Your backend", "to": "Flutter app", "label": "WebSocket: you are on stage" },
-      { "from": "Flutter app", "to": "Your backend", "label": "get stage token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "rejoin and publish camera and microphone" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "send back: remove with ban" }
+      {
+        "from": "Viewer app (Flutter)",
+        "to": "Stage server",
+        "label": "raises a hand, asks where it is"
+      },
+      {
+        "from": "Host app (Flutter)",
+        "to": "Stage server",
+        "label": "brings the viewer on stage"
+      },
+      {
+        "from": "Stage server",
+        "to": "Viewer app (Flutter)",
+        "label": "a token that can publish"
+      },
+      {
+        "from": "Viewer app (Flutter)",
+        "to": "purpleUMe",
+        "label": "joins again, publishes camera"
+      },
+      {
+        "from": "Stage server",
+        "to": "purpleUMe",
+        "label": "removes the guest on Send back"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Join the room, render the host and guest video tracks, and publish the camera and microphone when on stage." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The backend mints a view-only token for the audience and a stage token for the viewer the creator picked." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "The backend takes a guest off stage so their stage token stops working." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Drop hands of viewers whose app left the room, and tell the creator's app over the WebSocket." },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "Creators with a studio broadcast from OBS on a computer, while guests still join from the app." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects after network changes and asks the backend for a token that matches the current role." }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "`Room.connect` for watching and again for the stage, `publishCamera` and `publishMicrophone` on stage only, and `Disconnected` with `kicked` to go back to the audience."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "View-only tokens for viewers, publishing tokens with `moderation: true` for the host and the guests, decided from the stage the server keeps."
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "Send back removes the stage identity with `ban: true`, so a stage token the app still holds cannot put the guest back."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "The host's and the guests' video is checked; tiles say when a video is hidden or not being checked."
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "A token's grants are fixed for the connection it opens, which is why the stage is a new connection."
+      }
     ],
     "steps": [
-      "Add the Flutter SDK, declare camera and microphone usage in Info.plist and AndroidManifest.xml, and add permission_handler.",
-      "Write the backend endpoints: token (view-only or stage based on stored state), hand, bring, send-back, and a WebSocket per live show for hand lists and stage prompts.",
-      "Build the viewer screen: join with a view-only token and render the host and guest tracks in a layout that reflows when tracks arrive or leave.",
-      "On a stage prompt, show a dialog, request camera and microphone permission, and if granted disconnect and join again with the stage token; if refused, tell the backend so the creator can pick someone else.",
-      "Build the creator screen with the hand list and Bring and Send back actions, and publish the creator's camera.",
-      "Handle being removed: when the guest's connection ends because they were sent back, rejoin with a view-only token instead of showing an error.",
-      "Test on real devices for both platforms, since camera permission prompts and audio routing differ between iOS and Android."
+      "Create the Flutter app with the purpleume, http and permission_handler packages, the purpleUMe Maven repository for Android, and the camera and microphone texts in Info.plist.",
+      "Port the stage store from the live-stage example (raised hands, at most three guests, a new stage identity per turn), in memory or in Upstash Redis.",
+      "Write the viewer routes: /api/join hands out a viewer key and a view-only token, then /api/hand, /api/me, /api/token and /api/leave-stage.",
+      "Write the host routes behind a passcode sign-in that returns a signed session: the host token, the list of hands and guests, Bring on stage and Send back.",
+      "In the app, compare what the server says with how the app is connected, and leave and join again when they differ; request permissions only on the way to the stage.",
+      "Deploy the server to Vercel with Upstash or to Railway, build the app with `--dart-define=SERVER_URL`, and try it with a host phone and two viewers."
     ],
     "notes": [
-      "Ask for camera and microphone permission at the moment a viewer is invited up, not at install: most viewers never come on stage, and a prompt with a clear reason at that moment is more likely to be accepted. If permission was denied before, send the viewer to the system settings, since the app cannot ask twice on iOS.",
-      "On Flutter, hands and prompts use your WebSocket, and guests appear with their camera. Every viewer is a participant, which makes the room size of your plan the audience limit."
+      "The Flutter SDK has no room messages, so raised hands and the host's decisions travel through the server, and the app asks every 2 seconds while it waits. With many hands up, keep the interval or move the waiting viewers to push notifications.",
+      "Every viewer is a participant, so a show is limited by the room size of your plan: Free 10, Pro 25, Business 100. A guest on stage is seen by everyone: tell them before their camera comes on, and choose the moderation fail mode before you invite guests."
     ]
   },
   "ja": {
     "title": "Flutterでゲストを舞台に上げるライブ配信を作る方法",
     "description": "Flutterで、視聴者をゲストに迎えるライブ配信アプリを作ります。視聴者はスマートフォンから申し出て、バックエンドが舞台用のトークンを出し、カメラの許可はそのときに求めます。",
-    "keywords": ["ライブ配信 Flutter", "Flutter 配信 ゲスト", "Flutter 挙手", "Dart WebRTC 登壇", "Flutter ビデオ通話アプリ"],
-    "lede": "クリエイターがライブを始め、視聴者をカメラの前に招いて話すモバイルアプリです。FlutterのSDKが配信を再生し、選ばれた視聴者についてはカメラとマイクを送信します。挙手と舞台の決定はバックエンドを通します。",
+    "keywords": [
+      "ライブ配信 Flutter",
+      "Flutter 配信 ゲスト",
+      "Flutter 挙手",
+      "Dart WebRTC 登壇",
+      "Flutter ビデオ通話アプリ"
+    ],
+    "lede": "配信者がFlutterのアプリから配信を始め、視聴者は送信できないトークンでスマートフォンから見ます。視聴者が手を挙げると、配信者は同じアプリで挙手を見て、1人を舞台に上げます。そのときに初めて視聴者のアプリはカメラとマイクの許可を求め、いったん退出し、送信できるトークンで入り直すので、全員にゲストが見えます。舞台の状態とすべてのトークンはTypeScriptのサーバーが決めます。",
     "build": [
-      "視聴者のライブ画面。配信者とゲストを縦に並べ、ゲストが舞台に上がると配置が変わります。",
-      "バックエンドにPOSTする手を挙げるボタン。クリエイターのアプリはWebSocketか定期的な読み直しで挙手を一覧にします。",
-      "舞台の流れ。選ばれた視聴者に確認を出し、カメラとマイクを許可してもらい、舞台用のトークンで入り直します。",
-      "ゲストのLeave stageボタンと、クリエイターのSend back。どちらも新しい視聴専用の接続で終わります。",
-      "スマートフォンのカメラを送信するクリエイターのモード。スタジオの機材を使うなら、パソコンのOBSから配信するよう案内します。",
-      "ChangeNotifierかRiverpodのプロバイダーで持つ状態。役割（視聴者・ゲスト・配信者）、ルーム、トラックの一覧です。"
+      "両方の側を1つのアプリで扱います。名前を入れて視聴するか、配信者の合言葉で配信します。",
+      "視聴者は見るだけで参加します。トークンは`publish: false`でソースもなしなので、送ったものは受け付けられず、許可の確認も出ません。",
+      "手を挙げる、下ろすはサーバーを通します。手を挙げている間、アプリは2秒ごとに自分がどこにいるかを尋ねます。",
+      "配信者の画面には、ステージの自分のカメラ、古い順の挙手と「舞台に上げる」、舞台のゲストと「客席に戻す」が並びます。",
+      "舞台に上がるとき、アプリはカメラとマイクの許可を求め、退出し、新しい舞台用のidentityの送信できるトークンを受け取り、入り直して送信します。",
+      "客席に戻すと、サーバーが舞台用のidentityをBAN付きで退出させ、ゲストのアプリは視聴のために入り直します。"
     ],
     "flow": [
-      { "from": "Flutterアプリ", "to": "バックエンド", "label": "手を挙げる" },
-      { "from": "バックエンド", "to": "Flutterアプリ", "label": "WebSocket：舞台へどうぞ" },
-      { "from": "Flutterアプリ", "to": "バックエンド", "label": "舞台用トークンを取る" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "入り直してカメラとマイクを送信" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "戻す：ban付きで外す" }
+      {
+        "from": "視聴者のアプリ（Flutter）",
+        "to": "舞台のサーバー",
+        "label": "手を挙げ、居場所を尋ねる"
+      },
+      {
+        "from": "配信者のアプリ（Flutter）",
+        "to": "舞台のサーバー",
+        "label": "視聴者を舞台に上げる"
+      },
+      {
+        "from": "舞台のサーバー",
+        "to": "視聴者のアプリ（Flutter）",
+        "label": "送信できるトークン"
+      },
+      {
+        "from": "視聴者のアプリ（Flutter）",
+        "to": "purpleUMe",
+        "label": "入り直し、カメラを送信"
+      },
+      {
+        "from": "舞台のサーバー",
+        "to": "purpleUMe",
+        "label": "客席に戻すときにゲストを退出"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "ルームに入り、配信者とゲストの映像のトラックを出し、舞台にいる間はカメラとマイクを送信します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドが客席には視聴専用のトークンを、クリエイターが選んだ視聴者には舞台用のトークンを作ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "バックエンドがゲストを舞台から下ろし、舞台用のトークンを使えなくします。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "ルームを離れた視聴者の挙手を消し、WebSocketでクリエイターのアプリに知らせます。" },
-      { "name": "WHIP", "doc": "/docs/whip/", "use": "スタジオを持つクリエイターはパソコンのOBSから配信し、ゲストはそれでもアプリから参加します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わるとSDKが再接続し、今の役割に合ったトークンをバックエンドに求めます。" }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "視聴と舞台でそれぞれ`Room.connect`し、舞台でだけ`publishCamera`と`publishMicrophone`を呼び、`kicked`の`Disconnected`で客席に戻ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーが持つ舞台の状態から、視聴者には見るだけのトークン、配信者とゲストには`moderation: true`付きの送信できるトークンを作ります。"
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "客席に戻すときに舞台用のidentityを`ban: true`で退出させ、アプリに残った舞台用のトークンでは戻れないようにします。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "配信者とゲストの映像を確かめます。映像が隠されたときや確かめられていないときは、タイルにそう出ます。"
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "トークンの権限（grant）は開いた接続の間は変わりません。だから舞台は新しい接続になります。"
+      }
     ],
     "steps": [
-      "FlutterのSDKを足し、Info.plistとAndroidManifest.xmlでカメラとマイクの利用を宣言し、permission_handlerを入れます。",
-      "バックエンドのエンドポイントを書きます。保存した状態で視聴専用か舞台用を選ぶtoken、hand、bring、send-back、挙手一覧と舞台への呼び出しを運ぶ番組ごとのWebSocketです。",
-      "視聴者の画面を作ります。視聴専用のトークンで入り、配信者とゲストのトラックを、トラックの増減に合わせて組み直すレイアウトで出します。",
-      "舞台への呼び出しが来たらダイアログを出してカメラとマイクの許可を求めます。許可されたら切断して舞台用のトークンで入り直し、断られたらクリエイターが別の人を選べるようバックエンドに伝えます。",
-      "挙手一覧とBring・Send backの操作を持つクリエイターの画面を作り、クリエイターのカメラを送信（publish）します。",
-      "外されたときの処理を書きます。戻されたことでゲストの接続が切れたら、エラーを出さずに視聴専用のトークンで入り直します。",
-      "カメラの許可の出方と音声の出力先はiOSとAndroidで違うので、両方の実機で試します。"
+      "purpleume、http、permission_handlerのパッケージ、AndroidのためのpurpleUMeのMavenリポジトリ、Info.plistのカメラとマイクの説明を入れてFlutterのアプリを作ります。",
+      "live-stageの例から舞台のストア（挙手、ゲストは最大3人、上がるたびに新しい舞台用のidentity）を、メモリーかUpstash Redisに移します。",
+      "視聴者のルートを書きます。/api/joinで視聴者キーと見るだけのトークンを渡し、次に/api/hand、/api/me、/api/token、/api/leave-stageです。",
+      "署名付きのセッションを返す合言葉のサインインの後ろに、配信者のルートを書きます。配信者のトークン、挙手とゲストの一覧、舞台に上げる、客席に戻すです。",
+      "アプリでは、サーバーの答えといまの接続のしかたを比べ、違えば退出して入り直します。許可は舞台に向かうときにだけ求めます。",
+      "サーバーをUpstash付きのVercelかRailwayに置き、`--dart-define=SERVER_URL`でアプリをビルドして、配信者の端末と視聴者2人で試します。"
     ],
     "notes": [
-      "カメラとマイクの許可は、インストール時ではなく視聴者が舞台に招かれたときに求めます。大半の視聴者は舞台に上がらないうえ、その場で理由がはっきりした確認のほうが受け入れられやすいからです。以前に断られている場合、iOSではアプリから2回目を求められないので、設定アプリに案内します。",
-      "Flutterでは、挙手と呼び出しは自前のWebSocketを使い、ゲストはカメラで出ます。視聴者も1人ずつ参加者なので、客席の上限はプランのルームの人数です。権限（grant）は接続ごとに決まります。"
+      "FlutterのSDKにはルームのメッセージがないので、挙手と配信者の決定はサーバーを通り、待つ間はアプリが2秒ごとに尋ねます。挙手が多いときは間隔を保つか、待っている視聴者にはプッシュ通知を使います。",
+      "視聴者も1人の参加者なので、配信の人数はプランのルームの人数までです。Freeは10人、Proは25人、Businessは100人です。舞台のゲストは全員に見えるので、カメラが入る前に伝え、ゲストを招く前にモデレーションのフェイルモードを決めてください。"
     ]
   }
 }

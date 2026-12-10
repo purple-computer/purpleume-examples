@@ -3,81 +3,161 @@
   "en": {
     "title": "How to read call stats (RTT, packet loss, bitrate) in Jetpack Compose",
     "description": "Collect RTT, packet loss and bitrates from the purpleUMe Android SDK with room.getStats() in a ViewModel and show them in a Compose overlay.",
-    "keywords": ["jetpack compose webrtc stats", "android call quality rtt", "kotlin packet loss bitrate", "purpleume android getStats"],
-    "lede": "An Android video call with a live quality readout. A ViewModel samples the purpleUMe Android SDK's stats summary in a coroutine, exposes it as a StateFlow, and a Compose overlay shows round-trip time, packet loss and the bitrates going up and down.",
+    "keywords": [
+      "jetpack compose webrtc stats",
+      "android call quality rtt",
+      "kotlin packet loss bitrate",
+      "purpleume android getStats"
+    ],
+    "lede": "An Android video call in Kotlin and Jetpack Compose with a stats panel over the video. While the panel is open, a coroutine in the ViewModel calls the purpleUMe Android SDK's room.getStats() every two seconds and the panel shows round-trip time, packet loss, the bitrates up and down, the path and the kind of node, with a sparkline of the last minute and a JSON report for support.",
     "build": [
-      "A call screen in Compose that connects with a token from your backend and shows the remote and local video.",
-      "A collapsible card over the video with RTT, packet loss, upload and download bitrate and the connection type.",
-      "A warning chip that turns on when loss or RTT stays high for several samples, with a hint to move closer to the Wi-Fi router.",
-      "A small Canvas graph of the last minute of RTT and loss.",
-      "Logging of each sample to Logcat in debug builds, and to your own analytics endpoint at the end of the call in release builds."
+      "A call screen in Compose with the other person's video, yours in a corner, and a Stats button.",
+      "A panel over the video with round trip, packet loss, sending and receiving bitrate, the path (udp, tcp or relay), the node and your quality.",
+      "Numbers that turn red above 300 ms of round trip or 3 % of loss, and dashes until the first measurement.",
+      "A Canvas sparkline of the round trips of the last minute, kept in a StatsHistory of 30 samples.",
+      "A Copy diagnostics button that writes the room, the session id, the connection info and the samples as JSON, without names or media.",
+      "A token server that signs camera and microphone tokens behind a passcode."
     ],
     "flow": [
-      { "from": "Android app (Compose)", "to": "Your backend", "label": "requests a token" },
-      { "from": "Your backend", "to": "Android app (Compose)", "label": "connection token" },
-      { "from": "Android app (Compose)", "to": "purpleUMe", "label": "Room.connect(context, token), publish camera" },
-      { "from": "Android app (Compose)", "to": "Android app (Compose)", "label": "viewModelScope: room.getStats() every 2 s" },
-      { "from": "Android app (Compose)", "to": "Your backend", "label": "call summary when the call ends" }
+      {
+        "from": "Android app (Compose)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "Android app (Compose)",
+        "label": "token and seat"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "Android app (Compose)",
+        "to": "purpleUMe",
+        "label": "room.getStats() every 2 s while the panel is open"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your backend; no extra grant is needed for stats." },
-      { "name": "Room.connect", "doc": "/docs/android-sdk/", "use": "Suspend function that joins the room with the application context and token." },
-      { "name": "room.getStats()", "doc": "/docs/android-sdk/", "use": "Suspend function returning RoomStats: rttMs, packetLoss, bitrateUp, bitrateDown, connectionType, timestamp." },
-      { "name": "room.state", "doc": "/docs/android-sdk/", "use": "StateFlow of the room state; sample only while it is connected." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Point users with bad numbers to the network test page." }
+      {
+        "name": "room.getStats()",
+        "doc": "/docs/android-sdk/",
+        "use": "Suspend function returning RoomStats: rttMs, packetLoss, bitrateUp, bitrateDown, connectionType and timestamp."
+      },
+      {
+        "name": "room.connectionInfo",
+        "doc": "/docs/android-sdk/",
+        "use": "Which kind of node the call went through (edge, core or home), its URL and ids for the report."
+      },
+      {
+        "name": "room.state",
+        "doc": "/docs/reconnection/",
+        "use": "Sample only while it is CONNECTED; clear the history on Reconnected."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token on the server; no extra grant is needed for stats."
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "Point people with bad numbers to the network test page."
+      }
     ],
     "steps": [
-      "Add the purpleUMe Android SDK from the purpleUMe Maven repository, declare CAMERA, RECORD_AUDIO and INTERNET in the manifest, and request the runtime permissions with rememberLauncherForActivityResult.",
-      "In a CallViewModel, fetch the token (Retrofit or Ktor), call Room.connect(context, token) and publish the camera and microphone.",
-      "Launch a coroutine in viewModelScope that combines room.state with a ticker: while the state is connected, call room.getStats() every two seconds and push it into a MutableStateFlow holding the last thirty samples.",
-      "In the composable, collectAsStateWithLifecycle the samples and format them: milliseconds, packetLoss times 100, bitrates in kbit/s, a dash for nulls.",
-      "Draw the graph with Canvas and drawPath from the stored samples, and show the warning chip from a derived value.",
-      "Disconnect in onCleared so the sampling coroutine and the room end with the ViewModel.",
-      "At the end of the call, send the min, max and average of each value to your backend for support and dashboards."
+      "Add com.purpleume:rtc from the purpleUMe Maven repository in a version catalog and request CAMERA and RECORD_AUDIO before joining.",
+      "In a CallViewModel, connect with ConnectOptions(getToken) and publish the camera and the microphone.",
+      "When the panel opens, launch a loop in viewModelScope: while room.state is CONNECTED, call room.getStats() and add the result to the history, then wait two seconds.",
+      "Format the values in a plain Kotlin file: milliseconds, packetLoss times 100, kbit/s, a dash for null, and the red thresholds.",
+      "Draw the panel and the sparkline in Compose from the StateFlow, and copy the diagnostics JSON with the ClipboardManager.",
+      "Cancel the loop when the panel closes, when the person leaves and when the room ends, so getStats() never runs on a closed room."
     ],
     "notes": [
-      "Keep the sampling in the ViewModel, not in a LaunchedEffect, so a rotation or a theme change does not restart it or lose the history. collectAsStateWithLifecycle stops collecting when the screen is not visible, while the ViewModel keeps sampling for the end-of-call summary.",
-      "packetLoss is a fraction from 0 to 1 over the last few seconds and is null until measured. On mobile data, expect RTT and loss to change as the phone moves between cells; a relay connectionType means a TURN server is in the path."
+      "Keep the sampling in the ViewModel, not in a LaunchedEffect, so a rotation does not restart it or lose the history. The values are already rates: bits per second, and packetLoss as a fraction over the last few seconds.",
+      "A relay path means a TURN server is in the way, often because UDP is blocked; RTT and loss change as a phone moves between cells. Ask before attaching the room name to a ticket if your room names say who talks to whom."
     ]
   },
   "ja": {
     "title": "Jetpack Composeで通話の統計（RTT・パケットロス・ビットレート）を読む方法",
     "description": "purpleUMeのAndroid SDKのroom.getStats()をViewModelで定期的に呼び、RTT・パケットロス・ビットレートをComposeの画面に重ねて表示します。",
-    "keywords": ["Jetpack Compose WebRTC 統計", "Android 通話品質", "Kotlin パケットロス", "purpleUMe Android getStats"],
-    "lede": "通話品質をその場で読めるAndroidのビデオ通話です。ViewModelがコルーチンでpurpleUMeのAndroid SDKから統計の要約を取り、StateFlowとして公開します。Composeの重ね表示が往復時間、パケットロス、上りと下りのビットレートを出します。",
+    "keywords": [
+      "Jetpack Compose WebRTC 統計",
+      "Android 通話品質",
+      "Kotlin パケットロス",
+      "purpleUMe Android getStats"
+    ],
+    "lede": "KotlinとJetpack Composeで作る、映像の上に統計のパネルを出すAndroidのビデオ通話です。パネルを開いている間、ViewModelのコルーチンがpurpleUMeのAndroid SDKのroom.getStats()を2秒ごとに呼び、往復時間・パケットロス・送受信のビットレート・経路・ノードの種類を、直近1分の折れ線とサポート用のJSONの報告とともに表示します。",
     "build": [
-      "バックエンドからの接続トークンで入り、相手と自分の映像を出すComposeの通話画面。",
-      "映像の上の折りたためるカード。RTT、パケットロス、上りと下りのビットレート、接続の種類を出します。",
-      "ロスやRTTが何回か続けて高いと出る注意のチップ。Wi-Fiのルーターに近づくよう案内します。",
-      "直近1分のRTTとロスを描く小さなCanvasのグラフ。",
-      "デバッグ版では値をLogcatに、リリース版では通話の終わりに自社の分析用エンドポイントに送ります。"
+      "相手の映像と隅の自分の映像、統計のボタンがあるComposeの通話画面。",
+      "往復時間・パケットロス・送信と受信のビットレート・経路（udp・tcp・relay）・ノード・自分の品質を映像の上に出すパネル。",
+      "往復300ミリ秒やロス3 %を超えると赤くなり、最初の測定まではダッシュを出す数値。",
+      "30個のサンプルを持つStatsHistoryから描く、直近1分の往復時間のCanvasの折れ線。",
+      "ルーム・セッションID・接続の情報・サンプルを、名前やメディアなしでJSONにする、診断のコピーのボタン。",
+      "合言葉で守った、カメラとマイクのトークンを出すトークンサーバー。"
     ],
     "flow": [
-      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "トークンを依頼" },
-      { "from": "バックエンド", "to": "Androidアプリ（Compose）", "label": "接続トークン" },
-      { "from": "Androidアプリ（Compose）", "to": "purpleUMe", "label": "Room.connect(context, token)、カメラを送信" },
-      { "from": "Androidアプリ（Compose）", "to": "Androidアプリ（Compose）", "label": "viewModelScopeで2秒ごとにroom.getStats()" },
-      { "from": "Androidアプリ（Compose）", "to": "バックエンド", "label": "通話の終わりに要約を送る" }
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "Androidアプリ（Compose）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "Androidアプリ（Compose）",
+        "to": "purpleUMe",
+        "label": "パネルを開いている間、2秒ごとにroom.getStats()"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドでトークンを作ります。統計のための追加の権限（grant）はいりません。" },
-      { "name": "Room.connect", "doc": "/docs/android-sdk/", "use": "アプリのContextとトークンでルームに入るsuspend関数です。" },
-      { "name": "room.getStats()", "doc": "/docs/android-sdk/", "use": "rttMs、packetLoss、bitrateUp、bitrateDown、connectionType、timestampを持つRoomStatsを返すsuspend関数です。" },
-      { "name": "room.state", "doc": "/docs/android-sdk/", "use": "ルームの状態のStateFlowです。つながっているあいだだけ取得します。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "数字の悪い利用者をネットワークテストのページへ案内します。" }
+      {
+        "name": "room.getStats()",
+        "doc": "/docs/android-sdk/",
+        "use": "rttMs・packetLoss・bitrateUp・bitrateDown・connectionType・timestampを持つRoomStatsを返すsuspend関数です。"
+      },
+      {
+        "name": "room.connectionInfo",
+        "doc": "/docs/android-sdk/",
+        "use": "通話がどの種類のノード（エッジ・コア・ホーム）を通ったか、そのURLとIDを報告に入れます。"
+      },
+      {
+        "name": "room.state",
+        "doc": "/docs/reconnection/",
+        "use": "CONNECTEDの間だけ測り、Reconnectedで履歴を消します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーでトークンに署名します。統計のための追加の権限は要りません。"
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "数値の悪い人をネットワークテストのページに案内します。"
+      }
     ],
     "steps": [
-      "purpleUMeのMavenリポジトリからAndroid SDKを入れ、マニフェストにCAMERA・RECORD_AUDIO・INTERNETを書き、実行時の許可はrememberLauncherForActivityResultで求めます。",
-      "CallViewModelでトークンを取り（RetrofitかKtor）、Room.connect(context, token)を呼んでカメラとマイクを送信（publish）します。",
-      "viewModelScopeでコルーチンを起こし、room.stateと一定間隔の合図を組み合わせます。つながっているあいだは2秒ごとにroom.getStats()を呼び、直近30件を持つMutableStateFlowに入れます。",
-      "コンポーザブルでcollectAsStateWithLifecycleし、ミリ秒、packetLossの100倍、kbit/sのビットレート、nullは「—」に整えます。",
-      "ためた値からCanvasとdrawPathでグラフを描き、注意のチップは派生した値から出します。",
-      "onClearedで切断し、取得のコルーチンとルームがViewModelと一緒に終わるようにします。",
-      "通話の終わりに各値の最小・最大・平均をバックエンドに送り、サポートや集計に使います。"
+      "バージョンカタログでpurpleUMeのMavenリポジトリからcom.purpleume:rtcを入れ、参加の前にCAMERAとRECORD_AUDIOを求めます。",
+      "CallViewModelでConnectOptions(getToken)付きで接続し、カメラとマイクを送信（publish）します。",
+      "パネルを開いたらviewModelScopeでループを始め、room.stateがCONNECTEDの間はroom.getStats()を呼んで履歴に足し、2秒待ちます。",
+      "値の整形は素のKotlinのファイルに分けます。ミリ秒、packetLossの100倍、kbit/s、nullのダッシュ、赤のしきい値です。",
+      "ComposeでStateFlowからパネルと折れ線を描き、ClipboardManagerで診断のJSONをコピーします。",
+      "パネルを閉じたとき、退出したとき、ルームが終わったときにループを止め、閉じたルームでgetStats()を呼ばないようにします。"
     ],
     "notes": [
-      "取得はLaunchedEffectではなくViewModelに置きます。画面の回転やテーマの切り替えでやり直しにならず、履歴も消えません。collectAsStateWithLifecycleは画面が見えていないと集めるのをやめますが、ViewModelは通話の終わりの要約のために取り続けます。",
-      "packetLossは直近数秒の0〜1の割合で、測れるまではnullです。モバイル回線では基地局をまたぐたびにRTTとロスが変わります。connectionTypeがrelayなら経路にTURNサーバーが入っています。"
+      "測定はLaunchedEffectではなくViewModelに置き、画面の回転で測り直したり履歴を失ったりしないようにします。値はすでにレートです。ビットレートは毎秒のビット数、packetLossは直近数秒の割合です。",
+      "経路がrelayならTURNサーバーを通っていて、UDPが塞がれていることがよくあります。携帯の基地局が変わると往復時間とロスも変わります。ルーム名で誰と誰の通話か分かるなら、問い合わせに付ける前に本人に確かめます。"
     ]
   }
 }

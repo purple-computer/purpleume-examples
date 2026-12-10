@@ -1,0 +1,8 @@
+{
+  "name": "gstreamer-whip",
+  "file": "publish.mjs",
+  "lang": "javascript",
+  "start": 67,
+  "end": 91,
+  "code": "/**\n * gst-launch-1.0's arguments. What WebRTC viewers need is in the caps:\n * H.264 Constrained Baseline without B-frames (or VP8), a keyframe every\n * second, RTP packets of at most 1200 bytes, Opus at 48 kHz. whipsink posts\n * the offer with the token as its bearer and sends both tracks.\n */\nexport function pipelineArgs({ video, audio, encoder = 'x264', fps, bitrate, token, whipUrl }) {\n  const h264 = [\n    'x264enc', 'tune=zerolatency', 'speed-preset=veryfast', 'bframes=0', `key-int-max=${fps}`, `bitrate=${bitrate}`, '!',\n    'video/x-h264,profile=constrained-baseline', '!',\n    'rtph264pay', 'config-interval=-1', 'aggregate-mode=zero-latency', 'mtu=1200',\n  ];\n  const vp8 = [\n    'vp8enc', 'deadline=1', 'cpu-used=8', 'end-usage=cbr', `target-bitrate=${bitrate * 1000}`, `keyframe-max-dist=${fps}`, '!',\n    'rtpvp8pay', 'mtu=1200', 'picture-id-mode=15-bit',\n  ];\n  const args = ['-e', ...video, '!', 'videoconvert', '!', 'video/x-raw,format=I420', '!', ...(encoder === 'vp8' ? vp8 : h264), '!', 'whip.sink_0'];\n  if (audio) {\n    args.push(...audio, '!', 'audioconvert', '!', 'audioresample', '!', 'audio/x-raw,rate=48000,channels=2', '!',\n      'opusenc', 'bitrate=64000', '!', 'rtpopuspay', '!', 'whip.sink_1');\n  }\n  // use-link-headers: the STUN and TURN servers of the answer, for networks that block direct UDP.\n  args.push('whipsink', 'name=whip', 'use-link-headers=true', `whip-endpoint=${whipUrl}`, `auth-token=${token}`);\n  return args;\n}\n"
+}

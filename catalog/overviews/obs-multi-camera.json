@@ -2,80 +2,161 @@
   "name": "obs-multi-camera",
   "en": {
     "title": "How to use several OBS instances as cameras in one room",
-    "description": "Send several OBS Studio machines into one purpleUMe room over WHIP, each as its own camera, and switch between them from a director page in the browser.",
-    "keywords": ["obs multiple cameras webrtc", "obs whip multi camera", "multi-camera live production browser", "obs studio webrtc room", "switch obs cameras live"],
-    "lede": "A live event has a wide shot, a close-up and a slides machine, each running OBS Studio with its own scenes. Every OBS publishes into the same purpleUMe room over WHIP as a separate participant; a director page in the browser sees all of them and picks the one viewers get, and the choice reaches viewer pages as a room message.",
+    "description": "Send several OBS Studio machines into one purpleUMe room over WHIP, each as its own camera, and take one to air from a director page in the browser.",
+    "keywords": [
+      "obs multiple cameras webrtc",
+      "obs whip multi camera",
+      "multi-camera live production browser",
+      "obs studio webrtc room",
+      "switch obs cameras live"
+    ],
+    "lede": "A small live production with two or three computers running OBS Studio: each sends its camera into the same purpleUMe room over WHIP as its own participant. A director page shows every camera with a tally light and a Take button, and viewers receive only the camera on air. When the director takes another camera, your server tells every viewer with a room message and their page cuts to it.",
     "build": [
-      "Three or more OBS Studio machines, each set to the WHIP service with its own token and identity: cam-wide, cam-close, slides.",
-      "Only one OBS sends the programme audio from the mixer; the others send video only, so viewers never hear the same sound twice.",
-      "A director page showing every camera in a grid with a Take button under each.",
-      "A program message on a program topic naming the live camera, sent when the director presses Take.",
-      "A viewer page that subscribes to the cameras, shows only the one named in the last program message, and switches without reconnecting.",
-      "A tally on each OBS machine's operator screen: a small page that turns red when its camera is live."
+      "A script that prints each OBS instance's WHIP settings with its own stream key, a token that publishes as cam-<id> for the length of the production.",
+      "A director page that subscribes to every camera, shows them side by side with a tally light, plays only the sound of the camera on air, and has a Take button per camera.",
+      "A server route that checks the director passcode, remembers the camera on air, and sends a program message to the room through the REST API.",
+      "A viewer page that connects with autoSubscribe off, subscribes to the picture and sound of the camera on air only, and on a cut subscribes to the new camera before letting go of the old one.",
+      "Recovery for gaps: viewers ask for the camera on air when their messages connection comes back, and resubscribe when the camera on air restarts OBS."
     ],
     "flow": [
-      { "from": "OBS Studio (each camera)", "to": "purpleUMe", "label": "WHIP: video (one also sends audio)" },
-      { "from": "Director page", "to": "purpleUMe", "label": "sendMessage on program topic" },
-      { "from": "purpleUMe", "to": "Viewer page", "label": "camera tracks and program message" }
+      {
+        "from": "OBS cameras",
+        "to": "purpleUMe",
+        "label": "WHIP with each camera's stream key"
+      },
+      {
+        "from": "Browser pages",
+        "to": "Your server",
+        "label": "director: Take a camera"
+      },
+      {
+        "from": "Your server",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage topic program"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Browser pages",
+        "label": "viewers: program message, then the new camera"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "Each OBS publishes into the event room with OBS's WHIP output and its own bearer token." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint one token per OBS with a distinct identity; give the audio machine the microphone source and the others the camera source only." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "The director page names the live camera on a program topic; viewers and tally pages follow it." },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "Viewer pages keep each camera's track ready so a Take only swaps which one is attached." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Understand how viewers on weak links get lower layers; set each OBS's bitrate with that audience in mind." }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "Each OBS instance publishes its camera and sound with its own Bearer Token as a separate participant."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the stream keys with identities cam-<id>, and watch-only tokens for the director and viewers, all with the same maxResolution."
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "Tell everyone in the room which camera is on air when the director takes one."
+      },
+      {
+        "name": "RemoteTrackPublication.subscribe",
+        "doc": "/docs/web-sdk/",
+        "use": "With autoSubscribe off, receive the camera on air only, and unsubscribe from the previous one after a cut."
+      },
+      {
+        "name": "message",
+        "doc": "/docs/web-sdk/",
+        "use": "Receive the program message on pages connected with messages enabled, and ignore any message that has a sender."
+      }
     ],
     "steps": [
-      "Decide the identities and mint one token per OBS for the event room from your server; keep them in a small admin page that the crew copies into OBS before the show.",
-      "In each OBS, open Settings, Stream, choose WHIP, paste the WHIP endpoint and the bearer token as the WHIP docs show; set H.264 with the baseline profile, a keyframe every one or two seconds, and the bitrate.",
-      "Set the audio: the machine that carries the mixer feed sends Opus audio, the others mute their audio output so their tracks are video only.",
-      "Build the director page with @purpleume/rtc: subscribe to every camera, show a grid, and on Take send a program message with the camera identity.",
-      "Build the viewer page: subscribe to the cameras, remember the latest program message, and attach the named camera's track to the main video element.",
-      "Give viewer tokens publish: false and no message grant, and the director's token the message grant, so only the director can switch the show.",
-      "Add a tally page for each OBS operator that listens for program messages and lights up for its identity."
+      "List the cameras with an id and a label, and write the script that mints one stream key per camera with identity cam-<id>, publish camera and microphone only, and a lifetime covering the production.",
+      "Enter each key in its OBS under Settings, Stream with the WHIP service, and set the encoder: x264 or hardware H.264, baseline, no B-frames, CBR, a one-second keyframe interval and Opus.",
+      "Write the watch-token routes for the director and the viewers, each behind its own passcode, answering the camera on air and the labels.",
+      "Write the program route: check the director passcode and the camera, store it, and call rooms.sendMessage with the topic program, treating not_found as an empty room.",
+      "Build the director page: connect with messages enabled, show a card per camera, mute every sound except the camera on air, and post Take.",
+      "Build the viewer page: connect with autoSubscribe off and messages enabled, subscribe to the camera on air, and follow program messages and reconnects."
     ],
     "notes": [
-      "Viewers who arrive late need to know the current camera, but they did not receive earlier messages. Have the director page repeat the program message every few seconds, or let your server keep the current choice and return it with the viewer's token.",
-      "Every OBS and every viewer is a participant in the room, so the room size of your plan sets how many people can watch this way. For a larger audience, send the program feed out of the room as HLS with a Go participant, or use WHEP playback."
+      "Every OBS instance is a participant whether it is on air or not, and so is every viewer, so the room size of your plan limits cameras plus audience. For a larger audience, relay the program into a second room or play it over WHEP with the identity of the camera on air.",
+      "Each camera sends its own sound, so a cut changes the sound with the picture. Feed a mixer into every OBS for continuous sound. Turn on Simulcast in OBS so viewers on slow connections get a smaller layer instead of a paused picture, and keep every camera at the same resolution and frame rate."
     ]
   },
   "ja": {
     "title": "複数のOBSを1つのルームのカメラにする方法",
-    "description": "複数台のOBS StudioをWHIPで1つのpurpleUMeのルームに送り、それぞれを別のカメラにして、ブラウザーのディレクター画面から切り替えます。",
-    "keywords": ["OBS 複数カメラ WebRTC", "OBS WHIP マルチカメラ", "マルチカメラ ライブ配信 ブラウザー", "OBS カメラ 切り替え"],
-    "lede": "ライブのイベントには、引きの画、寄りの画、スライドの画があり、それぞれのPCが自分のシーンでOBS Studioを動かしています。どのOBSも別々の参加者としてWHIPで同じpurpleUMeのルームに送ります。ブラウザーのディレクター画面は全部を見て、視聴者に出す1台を選び、その選択をルームのメッセージで視聴者のページに届けます。",
+    "description": "複数台のOBS StudioをWHIPで1つのpurpleUMeのルームに送り、それぞれを別のカメラにして、ブラウザーのディレクター画面から本番に出すカメラを選びます。",
+    "keywords": [
+      "OBS 複数カメラ WebRTC",
+      "OBS WHIP マルチカメラ",
+      "マルチカメラ ライブ配信 ブラウザー",
+      "OBS カメラ 切り替え"
+    ],
+    "lede": "OBS Studioを動かすコンピューターが2〜3台ある小さなライブ配信です。どのOBSも自分のカメラをWHIPで同じpurpleUMeのルームに、別の参加者として送ります。ディレクター画面には全カメラがタリーランプとTakeボタン付きで並び、視聴者が受け取るのは本番中のカメラだけです。ディレクターが別のカメラを選ぶと、自分のサーバーがルームのメッセージで全視聴者に知らせ、視聴ページが切り替わります。",
     "build": [
-      "3台以上のOBS Studio。それぞれWHIPのサービスに設定し、cam-wide・cam-close・slidesのように別のトークンとidentityを持たせます。",
-      "番組の音声はミキサーをつないだ1台のOBSだけが送り、ほかは映像だけを送って、視聴者が同じ音を二重に聞かないようにします。",
-      "全カメラを格子状に並べ、それぞれの下に切り替えボタンを置いたディレクター画面。",
-      "ディレクターが切り替えを押すと、programのトピックで今出すカメラの名前を送ります。",
-      "カメラを受信しておき、最後のprogramのメッセージで指名された1台だけを出す視聴者のページ。切り替えで再接続はしません。",
-      "各OBSの操作者の画面に置くタリー。自分のカメラが出ているときに赤くなる小さなページです。"
+      "OBSごとのWHIPの設定を、それぞれ専用のストリームキー（制作の間だけcam-<id>として送信できるトークン）付きで表示するスクリプト。",
+      "全カメラを受信（subscribe）して並べ、タリーランプを点け、本番中のカメラの音だけを鳴らし、カメラごとにTakeボタンを置いたディレクター画面。",
+      "ディレクターの合言葉を確かめ、本番中のカメラを覚え、REST APIでルームにprogramのメッセージを送るサーバーのルート。",
+      "autoSubscribeを切って接続し、本番中のカメラの映像と音声だけを受信し、切り替えでは新しいカメラを受信してから前のカメラを手放す視聴ページ。",
+      "抜けの補い。メッセージの接続が戻ったら視聴者が本番中のカメラを聞き直し、本番中のカメラがOBSを再起動したら受信し直します。"
     ],
     "flow": [
-      { "from": "OBS Studio（各カメラ）", "to": "purpleUMe", "label": "WHIPで映像（1台は音声も）" },
-      { "from": "ディレクター画面", "to": "purpleUMe", "label": "programのトピックでsendMessage" },
-      { "from": "purpleUMe", "to": "視聴者のページ", "label": "カメラのトラックとprogramのメッセージ" }
+      {
+        "from": "OBSのカメラ",
+        "to": "purpleUMe",
+        "label": "カメラごとのストリームキーでWHIP"
+      },
+      {
+        "from": "ブラウザーのページ",
+        "to": "自分のサーバー",
+        "label": "ディレクターがTakeでカメラを選ぶ"
+      },
+      {
+        "from": "自分のサーバー",
+        "to": "purpleUMe",
+        "label": "rooms.sendMessage（topic program）"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ブラウザーのページ",
+        "label": "視聴者にprogramのメッセージ、次に新しいカメラ"
+      }
     ],
     "apis": [
-      { "name": "WHIP ingest", "doc": "/docs/whip/", "use": "各OBSが、OBSのWHIP出力と自分のBearerトークンでイベントのルームに送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "OBSごとに別のidentityでトークンを作ります。音声を送る1台にはmicrophone、ほかにはcameraのソースだけを許可します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ディレクター画面がprogramのトピックで今出すカメラを伝え、視聴者とタリーのページがそれに従います。" },
-      { "name": "trackSubscribed", "doc": "/docs/web-sdk/", "use": "視聴者のページは各カメラのトラックを手元に置いておき、切り替えではつなぐトラックを替えるだけにします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "回線の弱い視聴者が低い層を受け取る仕組みを理解し、それを踏まえて各OBSのビットレートを決めます。" }
+      {
+        "name": "WHIP ingest",
+        "doc": "/docs/whip/",
+        "use": "OBSごとに専用のBearerトークンで、カメラと音声を別々の参加者として送ります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "identityがcam-<id>のストリームキーと、ディレクターと視聴者の受信専用トークンを、同じmaxResolutionで作ります。"
+      },
+      {
+        "name": "rooms.sendMessage",
+        "doc": "/docs/messages/",
+        "use": "ディレクターがカメラを選んだら、本番中のカメラをルームの全員に知らせます。"
+      },
+      {
+        "name": "RemoteTrackPublication.subscribe",
+        "doc": "/docs/web-sdk/",
+        "use": "autoSubscribeを切った状態で本番中のカメラだけを受信し、切り替えのあと前のカメラの受信をやめます。"
+      },
+      {
+        "name": "message",
+        "doc": "/docs/web-sdk/",
+        "use": "メッセージを有効にして接続したページでprogramのメッセージを受け取り、送り手が付いたメッセージは無視します。"
+      }
     ],
     "steps": [
-      "identityを決め、サーバーからイベントのルーム用にOBSごとのトークンを作ります。本番前にスタッフがOBSへ写せるよう、小さな管理ページに並べておきます。",
-      "各OBSで設定の配信を開いてWHIPを選び、WHIPのドキュメントのとおりWHIPのエンドポイントとBearerトークンを貼ります。H.264のbaselineプロファイル、1〜2秒ごとのキーフレーム、ビットレートを設定します。",
-      "音声を決めます。ミキサーの音を持つ1台はOpusの音声を送り、ほかは音声出力をミュートして映像だけのトラックにします。",
-      "@purpleume/rtcでディレクター画面を作ります。全カメラを受信して格子状に並べ、切り替えのときにカメラのidentityを載せたprogramのメッセージを送ります。",
-      "視聴者のページを作ります。カメラを受信し、最新のprogramのメッセージを覚え、指名されたカメラのトラックをメインのvideo要素につなぎます。",
-      "視聴者のトークンはpublish: falseでmessageの権限なし、ディレクターのトークンはmessageの権限ありにして、番組を切り替えられるのをディレクターだけにします。",
-      "各OBSの操作者向けに、programのメッセージを聞いて自分のidentityのときに点くタリーのページを足します。"
+      "カメラをidと表示名で並べ、カメラごとにidentityがcam-<id>で、カメラとマイクだけを送れ、制作の時間をまかなう期限のストリームキーを作るスクリプトを書きます。",
+      "各キーをそのOBSのSettings、StreamにWHIPのサービスとして入れ、エンコーダーをx264かハードウェアのH.264、baseline、Bフレームなし、CBR、1秒のキーフレーム間隔、Opusにします。",
+      "ディレクターと視聴者の受信用トークンのルートを、それぞれ別の合言葉の後ろに書き、本番中のカメラと表示名を返します。",
+      "programのルートを書きます。ディレクターの合言葉とカメラを確かめて保存し、topicをprogramにしてrooms.sendMessageを呼びます。not_foundは誰もいないルームとして扱います。",
+      "ディレクター画面を作ります。メッセージを有効にして接続し、カメラごとのカードを出し、本番中以外の音を消し、TakeでPOSTします。",
+      "視聴ページを作ります。autoSubscribeを切りメッセージを有効にして接続し、本番中のカメラを受信し、programのメッセージと再接続に追従します。"
     ],
     "notes": [
-      "途中から来た視聴者は今のカメラを知る必要がありますが、それまでのメッセージは受け取っていません。ディレクター画面から数秒ごとにprogramのメッセージを送り直すか、サーバーが今の選択を持っておき、視聴者のトークンと一緒に返します。",
-      "OBSも視聴者もルームの参加者なので、この方法で見られる人数はプランのルームの人数で決まります。もっと多くの人に届けるなら、Goの参加者で番組の映像をHLSにしてルームの外へ出すか、WHEPで再生します。"
+      "OBSは本番中かどうかにかかわらずそれぞれ参加者で、視聴者も同じです。プランのルームの人数が、カメラと視聴者の合計の上限になります。視聴者が多いときは、番組を別のルームに中継するか、本番中のカメラのidentityを指定してWHEPで再生します。",
+      "カメラはそれぞれ自分の音を送るので、切り替えると映像と一緒に音も変わります。音を続けたいときは、ミキサーの音をすべてのOBSに入れます。OBSのSimulcastを有効にすると、遅い回線の視聴者は止まった映像の代わりに小さいレイヤーを受け取れます。どのカメラも解像度とフレームレートをそろえます。"
     ]
   }
 }

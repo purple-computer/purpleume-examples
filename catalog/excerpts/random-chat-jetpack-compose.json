@@ -1,0 +1,8 @@
+{
+  "name": "random-chat-jetpack-compose",
+  "file": "app/src/main/kotlin/com/example/randomchat/ChatViewModel.kt",
+  "lang": "kotlin",
+  "start": 109,
+  "end": 134,
+  "code": "private suspend fun join(token: String) {\n    _state.update { it.copy(phase = Phase.CONNECTING, status = \"Connecting...\") }\n    // getToken: a fresh token for the same match when the SDK reconnects.\n    // messages: the text chat on the topic \"chat\".\n    val options = ConnectOptions(getToken = { io { server.token() } }, messages = true)\n    val r = try {\n        Room.connect(getApplication(), token, options)\n    } catch (e: PurpleumeException) {\n        return next(\"Could not connect (${e.code.value}). Looking for someone new...\")\n    }\n    room = r\n    roomJobs += viewModelScope.launch { r.events.collect { onEvent(r, it) } }\n    roomJobs += viewModelScope.launch { r.messages.collect { m -> if (m.topic == \"chat\" && m.from != null) addLine(ChatLine(false, m.payload)) } }\n    roomJobs += viewModelScope.launch { r.messagesState.collect { refresh() } }\n    try {\n        r.localParticipant.publishCamera()\n        r.localParticipant.publishMicrophone()\n    } catch (e: PurpleumeException) {\n        Log.w(TAG, \"publish failed: ${e.code.value}\")\n        _state.update { it.copy(status = \"Camera or microphone: ${e.code.value}\") }\n    }\n    refresh()\n    // The other person may have closed the app just after the match.\n    delay(PEER_TIMEOUT_MS)\n    if (room === r && r.remoteParticipants.isEmpty()) next(\"The other person did not connect. Looking for someone new...\")\n}\n"
+}

@@ -2,76 +2,161 @@
   "name": "gstreamer-whep",
   "en": {
     "title": "How to play a video room on an embedded device with GStreamer WHEP",
-    "description": "Show a purpleUMe room on a screen with no browser: GStreamer's whepsrc pulls the room over WHEP, decodes in hardware and draws straight to the display.",
-    "keywords": ["gstreamer whep", "webrtc on embedded device", "whepsrc playback", "digital signage webrtc", "play webrtc without browser"],
-    "lede": "A lobby display, a control-room monitor or a set-top box often has no browser worth running. GStreamer's whepsrc element plays a purpleUMe room over WHEP with plain WebRTC, hands the video to the device's hardware decoder and draws it with a display sink, with no SDK on the device.",
+    "description": "Show a purpleUMe room on a screen with no browser: GStreamer's whepclientsrc plays it over WHEP and draws to a window or straight to the display.",
+    "keywords": [
+      "gstreamer whep",
+      "webrtc on embedded device",
+      "whepclientsrc playback",
+      "digital signage webrtc",
+      "play webrtc without browser"
+    ],
+    "lede": "A lobby screen or a kiosk often runs on a small board where a full browser is a burden. Here a Node script on the screen's computer asks your token server for a watch-only token and a WHEP address that names the stage's identity, then runs gst-launch-1.0 with whepclientsrc, which decodes the stream and hands it to a window sink or to kmssink on a board with no desktop. A camera page lets someone go on stage from a browser.",
     "build": [
-      "A GStreamer pipeline on the device: whepsrc, the hardware H.264 or VP8 decoder, and a full-screen sink such as kmssink or waylandsink.",
-      "Audio sent to the device's HDMI or analog output, or dropped for silent signage.",
-      "A launcher that asks your server for a viewer token, starts the pipeline, and restarts it with a fresh token when it ends.",
-      "A per-device setting on your server saying which room the screen shows, changed without touching the device.",
-      "A watchdog that restarts playback if no frame has been drawn for a few seconds."
+      "A player script that runs whepclientsrc with the token and draws the picture to autovideosink, kmssink, waylandsink or a fake sink for checks, and the sound to ALSA or nowhere.",
+      "A token server where each screen has its own key and gets a 10-minute watch-only token for its own identity, screen-<id>, with publish set to false.",
+      "A WHEP address with identity and source in the query, so every screen plays the stage's camera and microphone only, whoever else joins.",
+      "A camera page behind a passcode that publishes the browser's camera and microphone as the stage and lists which screens are playing.",
+      "A restart loop with a growing pause, and a longer wait when the server does not know the screen."
     ],
     "flow": [
-      { "from": "Device launcher", "to": "Your server", "label": "device id: which room, which token" },
-      { "from": "Your server", "to": "Device launcher", "label": "room name and viewer token" },
-      { "from": "Device launcher", "to": "purpleUMe", "label": "whepsrc: WHEP offer" },
-      { "from": "purpleUMe", "to": "Device launcher", "label": "room media over WebRTC" }
+      {
+        "from": "Screen (GStreamer)",
+        "to": "Your token server",
+        "label": "screen key: token and WHEP address"
+      },
+      {
+        "from": "Screen (GStreamer)",
+        "to": "purpleUMe",
+        "label": "whepclientsrc: play the stage"
+      },
+      {
+        "from": "Camera page",
+        "to": "Your token server",
+        "label": "passcode: stage token"
+      },
+      {
+        "from": "Camera page",
+        "to": "purpleUMe",
+        "label": "publish camera and microphone"
+      }
     ],
     "apis": [
-      { "name": "WHEP playback", "doc": "/docs/whep/", "use": "Play the room on the device from GStreamer's whepsrc with a viewer token." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token with publish: false for each screen, with a ttl that matches how often the launcher restarts." },
-      { "name": "rooms list", "doc": "/docs/api/", "use": "Let the server tell the device whether its room is running, so it shows a holding image instead of retrying." },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "Wake screens whose room has just started, through whatever channel your devices poll." }
+      {
+        "name": "WHEP playback",
+        "doc": "/docs/whep/",
+        "use": "Play the room from GStreamer with a bearer token; identity= and source= in the query choose the stage's tracks, and playback starts by itself when the stage arrives."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint a short watch-only token per screen and a publish token for the stage identity."
+      },
+      {
+        "name": "publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "Send the browser's camera from the camera page; publishMicrophone sends its sound."
+      },
+      {
+        "name": "participantJoined",
+        "doc": "/docs/web-sdk/",
+        "use": "Mark on the camera page which screens are in the room, and participantLeft when one goes."
+      },
+      {
+        "name": "participants remove",
+        "doc": "/docs/api/",
+        "use": "Cut off a screen that plays when its key is withdrawn."
+      }
     ],
     "steps": [
-      "Install GStreamer with the Rust plugins that provide whepsrc and the device's hardware decoders, and confirm a local test file plays full screen with the chosen sink.",
-      "Write a server route that, given a device id and its secret, looks up the room for that screen and mints a viewer token with publish: false.",
-      "Build the pipeline: whepsrc pointed at the WHEP endpoint with the token as the WHEP docs describe, a decodebin or the device's own decoder element, videoconvert where needed, and the display sink.",
-      "Wrap it in a launcher script under systemd that fetches the token, runs gst-launch, and on exit waits a moment and starts over with a new token.",
-      "Add a watchdog: probe the sink pad for buffers and kill the pipeline when none have arrived for a few seconds, so the launcher restarts it.",
-      "Add a holding image for when the room is not running, chosen by asking your server before each start."
+      "Install GStreamer with the decoders and sinks for your board and the WebRTC plugin of the GStreamer Rust plugins, and check that gst-inspect-1.0 whepclientsrc lists the element.",
+      "Write the screen route: compare the screen's key in constant time, mint a token for screen-<id> with publish false and subscribe true, and answer it with the WHEP address that carries identity and source.",
+      "Write the pipeline: whepclientsrc with signaller::whep-endpoint, signaller::auth-token, VP8 and H.264 as video codecs and a stun-server where nothing listens, then src.video_0 through videoconvert to the video sink and src.audio_0 through audioconvert to the audio sink.",
+      "Start gst-launch-1.0 from Node and start it again with a fresh token when it ends, waiting longer each time.",
+      "Build the camera page with @purpleume/rtc: a passcode, publishCamera and publishMicrophone as the stage, and the list of screens.",
+      "Run the player as a systemd service with kmssink on boards without a desktop, in a user that belongs to the video group."
     ],
     "notes": [
-      "whepsrc is plain WebRTC: it does not refresh tokens or follow the SDK's reconnection, so the launcher is what keeps the screen alive over days. Restart cleanly rather than trying to recover inside the pipeline, and keep the token's ttl modest.",
-      "Small boards decode one stream well but struggle with several; show one participant per screen, or compose the layout upstream with a Go participant and let the device play a single picture. Check that the device's decoder supports the codec the room's senders use before buying a fleet."
+      "A WHEP player cannot blur a flagged camera the way the SDKs do, so while moderation flags the stage the screens get no picture, and the sound continues. A screen can start before anyone is on stage: the session waits and the picture appears within about a quarter of a second once the stage publishes, with no new offer.",
+      "whepclientsrc decodes with the decoders GStreamer ranks highest, so a board's hardware H.264 decoder is used when its plugin is installed; a Raspberry Pi 5 has none and decodes 720p in software. Every screen is a participant and counts toward the room size, so give each its own identity."
     ]
   },
   "ja": {
     "title": "GStreamerのWHEPで組み込み機器にビデオのルームを映す方法",
-    "description": "ブラウザーのない画面にpurpleUMeのルームを映します。GStreamerのwhepsrcがWHEPでルームを受け、ハードウェアでデコードしてそのまま画面に描きます。",
-    "keywords": ["GStreamer WHEP", "組み込み機器 WebRTC", "whepsrc 再生", "デジタルサイネージ WebRTC"],
-    "lede": "受付のディスプレイ、監視室のモニター、セットトップボックスでは、まともに動くブラウザーがないことがよくあります。GStreamerのwhepsrcはふつうのWebRTCのWHEPでpurpleUMeのルームを受け、映像を機器のハードウェアデコーダーに渡して表示用のシンクで描きます。機器にSDKは要りません。",
+    "description": "ブラウザーのない画面にpurpleUMeのルームを映します。GStreamerのwhepclientsrcがWHEPで再生し、ウィンドウか画面そのものに描きます。",
+    "keywords": [
+      "GStreamer WHEP",
+      "組み込み機器 WebRTC",
+      "whepclientsrc 再生",
+      "デジタルサイネージ WebRTC"
+    ],
+    "lede": "ロビーの画面やキオスクは小さなボードで動くことが多く、ブラウザーを丸ごと動かすのは負担です。このサンプルでは、画面側のNodeのスクリプトが自分のトークンサーバーから受信専用のトークンと、ステージのidentityを指定したWHEPのアドレスを受け取り、gst-launch-1.0でwhepclientsrcを動かします。whepclientsrcがデコードした映像を、ウィンドウか、デスクトップのないボードならkmssinkに渡します。ブラウザーのカメラページからステージに立てます。",
     "build": [
-      "機器上のGStreamerのパイプライン。whepsrc、ハードウェアのH.264かVP8のデコーダー、kmssinkやwaylandsinkのような全画面のシンクです。",
-      "音声は機器のHDMIかアナログ出力へ送るか、音のいらないサイネージなら捨てます。",
-      "サーバーに視聴用トークンを求めてパイプラインを起動し、終わったら新しいトークンで起動し直す起動役。",
-      "その画面がどのルームを映すかをサーバー側に端末ごとに持ち、機器に触らずに切り替えます。",
-      "数秒間1枚も描かれなかったら再生を起動し直す見張り。"
+      "トークンを付けてwhepclientsrcを動かし、映像をautovideosink、kmssink、waylandsink、確認用のfakesinkのどれかに、音声をALSAか捨て先に流すプレイヤーのスクリプト。",
+      "画面ごとに鍵を持ち、自分のidentity（screen-<画面名>）の10分有効な受信（subscribe）専用トークンを受け取るトークンサーバー。送信（publish）はfalseです。",
+      "クエリーにidentityとsourceを入れたWHEPのアドレス。ほかに誰が入っても、どの画面もステージのカメラとマイクだけを再生します。",
+      "合言葉の後ろにあるカメラページ。ブラウザーのカメラとマイクをステージとして送り、どの画面が再生中かを一覧にします。",
+      "止まったら間隔を延ばして起動し直し、サーバーが知らない画面はさらに長く待つ仕組み。"
     ],
     "flow": [
-      { "from": "機器の起動役", "to": "自分のサーバー", "label": "端末ID：どのルームか、どのトークンか" },
-      { "from": "自分のサーバー", "to": "機器の起動役", "label": "ルーム名と視聴用トークン" },
-      { "from": "機器の起動役", "to": "purpleUMe", "label": "whepsrcでWHEPのオファー" },
-      { "from": "purpleUMe", "to": "機器の起動役", "label": "WebRTCでルームのメディア" }
+      {
+        "from": "画面（GStreamer）",
+        "to": "自分のトークンサーバー",
+        "label": "画面の鍵でトークンとWHEPのアドレス"
+      },
+      {
+        "from": "画面（GStreamer）",
+        "to": "purpleUMe",
+        "label": "whepclientsrcでステージを再生"
+      },
+      {
+        "from": "カメラページ",
+        "to": "自分のトークンサーバー",
+        "label": "合言葉でステージのトークン"
+      },
+      {
+        "from": "カメラページ",
+        "to": "purpleUMe",
+        "label": "カメラとマイクを送信"
+      }
     ],
     "apis": [
-      { "name": "WHEP playback", "doc": "/docs/whep/", "use": "機器のGStreamerのwhepsrcから、視聴用トークンでルームを再生します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "画面ごとにpublish: falseのトークンを作り、ttlは起動役が起動し直す間隔に合わせます。" },
-      { "name": "rooms list", "doc": "/docs/api/", "use": "そのルームが動いているかをサーバーから機器に伝え、やり直し続ける代わりに待機画面を出させます。" },
-      { "name": "room.started", "doc": "/docs/webhooks/", "use": "ルームが始まった画面を、機器が問い合わせてくる経路で起こします。" }
+      {
+        "name": "WHEP playback",
+        "doc": "/docs/whep/",
+        "use": "Bearerトークンを付けてGStreamerからルームを再生します。クエリーのidentityとsourceでステージのトラックを選び、ステージが来れば再生が自動で始まります。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "画面ごとの期限の短い受信専用トークンと、ステージのidentityの送信用トークンを作ります。"
+      },
+      {
+        "name": "publishCamera",
+        "doc": "/docs/web-sdk/",
+        "use": "カメラページからブラウザーのカメラを送ります。音声はpublishMicrophoneで送ります。"
+      },
+      {
+        "name": "participantJoined",
+        "doc": "/docs/web-sdk/",
+        "use": "どの画面がルームにいるかをカメラページに示し、抜けたらparticipantLeftで外します。"
+      },
+      {
+        "name": "participants remove",
+        "doc": "/docs/api/",
+        "use": "鍵を取り消した画面が再生中なら、ルームから外します。"
+      }
     ],
     "steps": [
-      "whepsrcの入ったRustのプラグインと機器のハードウェアデコーダーを含むGStreamerを入れ、選んだシンクでローカルのテストファイルが全画面で再生できることを確かめます。",
-      "サーバーのルートを書きます。端末IDとシークレットを受け取り、その画面のルームを調べて、publish: falseの視聴用トークンを作ります。",
-      "パイプラインを組みます。WHEPのドキュメントのとおりwhepsrcをトークン付きでWHEPのエンドポイントに向け、decodebinか機器専用のデコーダー、必要ならvideoconvert、表示用のシンクをつなぎます。",
-      "systemdで動く起動スクリプトで包みます。トークンを取ってgst-launchを動かし、終了したら少し待って新しいトークンで最初からやり直します。",
-      "見張りを足します。シンクのパッドにバッファが来ているかを調べ、数秒来なければパイプラインを止めて、起動役に起動し直させます。",
-      "ルームが動いていないときの待機画面を用意し、起動の前にサーバーに聞いてどちらを出すかを決めます。"
+      "ボードに合うデコーダーとシンク、GStreamerのRustプラグインのWebRTCプラグインを入れ、gst-inspect-1.0 whepclientsrcで要素が出ることを確かめます。",
+      "画面のルートを書きます。画面の鍵を一定時間で照合し、screen-<画面名>でpublishがfalse、subscribeがtrueのトークンを作り、identityとsourceを付けたWHEPのアドレスと一緒に返します。",
+      "パイプラインを書きます。whepclientsrcにsignaller::whep-endpointとsignaller::auth-token、映像のコーデックにVP8とH.264、何も待ち受けていないstun-serverを指定し、src.video_0をvideoconvert経由で映像のシンクへ、src.audio_0をaudioconvert経由で音声のシンクへつなぎます。",
+      "Nodeからgst-launch-1.0を起動し、終わったら間隔を延ばしながら新しいトークンで起動し直します。",
+      "@purpleume/rtcでカメラページを作ります。合言葉、ステージとしてのpublishCameraとpublishMicrophone、画面の一覧です。",
+      "デスクトップのないボードではkmssinkを使い、videoグループに入ったユーザーのsystemdのサービスとしてプレイヤーを動かします。"
     ],
     "notes": [
-      "whepsrcはふつうのWebRTCです。トークンを取り直したり、SDKの再接続のように動いたりはしないので、何日も画面を保つのは起動役の仕事です。パイプラインの中で立て直そうとせず、きれいに起動し直し、トークンのttlは控えめにします。",
-      "小さなボードは1本のデコードは得意でも、何本も並ぶと苦しくなります。1つの画面には1人の参加者を映すか、Goの参加者で手前でレイアウトを合成し、機器には1枚の映像だけを再生させます。台数をそろえる前に、ルームの送り手が使うコーデックを機器のデコーダーが扱えるかを確かめます。"
+      "WHEPのプレイヤーは、SDKのようにモデレーションで判定されたカメラにぼかしをかけられません。ステージが判定されている間は画面に映像が出ず、音声は続きます。ステージに誰もいなくても画面は先に起動でき、ステージが送り始めれば新しいオファーなしに約0.25秒で映像が出ます。",
+      "whepclientsrcはGStreamerが最も高く順位付けたデコーダーを使うので、ボードのH.264のハードウェアデコーダーはそのプラグインがあれば使われます。Raspberry Pi 5にはないので720pをソフトウェアでデコードします。画面もそれぞれ参加者としてルームの人数に数えられるので、画面ごとに別のidentityにします。"
     ]
   }
 }

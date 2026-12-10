@@ -2,84 +2,80 @@
   "name": "telehealth-flutter",
   "en": {
     "title": "How to build a telehealth video visit app with Flutter",
-    "description": "A Flutter patient app for video visits: device check, a lobby kept on your backend, admission by the clinician, and the call on purpleUMe.",
-    "keywords": ["telehealth app flutter", "flutter video consultation", "flutter doctor video call", "flutter webrtc telemedicine", "virtual visit app flutter"],
-    "lede": "Patients install one Flutter app on iOS and Android, open their appointment, check the camera and microphone, and wait in a lobby until the clinician admits them. Your backend owns the lobby and mints the connection token only at admission; the Flutter SDK joins the room and renders both videos.",
+    "description": "A Flutter clinic visit app for Android and iOS with purpleUMe: a waiting room on your server, Admit, a two-person call, and End visit that closes the room.",
+    "keywords": ["telehealth app flutter", "flutter video consultation", "flutter doctor video call", "flutter waiting room", "virtual visit app flutter"],
+    "lede": "A clinician creates a visit and sends the patient its id. The patient types it with a name, allows the camera and microphone, and waits. The clinician sees who is waiting and for how long, taps Admit and Join, and both are in a two-person call on Android or iOS. The waiting room is the app's own state on a small Node.js server: the server gives the patient a token only after Admit, so nobody enters a visit early.",
     "build": [
-      "An appointments screen listing the patient's upcoming visits, with a Join button that becomes active a few minutes before the start time.",
-      "A pre-visit check that asks for camera and microphone permission, shows the local preview and explains how to re-enable access in Settings if it was denied.",
-      "A lobby screen that polls your backend for the admitted status and shows the clinician's name and expected wait.",
-      "The visit screen: the clinician large, the patient small in a corner, with mute, camera off, switch camera and leave.",
-      "A short notes panel for spelled-out medicine names or follow-up instructions, sent through your backend, which carries the visit's text on Flutter.",
-      "A reconnecting banner when the network drops, and a summary screen when the clinician ends the visit."
+      "A start screen with two roles: patient and clinician.",
+      "The patient's screen: visit id, name, permission check, check-in, and a waiting room that asks the server every three seconds.",
+      "The clinician's list: passcode sign-in, New visit with the id copied, each patient waiting and for how long, Admit and Join.",
+      "The visit for both sides: the other person large, your camera small, mute, camera off, switch camera and a reconnecting notice.",
+      "End visit for the clinician, which closes the room through the REST API and disconnects the patient.",
+      "A Node.js server that keeps visits in memory or in Upstash Redis and gives tokens only to the right person at the right time."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Clinic backend", "label": "check in, then poll lobby status" },
-      { "from": "Clinic backend", "to": "Flutter app", "label": "admitted: room name and token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "Clinic backend", "to": "purpleUMe", "label": "close the room when the visit ends" },
-      { "from": "purpleUMe", "to": "Clinic backend", "label": "room.finished webhook" }
+      { "from": "Flutter app", "to": "Node.js server", "label": "check-in, status every 3 s, token after Admit" },
+      { "from": "Node.js server", "to": "Flutter app", "label": "403 while waiting, then a token for visit-{id}" },
+      { "from": "Flutter app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
+      { "from": "Node.js server", "to": "purpleUMe", "label": "rooms.close on End visit" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect to the visit room with the token, publish camera and microphone, and render the remote track in a widget." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the patient's token on the backend only after the clinician presses Admit, scoped to that visit's room with a short ttl." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the visit from the backend so neither app can stay connected after the clinician leaves." },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "Store the actual start and end time of each visit next to the appointment record." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin after a network switch, asking the backend for a fresh token through the same admission check." }
+      { "name": "Flutter SDK: Room.connect and publish", "doc": "/docs/flutter-sdk/", "use": "Join with the token, publish the camera and microphone, and draw the other person with VideoView; the Disconnected event tells the patient the visit has ended." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign each token on the server with the visit's room and the identity the server made at check-in, camera and microphone only, ten minutes." },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "End visit closes the room for everyone, so the patient cannot stay in the call after the clinician ends it." },
+      { "name": "Reconnection and getToken", "doc": "/docs/reconnection/", "use": "The app passes the token request as getToken, so the SDK fetches a fresh token when it reconnects; an ended visit gets none." }
     ],
     "steps": [
-      "Add the purpleUMe Flutter SDK and permission_handler to pubspec.yaml, then add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist and the CAMERA and RECORD_AUDIO permissions to AndroidManifest.xml.",
-      "On the backend (Node, Python, Go or PHP with the server SDK), add a check-in endpoint that marks the appointment as waiting and a status endpoint that returns a token only when the clinician has admitted the patient.",
-      "Build the pre-visit check screen: request both permissions, show the preview, and route to Settings with openAppSettings when the user has permanently denied access.",
-      "Model the visit as states (checking, waiting, in visit, ended) in a Riverpod notifier or a Bloc, so each screen rebuilds from one source instead of holding its own flags.",
-      "Implement the lobby with a periodic timer that calls the status endpoint and stops as soon as a token arrives; then connect to the room and publish camera and microphone.",
-      "Lay out the visit screen with a Stack: the remote video filling the screen and the local preview in a corner; dispose the room in the widget's dispose so leaving never keeps the camera on.",
-      "Add the notes panel as a small REST resource on the backend that both sides read and write, and register room.finished to close the appointment record."
+      "Create the Flutter app, add purpleume and permission_handler, and add the camera and microphone usage strings and permissions.",
+      "Write the server's visits with four states: open, waiting, admitted and ended, kept in memory or in Upstash Redis.",
+      "On check-in, make a random identity and seal it with the visit and the name into a session signed by the server; the first check-in owns the visit.",
+      "Give the patient's token only when the session owns the visit and the clinician has admitted them: 403 before, 410 after the end.",
+      "In the patient's app, poll the status every three seconds while waiting, then call Room.connect with getToken and publish.",
+      "In the clinician's app, list the visits with how long each patient has waited, and call the admit, token and end routes.",
+      "Deploy the server to Vercel with Upstash or to Railway, and build the app with --dart-define=SERVER_URL."
     ],
     "notes": [
-      "On Flutter, the room carries the media, and anything textual in the visit (notes, links to forms, the end summary) travels through your backend. That keeps it next to the appointment record, which is where a clinic usually wants it anyway.",
-      "Mobile operating systems pause the camera when the app goes to the background. Tell patients to keep the app open during the visit, and decide whether the microphone should keep running when they switch apps. Regulatory and record-keeping obligations for clinical use are the builder's responsibility and are not covered here."
+      "The clinicians' passcode stands in for your own sign-in; patients would usually reach a visit from a link in your booking or message system.",
+      "Whether your service may handle health data, and how, depends on your country and your contracts. purpleUMe carries the media of the call; the sample stores only the visit's status, the patient's name and times, for 12 hours."
     ]
   },
   "ja": {
     "title": "Flutterでオンライン診療のビデオ通話アプリを作る方法",
-    "description": "Flutterの患者アプリで、機器の確認、バックエンドで管理する待合、医師による入室許可、purpleUMeでの通話までを作ります。",
-    "keywords": ["オンライン診療 アプリ Flutter", "Flutter ビデオ通話", "遠隔診療 Flutter", "Flutter WebRTC 医療"],
-    "lede": "患者はiOSとAndroidで同じFlutterアプリを使い、予約を開いてカメラとマイクを確かめ、医師が入室を許可するまで待合で待ちます。待合はクリニックのバックエンドが管理し、接続トークンは入室を許可した時点で初めて発行します。ルームへの参加と映像の表示はFlutter SDKが受け持ちます。",
+    "description": "FlutterとpurpleUMeでAndroidとiOSの診療アプリを作ります。待合室は自社のサーバーに置き、入室の許可、2人の通話、ルームを閉じる診療の終了までを扱います。",
+    "keywords": ["オンライン診療 アプリ Flutter", "Flutter ビデオ通話", "遠隔診療 Flutter", "Flutter 待合室", "Flutter オンライン面談"],
+    "lede": "医師が診療を作り、そのIDを患者に送ります。患者はIDと名前を入れ、カメラとマイクを許可して待ちます。医師は誰がどれだけ待っているかを見て「Admit」と「Join」を押し、2人はAndroidかiOSで通話に入ります。待合室はNode.jsの小さなサーバーにあるアプリ自身の状態で、サーバーはAdmitの後にしか患者にトークンを渡さないので、早く入ることはできません。",
     "build": [
-      "患者の予約一覧の画面。開始時刻の数分前になるとJoinボタンが押せるようになります。",
-      "診察前のチェック画面。カメラとマイクの許可を求めてプレビューを出し、拒否された場合は設定アプリで許可し直す方法を案内します。",
-      "待合の画面。バックエンドに入室許可の状態を定期的に問い合わせ、担当医の名前とおおよその待ち時間を出します。",
-      "診察の画面。医師の映像を大きく、自分の映像を隅に小さく置き、ミュート、カメラのオフ、カメラの切り替え、退出のボタンを付けます。",
-      "薬の名前や次回の指示を書き残すメモ欄。Flutterでは文字をバックエンドを通して送ります。",
-      "回線が切れたときの再接続中の表示と、医師が診察を終えたときのまとめ画面。"
+      "患者と医師の2つの役割を選ぶ最初の画面。",
+      "患者の画面。診療ID、名前、権限の確認、受付、そして3秒ごとにサーバーに尋ねる待合室。",
+      "医師の一覧。パスコードでのサインイン、IDをコピーする「New visit」、待っている患者と待ち時間、AdmitとJoin。",
+      "両者の通話画面。相手を大きく、自分のカメラを小さく出し、ミュート、カメラのオフ、カメラの切り替え、再接続中の表示を持ちます。",
+      "医師の「End visit」。REST APIでルームを閉じ、患者も切断します。",
+      "診療をメモリーかUpstash Redisに持ち、正しい人に正しいときだけトークンを渡すNode.jsのサーバー。"
     ],
     "flow": [
-      { "from": "Flutterアプリ", "to": "クリニックのバックエンド", "label": "受付し、待合の状態を問い合わせる" },
-      { "from": "クリニックのバックエンド", "to": "Flutterアプリ", "label": "許可済み：ルーム名と接続トークン" },
-      { "from": "Flutterアプリ", "to": "purpleUMe", "label": "接続し、カメラとマイクを送信" },
-      { "from": "クリニックのバックエンド", "to": "purpleUMe", "label": "診察の終わりにルームを閉じる" },
-      { "from": "purpleUMe", "to": "クリニックのバックエンド", "label": "room.finished のWebhook" }
+      { "from": "Flutterのアプリ", "to": "Node.jsのサーバー", "label": "受付、3秒ごとの状態確認、Admit後のトークン" },
+      { "from": "Node.jsのサーバー", "to": "Flutterのアプリ", "label": "待っている間は403、その後 visit-{id} のトークン" },
+      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
+      { "from": "Node.jsのサーバー", "to": "purpleUMe", "label": "End visit で rooms.close" }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "トークンで診察のルームに入り、カメラとマイクを送信（publish）し、相手のトラックをウィジェットに表示します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "医師がAdmitを押した後にだけ、その診察のルームに限った短い期限のトークンをバックエンドで作ります。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "診察が終わったらバックエンドからルームを閉じ、どちらのアプリも接続したまま残らないようにします。" },
-      { "name": "room.started and room.finished", "doc": "/docs/webhooks/", "use": "診察が実際に始まった時刻と終わった時刻を予約の記録に残します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が切り替わってもSDKが入り直します。新しいトークンは同じ入室チェックを通してバックエンドから受け取ります。" }
+      { "name": "Flutter SDK: Room.connect と送信", "doc": "/docs/flutter-sdk/", "use": "トークンで参加し、カメラとマイクを送信し、相手をVideoViewで描きます。Disconnectedのイベントで、患者に診療の終了を知らせます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "診療のルームと受付でサーバーが作ったidentityで、カメラとマイクだけ、10分のトークンをサーバーで作ります。" },
+      { "name": "rooms.close", "doc": "/docs/api/", "use": "End visitで全員のルームを閉じるので、医師が終えた後に患者が通話に残ることはありません。" },
+      { "name": "再接続と getToken", "doc": "/docs/reconnection/", "use": "トークンの取得をgetTokenとして渡すので、再接続のときSDKが新しいトークンを取りに行きます。終わった診療には渡しません。" }
     ],
     "steps": [
-      "pubspec.yamlにpurpleUMeのFlutter SDKとpermission_handlerを加え、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescription、AndroidManifest.xmlにCAMERAとRECORD_AUDIOの権限を書きます。",
-      "バックエンド（サーバーSDKのあるNode、Python、Go、PHPのどれか）に、予約を「待合中」にする受付のエンドポイントと、医師が許可したときだけトークンを返す状態のエンドポイントを作ります。",
-      "診察前のチェック画面を作ります。2つの許可を求めてプレビューを出し、完全に拒否されている場合はopenAppSettingsで設定アプリへ案内します。",
-      "診察の状態（チェック中・待合中・診察中・終了）をRiverpodのNotifierかBlocにまとめ、画面ごとに別々のフラグを持たずに1か所から描き直すようにします。",
-      "待合は一定間隔のタイマーで状態のエンドポイントを呼び、トークンが届いたら止めます。続けてルームに接続し、カメラとマイクを送信します。",
-      "診察の画面はStackで組み、相手の映像を全面に、自分のプレビューを隅に置きます。ウィジェットのdisposeでルームを片付け、画面を離れたあとにカメラが点いたままにならないようにします。",
-      "メモ欄はバックエンドの小さなRESTのリソースとして作り、双方が読み書きします。room.finishedを登録して予約の記録を締めます。"
+      "Flutterのアプリを作り、purpleumeとpermission_handlerを入れ、カメラとマイクの説明文と権限を足します。",
+      "サーバーの診療を open、waiting、admitted、ended の4つの状態で作り、メモリーかUpstash Redisに持ちます。",
+      "受付ではランダムなidentityを作り、診療と名前と一緒にサーバーが署名したセッションに封じます。最初に受付した人がその診療の患者です。",
+      "患者のトークンは、セッションがその診療のもので、医師がAdmitした後だけ渡します。前は403、終了後は410です。",
+      "患者のアプリは待っている間3秒ごとに状態を尋ね、その後getToken付きでRoom.connectを呼んで送信します。",
+      "医師のアプリは診療を患者の待ち時間と一緒に並べ、admit、token、endの口を呼びます。",
+      "サーバーをUpstash付きのVercelかRailwayに置き、--dart-define=SERVER_URLでアプリをビルドします。"
     ],
     "notes": [
-      "Flutterではルームが運ぶのは映像と音声で、診察中の文字のやり取り（メモ、問診票へのリンク、終了時のまとめ）はバックエンドを通します。予約の記録と同じ場所に残るので、クリニックにとってはむしろ扱いやすい形です。",
-      "スマートフォンのOSは、アプリが裏に回るとカメラを止めます。診察中はアプリを開いたままにするよう患者に伝え、ほかのアプリに切り替えたときにマイクを生かすかどうかを決めておきます。医療として使う場合の規制や記録の義務は作る側の責任で、ここでは扱いません。"
+      "医師のパスコードは自社のサインインの代わりです。実際には、患者は予約やメッセージのシステムのリンクから診療に来ることが多いでしょう。",
+      "医療の情報を扱えるか、どう扱うかは国と契約によります。purpleUMeが運ぶのは通話のメディアで、サンプルが保存するのは診療の状態、患者の名前と時刻だけ、12時間です。"
     ]
   }
 }

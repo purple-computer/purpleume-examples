@@ -3,83 +3,171 @@
   "en": {
     "title": "How to build a random video chat app with Flutter",
     "description": "Build the random video chat for iOS and Android in Flutter with purpleUMe: matching and reports on your server, video moderation, one codebase.",
-    "keywords": ["random video chat flutter", "omegle clone flutter", "flutter video chat app", "flutter webrtc random chat"],
-    "lede": "A Flutter app that pairs strangers for one-to-one video calls on iOS and Android from one codebase. A server you run keeps the matching queue, mints tokens and handles reports; the app connects with the Flutter SDK. On Flutter, everything beyond audio and video, such as Next and Report, goes through your server.",
+    "keywords": [
+      "random video chat flutter",
+      "omegle clone flutter",
+      "flutter video chat app",
+      "flutter webrtc random chat"
+    ],
+    "lede": "Strangers open the Flutter app, accept the rules and press Start: the server pairs them one to one and hands each a token for a new room of the two. Next looks for someone new, Report removes the other person and keeps them out of matching for a day, and purpleUMe checks every video and blurs or hides what it flags. The matching, the reports and the moderation webhook run in a small TypeScript server next to the app.",
     "build": [
-      "A start screen with rules and an age confirmation, and permission prompts that appear only after the person taps Start.",
-      "A searching state with a cancel button, driven by a long poll or a WebSocket to the match endpoint.",
-      "A call screen with the stranger's video, your own preview, and Next and Report buttons.",
-      "Next disconnects and joins the queue again; the server keeps the last partner out of the next few matches.",
-      "Report sends the room and the other identity to the server, which removes them with a ban.",
-      "Video moderation on every camera, with flagged participants removed by your webhook handler."
+      "A rules screen first, then Start, a waiting state, and the call with the other person large and your own preview in a corner.",
+      "Matching on the server: the app asks once a second, and the answer carries a token once someone is paired with it.",
+      "Next and the other person leaving both lead back to searching; two people who just talked are not paired again for five minutes.",
+      "Report sends nothing about the other person: the server knows who it is, bans them from matching and removes them from the room with a ban.",
+      "Moderation on for both participants through the token, with words over a video that is hidden or not being checked.",
+      "A moderation.flagged webhook that removes and bans the flagged person without waiting for a report."
     ],
     "flow": [
-      { "from": "Flutter app", "to": "Matching server", "label": "start matching" },
-      { "from": "Matching server", "to": "Flutter app", "label": "room name and token" },
-      { "from": "Flutter app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Matching server", "label": "moderation.flagged webhook" },
-      { "from": "Matching server", "to": "purpleUMe", "label": "remove with ban" }
+      {
+        "from": "Flutter app",
+        "to": "Matching server",
+        "label": "visitor key, then asks to be matched"
+      },
+      {
+        "from": "Matching server",
+        "to": "Flutter app",
+        "label": "token for the new room"
+      },
+      {
+        "from": "Flutter app",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Matching server",
+        "label": "moderation.flagged webhook"
+      },
+      {
+        "from": "Matching server",
+        "to": "purpleUMe",
+        "label": "removes the reported or flagged person"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "Connect to the pair's room, publish camera and microphone, and show the stranger's track in a video widget." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token per person for the pair's room only." },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "Remove a reported or flagged person and keep them out of the room." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Act on flags on the server: verify the signature, then remove and ban the sender." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Tell the remaining person that the stranger left, through your own channel to the app, and put them back in the queue." }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "`Room.connect` with `getToken`, `publishCamera`, `publishMicrophone`, `VideoView`, and the `ParticipantLeft` and `Disconnected` events that send the app back to searching."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "A token for one match: the room the server made, the visitor's identity, camera and microphone only, and `moderation: true`."
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "Report and the webhook remove the person with `ban: true`, so they cannot rejoin the room with the token they hold."
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "The server checks the signature on the raw body and removes and bans whoever is flagged."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "The SDK blurs or covers flagged video by itself; the app reads `publication.moderation` to say why."
+      }
     ],
     "steps": [
-      "Write the matching server in Node, Python, Go or PHP with the server SDK, or reuse the random-chat sample's server: a match endpoint, a report endpoint and a webhook endpoint.",
-      "Create the Flutter app, add the purpleUMe Flutter SDK, and declare camera and microphone permissions in Info.plist and AndroidManifest.xml.",
-      "Model the app state with a state management package such as Riverpod or Bloc: idle, searching, in call and ended, with the room object owned by one provider.",
-      "Build the searching screen with a WebSocket or long poll to the server, so the app learns at once when it has been paired.",
-      "Build the call screen: connect, publish, render the stranger's track, and react to the participant leaving by returning to searching.",
-      "Send Next and Report as HTTP calls to the server; the server removes with ban and records the ban for the queue.",
-      "Turn on moderation in the dashboard, handle moderation.flagged on the server, and test on iOS and Android devices."
+      "Create the Flutter app with the purpleume, http and permission_handler packages, the purpleUMe Maven repository for Android, and the camera and microphone texts in Info.plist.",
+      "Write the server's /api/visitor, which hands out a random key; the identity in the room is an HMAC of it, so the other person cannot act as you.",
+      "Port the queue: a memory store for one process and an Upstash Redis store whose matching is one Lua script, so two people arriving together never land in a room of three.",
+      "Write /api/match, /api/token and /api/leave, and in the app a loop that asks once a second and joins with the token it gets.",
+      "Add Report on the server and in the app, then the webhook, both banning by identity and by IP address when it is known.",
+      "Deploy the server to Vercel with Upstash or to Railway, build the app with `--dart-define=SERVER_URL`, and pair a phone with a second phone or emulator."
     ],
     "notes": [
-      "On Flutter, text chat is either left out or carried by your own WebSocket next to the call. Many random chat apps start without text, which keeps reports about video only, the part that moderation already watches.",
-      "Disconnect in dispose and when the app lifecycle goes to paused, so a backgrounded phone does not leave a frozen picture for the stranger. Moderation looks at the video content, and age is checked by your own age gate; set the rules, the age gate and ban lengths before you publish to the stores."
+      "The Flutter SDK has no room messages, so this port leaves out the text chat of the web version; everything else, including the server's rules, is the same.",
+      "Running a service where strangers meet on camera is your responsibility: write terms and check age as your law requires, keep reports in a database for review, and choose the moderation fail mode before you open it to the public."
     ]
   },
   "ja": {
     "title": "Flutterでランダムビデオチャットを作る方法",
     "description": "FlutterとpurpleUMeで、iOSとAndroid向けのランダムビデオチャットを1つのコードで作ります。マッチングと通報はサーバーで行い、映像のモデレーションを付けます。",
-    "keywords": ["ランダムビデオチャット Flutter", "Flutter ビデオ通話 アプリ", "Flutter WebRTC 作り方", "ランダムチャット アプリ"],
-    "lede": "知らない人同士を1対1のビデオ通話でつなぐFlutterのアプリを、iOSとAndroidで1つのコードから作ります。マッチングの待ち行列、トークンの発行、通報は自分で動かすサーバーが受け持ち、アプリはFlutter SDKで接続します。Flutterでは、NextやReportなど音声と映像以外のやり取りはすべてサーバーを通します。",
+    "keywords": [
+      "ランダムビデオチャット Flutter",
+      "Flutter ビデオ通話 アプリ",
+      "Flutter WebRTC 作り方",
+      "ランダムチャット アプリ"
+    ],
+    "lede": "知らない人どうしがFlutterのアプリを開き、ルールに同意して開始を押すと、サーバーが1対1で組み合わせ、2人のための新しいルームのトークンをそれぞれに渡します。「次へ」で新しい相手を探し、「通報」は相手を退出させて1日マッチングから外します。映像はpurpleUMeがすべて確かめ、問題があればぼかすか隠します。マッチング、通報、モデレーションのWebhookは、アプリの隣の小さなTypeScriptのサーバーが受け持ちます。",
     "build": [
-      "ルールと年齢の確認がある最初の画面。許可を求めるのはStartをタップした後です。",
-      "キャンセルボタン付きの探し中の状態。matchのエンドポイントへのロングポーリングかWebSocketで動きます。",
-      "相手の映像、自分のプレビュー、NextとReportのボタンがある通話の画面。",
-      "Nextは切断してもう一度並びます。サーバーは直前の相手を次の数回の組み合わせから外します。",
-      "Reportはルームと相手のidentityをサーバーに送り、サーバーが相手をban付きで外します。",
-      "すべてのカメラへの映像のモデレーション。引っかかった参加者はWebhookの処理で外します。"
+      "最初にルールの画面、次に開始ボタン、待つ間の表示、相手を大きく自分を隅に映す通話の画面。",
+      "サーバーでのマッチング。アプリは1秒ごとに尋ね、相手が決まると答えにトークンが入ります。",
+      "「次へ」を押したときも相手が去ったときも探す状態に戻ります。話したばかりの2人は5分間は組み合わせません。",
+      "通報では相手について何も送りません。サーバーが相手を知っているので、マッチングからBANし、BAN付きでルームから退出させます。",
+      "トークンで2人ともモデレーションを有効にし、隠された映像や確かめられていない映像の上に理由を出します。",
+      "通報を待たずに、該当した人を退出させてBANするmoderation.flaggedのWebhook。"
     ],
     "flow": [
-      { "from": "Flutterのアプリ", "to": "マッチングのサーバー", "label": "マッチングを始める" },
-      { "from": "マッチングのサーバー", "to": "Flutterのアプリ", "label": "ルーム名と接続トークン" },
-      { "from": "Flutterのアプリ", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "マッチングのサーバー", "label": "moderation.flagged のWebhook" },
-      { "from": "マッチングのサーバー", "to": "purpleUMe", "label": "ban付きで外す" }
+      {
+        "from": "Flutterのアプリ",
+        "to": "マッチングのサーバー",
+        "label": "訪問者キー、次にマッチングを頼む"
+      },
+      {
+        "from": "マッチングのサーバー",
+        "to": "Flutterのアプリ",
+        "label": "新しいルームのトークン"
+      },
+      {
+        "from": "Flutterのアプリ",
+        "to": "purpleUMe",
+        "label": "参加し、カメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "マッチングのサーバー",
+        "label": "moderation.flaggedのWebhook"
+      },
+      {
+        "from": "マッチングのサーバー",
+        "to": "purpleUMe",
+        "label": "通報された人や該当した人を退出"
+      }
     ],
     "apis": [
-      { "name": "Flutter SDK", "doc": "/docs/flutter-sdk/", "use": "組のルームに接続し、カメラとマイクを送信（publish）し、相手のトラックを映像のウィジェットに出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "組のルームだけに入れる短い期限のトークンを、1人ずつ作ります。" },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "通報された人や引っかかった人をルームから外し、戻れないようにします。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "サーバーで署名を確かめてから、送った人を外してbanします。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "相手が出たことを自分の経路で残った人のアプリに伝え、待ち行列に戻します。" }
+      {
+        "name": "Flutter SDK",
+        "doc": "/docs/flutter-sdk/",
+        "use": "`getToken`付きの`Room.connect`、`publishCamera`、`publishMicrophone`、`VideoView`、探す状態に戻すための`ParticipantLeft`と`Disconnected`のイベントに使います。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "1回のマッチのトークンです。サーバーが作ったルーム、訪問者のidentity、カメラとマイクだけ、`moderation: true`を入れます。"
+      },
+      {
+        "name": "Participants remove",
+        "doc": "/docs/api/",
+        "use": "通報とWebhookで`ban: true`を付けて退出させ、手元のトークンで入り直せないようにします。"
+      },
+      {
+        "name": "moderation.flagged",
+        "doc": "/docs/webhooks/",
+        "use": "サーバーは生のbodyで署名を確かめ、該当した人を退出させてBANします。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "該当した映像はSDKが自分でぼかすか覆い、アプリは`publication.moderation`を読んで理由を出します。"
+      }
     ],
     "steps": [
-      "サーバーSDKでNode、Python、Go、PHPのいずれかを使ってマッチングのサーバーを書くか、random-chatのサンプルのサーバーを使います。match、report、Webhookのエンドポイントを用意します。",
-      "Flutterのアプリを作ってpurpleUMeのFlutter SDKを入れ、Info.plistとAndroidManifest.xmlにカメラとマイクの権限を書きます。",
-      "RiverpodやBlocなどの状態管理で、待機・探し中・通話中・終了の状態を持ち、ルームのオブジェクトは1つのproviderに持たせます。",
-      "探し中の画面は、サーバーへのWebSocketかロングポーリングで作り、組ができたらすぐにわかるようにします。",
-      "通話の画面を作ります。接続して送信し、相手のトラックを描き、相手が出たら探し中に戻ります。",
-      "NextとReportはサーバーへのHTTPで送ります。サーバーはban付きで外し、待ち行列のbanにも記録します。",
-      "ダッシュボードでモデレーションを有効にし、サーバーでmoderation.flaggedを扱い、iOSとAndroidの実機で試します。"
+      "purpleume、http、permission_handlerのパッケージ、AndroidのためのpurpleUMeのMavenリポジトリ、Info.plistのカメラとマイクの説明を入れてFlutterのアプリを作ります。",
+      "ランダムなキーを渡すサーバーの/api/visitorを書きます。ルームでのidentityはそのHMACなので、相手があなたになりすますことはできません。",
+      "待ち行列を移します。1プロセス用のメモリーのストアと、マッチングを1つのLuaスクリプトで行うUpstash Redisのストアで、同時に来た2人が3人のルームに入ることはありません。",
+      "/api/match、/api/token、/api/leaveを書き、アプリには1秒ごとに尋ねて受け取ったトークンで参加するループを書きます。",
+      "サーバーとアプリに通報を足し、次にWebhookを足します。どちらもidentityと、分かればIPアドレスでBANします。",
+      "サーバーをUpstash付きのVercelかRailwayに置き、`--dart-define=SERVER_URL`でアプリをビルドして、スマートフォンを別の端末やエミュレーターと組ませます。"
     ],
     "notes": [
-      "Flutterでは、テキストチャットは省くか、通話と並べて自分のWebSocketで運びます。ランダムチャットは文字なしで始めることも多く、そうすると通報は映像だけに絞られ、モデレーションがすでに見ている部分と重なります。",
-      "disposeのときと、アプリのライフサイクルがpausedになったときに切断し、裏に回った端末が相手に止まった画面を見せないようにします。モデレーションは映像の中身を見ます。年齢はアプリの年齢確認で確かめるので、ストアに出す前に、ルール、年齢の確認、banの長さを決めておきます。"
+      "FlutterのSDKにはルームのメッセージがないので、Web版の文字のチャットはこの移植には入れていません。サーバーの決まりを含め、ほかは同じです。",
+      "知らない人どうしがカメラで会うサービスの運営はあなたの責任です。法律に合わせて規約と年齢の確認を用意し、通報はデータベースに残して見直し、一般に公開する前にモデレーションのフェイルモードを決めてください。"
     ]
   }
 }
