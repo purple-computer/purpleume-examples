@@ -17,7 +17,7 @@ cd server
 npm ci --no-audit --no-fund
 npm run typecheck
 npm test
-npm run build
+npm run compile
 
 if command -v docker >/dev/null 2>&1; then
   name="sample-random-chat-swiftui-server"
