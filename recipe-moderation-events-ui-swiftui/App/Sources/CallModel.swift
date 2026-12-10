@@ -83,7 +83,6 @@ final class CallModel: ObservableObject {
         rebuild(room)
     }
 
-    // purpleume:excerpt start
     /// One tile per camera publication, you first, each with its overlay.
     private func rebuild(_ room: Room) {
         let failMode = room.moderationStatus.failMode.rawValue
@@ -105,7 +104,6 @@ final class CallModel: ObservableObject {
         VideoTileState(id: publication.sid, name: name, track: track,
                        overlay: overlayFor(state: publication.moderation.rawValue, flag: flags[publication.sid], failMode: failMode, name: name))
     }
-    // purpleume:excerpt end
 
     private func displayName(_ participant: Participant) -> String {
         participant.isLocal ? "You" : (participant.name ?? participant.identity)

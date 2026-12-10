@@ -78,7 +78,6 @@ export default function App() {
         getToken: tokens.fetch,
         reconnect: { initialDelayMs: 300, maxDelayMs: 5000 },
       });
-      // purpleume:excerpt end
     } catch (err) {
       setBusy(false);
       setStatus(describe(err));
@@ -87,7 +86,6 @@ export default function App() {
     roomRef.current = joined;
     for (const name of REFRESH_ON) joined.on(name, refresh);
 
-    // purpleume:excerpt start
     joined.on('reconnecting', ({ attempt, delayMs }) => {
       // A short buzz on the first attempt: the phone may be at the ear.
       if (attempt === 1) Vibration.vibrate(80);
@@ -104,7 +102,7 @@ export default function App() {
       setRoom(undefined);
       setEnd(endScreenFor(reason, error));
     });
-    // purpleume:excerpt end
+      // purpleume:excerpt end
 
     setRoom(joined);
     setBusy(false);

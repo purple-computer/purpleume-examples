@@ -56,11 +56,9 @@ export default function App() {
           PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
         ]);
       }
-      // purpleume:excerpt start
       // messages: true opens a second connection for messages, next to the
       // call. Whatever happens to it, the call goes on.
       const joined = await Room.connect(await tokens.fetch(), { getToken: tokens.fetch, messages: true });
-      // purpleume:excerpt end
       roomRef.current = joined;
       joined.on('disconnected', ({ reason }) => {
         roomRef.current = undefined;

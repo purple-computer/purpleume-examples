@@ -30,6 +30,7 @@ final class CallModel {
             error = "Room: 3 to 64 lowercase letters, digits or dashes."
             return
         }
+        // purpleume:excerpt start
         // The token allows exactly the sources the person allowed (gate.sources).
         let tokens = TokenClient(endpoint: endpoint, passcode: passcode, room: roomName,
                                  name: name.isEmpty ? "iPhone" : name, sources: gate.sources)
@@ -51,6 +52,7 @@ final class CallModel {
                     log.info("camera not published: \(e.code.rawValue, privacy: .public)")
                 }
             }
+        // purpleume:excerpt end
         } catch let failure as TokenFailure {
             error = failure.message
         } catch let e as PurpleumeError {
