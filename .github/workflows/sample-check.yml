@@ -51,6 +51,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Hundreds of jobs fetch from Maven Central at once and it answers 429
+      # Too Many Requests: Gradle looks in Google's copy of Maven Central first.
+      # The examples' own build files stay as they are.
+      - if: hashFiles(format('{0}/build.gradle', matrix.folder), format('{0}/build.gradle.kts', matrix.folder), format('{0}/settings.gradle.kts', matrix.folder)) != ''
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          beforeSettings { settings ->
+            // Declaring any plugin repository drops the default plugin portal: keep it.
+            settings.pluginManagement.repositories { maven { url = mirror }; gradlePluginPortal() }
+            settings.dependencyResolutionManagement.repositories { maven { url = mirror } }
+          }
+          allprojects { buildscript.repositories { maven { url = mirror } } }
+          EOF
       - if: hashFiles(format('{0}/mix.exs', matrix.folder)) != ''
         uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
