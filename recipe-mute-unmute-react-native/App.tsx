@@ -137,7 +137,6 @@ function Call({ room, tokens }: { room: Room; tokens: TokenClient }) {
       refresh();
     })();
 
-    // purpleume:excerpt start
     // The system stops the camera while the app is in the background. Mute it
     // so the others see a camera-off tile rather than a frozen picture, and
     // turn it on again on return only if it was on.
@@ -149,7 +148,6 @@ function Call({ room, tokens }: { room: Room; tokens: TokenClient }) {
         void me.setMuted('camera', false).catch((err) => setNotice(describe(err)));
       }
     });
-    // purpleume:excerpt end
 
     return () => {
       appState.remove();

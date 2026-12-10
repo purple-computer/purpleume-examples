@@ -139,13 +139,13 @@ function TourCall({ tour, onEnd }: { tour: Tour; onEnd: (visits: Visit[], messag
     let cancelled = false;
     (async () => {
       try {
+        // purpleume:excerpt start
         if (Platform.OS === 'android') {
           await PermissionsAndroid.requestMultiple([
             PermissionsAndroid.PERMISSIONS.CAMERA,
             PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
           ]);
         }
-        // purpleume:excerpt start
         // With getToken, the SDK asks the server for a new token when it
         // reconnects after a lift or a basement.
         joined = await Room.connect(await server.token(tour), { getToken: () => server.token(tour), messages: true });

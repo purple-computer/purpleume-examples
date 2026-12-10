@@ -51,6 +51,7 @@ final class CallModel {
         }
     }
 
+    // purpleume:excerpt start
     /// Front to back and back: the same publication and the same track sid,
     /// so the others keep the same tile.
     func switchCamera() async {
@@ -74,6 +75,7 @@ final class CallModel {
             notice = switchProblem(code: e.code.rawValue, camera: false)
         } catch {}
     }
+    // purpleume:excerpt end
 
     func leave() async {
         watcher?.cancel()

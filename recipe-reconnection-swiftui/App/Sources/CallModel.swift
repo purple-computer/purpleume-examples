@@ -31,7 +31,6 @@ final class CallModel: ObservableObject {
             room: roomName.trimmingCharacters(in: .whitespaces).lowercased(),
             name: name.trimmingCharacters(in: .whitespaces))
         do {
-            // purpleume:excerpt start
             let options = ConnectOptions(
                 // The token is valid for two minutes. When the SDK needs one again after
                 // that (no resume, a rejected token, a server restart), it calls this.
@@ -39,7 +38,6 @@ final class CallModel: ObservableObject {
                 // The defaults, written out to show where to tune them.
                 reconnect: ReconnectPolicy(maxAttempts: 10, initialDelayMs: 300, maxDelayMs: 5000))
             let room = try await Room.connect(token: try await tokens.fetch(), options: options)
-            // purpleume:excerpt end
             self.room = room
             status = ""
             events = Task { [weak self] in

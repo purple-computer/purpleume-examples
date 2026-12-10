@@ -42,12 +42,10 @@ export default function App() {
         setRoom(undefined);
         setStatus(`Left the channel: ${reason}`);
       });
-      // purpleume:excerpt start
       // Published once and muted at once: the channel starts silent. Talking
       // only unmutes the same track, so nothing is negotiated again.
       await joined.localParticipant.publishMicrophone();
       await joined.localParticipant.setMuted('microphone', true);
-      // purpleume:excerpt end
       setRoom(joined);
       setStatus('');
     } catch (err) {
@@ -135,7 +133,6 @@ function Channel({ room }: { room: Room }) {
       />
       <Text style={styles.line}>{talkingLine(people.filter((p) => p.talking && p.identity !== me.identity).map((p) => p.name))}</Text>
       {error !== '' && <Text style={styles.line}>{error}</Text>}
-      {/* purpleume:excerpt start */}
       {/* Press in opens, press out closes. Sliding the finger off the button
           is a press-out too, so the microphone never stays open by accident. */}
       <Pressable
@@ -147,7 +144,6 @@ function Channel({ room }: { room: Room }) {
       >
         <Text style={styles.talkText}>{open ? 'Talking' : 'Hold to talk'}</Text>
       </Pressable>
-      {/* purpleume:excerpt end */}
       <View style={styles.buttons}>
         <Pressable
           style={[styles.small, locked && styles.smallOn]}

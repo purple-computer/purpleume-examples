@@ -106,14 +106,12 @@ struct StatsSheet: View {
             .navigationTitle("Call quality")
             .navigationBarTitleDisplayMode(.inline)
         }
-        // purpleume:excerpt start
         .task {
             while !Task.isCancelled {
                 await model.sample()
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
-        // purpleume:excerpt end
     }
 
     private func row(_ title: String, _ value: String, high: Bool = false) -> some View {
