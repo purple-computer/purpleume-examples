@@ -3,77 +3,151 @@
   "en": {
     "title": "How to show connection quality in a SwiftUI video call",
     "description": "An iOS call screen in SwiftUI with SF Symbols quality indicators per participant, VoiceOver labels, and reconnect states driven by the purpleUMe iOS SDK.",
-    "keywords": ["swiftui connection quality", "ios webrtc network indicator", "swift video call poor connection", "swiftui video call reconnect"],
-    "lede": "An iPhone app for remote interviews connects a candidate with two or three interviewers. If the candidate's video freezes, the interviewers should see at once that it is the candidate's link and not their own. The iOS SDK reports quality per participant; SwiftUI shows it with system symbols that also read correctly with VoiceOver.",
+    "keywords": [
+      "swiftui connection quality",
+      "ios webrtc network indicator",
+      "swift video call poor connection",
+      "swiftui video call reconnect"
+    ],
+    "lede": "An iPhone call screen in SwiftUI that answers the question every call app gets: is it me or them? Each tile shows the SF Symbol cellularbars filled from the purpleUMe iOS SDK's connection quality, with a VoiceOver label in words and a line that says whose link is weak. A Reconnecting overlay covers your own tile while the SDK restores a dropped connection, and a log of quality changes can be pasted into a support ticket.",
     "build": [
-      "A cellular-bars symbol on each participant's tile, filled to match the latest quality.",
-      "Accessibility labels such as 'Connection: poor' so VoiceOver users hear the state, not just see a colour.",
-      "A slim bar at the top of the call when your own link is poor, with an action to turn off your camera.",
-      "A blurred-frame placeholder with 'Reconnecting' on a participant's tile while their video is paused.",
-      "A haptic tap when your own connection comes back after reconnecting."
+      "A LazyVGrid of tiles keyed by identity, each a TrackVideoView with Image(systemName: \"cellularbars\", variableValue:) in the corner.",
+      "An accessibility label such as 'Connection: poor' on every set of bars, and a line under the tile that says whose link is weak.",
+      "A Reconnecting overlay with the attempt number on your tile while the SDK restores the call.",
+      "A note on a remote tile while the server holds that video back for your downlink, instead of a frozen frame.",
+      "After 20 seconds of weak quality on your side, a card that offers to turn your camera off so your voice keeps going.",
+      "A Copy log button that puts the last 50 quality changes, with UTC times and identities, on the clipboard."
     ],
     "flow": [
-      { "from": "iPhone (SwiftUI app)", "to": "Your token server", "label": "token for the interview room" },
-      { "from": "iPhone (SwiftUI app)", "to": "purpleUMe", "label": "joins, publishes camera and microphone" },
-      { "from": "purpleUMe", "to": "iPhone (SwiftUI app)", "label": "connection quality per participant" },
-      { "from": "purpleUMe", "to": "iPhone (SwiftUI app)", "label": "reconnecting, reconnected, trackPaused" }
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "iPhone (SwiftUI app)",
+        "label": "token and seat"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone (SwiftUI app)",
+        "label": "connection quality, reconnecting, reconnected"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Join the interview room from Swift and receive quality, reconnection and track events." },
-      { "name": "connectionQuality", "doc": "/docs/concepts/", "use": "Publish the value per identity from an @Observable model so each tile view updates on its own." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show your own reconnecting state while the SDK fetches a fresh token and restores the call." },
-      { "name": "trackPaused / trackResumed", "doc": "/docs/concepts/", "use": "Replace a paused remote video with a placeholder instead of a frozen frame." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint interview tokens on your server with identities that match the names shown on tiles." }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "Room.connect, the @Published connectionQuality of each participant, room.events and unpublish(source: .camera)."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "reconnecting and reconnected drive the overlay; ConnectOptions(tokenProvider:) gives the SDK a fresh token on the way back."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the camera and microphone token on the server, locally, with a ten-minute expiry and a seat for reconnections."
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "Send people whose quality stays weak to the network test page."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager and the camera and microphone usage descriptions; fetch the token with an async call before joining.",
-      "Create an @Observable CallModel that holds participants and a dictionary from identity to quality, updated from the SDK's events on the main actor.",
-      "In the tile view, overlay an Image(systemName: \"cellularbars\") with a variable value mapped from quality, and set its accessibilityLabel from the same value.",
-      "Show the top bar when your own quality is poor for several seconds; its action stops your camera through the SDK and leaves the microphone on.",
-      "Swap a paused remote video for a placeholder view on trackPaused, and restore it on trackResumed.",
-      "Fire a UINotificationFeedbackGenerator success when reconnected arrives after a reconnecting period, and test the flow by toggling Wi-Fi on a device."
+      "Generate the Xcode project with XcodeGen: purpleume-ios-sdk at an exact version, the camera and microphone usage texts, and the token server's address as a build setting read from Info.plist.",
+      "Put the quality rules in a Swift package with Foundation only (bars, labels, the 20-second watch, the log), so swift test runs them on a Mac and on Linux.",
+      "In a @MainActor ObservableObject, connect with ConnectOptions(tokenProvider:) and publish the microphone and the camera in separate do/catch blocks.",
+      "Give each tile an @ObservedObject participant, so a change of connectionQuality redraws only that tile's bars.",
+      "Read room.events in a Task: on connectionQuality add to the log and, for yourself, feed the watch; on reconnecting and reconnected toggle the overlay.",
+      "Run a one-second Task loop for the watch, because quality events arrive only on a change; on Turn camera off call unpublish(source: .camera)."
     ],
     "notes": [
-      "SwiftUI updates only the views that read changed properties of an @Observable model, so keeping quality in its own dictionary means a quality change redraws an icon, not the video views. Make sure event handlers hop to the main actor before writing to the model.",
-      "Colour alone is not enough for an indicator people rely on: the filled bars, the label and the text in the top bar carry the same state for people who cannot tell red from green or use VoiceOver."
+      "Connection quality reads good until the first measurement and arrives only when it changes, so a timer has to end a weak spell on time. Turning the camera off is a suggestion here; in your product decide whether to do it for the person.",
+      "Colour is never the only signal: the filled bars, the accessibility label and the line under the tile carry the same state for people who cannot tell red from green or who use VoiceOver. The log holds identities and times, not names or media."
     ]
   },
   "ja": {
     "title": "SwiftUIのビデオ通話で接続品質を表示する方法",
     "description": "purpleUMeのiOS SDKとSwiftUIで、参加者ごとの品質をSF Symbolsで表示し、VoiceOverの読み上げと再接続の状態も付けたiPhoneの通話画面を作ります。",
-    "keywords": ["SwiftUI 接続品質", "iOS WebRTC 回線 表示", "Swift ビデオ通話 回線", "SwiftUI 再接続"],
-    "lede": "オンライン面接のiPhoneアプリで、応募者と2〜3人の面接官をつなぐ場面です。応募者の映像が止まったら、面接官は自分の回線ではなく応募者の回線だとすぐにわかる必要があります。iOS SDKは参加者ごとに品質を知らせ、SwiftUIはそれをシステムのシンボルで表示します。VoiceOverでも正しく読み上げられます。",
+    "keywords": [
+      "SwiftUI 接続品質",
+      "iOS WebRTC 回線 表示",
+      "Swift ビデオ通話 回線",
+      "SwiftUI 再接続"
+    ],
+    "lede": "SwiftUIで作るiPhoneの通話画面で、通話アプリがいつも受ける質問「悪いのは自分か相手か」に答えます。タイルごとに、purpleUMeのiOS SDKの接続品質からSF Symbolsのcellularbarsを塗り、VoiceOver向けの言葉のラベルと、誰の回線が弱いかを伝える1行を付けます。SDKが切れた接続を戻している間は自分のタイルに再接続中の表示を重ね、品質の変化の記録はサポートの問い合わせに貼れます。",
     "build": [
-      "各参加者のタイルに、最新の品質に合わせて塗られた電波のシンボル。",
-      "「接続：悪い」のようなアクセシビリティのラベル。VoiceOverの利用者は色ではなく言葉で状態を聞けます。",
-      "自分の回線が悪いときに通話の上に出る細い帯。カメラを切る操作が付いています。",
-      "相手の映像が一時停止している間、そのタイルにぼかした画像と「再接続中」を出します。",
-      "自分の接続が戻ったら、軽い振動で知らせます。"
+      "identityをキーにしたLazyVGridのタイル。それぞれTrackVideoViewの隅にImage(systemName: \"cellularbars\", variableValue:)を置きます。",
+      "アンテナごとに「Connection: poor」のようなアクセシビリティのラベルと、誰の回線が弱いかを書いたタイルの下の1行。",
+      "SDKが通話を戻している間、自分のタイルに試行回数付きの再接続中の表示を重ねます。",
+      "自分の下り回線のためにサーバーが相手の映像を止めている間、固まった画面ではなく、そのことをタイルに書きます。",
+      "自分の品質が20秒弱いままなら、声を保つためにカメラを止めるよう勧めるカード。",
+      "直近50件の品質の変化をUTCの時刻とidentityでクリップボードに入れる、記録のコピーボタン。"
     ],
     "flow": [
-      { "from": "iPhone（SwiftUIアプリ）", "to": "トークンを発行するサーバー", "label": "面接のルームのトークン" },
-      { "from": "iPhone（SwiftUIアプリ）", "to": "purpleUMe", "label": "参加してカメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "iPhone（SwiftUIアプリ）", "label": "参加者ごとの接続品質" },
-      { "from": "purpleUMe", "to": "iPhone（SwiftUIアプリ）", "label": "reconnecting、reconnected、trackPaused" }
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "接続品質、reconnecting、reconnected"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Swiftから面接のルームに入り、品質・再接続・トラックのイベントを受けます。" },
-      { "name": "connectionQuality", "doc": "/docs/concepts/", "use": "identityごとの値を@Observableのモデルで公開し、各タイルのビューが個別に更新されるようにします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKが新しいトークンを取って通話を戻している間、自分の再接続中の状態を出します。" },
-      { "name": "trackPaused / trackResumed", "doc": "/docs/concepts/", "use": "止まった相手の映像を、固まった画面ではなく代わりの表示に替えます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "タイルに出す名前と合うidentityで、面接のトークンをサーバーで作ります。" }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "Room.connect、参加者ごとの@PublishedなconnectionQuality、room.events、unpublish(source: .camera)を使います。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "reconnectingとreconnectedで重ね表示を出し入れし、ConnectOptions(tokenProvider:)で戻るときの新しいトークンを渡します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "カメラとマイクのトークンを有効期限10分でサーバー上で署名し、再接続用のseatを付けます。"
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "品質が弱いままの人をネットワークテストのページへ案内します。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOS SDKを入れ、カメラとマイクの利用目的を書きます。参加の前にasyncの呼び出しでトークンを取ります。",
-      "@ObservableのCallModelを作り、参加者と、identityから品質への辞書を持たせます。SDKのイベントからメインアクターの上で更新します。",
-      "タイルのビューにImage(systemName: \"cellularbars\")を重ね、品質から決めた可変値で塗り、同じ値からaccessibilityLabelを設定します。",
-      "自分の品質が数秒悪いままなら上の帯を出します。その操作でSDKからカメラを止め、マイクはそのままにします。",
-      "trackPausedで止まった相手の映像を代わりのビューに替え、trackResumedで戻します。",
-      "再接続のあとにreconnectedが来たらUINotificationFeedbackGeneratorで成功の振動を出し、実機でWi-Fiを切り替えて流れを試します。"
+      "XcodeGenでXcodeのプロジェクトを作ります。purpleume-ios-sdkは版を固定し、カメラとマイクの利用目的を書き、トークンサーバーのアドレスはビルド設定からInfo.plistで読みます。",
+      "品質の決まり（アンテナ、ラベル、20秒の見張り、記録）はFoundationだけのSwiftパッケージに置き、swift testでMacでもLinuxでも試せるようにします。",
+      "@MainActorのObservableObjectでConnectOptions(tokenProvider:)を付けて接続し、マイクとカメラは別々のdo/catchで送信（publish）します。",
+      "各タイルに参加者を@ObservedObjectで持たせ、connectionQualityが変わったらそのタイルのアンテナだけが描き直されるようにします。",
+      "Taskでroom.eventsを読み、connectionQualityで記録に足して自分の分は見張りに渡し、reconnectingとreconnectedで重ね表示を切り替えます。",
+      "品質のイベントは変化したときしか来ないので、見張りには1秒ごとのTaskのループも回します。カメラを止めるときはunpublish(source: .camera)を呼びます。"
     ],
     "notes": [
-      "SwiftUIは、@Observableのモデルのうち変わったプロパティを読んでいるビューだけを更新します。品質を専用の辞書に持てば、品質が変わってもアイコンだけが描き直され、映像のビューはそのままです。イベントの処理はモデルに書き込む前にメインアクターへ移します。",
-      "頼りにされる表示は、色だけでは足りません。塗られた棒、ラベル、上の帯の文字が同じ状態を伝えるので、赤と緑の区別がつきにくい人やVoiceOverを使う人にも届きます。"
+      "接続品質は最初の計測まではgoodで、変化したときにしか届きません。弱い状態の終わりを時間どおりに判断するにはタイマーが要ります。ここではカメラを止めるのは提案だけです。製品では本人に代わって止めるかを決めてください。",
+      "状態を色だけで伝えません。塗られたアンテナ、アクセシビリティのラベル、タイルの下の1行が同じ状態を伝えるので、赤と緑の区別がつきにくい人やVoiceOverを使う人にも届きます。記録に残すのはidentityと時刻だけで、名前やメディアは含みません。"
     ]
   }
 }

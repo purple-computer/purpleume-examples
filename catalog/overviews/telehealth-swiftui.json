@@ -2,84 +2,82 @@
   "name": "telehealth-swiftui",
   "en": {
     "title": "How to build a telehealth video visit app with SwiftUI",
-    "description": "A native iOS patient app in SwiftUI: an Observable visit model, a lobby on your backend, admission, a notes chat and purpleUMe's iOS SDK for the call.",
+    "description": "A SwiftUI app for clinic visits: an Observable model, a waiting room on your server, Admit before any token, and purpleUMe's iOS SDK for the two-person call.",
     "keywords": ["telehealth app swiftui", "swiftui video call", "ios telemedicine app", "swift video consultation", "swiftui webrtc"],
-    "lede": "An iPhone app for patients: they pick today's appointment, check camera and microphone, wait to be admitted, and see the clinician full screen. A single Observable visit model drives every SwiftUI view, your backend mints the token at admission, and the purpleUMe iOS SDK runs the call.",
+    "lede": "One iPhone and iPad app for both sides of a visit. The clinician creates a visit and sends its id; the patient checks in with it and waits; the clinician sees how long they have waited, taps Admit and joins. The waiting room lives on your server, which gives the patient a purpleUMe token only after Admit, so nobody enters early and waiting costs nothing.",
     "build": [
-      "A NavigationStack with the appointment list, a device check, the lobby and the visit, pushed by value from the visit model's state.",
-      "A device check that requests camera and microphone access with AVCaptureDevice and explains how to turn access back on in Settings.",
-      "A lobby that asks your backend every few seconds whether the clinician has admitted the patient, using a task tied to the view.",
-      "The visit view with the clinician's video filling the screen, the patient's preview in a corner, and controls for mute, camera off, flip camera and leave.",
-      "A notes sheet for the clinician's written instructions, carried as room messages.",
-      "A notification from your server when the clinician admits the patient, for people who left the app while waiting."
+      "A first screen that picks the side: patient or clinician, the clinicians behind a passcode that stands in for your sign-in.",
+      "A patient form that finds the 24-character visit id in a pasted message or link, and a waiting view that stops asking after an hour and offers Keep waiting.",
+      "A clinician list refreshed every three seconds, with how long each patient has waited, New visit (the id goes to the clipboard), Admit and Join.",
+      "The visit view for both sides: the other person's video full size, your preview in a corner, Mute, Video off and a reconnecting notice.",
+      "End visit for the clinician, which closes the room on the server so the patient's app shows that the visit has ended."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "Clinic backend", "label": "check in, ask for admission" },
-      { "from": "Clinic backend", "to": "SwiftUI app", "label": "token for the visit room" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "clinician's tracks and notes messages" },
-      { "from": "Clinic backend", "to": "purpleUMe", "label": "close the room at the end" }
+      { "from": "Patient app (SwiftUI)", "to": "Clinic server", "label": "check in, then ask for the status every 3 s" },
+      { "from": "Clinician app (SwiftUI)", "to": "Clinic server", "label": "Admit, then a token to join" },
+      { "from": "Clinic server", "to": "Patient app (SwiftUI)", "label": "token, only once admitted" },
+      { "from": "Patient app (SwiftUI)", "to": "purpleUMe", "label": "join the visit's room, publish camera and microphone" },
+      { "from": "Clinic server", "to": "purpleUMe", "label": "close the room at End visit" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect to the visit room from the visit model, publish camera and microphone, and render the clinician's video in the SwiftUI layout." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Receive the clinician's written notes on a notes topic and show them in a sheet." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on the clinic's backend at admission, with the message grant and a short ttl." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin after Wi-Fi to cellular handover, fetching a fresh token from the admission endpoint." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the room from the backend so the visit ends for both sides at once." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the patient's token only for an admitted visit, with the identity and name from the check-in session, camera and microphone only, and no message grant." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join from the observable model with the token route as tokenProvider, and publish camera and microphone each on its own so a missing camera does not stop the visit." },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "Show the other side's camera and your own preview inside the SwiftUI visit view." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show a notice while the SDK restores the call after a network change; it asks the token route again if the token expired." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the visit's room from the server at End visit, which disconnects both sides." }
     ],
     "steps": [
-      "Add the purpleUMe iOS SDK with Swift Package Manager and write NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist.",
-      "Create a VisitModel marked @Observable with a phase enum (checking, waiting, inVisit, ended) and keep the room and tracks inside it, so views only read state.",
-      "Build the device check: call AVCaptureDevice.requestAccess for video and audio, and when access is denied show a button that opens the app's page in Settings.",
-      "On the backend, add check-in and admission endpoints; admission returns a token for the visit's room only after the clinician has pressed Admit.",
-      "Implement the lobby with a .task modifier that loops with a short sleep and calls the admission endpoint; the task is cancelled by SwiftUI when the view disappears.",
-      "When a token arrives, connect, publish camera and microphone, and place the SDK's video view for the remote track in the visit view with the local preview overlaid.",
-      "Watch scenePhase: when the app moves to the background, mark the camera as paused in the UI, and leave the room cleanly when the patient taps Leave or the clinician ends the visit."
+      "Write the clinic server: a passcode sign-in for clinicians, visits with the statuses open, waiting, admitted and ended, a check-in that seals a server-made identity into the patient's session, and token routes that refuse the patient before Admit and after the end.",
+      "Put the server's routes and the waiting room's rules in a Foundation-only Swift package behind a small HTTP protocol, so `swift test` covers them on macOS and Linux.",
+      "In Xcode, add the purpleUMe iOS SDK with Swift Package Manager at an exact version, and write NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist.",
+      "Write a ClinicModel marked @Observable and @MainActor, created once by the App struct, that owns the polling Task, the room and the state of the visit view.",
+      "Ask for the camera and the microphone with AVCaptureDevice before check-in and before Join, then poll the visit's status every three seconds until it is admitted or ended.",
+      "When admitted, connect with the token route as tokenProvider, publish, and rebuild the two videos and the buttons after every room event.",
+      "Close the room from End visit, show the reason from the disconnected event, and test with two simulators, or a simulator and an iPhone for real video."
     ],
     "notes": [
-      "The app builds its own waiting and ringing experience: a notification from your server when the patient is admitted, and the lobby screen when they open the app. There is no system call screen in this design, so keep the admitted state valid for a few minutes in case the patient opens the app late.",
-      "Keeping the room inside one Observable model avoids leaks when views are recreated, which SwiftUI does often. Clinical compliance and record keeping are the builder's job and are not discussed here."
+      "The waiting room is your own state, not a purpleUMe feature: the patient is not in the room until Admit, and the token route enforces it, so a patient who knows the visit id still cannot enter early. Patients would usually arrive from a link in your booking messages; the app finds the id in what they paste.",
+      "Whether your service may handle health data, and how, depends on your country and your contracts. purpleUMe carries the media of the call; the sample server keeps only the visit's status, the patient's name and times, for 12 hours."
     ]
   },
   "ja": {
     "title": "SwiftUIでオンライン診療アプリを作る方法",
-    "description": "SwiftUIのネイティブiOSアプリで、Observableな診察モデル、バックエンドの待合、入室許可、メモ、purpleUMeのiOS SDKによる通話を作ります。",
+    "description": "SwiftUIで診療のアプリを作ります。Observableなモデル、サーバーの待合、入室許可の後だけのトークン、purpleUMeのiOS SDKによる2人の通話で構成します。",
     "keywords": ["オンライン診療 SwiftUI", "SwiftUI ビデオ通話", "iOS 遠隔診療 アプリ", "Swift ビデオ通話 作り方"],
-    "lede": "患者向けのiPhoneアプリです。今日の予約を選び、カメラとマイクを確かめ、入室の許可を待ってから医師の映像を全画面で見ます。SwiftUIの画面はすべて1つのObservableな診察モデルから描き、トークンは入室許可の時点でバックエンドが発行し、通話はpurpleUMeのiOS SDKが受け持ちます。",
+    "lede": "診療の両側が使う、iPhoneとiPadの1つのアプリです。医療者が診察を作ってIDを送り、患者はそのIDで受付をして待ちます。医療者は待ち時間を見て入室を許可し、自分も入ります。待合はあなたのサーバーにあり、患者のpurpleUMeの接続トークンは許可の後にしか出ないので、早く入られることはなく、待っている間の料金もかかりません。",
     "build": [
-      "予約一覧、機器チェック、待合、診察の画面を並べたNavigationStack。診察モデルの状態に応じて値で画面を積みます。",
-      "AVCaptureDeviceでカメラとマイクの利用を求め、拒否されたら設定アプリで許可し直す方法を伝える機器チェック。",
-      "画面にひも付いたtaskで、医師が許可したかを数秒おきにバックエンドへ問い合わせる待合。",
-      "医師の映像を全面に、自分のプレビューを隅に置き、ミュート、カメラのオフ、カメラの反転、退出のボタンを付けた診察の画面。",
-      "医師が書いた指示をルームのメッセージで受け取り、シートに表示するメモ。",
-      "待っている間にアプリを離れた人のための、入室が許可されたときのサーバーからの通知。"
+      "患者か医療者かを選ぶ最初の画面。医療者の側は、サインインの代わりの合言葉で守ります。",
+      "貼り付けたメッセージやリンクから24文字の診察IDを見つける患者のフォームと、1時間で問い合わせをやめて「待ち続ける」を出す待合の画面。",
+      "3秒ごとに更新する医療者の一覧。患者の待ち時間、新しい診察（IDはクリップボードへ）、入室の許可、参加のボタンを並べます。",
+      "両側で同じ診察の画面。相手の映像を大きく、自分のプレビューを隅に出し、ミュート、映像オフ、再接続中の表示を置きます。",
+      "医療者の「診察を終える」。サーバーでルームを閉じ、患者のアプリには診察が終わったと出ます。"
     ],
     "flow": [
-      { "from": "SwiftUIアプリ", "to": "クリニックのバックエンド", "label": "受付し、入室許可を問い合わせる" },
-      { "from": "クリニックのバックエンド", "to": "SwiftUIアプリ", "label": "診察のルームのトークン" },
-      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "SwiftUIアプリ", "label": "医師のトラックとメモのメッセージ" },
-      { "from": "クリニックのバックエンド", "to": "purpleUMe", "label": "終了時にルームを閉じる" }
+      { "from": "患者のアプリ（SwiftUI）", "to": "診療のサーバー", "label": "受付し、3秒ごとに状態を確認" },
+      { "from": "医療者のアプリ（SwiftUI）", "to": "診療のサーバー", "label": "入室を許可し、参加用のトークン" },
+      { "from": "診療のサーバー", "to": "患者のアプリ（SwiftUI）", "label": "許可の後だけ接続トークン" },
+      { "from": "患者のアプリ（SwiftUI）", "to": "purpleUMe", "label": "診察のルームに入り、カメラとマイクを送信" },
+      { "from": "診療のサーバー", "to": "purpleUMe", "label": "診察の終了でルームを閉じる" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "診察モデルから診察のルームに接続し、カメラとマイクを送信（publish）し、医師の映像をSwiftUIのレイアウトに表示します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "医師の書いたメモをnotesのトピックで受け取り、シートに出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "入室許可の時点でクリニックのバックエンドがトークンを作ります。messageの権限（grant）と短い期限を付けます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Wi-Fiからモバイル回線に切り替わってもSDKが入り直し、入室許可のエンドポイントから新しいトークンを受け取ります。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "バックエンドからルームを閉じ、双方の診察を同時に終わらせます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "許可された診察にだけ患者の接続トークンを作ります。IDと名前は受付のセッションから取り、送れるのはカメラとマイクだけ、メッセージの権限（grant）は付けません。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "監視可能なモデルから、トークンのルートをtokenProviderにして参加します。カメラとマイクは別々に送信（publish）し、カメラがなくても診察を続けます。" },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "相手のカメラと自分のプレビューを、SwiftUIの診察の画面に出します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わってSDKが通話を戻している間に表示を出します。トークンが切れていれば、SDKがトークンのルートにもう一度聞きます。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "診察を終えるときにサーバーからルームを閉じ、両側を切断します。" }
     ],
     "steps": [
-      "Swift Package ManagerでpurpleUMeのiOS SDKを追加し、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "@ObservableのVisitModelを作り、段階を表すenum（checking、waiting、inVisit、ended）を持たせます。ルームとトラックもこの中に置き、画面は状態を読むだけにします。",
-      "機器チェックを作ります。映像と音声についてAVCaptureDevice.requestAccessを呼び、拒否された場合は設定アプリのこのアプリのページを開くボタンを出します。",
-      "バックエンドに受付と入室許可のエンドポイントを作ります。入室許可は、医師がAdmitを押した後にだけ診察のルームのトークンを返します。",
-      "待合は.taskモディファイアの中で短い間隔を空けながら入室許可を問い合わせます。画面が消えるとSwiftUIがtaskを止めます。",
-      "トークンが届いたら接続してカメラとマイクを送信し、相手のトラック用のSDKの映像ビューを診察の画面に置き、その上に自分のプレビューを重ねます。",
-      "scenePhaseを見て、アプリが裏に回ったら画面上でカメラが止まっていることを示します。患者がLeaveを押したときや医師が診察を終えたときは、ルームから正しく抜けます。"
+      "診療のサーバーを書きます。医療者の合言葉のサインイン、open・waiting・admitted・endedの状態を持つ診察、サーバーが作ったIDを患者のセッションに封じる受付、許可の前と終了の後は患者を断るトークンのルートです。",
+      "サーバーのルートと待合の決まりは、小さなHTTPのプロトコルの裏に置いたFoundationだけのSwiftのパッケージにまとめ、macOSでもLinuxでも`swift test`で確かめられるようにします。",
+      "XcodeでSwift Package ManagerからpurpleUMeのiOS SDKを正確な版で入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
+      "@Observableと@MainActorを付けたClinicModelを書き、App構造体で1度だけ作ります。問い合わせのTask、ルーム、診察の画面の状態を持たせます。",
+      "受付と参加の前にAVCaptureDeviceでカメラとマイクの許可を求め、許可か終了になるまで3秒ごとに診察の状態を問い合わせます。",
+      "許可されたら、トークンのルートをtokenProviderにして接続して送信し、ルームのイベントのたびに2つの映像とボタンを作り直します。",
+      "診察を終えるボタンでルームを閉じ、disconnectedのイベントから理由を出します。シミュレーター2台、または映像を送れる実機のiPhoneとシミュレーターで試します。"
     ],
     "notes": [
-      "待合と呼び出しの体験はアプリが自分で作ります。入室が許可されたらサーバーから通知し、アプリを開いたときは待合の画面を出します。この設計にはOSの通話画面がないので、患者が少し遅れてアプリを開いても入れるように、許可済みの状態を数分は有効にしておきます。",
-      "SwiftUIは画面をよく作り直すため、ルームを1つのObservableなモデルの中に置くと、接続が取り残されるのを防げます。医療として使う場合の規制や記録の扱いは作る側の仕事で、ここでは扱いません。"
+      "待合はpurpleUMeの機能ではなく、あなたのサーバーの状態です。許可までは患者はルームにおらず、トークンのルートがそれを守るので、診察のIDを知っていても早く入ることはできません。患者はふつう予約の連絡に入ったリンクから来るので、アプリは貼り付けた文からIDを見つけます。",
+      "健康に関わる情報を扱えるか、どう扱うかは、国と契約によって決まります。purpleUMeが運ぶのは通話のメディアで、このサンプルのサーバーが持つのは診察の状態、患者の名前、時刻だけで、12時間で消えます。"
     ]
   }
 }

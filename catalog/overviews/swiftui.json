@@ -2,82 +2,154 @@
   "name": "swiftui",
   "en": {
     "title": "How to build a video call app in SwiftUI with the iOS SDK",
-    "description": "A SwiftUI video call on iPhone and iPad: an observable model owns the purpleUMe room, views render participant tiles, and your server mints the token.",
-    "keywords": ["swiftui video call", "ios webrtc swiftui", "swift video chat app", "iphone video call sdk"],
-    "lede": "A native iPhone and iPad app where people join a call from a list of rooms. An observable model owns the connection and turns SDK events into published state, SwiftUI views draw a tile per participant, and the app fetches each purpleUMe token from your server with async/await.",
+    "description": "A SwiftUI video call on iPhone and iPad: an @Observable model owns the purpleUMe room, views render participant tiles, and your server mints the token.",
+    "keywords": [
+      "swiftui video call",
+      "ios webrtc swiftui",
+      "swift video chat app",
+      "iphone video call sdk"
+    ],
+    "lede": "A native iPhone and iPad app where two people join a call by typing the same room name, and more are laid out in a grid. One @Observable model, created once by the app, owns the connection and turns the SDK's events into tiles, SwiftUI views only read them, and each purpleUMe token comes from a small Node.js server that checks a passcode first.",
     "build": [
-      "A room list screen and a call screen connected with NavigationStack.",
-      "A CallModel class marked @Observable (or ObservableObject on older iOS) that owns the room and exposes participants, mute state and connection state.",
-      "A LazyVGrid of participant tiles, each wrapping the SDK's video view with UIViewRepresentable.",
-      "Mute, camera flip and leave buttons in a bottom toolbar, and an in-app screen share of the app's own screen.",
-      "Permission prompts for the camera and microphone before joining, with a screen explaining how to enable them in Settings if denied.",
-      "A token request to your server with URLSession, called again by the SDK on reconnect."
+      "A join form with a passcode, a name and a room name, and a call screen, switched by the model's phase.",
+      "A CallModel marked @Observable and @MainActor that holds the room and exposes the tiles, the mute state and a reconnecting flag.",
+      "A LazyVGrid of tiles keyed by identity, each the SDK's TrackVideoView: two people share the screen, three or more get two columns.",
+      "Camera and microphone requests with AVCaptureDevice.requestAccess before joining, and a button that opens Settings when they were refused.",
+      "Mute, video off, camera flip and end buttons, and a sentence saying why the call ended.",
+      "A Swift package for the logic without UI or SDK, whose tests run with swift test on macOS and Linux."
     ],
     "flow": [
-      { "from": "iOS app (SwiftUI)", "to": "Your token server", "label": "POST /token with the user's session" },
-      { "from": "Your token server", "to": "iOS app (SwiftUI)", "label": "connection token" },
-      { "from": "iOS app (SwiftUI)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "iOS app (SwiftUI)", "label": "participant and track events" }
+      {
+        "from": "iOS app (SwiftUI)",
+        "to": "Your token server",
+        "label": "POST /api/sign-in, then POST /api/token"
+      },
+      {
+        "from": "Your token server",
+        "to": "iOS app (SwiftUI)",
+        "label": "connection token"
+      },
+      {
+        "from": "iOS app (SwiftUI)",
+        "to": "purpleUMe",
+        "label": "connect, publish camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iOS app (SwiftUI)",
+        "label": "participant and track events"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server (Node, Python, Go or PHP) for the room the user picked." },
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect, publish the camera and microphone, and render remote tracks in video views." },
-      { "name": "Screen share (in-app)", "doc": "/docs/ios-sdk/", "use": "Share the app's own screen, for example a document the user opened inside the app." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Give the SDK an async closure that fetches a fresh token from your server." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send a raised hand or a reaction on its own topic and show it on the sender's tile." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the token on the Node.js server for the room the app names, with the identity from the signed session."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/ios-sdk/",
+        "use": "Join with async/await from the model, publish the camera and the microphone, and read room.events in a Task."
+      },
+      {
+        "name": "TrackVideoView",
+        "doc": "/docs/ios-sdk/",
+        "use": "Show each video track in a SwiftUI tile; the SDK mirrors your own front camera."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Set ConnectOptions.tokenProvider so the SDK fetches a fresh token from the server when it reconnects."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
-      "Write a token client with URLSession and async/await that posts the room name and the user's session to your server and decodes the token.",
-      "Write CallModel: connect with the token, publish camera and microphone, and update its properties from SDK events on the main actor so SwiftUI sees every change.",
-      "Wrap the SDK's video view in a UIViewRepresentable, and build the tile and grid views that read from CallModel.",
-      "Request camera and microphone access with AVCaptureDevice before connecting, and handle a denied state with a link to Settings.",
-      "Leave in the toolbar's button and when the call view disappears, and configure the audio session for a voice call when the call starts.",
-      "Test on a real device; the simulator has no camera, so check both the front and back cameras and an interruption such as an incoming phone call."
+      "Add purpleume-ios-sdk with Swift Package Manager at an exact version, and put NSCameraUsageDescription, NSMicrophoneUsageDescription and the audio background mode in Info.plist.",
+      "Write the token server: a sign-in that seals a server-made identity into a session, and a token route that mints for the room the app sends.",
+      "Write the client of the two routes as an actor in a Foundation-only package, behind an HTTP protocol, so unit tests pass a fake and URLSession stays in the app.",
+      "Write CallModel: ask for camera and microphone access, sign in, connect with a token provider, publish, and rebuild the tiles from the room after every event.",
+      "Create the model once with @State in the App struct, and switch between the join view and the call view on its phase.",
+      "Draw the tiles with ForEach keyed by identity, wrap each video in TrackVideoView, and wire the buttons to setMuted, switchCamera and disconnect.",
+      "Run the server, join from the Simulator and from a browser in the same room, then try an iPhone for the camera."
     ],
     "notes": [
-      "SwiftUI recreates view structs often, so the room must live in a reference type that outlives them: create CallModel with @State in the call screen (or inject it from the parent) and never inside a view's body. Keep updates on the main actor; SDK callbacks that touch published state from a background thread cause runtime warnings and missed redraws.",
-      "iOS has no system screen share in this SDK, only the app's own screen through ReplayKit in-app capture, so design the share button around content in your app. Incoming calls and Siri interrupt the audio session; listen for the interruption, show the call as paused, and resume when it ends. Ringing for incoming video calls is your app's job with your own push notifications."
+      "SwiftUI rebuilds view structs all the time, so the room lives in a reference type the app creates once, never in a view's body. Keep the model on the main actor: the SDK delivers events there, and @Observable redraws only the views that read what changed. Keyed tiles keep their video views when someone joins.",
+      "The iOS Simulator has no camera, so publishCamera fails there with device_not_found; the sample joins with the microphone and still shows the others' video. With the audio background mode the call's audio continues when the app is in the background, while iOS pauses the camera until it returns."
     ]
   },
   "ja": {
     "title": "SwiftUIとiOSのSDKでビデオ通話アプリを作る方法",
-    "description": "SwiftUIでiPhoneとiPad向けのビデオ通話を作ります。監視可能なモデルがルームを持ち、ビューが参加者のタイルを描き、トークンはサーバーで発行します。",
-    "keywords": ["SwiftUI ビデオ通話", "iOS WebRTC SwiftUI", "Swift ビデオチャット", "iPhone ビデオ通話 SDK"],
-    "lede": "ルームの一覧から通話に入る、iPhoneとiPadのネイティブアプリです。監視可能なモデルが接続を持ってSDKのイベントを状態に変え、SwiftUIのビューが参加者ごとにタイルを描きます。purpleUMeの接続トークンは、アプリがasync/awaitであなたのサーバーから受け取ります。",
+    "description": "SwiftUIでiPhoneとiPad向けのビデオ通話を作ります。@Observableなモデルがルームを持ち、ビューが参加者のタイルを描き、トークンはサーバーで発行します。",
+    "keywords": [
+      "SwiftUI ビデオ通話",
+      "iOS WebRTC SwiftUI",
+      "Swift ビデオチャット",
+      "iPhone ビデオ通話 SDK"
+    ],
+    "lede": "2人が同じルーム名を入れて通話に入り、3人以上はグリッドに並ぶiPhoneとiPadのネイティブアプリです。アプリが1度だけ作る@Observableなモデルが接続を持ってSDKのイベントをタイルに変え、SwiftUIのビューはそれを読むだけです。purpleUMeの接続トークンは、合言葉を確かめる小さなNode.jsのサーバーから毎回受け取ります。",
     "build": [
-      "NavigationStackでつないだ、ルームの一覧画面と通話画面。",
-      "@Observable（古いiOSではObservableObject）を付けたCallModelクラス。ルームを持ち、参加者、ミュートの状態、接続の状態を公開します。",
-      "参加者のタイルを並べるLazyVGrid。各タイルはSDKのビデオのビューをUIViewRepresentableで包みます。",
-      "下のツールバーにミュート、カメラの切り替え、退出のボタン。アプリ自身の画面を共有するアプリ内の画面共有。",
-      "参加前のカメラとマイクの許可の確認。拒否されたときは、設定アプリで許可する方法を説明する画面を出します。",
-      "URLSessionでサーバーにトークンを求める処理。再接続のときはSDKがもう一度呼びます。"
+      "合言葉、名前、ルーム名を入れる参加画面と通話画面。モデルの段階で切り替えます。",
+      "@Observableと@MainActorを付けたCallModel。ルームを持ち、タイル、ミュートの状態、再接続中かどうかを公開します。",
+      "IDをキーにしたLazyVGridのタイル。各タイルはSDKのTrackVideoViewで、2人なら画面を半分ずつ、3人以上なら2列に並べます。",
+      "参加の前にAVCaptureDevice.requestAccessで求めるカメラとマイクの許可と、拒否されたときに設定アプリを開くボタン。",
+      "ミュート、映像オフ、カメラの切り替え、終了のボタンと、通話が終わった理由の一文。",
+      "UIとSDKに依存しないロジックのSwiftパッケージ。テストはmacOSでもLinuxでもswift testで動きます。"
     ],
     "flow": [
-      { "from": "iOSのアプリ（SwiftUI）", "to": "トークンサーバー", "label": "ユーザーのセッション付きで POST /token" },
-      { "from": "トークンサーバー", "to": "iOSのアプリ（SwiftUI）", "label": "接続トークン" },
-      { "from": "iOSのアプリ（SwiftUI）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "iOSのアプリ（SwiftUI）", "label": "参加者とトラックのイベント" }
+      {
+        "from": "iOSのアプリ（SwiftUI）",
+        "to": "トークンサーバー",
+        "label": "POST /api/sign-in、POST /api/token"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iOSのアプリ（SwiftUI）",
+        "label": "接続トークン"
+      },
+      {
+        "from": "iOSのアプリ（SwiftUI）",
+        "to": "purpleUMe",
+        "label": "接続、カメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iOSのアプリ（SwiftUI）",
+        "label": "参加者とトラックのイベント"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ユーザーが選んだルームのトークンを、サーバー（Node、Python、Go、PHP）で作ります。" },
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "接続し、カメラとマイクを送信（publish）して、相手のトラックをビデオのビューに表示します。" },
-      { "name": "Screen share (in-app)", "doc": "/docs/ios-sdk/", "use": "アプリ自身の画面を共有します。たとえばアプリの中で開いた資料です。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "サーバーから新しいトークンを取るasyncのクロージャーをSDKに渡します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "挙手やリアクションを専用のトピックで送り、送った人のタイルに表示します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "アプリが指定したルームのトークンを、署名したセッションのIDでNode.jsのサーバーが作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/ios-sdk/",
+        "use": "モデルからasync/awaitで参加し、カメラとマイクを送信（publish）して、room.eventsをTaskで読みます。"
+      },
+      {
+        "name": "TrackVideoView",
+        "doc": "/docs/ios-sdk/",
+        "use": "映像のトラックをSwiftUIのタイルに映します。自分の前面カメラはSDKが左右反転します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "ConnectOptions.tokenProviderを渡し、再接続のときにSDKがサーバーから新しいトークンを取れるようにします。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOSのSDKを追加し、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "URLSessionとasync/awaitでトークンのクライアントを書きます。ルーム名とユーザーのセッションをサーバーに送り、トークンをデコードします。",
-      "CallModelを書きます。トークンで接続し、カメラとマイクを送信して、SDKのイベントからメインアクター上でプロパティを更新し、SwiftUIがすべての変化を拾えるようにします。",
-      "SDKのビデオのビューをUIViewRepresentableで包み、CallModelを読むタイルとグリッドのビューを作ります。",
-      "接続する前にAVCaptureDeviceでカメラとマイクの許可を求め、拒否されたときは設定アプリへのリンクを出します。",
-      "ツールバーのボタンと、通話のビューが消えたときにルームを出ます。通話が始まったらオーディオセッションを音声通話向けに設定します。",
-      "実機で試します。シミュレーターにはカメラが無いので、前後のカメラと、電話の着信のような割り込みを確かめます。"
+      "Swift Package Managerでpurpleume-ios-sdkを版を固定して足し、Info.plistにNSCameraUsageDescription、NSMicrophoneUsageDescription、audioのバックグラウンドモードを書きます。",
+      "トークンサーバーを書きます。サーバーが作ったIDをセッションに封じるサインインと、アプリが送ったルームのトークンを作るルートの2つです。",
+      "2つのルートを呼ぶクライアントを、Foundationだけのパッケージのactorとして書きます。HTTPはプロトコルの裏に置き、単体テストでは偽物を、アプリではURLSessionを渡します。",
+      "CallModelを書きます。カメラとマイクの許可を求め、サインインし、tokenProvider付きで接続して送信し、イベントのたびにルームからタイルを作り直します。",
+      "モデルはApp構造体の@Stateで1度だけ作り、その段階で参加画面と通話画面を切り替えます。",
+      "IDをキーにしたForEachでタイルを描き、映像はTrackVideoViewで包み、ボタンをsetMuted、switchCamera、disconnectにつなぎます。",
+      "サーバーを動かし、シミュレーターとブラウザーから同じルームに入って試し、カメラはiPhoneで確かめます。"
     ],
     "notes": [
-      "SwiftUIはビューの構造体を頻繁に作り直すので、ルームはそれより長く生きる参照型に置きます。CallModelは通話画面で@Stateとして作るか親から渡し、ビューのbodyの中では作りません。更新はメインアクターで行います。バックグラウンドのスレッドからSDKのコールバックが公開中の状態を触ると、実行時の警告や描画漏れが起きます。",
-      "このSDKのiOS版で共有できるのは、ReplayKitのアプリ内キャプチャーによるアプリ自身の画面だけで、端末全体の画面共有はありません。共有ボタンはアプリの中のコンテンツを前提に設計します。電話の着信やSiriはオーディオセッションに割り込むので、割り込みを受けて通話を一時停止の表示にし、終わったら再開します。ビデオ通話の着信を鳴らすのは、アプリが自前のプッシュ通知で作る部分です。"
+      "SwiftUIはビューの構造体を何度も作り直すので、ルームはアプリが1度だけ作る参照型に置き、ビューのbodyの中では作りません。モデルはメインアクターに置きます。SDKのイベントもメインアクターで届き、@Observableは変わった値を読むビューだけを描き直します。キーを付けたタイルは、誰かが入っても映像のビューを保ちます。",
+      "iOSのシミュレーターにはカメラが無く、publishCameraはdevice_not_foundで失敗します。このサンプルはマイクだけで参加し、相手の映像はそのまま映します。audioのバックグラウンドモードがあれば、アプリが裏に回っても通話の音声は続き、カメラはiOSが止めて、戻ると再開します。"
     ]
   }
 }

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video inspection console</title>
+  <!--
+    The adjuster's console. The browser SDK comes from a CDN, pinned to one
+    version; "integrity" makes the browser refuse the file if a single byte
+    differs from the published package.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    main { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form, .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .75rem 0; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .45rem .9rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    button:disabled { opacity: .5; cursor: default; }
+    code { display: block; padding: .5rem; background: #fff; border: 1px solid #ddd; border-radius: 6px; word-break: break-all; font-size: .8rem; }
+    #layout { display: grid; grid-template-columns: 1fr 280px; gap: 1rem; }
+    #customer { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 3 / 4; max-height: 72vh; }
+    #customer video { width: 100%; height: 100%; object-fit: contain; }
+    #waiting { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb; }
+    #quality { position: absolute; left: .5rem; top: .5rem; padding: .1rem .5rem; border-radius: 4px; background: rgb(0 0 0 / .6); color: #fff; font-size: .8rem; }
+    #self video { width: 100%; border-radius: 8px; background: #000; transform: scaleX(-1); }
+    #snapshots { display: grid; gap: .5rem; }
+    #snapshots figure { margin: 0; }
+    #snapshots img { width: 100%; border-radius: 6px; }
+    #snapshots figcaption { font-size: .8rem; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Video inspection console</h1>
+
+  <form id="sign-in">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <label>Adjuster passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+
+  <form id="new" hidden>
+    <label>Claim number <input id="claim" required pattern="[A-Za-z0-9\-]{1,32}" placeholder="CLM-2026-0042"></label>
+    <button>New inspection</button>
+  </form>
+
+  <section id="code" hidden>
+    <p>Send this link to the customer. It opens the inspection in the app; the customer can also paste it there.</p>
+    <code id="app-link"></code>
+    <div class="row">
+      <button class="secondary" id="copy">Copy link</button>
+      <button id="start">Start inspection</button>
+    </div>
+  </section>
+
+  <section id="call" hidden>
+    <div id="layout">
+      <div>
+        <div id="customer"><p id="waiting">Waiting for the customer</p><span id="quality" hidden></span></div>
+        <div class="row" id="guidance"></div>
+        <form id="say" class="row">
+          <input id="say-text" maxlength="120" placeholder="Your own words for the customer's screen">
+          <button class="secondary">Show on the phone</button>
+        </form>
+        <div class="row">
+          <button id="capture" disabled>Capture</button>
+          <button class="secondary" id="mute">Mute</button>
+          <button id="end">End inspection</button>
+        </div>
+      </div>
+      <aside>
+        <div id="self"></div>
+        <h2>Snapshots</h2>
+        <div id="snapshots"></div>
+      </aside>
+    </div>
+  </section>
+
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module">
+  import { Room, PurpleumeError } from '@purpleume/rtc';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  const describe = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err?.message ?? err));
+
+  // Ready-made guidance; the phone shows the text in large letters.
+  const GUIDANCE = ['Move closer', 'Step back', 'Hold still', 'Show the serial plate', 'Turn on a light', 'Show the whole room'];
+
+  let session;
+  let inspection;
+  let room;
+
+  async function post(path, body) {
+    const headers = { 'content-type': 'application/json' };
+    if (session) headers.authorization = `Bearer ${session}`;
+    const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    return data;
+  }
+
+  const isCustomer = (p) => {
+    try { return JSON.parse(p?.metadata ?? '{}').role === 'customer'; } catch { return false; }
+  };
+  const customer = () => [...room.remoteParticipants.values()].find(isCustomer);
+
+  $('sign-in').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      ({ session } = await post('/api/adjuster/sign-in', { name: $('name').value, passcode: $('passcode').value }));
+      $('sign-in').hidden = true;
+      $('new').hidden = false;
+      show('');
+    } catch (err) { show(describe(err)); }
+  });
+
+  $('new').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const made = await post('/api/inspections', { claim: $('claim').value });
+      inspection = made.inspection;
+      $('app-link').textContent = made.appLink;
+      $('new').hidden = true;
+      $('code').hidden = false;
+      show(`Claim ${made.claim}`);
+    } catch (err) { show(describe(err)); }
+  });
+
+  $('copy').onclick = () => navigator.clipboard.writeText($('app-link').textContent).then(() => show('Copied.'));
+
+  // Asked again by the SDK when it reconnects.
+  const getToken = async () => (await post('/api/token', { inspection })).token;
+
+  function onTrack({ participant, track }) {
+    const el = track.attach();
+    if (track.kind === 'video' && isCustomer(participant)) {
+      el.playsInline = true;
+      $('customer').prepend(el);
+      $('waiting').hidden = true;
+      $('capture').disabled = false;
+    } else {
+      el.hidden = true;
+      document.body.append(el);
+    }
+  }
+  function onTrackGone({ track }) {
+    track.detach().forEach((el) => el.remove());
+    const has = Boolean($('customer').querySelector('video'));
+    $('waiting').hidden = has;
+    $('capture').disabled = !has;
+  }
+
+  // The customer's connection, so the adjuster can ask them to move nearer
+  // to the router or switch networks.
+  function showQuality() {
+    const c = room && customer();
+    $('quality').hidden = !c;
+    if (c) $('quality').textContent = `Customer's connection: ${c.connectionQuality}`;
+  }
+
+  $('start').onclick = async () => {
+    $('start').disabled = true;
+    show('Connecting...');
+    try {
+      room = await Room.connect(await getToken(), { getToken, messages: true });
+    } catch (err) {
+      $('start').disabled = false;
+      return show(describe(err));
+    }
+    $('code').hidden = true;
+    $('call').hidden = false;
+    show('');
+    room.on('trackSubscribed', onTrack);
+    room.on('trackUnsubscribed', onTrackGone);
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.publications.values()) if (pub.track) onTrack({ participant: p, track: pub.track });
+    }
+    for (const name of ['connectionQuality', 'participantJoined', 'participantLeft']) room.on(name, showQuality);
+    room.on('reconnecting', () => show('Reconnecting...'));
+    room.on('reconnected', () => show(''));
+    room.on('disconnected', ({ reason }) => {
+      $('call').hidden = true;
+      $('new').hidden = false;
+      show(reason === 'room_closed' ? 'Inspection ended. Save the snapshots you need.' : `Left: ${reason}`);
+    });
+    try {
+      await room.localParticipant.publishMicrophone();
+      const cam = await room.localParticipant.publishCamera({ width: 640, height: 360 });
+      $('self').append(cam.track.attach());
+    } catch (err) {
+      show(`Camera or microphone: ${describe(err)}`);
+    }
+  };
+
+  // Guidance as messages to the customer, shown as large text on the phone.
+  async function guide(text) {
+    const c = customer();
+    if (!c) return show('The customer has not joined yet.');
+    try {
+      await room.sendMessage(text, { topic: 'guide', to: c.identity });
+      show(`On the phone: ${text}`);
+    } catch (err) { show(`Not sent: ${describe(err)}`); }
+  }
+  for (const text of GUIDANCE) {
+    const b = document.createElement('button');
+    b.className = 'secondary';
+    b.textContent = text;
+    b.onclick = () => guide(text);
+    $('guidance').append(b);
+  }
+  $('say').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('say-text').value.trim();
+    if (text) guide(text).then(() => { $('say-text').value = ''; });
+  });
+
+  // A snapshot is a frame of the received video, at the size it arrives.
+  // Here it stays in the page with a download link; in your application,
+  // upload the JPEG to the claim file.
+  $('capture').onclick = () => {
+    const video = $('customer').querySelector('video');
+    if (!video?.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      const url = URL.createObjectURL(blob);
+      const at = new Date();
+      const fig = document.createElement('figure');
+      const img = document.createElement('img');
+      img.src = url;
+      const cap = document.createElement('figcaption');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `snapshot-${at.toISOString().replace(/[:.]/g, '-')}.jpg`;
+      a.textContent = `${at.toLocaleTimeString()}, ${canvas.width}x${canvas.height}, download`;
+      cap.append(a);
+      fig.append(img, cap);
+      $('snapshots').prepend(fig);
+    }, 'image/jpeg', 0.92);
+  };
+
+  $('mute').onclick = async () => {
+    const pub = room.localParticipant.getPublication('microphone');
+    if (!pub) return;
+    await room.localParticipant.setMuted('microphone', !pub.mutedByPublisher);
+    $('mute').textContent = pub.mutedByPublisher ? 'Unmute' : 'Mute';
+  };
+  $('end').onclick = async () => {
+    try { await post('/api/inspections/end', { inspection }); } catch (err) { show(describe(err)); room?.disconnect(); }
+  };
+</script>
+</body>
+</html>

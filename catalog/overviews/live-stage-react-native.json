@@ -1,87 +1,85 @@
 {
   "name": "live-stage-react-native",
   "en": {
-    "title": "How to build a live stream with guests on stage using React Native",
-    "description": "React Native live streams with guests: hands as room messages to the host, a server message invites the viewer up, and the app rejoins with a stage token.",
-    "keywords": ["react native live stream", "react native live guests", "expo live broadcast", "react native raise hand", "mobile live stream app"],
-    "lede": "Hosts stream from the app and bring viewers on camera for a conversation that the whole audience sees. With the React Native SDK, raised hands travel as room messages to the host, the backend invites the chosen viewer with a server message, and the viewer's app joins again with a token that can publish.",
+    "title": "How to build a live stage viewer app in React Native",
+    "description": "A React Native app for viewers of a live show: watch the host, raise a hand, and go on stage with camera and microphone when the host brings you up, using purpleUMe.",
+    "keywords": ["live stage app react native", "react native live streaming viewer", "bring viewer on stage app", "react native live show guest"],
+    "lede": "A host goes live from a web page and viewers watch on their phones. A viewer raises a hand; when the host brings them on stage, the app leaves the room and joins again with a token that can publish, so every viewer sees and hears the guest. Send back on the host's page, or Leave the stage in the app, returns the guest to the audience. The app uses the live-stage sample's server as it is.",
     "build": [
-      "A host screen with the front camera, the guest's video beside it, and a sheet of raised hands sorted by arrival.",
-      "A viewer screen with the host and guest, a Raise hand button and a cancel option while waiting.",
-      "Hands sent as messages on a hand topic to the host's identity, so the backend does not need to track them.",
-      "An invite sent by the backend with to set to the viewer; the viewer's app shows an accept prompt, then asks for camera and microphone permission.",
-      "Send back from the host, which the backend turns into removing the stage identity with ban; the guest's app falls back to watching.",
-      "Behaviour when the app goes to the background: viewers disconnect, and a guest on stage is sent back after a short grace period."
+      "A first screen for a name; the server sets a cookie and answers with a token that can watch and listen and cannot publish.",
+      "The show: everyone who publishes in tiles, the host first, received audio playing by itself.",
+      "Raise hand, which asks for the camera and microphone permissions, tells the server, and then asks the server every two seconds where the viewer is.",
+      "Going on stage: the app disconnects, asks for a token that can publish under a stage identity, joins again and publishes the camera and microphone.",
+      "Going back: when the host sends the guest back, the server removes the stage identity; the app sees the disconnect, gets a view-only token and watches again.",
+      "A cover over a video that moderation flagged, with a line that says it was hidden."
     ],
     "flow": [
-      { "from": "Viewer app", "to": "purpleUMe", "label": "hand message to the host" },
-      { "from": "purpleUMe", "to": "Host app", "label": "message: hand raised" },
-      { "from": "Host app", "to": "Your backend", "label": "bring this viewer" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "server message: invite, to the viewer" },
-      { "from": "Viewer app", "to": "purpleUMe", "label": "rejoin with stage token, publish camera" }
+      { "from": "Viewer app", "to": "Stage server", "label": "POST /api/join, then /api/hand" },
+      { "from": "Viewer app", "to": "purpleUMe", "label": "Room.connect with a view-only token" },
+      { "from": "Viewer app", "to": "Stage server", "label": "GET /api/me every 2 s: on stage now" },
+      { "from": "Viewer app", "to": "purpleUMe", "label": "joins again with a stage token, camera and microphone" },
+      { "from": "Stage server", "to": "purpleUMe", "label": "Send back: remove the stage identity" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the room, render host and guest tracks, and publish the camera and microphone when on stage." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Viewers send hand and lower-hand messages to the host only." },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "The backend invites the chosen viewer; the app trusts invites only from the server, which carry no sender." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "View-only tokens with the message grant for viewers, stage tokens after an invite is accepted." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "End a guest's turn on stage and invalidate their stage token." },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "The guest's app sees it was removed and rejoins as a viewer without showing an error." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The stage server mints view-only tokens with publish off and an empty sources list, and stage tokens with moderation on only for guests the host brought up." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect with getToken, show the publishers with VideoView, and publish the camera and microphone on stage." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "The server ends a guest's turn by removing the stage identity, which the app sees as disconnected with kicked." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The host's and guests' video is moderated; the app covers a flagged video and says when moderation is paused." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getToken asks the server for a token that matches where the viewer is now when the SDK reconnects." }
     ],
     "steps": [
-      "Add the React Native SDK; with Expo, make a development build. Add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist and CAMERA and RECORD_AUDIO to the Android manifest.",
-      "Write the backend with a server SDK: a token endpoint that checks whether this viewer accepted an invite, a bring endpoint for hosts, and a send-back endpoint.",
-      "Build the viewer screen with a hook that owns the room: connect with a view-only token, render tracks, send hand messages, and listen for invites.",
-      "On an invite, show the prompt, request permissions with PermissionsAndroid or the Expo permissions modules, tell the backend the viewer accepted, and rejoin with the stage token.",
-      "Build the host screen: publish the camera, collect hand messages into a list, and call bring and send-back on the backend.",
-      "Use AppState to disconnect viewers in the background and to start a grace timer for guests, after which the host's app asks the backend to send them back.",
-      "Test with a host on one device and two viewers on others, including a viewer who refuses camera access."
+      "Run the live-stage sample's server as it is; on an emulator forward its port with adb reverse, deployed use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK and react-native-webrtc, and the camera and microphone permissions.",
+      "Build the name screen and the watching screen; the server's cookie stays in the platform's cookie store and goes with every request.",
+      "Lay out the publishers from the participants, host first, with VideoView tiles.",
+      "Add Raise hand and a two-second poll of /api/me while the hand is up; stop polling when the hand is lowered or the viewer leaves.",
+      "When /api/me says on stage, disconnect and connect again with the stage token, and publish; on a kicked disconnect, go back to a view-only token.",
+      "Add Leave the stage, and the moderation cover on each tile."
     ],
     "notes": [
-      "Messages from other participants carry their identity, while messages sent from your backend have no sender. Acting on invites only when there is no sender means one viewer cannot fake an invite for another; the stage token itself is still issued only if your backend recorded the invite.",
-      "iOS stops the camera when an app goes to the background, so a guest who switches apps stays on stage with a frozen or black tile. A short grace period and then an automatic send-back keeps the stage clean. React Native has no screen share; guests appear on camera only."
+      "A token's grants are fixed while connected, so moving between audience and stage is a new connection each time. The two identities keep the guest's old viewer connection from lingering next to the stage one.",
+      "The app learns it is on stage by asking the server, which keeps the server the only one that decides. Raise the poll interval if you expect many hands at once, and drop the hand when the app goes to the background."
     ]
   },
   "ja": {
-    "title": "React Nativeでゲストを舞台に上げるライブ配信を作る方法",
-    "description": "React Nativeで、ゲストを迎えるライブ配信アプリを作ります。挙手はルームのメッセージで配信者に届き、サーバーのメッセージで招き、アプリは舞台用のトークンで入り直します。",
-    "keywords": ["ライブ配信 React Native", "React Native 配信 ゲスト", "Expo ライブ配信", "React Native 挙手", "ライブ配信アプリ 作り方"],
-    "lede": "配信者がアプリから配信し、視聴者をカメラの前に呼んで、客席全員が見られる会話をします。React NativeのSDKでは、挙手はルームのメッセージで配信者に届き、バックエンドが選ばれた視聴者をサーバーのメッセージで招き、視聴者のアプリは送信できるトークンで入り直します。",
+    "title": "React Nativeでライブの視聴者アプリとステージ参加を作る方法",
+    "description": "ライブの視聴者用のアプリをReact NativeとpurpleUMeで作ります。ホストを見て手を挙げ、呼ばれたらカメラとマイクでステージに上がります。",
+    "keywords": ["ライブ配信 視聴 アプリ React Native", "React Native ライブ ステージ", "視聴者 ステージ 招待 アプリ", "ライブ ゲスト出演 アプリ 作り方"],
+    "lede": "ホストはWebページから配信し、視聴者はスマートフォンで見ます。視聴者が手を挙げ、ホストがステージに呼ぶと、アプリはルームを出て送信（publish）できる接続トークンで入り直し、すべての視聴者にゲストの映像と声が届きます。ホストのページのSend backか、アプリのLeave the stageで客席に戻ります。アプリはlive-stageのサンプルのサーバーを手を加えずに使います。",
     "build": [
-      "配信者の画面。フロントカメラ、その横のゲストの映像、届いた順に並ぶ挙手のシートがあります。",
-      "視聴者の画面。配信者とゲスト、手を挙げるボタン、待っている間の取り消しがあります。",
-      "挙手はhandのトピックで配信者のidentityに送るメッセージなので、バックエンドで追いかける必要はありません。",
-      "バックエンドがtoをその視聴者にして送る招待。視聴者のアプリは承諾の確認を出し、その後でカメラとマイクの許可を求めます。",
-      "配信者のSend back。バックエンドが舞台用identityをban付きで外し、ゲストのアプリは視聴に戻ります。",
-      "アプリがバックグラウンドに回ったときの動き。視聴者は切断し、舞台のゲストは少し待ってから客席に戻します。"
+      "名前を入れる最初の画面。サーバーがcookieを付け、見る・聞くことはできても送信はできない接続トークンを返します。",
+      "番組の画面。送信している人をタイルで並べ、ホストを先頭にします。受け取った音声はそのまま流れます。",
+      "Raise hand。カメラとマイクの許可を求めてからサーバーに伝え、そのあとは2秒ごとに自分がどこにいるかを問い合わせます。",
+      "ステージに上がる流れ。アプリは切断し、ステージ用の名前で送信できる接続トークンをもらって入り直し、カメラとマイクを送信します。",
+      "客席に戻る流れ。ホストが戻すとサーバーがステージ用の名前を追い出し、アプリは切断を見て見るだけの接続トークンで入り直します。",
+      "モデレーションで問題のあった映像を覆い隠し、隠されたことを一言出します。"
     ],
     "flow": [
-      { "from": "視聴者のアプリ", "to": "purpleUMe", "label": "配信者宛てに hand のメッセージ" },
-      { "from": "purpleUMe", "to": "配信者のアプリ", "label": "message：手が挙がった" },
-      { "from": "配信者のアプリ", "to": "バックエンド", "label": "この視聴者を舞台へ" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "視聴者宛てにサーバーから招待" },
-      { "from": "視聴者のアプリ", "to": "purpleUMe", "label": "舞台用トークンで入り直してカメラを送信" }
+      { "from": "視聴者のアプリ", "to": "ステージのサーバー", "label": "POST /api/join、続けて /api/hand" },
+      { "from": "視聴者のアプリ", "to": "purpleUMe", "label": "見るだけの接続トークンで Room.connect" },
+      { "from": "視聴者のアプリ", "to": "ステージのサーバー", "label": "2秒ごとに GET /api/me：ステージへ" },
+      { "from": "視聴者のアプリ", "to": "purpleUMe", "label": "ステージ用の接続トークンで入り直し、カメラとマイク" },
+      { "from": "ステージのサーバー", "to": "purpleUMe", "label": "Send back：ステージ用の名前を追い出す" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ルームに入り、配信者とゲストのトラックを出し、舞台にいる間はカメラとマイクを送信します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "視聴者は手を挙げる・下ろすメッセージを配信者にだけ送ります。" },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "バックエンドが選ばれた視聴者を招きます。アプリは送り主のないサーバーからの招待だけを信用します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "視聴者にはmessageの権限付きの視聴専用トークン、招待を承諾した人には舞台用のトークンを作ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "ゲストの出番を終え、舞台用のトークンを使えなくします。" },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "ゲストのアプリは外されたことを知り、エラーを出さずに視聴者として入り直します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ステージのサーバーは、publishをオフにしsourcesを空にした見るだけの接続トークンと、ホストが呼んだゲストにだけモデレーション付きのステージ用の接続トークンを発行します。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "getToken付きで接続し、送信している人をVideoViewで出し、ステージではカメラとマイクを送信します。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "サーバーはステージ用の名前を追い出してゲストの番を終わらせます。アプリにはkickedの切断として届きます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "ホストとゲストの映像をモデレーションし、アプリは問題のある映像を隠し、モデレーションが止まっているときはそう伝えます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKがつなぎ直すとき、getTokenは視聴者の今の居場所に合った接続トークンをサーバーに求めます。" }
     ],
     "steps": [
-      "React NativeのSDKを入れます。Expoなら開発ビルドを作ります。Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescription、AndroidのマニフェストにCAMERAとRECORD_AUDIOを書きます。",
-      "サーバーSDKでバックエンドを書きます。視聴者が招待を承諾したかを確かめるトークンのエンドポイント、配信者用のbring、send-backです。",
-      "ルームを持つフックで視聴者の画面を作ります。視聴専用のトークンで接続し、トラックを出し、handのメッセージを送り、招待を待ちます。",
-      "招待が来たら確認を出し、PermissionsAndroidかExpoのpermissionsのモジュールで許可を求め、承諾をバックエンドに伝え、舞台用のトークンで入り直します。",
-      "配信者の画面を作ります。カメラを送信（publish）し、handのメッセージを一覧に集め、バックエンドのbringとsend-backを呼びます。",
-      "AppStateで、バックグラウンドの視聴者は切断し、ゲストには猶予のタイマーを始めます。時間が過ぎたら配信者のアプリがバックエンドに戻すよう頼みます。",
-      "配信者を1台、視聴者を2台の端末で試し、カメラを断る視聴者の場合も確かめます。"
+      "live-stageのサンプルのサーバーをそのまま動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDKとreact-native-webrtc、カメラとマイクの権限を入れます。",
+      "名前の画面と視聴の画面を作ります。サーバーのcookieはOSのcookieの保存場所に残り、毎回の問い合わせに付きます。",
+      "参加者から送信している人を、ホストを先頭にVideoViewのタイルで並べます。",
+      "Raise handと、手を挙げている間の2秒ごとの/api/meの問い合わせを足します。手を下げたときと退出したときは問い合わせを止めます。",
+      "/api/meがステージを示したら切断してステージ用の接続トークンで入り直し、送信します。kickedで切れたら見るだけの接続トークンに戻ります。",
+      "Leave the stageと、タイルごとのモデレーションの覆いを足します。"
     ],
     "notes": [
-      "ほかの参加者からのメッセージには送り主のidentityが付き、バックエンドから送ったメッセージには送り主がありません。送り主のない招待にだけ反応すれば、視聴者が別の視聴者の招待を偽装できません。それでも舞台用のトークンは、バックエンドが招待を記録したときにしか出しません。権限（grant）はトークンで決まります。",
-      "iOSはアプリがバックグラウンドに回るとカメラを止めるので、ほかのアプリに切り替えたゲストは、止まった映像か黒いタイルのまま舞台に残ります。少し待ってから自動で戻せば舞台が整います。React Nativeには画面共有がないので、ゲストはカメラだけで出ます。"
+      "接続中に権限（grant）は変わらないので、客席とステージの行き来は毎回新しい接続になります。名前を2つに分けているので、ゲストの古い視聴の接続がステージの接続と並んで残ることはありません。",
+      "ステージに上がったかどうかはアプリがサーバーに問い合わせて知るので、決めるのはいつもサーバーです。一度に多くの手が挙がるなら問い合わせの間隔を延ばし、アプリが裏に回ったら手を下ろします。"
     ]
   }
 }

@@ -4,76 +4,78 @@
     "title": "How to show a live participant list in a React Native call",
     "description": "A participant list for a React Native call with the purpleUMe SDK: a FlatList fed by room events, mute icons, and a resync after the app returns from background.",
     "keywords": ["react native participant list", "react native video call attendees", "expo webrtc participant list", "react native purpleume"],
-    "lede": "On a phone the participant list usually lives in a bottom sheet over the call. This recipe builds it with the purpleUMe React Native SDK: a store fed by participantJoined, participantLeft and mute events, a FlatList that renders rows, and a resync when the app comes back to the foreground, because a phone can lose the connection while it is in the background.",
+    "lede": "A phone can miss events while it sits in the background, so a participant list built from events alone drifts. This recipe rebuilds the list from the room's state after every event, when AppState turns active and after reconnected, and keeps unchanged rows as the same objects so a FlatList re-renders only the row that changed.",
     "build": [
-      "A bottom sheet with everyone in the call, opened from a People button with a live count.",
-      "Rows with name, avatar, and microphone and camera icons.",
-      "A highlighted row for the person you are currently pinned to on the main stage.",
-      "A short banner when someone leaves or is removed by the host.",
-      "A list that corrects itself after the app was in the background or the network changed."
+      "A row per person with an initial, the name from the token, and the microphone and camera as off, muted or on.",
+      "You first, everyone else in the order they joined, with an order that survives every re-sync.",
+      "A short line when someone leaves, worded from participantLeft's reason: left, kicked, banned, moderation, timeout or replaced.",
+      "A list that greys out while the SDK reconnects, syncs again on reconnected, and names who left while the phone was away.",
+      "A resync whenever AppState returns to active, and a Mute button that keeps the track published so the others see muted."
     ],
     "flow": [
-      { "from": "Your API", "to": "React Native app", "label": "token and names for the room" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
+      { "from": "React Native app", "to": "Token server", "label": "token with the name" },
+      { "from": "React Native app", "to": "purpleUMe", "label": "Room.connect, remoteParticipants filled" },
       { "from": "purpleUMe", "to": "React Native app", "label": "participantJoined, participantLeft, trackMuted" },
-      { "from": "purpleUMe", "to": "React Native app", "label": "reconnected after background" }
+      { "from": "purpleUMe", "to": "React Native app", "label": "reconnected: sync again from the room" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect to the room and receive participant and track events in JavaScript." },
-      { "name": "participantJoined", "doc": "/docs/react-native-sdk/", "use": "Add a row to the store." },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "Remove the row and show the banner, using the reason." },
-      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "Rebuild the list from the room's current participants after the SDK has reconnected with a fresh token from getToken." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens on your API with the user id as identity; the app never holds the API key." }
+      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "Resolves with remoteParticipants already filled, the list's starting state." },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/react-native-sdk/", "use": "Sync the rows; the leave reason picks the line shown under the list." },
+      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "Sync after a mute or unmute, so the icons follow the publications." },
+      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "The SDK has caught up with the room: rebuild the list and report who is gone." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Put the display name in the token, so every app reads it as participant.name." }
     ],
     "steps": [
-      "Add the purpleUMe React Native SDK; with Expo, create a development build, because the SDK has native code that Expo Go cannot load. Add the camera and microphone permission strings for iOS and Android.",
-      "Connect with a token from your API and pass getToken, so reconnects after a network change fetch a fresh one.",
-      "Keep participants in a small store (Zustand, or useReducer in a context) keyed by identity, filled from the room's current participants and updated on participantJoined, participantLeft and trackMuted.",
-      "Render the sheet with FlatList, keyExtractor on identity, and memoized rows so a mute change re-renders one row only.",
-      "Listen to AppState: when the app returns to active, and on reconnected, rebuild the store from the room's participants instead of trusting the events you may have missed.",
-      "Show the leave banner from participantLeft and clear the store on disconnected."
+      "Mint tokens on the server with a fresh identity per join and the display name, and pass getToken to Room.connect so reconnects fetch a fresh token.",
+      "Write memberOf: read getPublication('microphone') and getPublication('camera') and map no publication to off and muted to muted.",
+      "Write a small roster class that sorts you first and the others by first sight, returns the same object for an unchanged row, and returns who is gone.",
+      "Sync once after connect and again on participantJoined, participantLeft, trackPublished, trackUnpublished, trackMuted and connectionQuality.",
+      "Render a FlatList keyed by identity with a memo row component, so only the changed row draws again.",
+      "Add an AppState listener that syncs when the state becomes active, and grey the list out between reconnecting and reconnected.",
+      "Show the leave line from participantLeft's reason, with a default branch for reasons a newer server adds."
     ],
     "notes": [
-      "Mobile operating systems suspend apps in the background, and a call can drop and reconnect while the user is in another app. Treat the participant list as something to rebuild after reconnected, not as a log of every event since you joined.",
-      "Screen share is not available in the React Native SDK, so the list only needs camera and microphone icons. If your web clients share their screen, those tracks still arrive and can be shown as a presenting badge."
+      "Mobile operating systems suspend apps in the background, and a call can drop and come back while the user is in another app. Treat the list as something to rebuild from room.remoteParticipants, not as a log of every event since you joined.",
+      "Screen sharing is not available in the React Native SDK, so the rows need camera and microphone states only. Names in the token come from your server: take them from the user's profile there, so nobody joins under someone else's name."
     ]
   },
   "ja": {
     "title": "React Nativeの通話で参加者の一覧をリアルタイムに表示する方法",
     "description": "purpleUMeのReact Native SDKで通話の参加者一覧を作ります。ルームのイベントで動くFlatList、ミュートのアイコン、バックグラウンドから戻った後の正しい状態まで扱います。",
     "keywords": ["React Native 参加者一覧", "React Native ビデオ通話", "Expo 通話 参加者", "React Native purpleUMe"],
-    "lede": "スマートフォンでは、参加者の一覧は通話の上に出るボトムシートに置くのが一般的です。このレシピではpurpleUMeのReact Native SDKで作ります。participantJoined・participantLeft・ミュートのイベントで更新するストア、行を描くFlatList、そしてアプリが前面に戻ったときの同期し直しです。スマートフォンはバックグラウンドにいる間に接続が切れることがあるためです。",
+    "lede": "スマートフォンはバックグラウンドの間にイベントを取りこぼすことがあり、イベントだけで作った参加者一覧はずれていきます。このレシピは、イベントのたび、AppStateがactiveに戻ったとき、reconnectedの後に、ルームの状態から一覧を作り直します。変わらない行は同じオブジェクトのままにし、FlatListは変わった行だけを描き直します。",
     "build": [
-      "人数を表示した参加者ボタンから開く、通話中の全員が並ぶボトムシート。",
-      "名前・アイコン、マイクとカメラのアイコンが付いた行。",
-      "メインの画面に固定している人の行を目立たせる表示。",
-      "誰かが抜けたとき、ホストに外されたときの短いバナー。",
-      "バックグラウンドに回った後や回線が変わった後に、自分で正しい状態に戻る一覧。"
+      "一人一行。頭文字、トークンの名前、マイクとカメラのoff・muted・on。",
+      "自分が先頭、ほかの人は入った順。作り直しても順番は変わりません。",
+      "誰かが抜けたときの短い一行。participantLeftのreason（left・kicked・banned・moderation・timeout・replaced）から文言を選びます。",
+      "SDKが再接続している間は一覧を薄くし、reconnectedで作り直して、離れていた間に抜けた人を伝えます。",
+      "AppStateがactiveに戻るたびの作り直しと、トラックを送信したままにして相手には「ミュート中」と見せるミュートのボタン。"
     ],
     "flow": [
-      { "from": "自分のAPI", "to": "React Nativeアプリ", "label": "トークンとルームの名前の一覧" },
-      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
+      { "from": "React Nativeアプリ", "to": "トークンサーバー", "label": "名前入りのトークン" },
+      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "Room.connect、remoteParticipantsは埋まっている" },
       { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "participantJoined・participantLeft・trackMuted" },
-      { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "バックグラウンド後のreconnected" }
+      { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "reconnected：ルームから作り直す" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ルームに接続し、参加者とトラックのイベントをJavaScriptで受け取ります。" },
-      { "name": "participantJoined", "doc": "/docs/react-native-sdk/", "use": "ストアに行を足します。" },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "行を消し、理由に応じたバナーを出します。" },
-      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "SDKがgetTokenで新しいトークンを取って再接続した後、ルームの今の参加者から一覧を作り直します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "自分のAPIでユーザーIDをIDにしたトークンを作ります。アプリはAPIキーを持ちません。" }
+      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "remoteParticipantsが埋まった状態で戻るので、それが一覧の最初の状態です。" },
+      { "name": "participantJoined / participantLeft", "doc": "/docs/react-native-sdk/", "use": "行を作り直します。抜けた理由で一覧の下の一行を選びます。" },
+      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "ミュートや解除の後に作り直し、アイコンを送信の状態に合わせます。" },
+      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "SDKがルームに追いついた合図です。一覧を作り直し、いなくなった人を伝えます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "表示名をトークンに入れ、どのアプリでもparticipant.nameとして読めるようにします。" }
     ],
     "steps": [
-      "purpleUMeのReact Native SDKを入れます。Expoの場合、SDKにはExpo Goで読み込めないネイティブのコードがあるので、開発ビルドを作ります。iOSとAndroidのカメラとマイクの権限の説明文も足します。",
-      "自分のAPIから取ったトークンで接続し、getTokenも渡して、回線が変わった後の再接続で新しいトークンを取れるようにします。",
-      "参加者はIDをキーにした小さなストア（Zustand、またはcontextに置いたuseReducer）に持ちます。ルームの今の参加者で埋め、participantJoined・participantLeft・trackMutedで更新します。",
-      "シートはFlatListで描き、keyExtractorにはIDを使い、行をメモ化して、ミュートの変化で1行だけが描き直されるようにします。",
-      "AppStateを見て、アプリがactiveに戻ったときとreconnectedのときは、取りこぼしたかもしれないイベントに頼らず、ルームの参加者からストアを作り直します。",
-      "participantLeftで退出のバナーを出し、disconnectedでストアを空にします。"
+      "サーバーで参加のたびに新しいidentityと表示名でトークンを作り、Room.connectにgetTokenを渡して、再接続では新しいトークンを取れるようにします。",
+      "memberOfを書きます。getPublication('microphone')とgetPublication('camera')を読み、送信が無ければoff、mutedならmutedにします。",
+      "自分を先頭に、ほかを初めて見た順に並べ、変わらない行は同じオブジェクトを返し、いなくなった人を返す小さな一覧のクラスを書きます。",
+      "入った直後に一度作り、participantJoined・participantLeft・trackPublished・trackUnpublished・trackMuted・connectionQualityのたびに作り直します。",
+      "identityをキーにしたFlatListと、memoした行のコンポーネントで描き、変わった行だけを描き直します。",
+      "AppStateのリスナーでactiveになったら作り直し、reconnectingからreconnectedまでは一覧を薄くします。",
+      "participantLeftのreasonから抜けたときの一行を出し、新しいサーバーが足す理由のためにdefaultの分岐も用意します。"
     ],
     "notes": [
-      "スマートフォンのOSはバックグラウンドのアプリを止めるので、利用者が別のアプリを見ている間に通話が切れて再接続することがあります。参加者の一覧は、入室してからのイベントを全部積み上げた記録ではなく、reconnectedの後に作り直すものとして扱います。",
-      "React Native SDKには画面共有が無いので、一覧に要るのはカメラとマイクのアイコンだけです。Webのクライアントが画面を共有していれば、そのトラックは届くので、「発表中」の印として表示できます。"
+      "モバイルのOSはバックグラウンドのアプリを止め、利用者が別のアプリにいる間に通話が切れて戻ることがあります。一覧は入ってからのイベントの記録ではなく、room.remoteParticipantsから作り直すものとして扱います。",
+      "React Native SDKには画面共有が無いので、行に要るのはカメラとマイクの状態だけです。トークンの名前は自社のサーバーが決めます。利用者のプロフィールから取り、他人の名前で入れないようにします。"
     ]
   }
 }

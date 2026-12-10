@@ -2,76 +2,152 @@
   "name": "recipe-ios-audio-session",
   "en": {
     "title": "How to manage the iOS audio session yourself in a SwiftUI call",
-    "description": "Turn off the iOS SDK's audio session handling with manageSession false and configure AVAudioSession in your SwiftUI app: category, mode, routes, interruptions.",
-    "keywords": ["ios avaudiosession webrtc", "swiftui video call audio session", "manageSession false", "ios call audio interruption"],
-    "lede": "By default the purpleUMe iOS SDK sets up AVAudioSession when the room connects. Apps that also play their own media, mix in music, or already own the session elsewhere need to configure it themselves. This recipe switches the SDK's handling off and moves every audio session decision into one Swift type in a SwiftUI app.",
+    "description": "Turn off the iOS SDK's audio session handling with manageSession false and run AVAudioSession in your SwiftUI app: category, mode, routes, interruptions.",
+    "keywords": [
+      "ios avaudiosession webrtc",
+      "swiftui video call audio session",
+      "manageSession false",
+      "ios call audio interruption"
+    ],
+    "lede": "Apps that already play audio, or that report calls through their own CallKit code, need to own AVAudioSession instead of letting a call SDK set it. This recipe connects to purpleUMe with AudioOptions(manageSession: false) and has the SwiftUI app set the category, mode and options, handle interruptions and route changes, switch to the speaker, and give the audio back to other apps when the call ends.",
     "build": [
-      "An AudioSessionController that sets the category, mode and options before joining and deactivates the session after leaving.",
-      "A voice mode for calls and a media mode for an app that plays a video or a lesson track next to the call.",
-      "Handling of interruptions: a phone call or an alarm pauses the call audio and the app resumes it afterwards.",
-      "A route picker for speaker, receiver and Bluetooth, driven by route change notifications.",
-      "The audio background mode, so the call keeps going when the user leaves the app."
+      "A session plan for a video call (videoChat, speaker) and a voice call (voiceChat, earpiece), as plain values tested with swift test.",
+      "An AudioSessionManager that applies the plan with setCategory and setActive before Room.connect.",
+      "A second application of the plan after publishing the microphone and after a rejoin, because WebRTC's audio unit replaces the category options when it starts.",
+      "Interruption handling: a paused line when one begins, setActive again with shouldResume, a Resume button without it.",
+      "A speaker switch with overrideOutputAudioPort, set again when a headset is removed.",
+      "Deactivation with notifyOthersOnDeactivation after leaving, so the music the person paused comes back."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "Your API server", "label": "asks for a token" },
-      { "from": "Your API server", "to": "SwiftUI app", "label": "connection token" },
-      { "from": "SwiftUI app", "to": "SwiftUI app", "label": "configure and activate AVAudioSession" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "connect with manageSession false" }
+      {
+        "from": "SwiftUI app",
+        "to": "iOS",
+        "label": "setCategory playAndRecord and setActive"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "purpleUMe",
+        "label": "Room.connect with manageSession false, publish"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "iOS",
+        "label": "set the plan again once audio runs"
+      },
+      {
+        "from": "iOS",
+        "to": "SwiftUI app",
+        "label": "interruption and route change notifications"
+      }
     ],
     "apis": [
-      { "name": "AudioOptions(manageSession: false)", "doc": "/docs/ios-sdk/", "use": "Pass it in ConnectOptions so the SDK leaves AVAudioSession to your code." },
-      { "name": "iOS SDK room", "doc": "/docs/ios-sdk/", "use": "Join and publish the microphone and camera once your session is active." },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "Keep the session active through a reconnect, and only deactivate it when the call has really ended." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server; the app requests it before configuring audio and joining." }
+      {
+        "name": "iOS SDK: AudioOptions(manageSession:)",
+        "doc": "/docs/ios-sdk/",
+        "use": "Stop the SDK from configuring, activating and deactivating AVAudioSession."
+      },
+      {
+        "name": "iOS SDK: Room.connect and publishMicrophone",
+        "doc": "/docs/ios-sdk/",
+        "use": "Join and publish after the app has set up its session."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token on the server with the camera and the microphone as sources."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Set the session plan again on reconnected, when a rejoin restarts audio."
+      }
     ],
     "steps": [
-      "Add the purpleUMe iOS SDK with Swift Package Manager, add the camera and microphone usage descriptions, and enable the audio background mode.",
-      "Write an AudioSessionController as an ObservableObject that sets the playAndRecord category with voiceChat or videoChat mode, allowBluetooth and defaultToSpeaker options, then calls setActive(true).",
-      "Connect with ConnectOptions(audio: AudioOptions(manageSession: false)) after the session is active, so the SDK does not change it.",
-      "Observe AVAudioSession.interruptionNotification: on began, update the UI; on ended with the shouldResume option, activate the session again.",
-      "Observe routeChangeNotification to keep the route picker current, and use overrideOutputAudioPort for the speaker button.",
-      "On leave, disconnect the room first, then call setActive(false) with notifyOthersOnDeactivation so music apps can resume."
+      "Write the plan, the interruption decision and the route decision as functions over strings and booleans, and test them with swift test.",
+      "In the app, map the plan to AVAudioSession.Category, Mode and CategoryOptions, and apply it with setCategory and setActive(true) before joining.",
+      "Connect with ConnectOptions(audio: AudioOptions(manageSession: false)), publish the microphone and the camera, log the session, and apply the plan again.",
+      "Observe interruptionNotification and routeChangeNotification on the main queue and act on the decisions.",
+      "Offer a speaker switch with overrideOutputAudioPort and set it again when the old device becomes unavailable.",
+      "After disconnect, call setActive(false, options: .notifyOthersOnDeactivation)."
     ],
     "notes": [
-      "Once you turn the SDK's handling off, everything the SDK used to do is yours: the category, the speaker default, Bluetooth, restoring the session after the call. Keep all of it in one controller; two places that each call setActive are the usual cause of lost audio.",
-      "The camera does not run in the background on iOS; the SDK stops capturing and marks it muted for the others, and starts again when the app returns. Without the audio background mode iOS suspends the app, and the SDK resumes or rejoins the session when it comes back."
+      "With manageSession false the SDK leaves the session alone, but WebRTC's audio unit applies its own category options when the microphone starts: on iOS 27 defaultToSpeaker and A2DP were dropped while the category and the mode stayed. Log the session after joining on the devices you support and apply your plan again.",
+      "When CallKit handles the calls of your app, the system activates the session: configure it in the provider's start and answer actions and leave setActive to didActivate and didDeactivate. The plan and the second application stay the same."
     ]
   },
   "ja": {
     "title": "SwiftUIの通話でiOSのオーディオセッションを自分で管理する方法",
-    "description": "iOS SDKのオーディオセッションの管理をmanageSession falseで止め、SwiftUIのアプリでAVAudioSessionのカテゴリー・モード・経路・割り込みを設定します。",
-    "keywords": ["iOS AVAudioSession 通話", "SwiftUI ビデオ通話 音声", "manageSession false", "iOS 割り込み 通話"],
-    "lede": "purpleUMeのiOS SDKは、初めはルームに接続したときにAVAudioSessionを設定します。自前の動画を流すアプリ、音楽を混ぜるアプリ、すでに別の場所でセッションを管理しているアプリは、自分で設定する必要があります。このレシピでは、SDKの管理を止め、オーディオセッションの判断をSwiftUIのアプリの中の1つの型にまとめます。",
+    "description": "iOS SDKのオーディオセッションの管理をmanageSession falseで止め、SwiftUIのアプリでAVAudioSessionのカテゴリー・モード・経路・割り込みを扱います。",
+    "keywords": [
+      "iOS AVAudioSession 通話",
+      "SwiftUI ビデオ通話 音声",
+      "manageSession false",
+      "iOS 割り込み 通話"
+    ],
+    "lede": "すでに音を鳴らしているアプリや、CallKitに通話を伝えるアプリは、通話のSDKに任せずAVAudioSessionを自分で持つ必要があります。このレシピはAudioOptions(manageSession: false)でpurpleUMeに接続し、SwiftUIのアプリがカテゴリー・モード・オプションを決め、割り込みと経路の変化に対応し、スピーカーに切り替え、通話が終わったら音をほかのアプリに返します。",
     "build": [
-      "入室の前にカテゴリー・モード・オプションを設定し、退出したらセッションを無効にするAudioSessionController。",
-      "通話用の声のモードと、通話の横で動画や教材の音を流すアプリのためのメディアのモード。",
-      "割り込みの処理。電話やアラームで通話の音声が止まり、終わったらアプリが再開します。",
-      "スピーカー・受話口・Bluetoothの切り替え。経路の変化の通知で更新します。",
-      "audioのバックグラウンドモード。利用者がアプリを離れても通話が続きます。"
+      "ビデオ通話（videoChat、スピーカー）と音声通話（voiceChat、受話口）のセッションの方針。素の値なのでswift testで確かめます。",
+      "Room.connectの前に、setCategoryとsetActiveで方針を当てるAudioSessionManager。",
+      "マイクの送信後と入り直しの後にもう一度当てる処理。WebRTCの音声ユニットが動き出すときにカテゴリーのオプションを置き換えるためです。",
+      "割り込みの扱い。始まったら一時停止の一行、shouldResume付きで終わったらsetActiveし直し、無ければ再開のボタン。",
+      "overrideOutputAudioPortで切り替えるスピーカーのスイッチ。ヘッドセットが外れたら当て直します。",
+      "退出後にnotifyOthersOnDeactivationで非アクティブにする処理。止めていた音楽が戻ります。"
     ],
     "flow": [
-      { "from": "SwiftUIのアプリ", "to": "APIサーバー", "label": "トークンを求める" },
-      { "from": "APIサーバー", "to": "SwiftUIのアプリ", "label": "接続トークン" },
-      { "from": "SwiftUIのアプリ", "to": "SwiftUIのアプリ", "label": "AVAudioSessionを設定して有効化" },
-      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "manageSession falseで接続" }
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "iOS",
+        "label": "playAndRecordでsetCategoryとsetActive"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "purpleUMe",
+        "label": "manageSession falseでRoom.connectして送信"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "iOS",
+        "label": "音声が動き出したら方針を当て直す"
+      },
+      {
+        "from": "iOS",
+        "to": "SwiftUIのアプリ",
+        "label": "割り込みと経路変化の通知"
+      }
     ],
     "apis": [
-      { "name": "AudioOptions(manageSession: false)", "doc": "/docs/ios-sdk/", "use": "ConnectOptionsに渡し、AVAudioSessionをアプリのコードに任せるようSDKに伝えます。" },
-      { "name": "iOS SDK room", "doc": "/docs/ios-sdk/", "use": "セッションを有効にしてから入室し、マイクとカメラを送信（publish）します。" },
-      { "name": "reconnecting / reconnected", "doc": "/docs/reconnection/", "use": "再接続の間もセッションを有効のままにし、本当に通話が終わったときだけ無効にします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "トークンはサーバーで作ります。アプリは音声の設定と入室の前に取りに行きます。" }
+      {
+        "name": "iOS SDK: AudioOptions(manageSession:)",
+        "doc": "/docs/ios-sdk/",
+        "use": "SDKがAVAudioSessionを設定・有効化・無効化しないようにします。"
+      },
+      {
+        "name": "iOS SDK: Room.connect and publishMicrophone",
+        "doc": "/docs/ios-sdk/",
+        "use": "アプリがセッションを用意した後に参加して送信（publish）します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーで、カメラとマイクをsourcesにした接続トークンに署名します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "入り直しで音声が再始動したときのために、reconnectedで方針を当て直します。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでpurpleUMeのiOS SDKを入れ、カメラとマイクの利用目的を書き、audioのバックグラウンドモードを有効にします。",
-      "ObservableObjectとしてAudioSessionControllerを書きます。カテゴリーはplayAndRecord、モードはvoiceChatかvideoChat、オプションはallowBluetoothとdefaultToSpeakerにして、setActive(true)を呼びます。",
-      "セッションを有効にしてから、ConnectOptions(audio: AudioOptions(manageSession: false))で接続し、SDKが設定を変えないようにします。",
-      "AVAudioSession.interruptionNotificationを受けます。beganでUIを更新し、endedでshouldResumeが付いていればセッションをもう一度有効にします。",
-      "routeChangeNotificationで経路の選択欄を最新に保ち、スピーカーのボタンにはoverrideOutputAudioPortを使います。",
-      "退出するときは、先にルームを切断し、その後でnotifyOthersOnDeactivationを付けてsetActive(false)を呼び、音楽アプリが再開できるようにします。"
+      "方針、割り込みの判断、経路の判断を、文字列と真偽値の関数として書き、swift testで確かめます。",
+      "アプリでは方針をAVAudioSessionのCategory、Mode、CategoryOptionsに変え、参加の前にsetCategoryとsetActive(true)で当てます。",
+      "ConnectOptions(audio: AudioOptions(manageSession: false))で接続し、マイクとカメラを送信したら、セッションをログに出して方針を当て直します。",
+      "interruptionNotificationとrouteChangeNotificationをメインキューで受け、判断に従って動きます。",
+      "overrideOutputAudioPortでスピーカーのスイッチを作り、前の機器が使えなくなったら当て直します。",
+      "切断の後にsetActive(false, options: .notifyOthersOnDeactivation)を呼びます。"
     ],
     "notes": [
-      "SDKの管理を止めると、SDKがしていたことはすべてアプリの仕事になります。カテゴリー、スピーカーの既定、Bluetooth、通話後のセッションの戻しです。全部を1つのコントローラーにまとめます。setActiveを呼ぶ場所が2つあることが、音が消えるよくある原因です。",
-      "iOSではカメラはバックグラウンドで動きません。SDKは撮影を止めて他の人にはミュートとして見せ、アプリが戻ると再開します。audioのバックグラウンドモードが無いとiOSはアプリを止め、戻ったときにSDKがセッションを再開するか入り直します。"
+      "manageSession falseならSDKはセッションに触れませんが、WebRTCの音声ユニットはマイクが動き出すときに自分のカテゴリーのオプションを当てます。iOS 27ではカテゴリーとモードはそのままで、defaultToSpeakerとA2DPが外れました。対応する端末で参加後のセッションをログに出し、方針を当て直します。",
+      "CallKitを使うときは、セッションを有効にするのはシステムです。プロバイダーの開始と応答のアクションで設定し、setActiveはdidActivateとdidDeactivateに任せます。方針と当て直しはそのままです。"
     ]
   }
 }

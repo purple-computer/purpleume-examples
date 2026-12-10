@@ -2,80 +2,78 @@
   "name": "recipe-audio-only-room-react-native",
   "en": {
     "title": "How to build an audio-only room in React Native",
-    "description": "A React Native voice room on iOS and Android: microphone permission, audio-only tokens with maxResolution audio, speaker routing and a development build for Expo.",
+    "description": "A React Native voice room on iOS and Android: microphone permission, audio-only tokens with maxResolution audio, a member list, mute and speaker routing.",
     "keywords": ["react native voice chat", "react native audio call webrtc", "expo voice room", "react native audio only room"],
-    "lede": "A study group app lets members drop into a voice room from their phones and keep talking while they look at notes in another app. The React Native SDK carries the audio, the token limits the room to audio, and most of the work is on the device side: permissions, the audio route, and what happens when the app goes to the background.",
+    "lede": "A voice room needs less than a video call, and the app should ask for less too: the microphone only, no camera in the manifest, and a room billed at the audio rate. This recipe builds that in React Native on purpleUMe, with tokens signed for maxResolution audio, a member list that shows who is talking and who is muted, and a speaker button.",
     "build": [
-      "A room list screen and a room screen with avatars, a mute button and a speaker or earpiece switch.",
-      "A microphone permission request with a reason shown before the system dialog, and a clear state when it is denied.",
-      "Tokens with maxResolution audio and microphone as the only source, so no camera code is in the app.",
-      "Speaking members float to the top of the list; muted members show an icon from trackMuted events.",
-      "A short text chat for links and page numbers, sent as room messages.",
-      "The call keeps going when the app is in the background on both platforms."
+      "A join form that asks for the microphone permission only, and a manifest and Info.plist without the camera.",
+      "A token server that signs every token with maxResolution audio and the microphone as the only source.",
+      "A member list with you first, then everyone by name, each with Microphone on, Muted or Listening.",
+      "A line under the title with the number of people, or Reconnecting while the SDK restores the connection.",
+      "Mute, Speaker and Leave buttons, with the speaker routed through react-native-incall-manager.",
+      "A sentence when the room ends because of a spending limit."
     ],
     "flow": [
-      { "from": "Phone (React Native app)", "to": "Your token server", "label": "asks to join a study room" },
-      { "from": "Your token server", "to": "Phone (React Native app)", "label": "token: maxResolution audio, microphone only" },
-      { "from": "Phone (React Native app)", "to": "purpleUMe", "label": "joins and publishes the microphone" },
-      { "from": "purpleUMe", "to": "Phone (React Native app)", "label": "other members' audio and messages" }
+      { "from": "React Native app", "to": "Your backend", "label": "passcode, room and name" },
+      { "from": "Your backend", "to": "React Native app", "label": "token with maxResolution audio, microphone only" },
+      { "from": "React Native app", "to": "purpleUMe", "label": "join and publish the microphone" },
+      { "from": "purpleUMe", "to": "React Native app", "label": "the others' audio and their mute state" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect to the room, publish the microphone and play the other members' audio on iOS and Android." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint with maxResolution audio and sources microphone, plus the message grant for chat." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send short chat lines such as a page number on a chat topic." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK reconnect when the phone moves from Wi-Fi to mobile data, using getToken for a fresh token." }
+      { "name": "AccessToken.mint with maxResolution", "doc": "/docs/server-sdks/", "use": "Sign tokens with maxResolution audio and grants.sources limited to the microphone." },
+      { "name": "Concepts: room resolution", "doc": "/docs/concepts/", "use": "The first participant fixes the room's resolution; a token with another value is refused with room_resolution_mismatch." },
+      { "name": "publishMicrophone and setMuted", "doc": "/docs/react-native-sdk/", "use": "Publish the only allowed source and mute it from the button." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Show the reconnecting state from room.state and fetch a fresh token through getToken." }
     ],
     "steps": [
-      "If you use Expo, create a development build: the React Native SDK has native code and does not run in Expo Go. Add the SDK and rebuild both apps.",
-      "Add the microphone usage description to the iOS Info.plist and RECORD_AUDIO to the Android manifest, and request the permission from a screen that explains why.",
-      "Enable background audio: the audio background mode on iOS, and a foreground service of type microphone on Android with a persistent notification.",
-      "Write the token endpoint on your server with maxResolution audio, sources microphone and the message grant.",
-      "Keep the room object in a React context; the room screen subscribes to participant and track events and stores members in state keyed by identity.",
-      "Add the mute button and the speaker or earpiece toggle, and route audio to the speaker by default since people hold the phone away while reading.",
-      "Test on real devices with a call that crosses Wi-Fi and mobile data, and lock the screen to confirm the call stays up."
+      "Sign tokens on the backend with maxResolution audio and grants.sources set to the microphone, with a seat for reconnects.",
+      "Remove CAMERA from the Android manifest and NSCameraUsageDescription from Info.plist, and ask for RECORD_AUDIO before joining on Android.",
+      "Join with Room.connect and getToken, and publish the microphone.",
+      "Write the member list as plain functions (state, order, the line under the title) and test them with node:test.",
+      "Re-render the list after participant, track and reconnect events, reading each member's microphone publication.",
+      "Start react-native-incall-manager for the call and toggle the speaker from a button; stop it when the room ends."
     ],
     "notes": [
-      "Most failures in a mobile voice room are on the device: a denied permission, a missing background mode, or Android stopping the app because no foreground service was running. Build those first and check them on both platforms before polishing the screens.",
-      "The audio-only token keeps the room to voice even if a future version of the app adds a camera button by mistake. If some rooms should later allow video, mint those with a different maxResolution rather than changing the app's logic."
+      "Every token of a voice room should say audio: a room that started with video tokens refuses an audio token, and the other way round. Use room names of their own for voice rooms.",
+      "With Expo, the same code runs in a development build with the react-native-webrtc config plugin, not in Expo Go. For a voice room people keep in their pocket, add the iOS audio background mode and an Android foreground service with the microphone type."
     ]
   },
   "ja": {
     "title": "React Nativeで音声だけのルームを作る方法",
-    "description": "iOSとAndroidで動くReact Nativeのボイスルームです。マイクの許可、maxResolutionをaudioにしたトークン、スピーカーの切り替え、Expoの開発ビルドを扱います。",
+    "description": "iOSとAndroidで動くReact Nativeのボイスルームです。マイクの許可、maxResolutionをaudioにしたトークン、参加者の一覧、ミュート、スピーカーの切り替えを扱います。",
     "keywords": ["React Native ボイスチャット", "React Native 音声通話", "Expo ボイスルーム", "React Native 音声のみ"],
-    "lede": "勉強会のアプリで、メンバーがスマートフォンからボイスルームに入り、別のアプリでノートを見ながら話し続ける場面です。音声はReact Native SDKが運び、ルームはトークンで音声だけに絞ります。手間の大半は端末側にあります。権限、音の出口、アプリがバックグラウンドに回ったときの動きです。",
+    "lede": "ボイスルームはビデオ通話より必要なものが少なく、アプリが求める権限も少なくて済みます。マイクだけを求め、マニフェストにカメラを書かず、ルームは音声の料金で数えられます。このレシピでは、purpleUMeを使ってReact Nativeでそれを作ります。maxResolutionをaudioにした接続トークン、誰が話していて誰がミュートかの一覧、スピーカーのボタンを付けます。",
     "build": [
-      "ルームの一覧と、アバター・ミュートボタン・スピーカーと受話口の切り替えがあるルームの画面。",
-      "システムのダイアログの前に理由を見せてからマイクの許可を求め、拒否されたときの状態もはっきり表示します。",
-      "maxResolutionをaudio、ソースをmicrophoneだけにしたトークン。アプリにカメラのコードは入れません。",
-      "話している人を一覧の上に出し、ミュート中の人にはtrackMutedイベントから印を付けます。",
-      "リンクやページ番号を伝える短いテキストチャットを、ルームのメッセージで送ります。",
-      "どちらのOSでも、アプリがバックグラウンドにあっても通話が続きます。"
+      "マイクの権限だけを求める参加の画面と、カメラを書かないマニフェストとInfo.plist。",
+      "全てのトークンをmaxResolutionをaudio、ソースをマイクだけにして署名するトークンサーバー。",
+      "自分を先頭に、ほかは名前順で、Microphone on、Muted、Listeningのどれかを出す参加者の一覧。",
+      "タイトルの下の人数の行。SDKが接続を戻している間はReconnectingと出します。",
+      "ミュート、スピーカー、退出のボタン。スピーカーはreact-native-incall-managerで切り替えます。",
+      "利用額の上限でルームが終わったときの一文。"
     ],
     "flow": [
-      { "from": "スマートフォン（React Nativeアプリ）", "to": "トークンを発行するサーバー", "label": "勉強会のルームに入りたい" },
-      { "from": "トークンを発行するサーバー", "to": "スマートフォン（React Nativeアプリ）", "label": "audio・microphoneだけのトークン" },
-      { "from": "スマートフォン（React Nativeアプリ）", "to": "purpleUMe", "label": "参加してマイクを送信" },
-      { "from": "purpleUMe", "to": "スマートフォン（React Nativeアプリ）", "label": "ほかのメンバーの音声とメッセージ" }
+      { "from": "React Nativeのアプリ", "to": "自社のバックエンド", "label": "合言葉、ルーム、名前" },
+      { "from": "自社のバックエンド", "to": "React Nativeのアプリ", "label": "maxResolutionがaudioでマイクだけの接続トークン" },
+      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "参加してマイクを送信（publish）" },
+      { "from": "purpleUMe", "to": "React Nativeのアプリ", "label": "ほかの人の音声とミュートの状態" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "iOSとAndroidでルームに接続し、マイクを送信し、ほかのメンバーの音声を再生します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudio、ソースをmicrophoneにし、チャット用にmessageの権限も付けて発行します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "ページ番号などの短いチャットをchatトピックで送ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Wi-Fiからモバイル回線に移ったとき、SDKがgetTokenで新しいトークンを取って自動で接続し直します。" }
+      { "name": "AccessToken.mint with maxResolution", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにし、grants.sourcesをマイクだけにした接続トークンに署名します。" },
+      { "name": "Concepts: room resolution", "doc": "/docs/concepts/", "use": "最初の参加者がルームの解像度を決め、違う値のトークンはroom_resolution_mismatchで断られます。" },
+      { "name": "publishMicrophone and setMuted", "doc": "/docs/react-native-sdk/", "use": "許された唯一のソースを送信し、ボタンからミュートします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "room.stateから再接続中を表示し、getTokenで新しいトークンを取ります。" }
     ],
     "steps": [
-      "Expoを使う場合は開発ビルドを作ります。React Native SDKはネイティブのコードを含むので、Expo Goでは動きません。SDKを入れて両方のアプリをビルドし直します。",
-      "iOSのInfo.plistにマイクの利用目的を、AndroidのマニフェストにRECORD_AUDIOを書き、理由を説明する画面から許可を求めます。",
-      "バックグラウンドでの音声を有効にします。iOSはaudioのバックグラウンドモード、Androidは種類がmicrophoneのフォアグラウンドサービスと常駐の通知です。",
-      "サーバーにトークンのエンドポイントを書き、maxResolutionをaudio、ソースをmicrophone、messageの権限を付けます。",
-      "ルームのオブジェクトはReactのコンテキストに置きます。ルームの画面は参加者とトラックのイベントを受け、メンバーをidentityごとにstateへ入れます。",
-      "ミュートボタンとスピーカー・受話口の切り替えを付けます。読みながら端末を離して持つことが多いので、最初はスピーカーから鳴らします。",
-      "実機で、Wi-Fiとモバイル回線をまたぐ通話を試し、画面をロックしても通話が続くことを確かめます。"
+      "バックエンドで、maxResolutionをaudio、grants.sourcesをマイクにした接続トークンに、再接続用の席を付けて署名します。",
+      "AndroidのマニフェストからCAMERAを、Info.plistからNSCameraUsageDescriptionを外し、Androidでは参加の前にRECORD_AUDIOを求めます。",
+      "Room.connectとgetTokenで参加し、マイクを送信します。",
+      "参加者の一覧（状態、並び、タイトルの下の行）を普通の関数として書き、node:testで確かめます。",
+      "参加者、トラック、再接続のイベントのあとに一覧を描き直し、各参加者のマイクのトラックを読みます。",
+      "通話の間はreact-native-incall-managerをstartし、ボタンでスピーカーを切り替え、ルームが終わったらstopします。"
     ],
     "notes": [
-      "モバイルのボイスルームでつまずくのは、たいてい端末側です。マイクの許可が拒否されている、バックグラウンドモードが抜けている、フォアグラウンドサービスがないためAndroidがアプリを止める、などです。画面を作り込む前に、これらを両方のOSで作って確かめます。",
-      "音声だけのトークンなら、将来の版でうっかりカメラのボタンが入っても、ルームは音声のままです。あとで映像を許すルームを作るときは、アプリの処理を変えるのではなく、別のmaxResolutionでトークンを作ります。"
+      "ボイスルームのトークンは全てaudioにします。ビデオのトークンで始まったルームは音声のトークンを断り、その逆も同じなので、ボイスルームには専用のルーム名を使います。",
+      "Expoでは、Expo Goではなく、react-native-webrtcのconfig pluginを入れた開発ビルドで同じコードが動きます。ポケットに入れたまま使うボイスルームには、iOSのaudioのバックグラウンドモードと、マイクの種類のAndroidのフォアグラウンドサービスを足します。"
     ]
   }
 }

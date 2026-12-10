@@ -2,84 +2,82 @@
   "name": "dating-call-swiftui",
   "en": {
     "title": "How to add video calls to a SwiftUI dating app",
-    "description": "Private video calls between matches in a SwiftUI dating app with the purpleUMe iOS SDK: APNs ringing, an in-app incoming call view, reporting and moderation.",
-    "keywords": ["swiftui dating app video call", "ios dating app video chat", "swift video call between matches", "swiftui call screen", "ios webrtc dating"],
-    "lede": "Once two people match, either can video call the other from their conversation. The SwiftUI app receives the ring as an APNs notification, presents its own incoming call view, and joins a two-person room with the purpleUMe iOS SDK; a report ends the call and keeps the other person out for good.",
+    "description": "Private video calls between matches in a SwiftUI dating app with the purpleUMe iOS SDK: an in-app incoming call view, Accept and Decline, reporting and moderation.",
+    "keywords": ["swiftui dating app video call", "ios dating app video chat", "swift video call between matches", "swiftui incoming call view", "ios webrtc dating"],
+    "lede": "Two matched people move from their match list to a face-to-face call. The SwiftUI app asks your server about calls once a second while it is active, shows its own incoming call view with Accept and Decline, and both iPhones join a room only the two of them can enter with the purpleUMe iOS SDK. Report ends the call and keeps the other person from calling again.",
     "build": [
-      "A video call button in the conversation toolbar, shown only for mutual matches who have exchanged a message.",
-      "An incoming call view presented as a full-screen cover, with the caller's photo, Accept, Decline and a countdown.",
-      "A call view with the remote video filling the screen, a small self view, and controls for mute, camera, flip and end.",
-      "Call state signals (ringing, connected, ended with a reason) between the two phones, as room messages once joined.",
-      "A Report sheet with reasons; submitting it ends the call and blocks the other person.",
-      "Moderation of both video tracks, with the remote video blurred when it is flagged."
+      "A stand-in sign-in as one of two matched users, and a list of matches with a Video call button.",
+      "An incoming call view with Accept and Decline and an outgoing one with Cancel, switched from the call state the server returns.",
+      "A call view with the other person's video filling the screen, your preview in a corner, and Mute, Video off, Report and End.",
+      "A sentence after a call ends: declined, missed, hung up, lost, reported, or ended by moderation.",
+      "Report with a confirmation dialog, which ends the call, removes the other user with ban and blocks the pair for 30 days.",
+      "Video moderation on both cameras, with a notice over a flagged video while the SDK blurs or covers it."
     ],
     "flow": [
-      { "from": "Caller (SwiftUI app)", "to": "Your backend", "label": "start call with match" },
-      { "from": "Your backend", "to": "Callee (SwiftUI app)", "label": "APNs notification: incoming call" },
-      { "from": "Callee (SwiftUI app)", "to": "Your backend", "label": "accept, get token" },
-      { "from": "Callee (SwiftUI app)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "remove reported user with ban" }
+      { "from": "Caller (SwiftUI app)", "to": "Your server", "label": "POST /api/call" },
+      { "from": "Callee (SwiftUI app)", "to": "Your server", "label": "GET /api/call each second, then accept" },
+      { "from": "Your server", "to": "Callee (SwiftUI app)", "label": "token for the call's room" },
+      { "from": "Callee (SwiftUI app)", "to": "purpleUMe", "label": "connect, publish camera and microphone" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token for each of the two matched users, scoped to the call's room, with the message grant." },
-      { "name": "iOS SDK room connection", "doc": "/docs/ios-sdk/", "use": "Connect with async/await from the call model, publish camera and microphone, and show the remote track in a SwiftUI view." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send the end reason and small in-call signals between the two phones." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the reported user out of the room and stop them rejoining." },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Blur flagged video on the viewer's phone and log moderation events for the account." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens only for the two people of an accepted call, for the call's room, with moderation on and no message grant." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join from the observable model when the poll sees the call turn active, with a tokenProvider for reconnects, then publish camera and microphone." },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "Show the other person's camera full size and your own preview in a corner, both inside SwiftUI." },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Take the reported user out of the room so their token cannot bring them back." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Blur or cover flagged video on both phones, and close the call from the moderation.flagged webhook." }
     ],
     "steps": [
-      "On your backend, add calls with start, accept and decline endpoints and a report endpoint; use one of the server SDKs (Node, Python, Go or PHP) to mint tokens only after accept.",
-      "Send the ring as an APNs alert with a call category and a short sound; the payload holds the call id and caller name.",
-      "In Xcode, add the purpleUMe iOS SDK with Swift Package Manager, add NSCameraUsageDescription and NSMicrophoneUsageDescription, and register for remote notifications.",
-      "Write a CallModel marked @Observable that holds the call phase (incoming, connecting, active, ended), the remote participant and local mute state, and owns the SDK connection.",
-      "Present IncomingCallView with fullScreenCover when a ring arrives or its notification is tapped; Accept requests camera and microphone access, calls accept and connects.",
-      "Build CallView with the remote video, an overlay of controls, and a sheet for Report that posts to your backend, which removes the other user with ban and records the block.",
-      "Test on two physical iPhones: the simulator has no camera, and notification timing differs on a real device."
+      "Write the server: a sign-in that seals the user into a session, call, accept and end routes keyed by a call id, a token route that answers only for the two people of an active call, and a report route.",
+      "Put the server's routes and the screen rules in a Foundation-only Swift package, behind a small HTTP protocol, so `swift test` covers them on macOS and Linux.",
+      "In Xcode, add the purpleUMe iOS SDK with Swift Package Manager at an exact version, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
+      "Write a PhoneModel marked @Observable and @MainActor that keeps the latest call, joins the room when the call turns active, leaves it when the call ends, and rebuilds the video state after every room event.",
+      "Poll GET /api/call once a second from a .task tied to scenePhase, and switch between the match list, the incoming view, the outgoing view and the call view from the call's state.",
+      "Ask for the camera and the microphone with AVCaptureDevice before Video call and Accept, and add Report with a confirmation dialog that posts to the server.",
+      "Add the webhook for moderation.flagged with the signature checked on the raw body, then test with two simulators, or a simulator and an iPhone for real video."
     ],
     "notes": [
-      "The incoming call experience is built by the app: a notification, then your own full-screen view. Nothing rings while the phone is locked beyond what a notification can do, so design for a tap-to-answer flow and show a missed call in the conversation when the ring times out.",
-      "Keep the CallModel alive outside the views (for example in the environment), so dismissing a sheet or switching tabs does not tear down the connection. Moderation looks at video and does not estimate age; your sign-up and report rules cover the rest."
+      "Here ringing is the poll: the incoming call view appears only while the app is open and active. To reach someone whose app is closed, send a push notification from your server when a call is created and open the incoming view from it; the call itself stays the same.",
+      "The model is created once by the App struct, so SwiftUI can rebuild the views as often as it likes without touching the room. The server decides who may call whom, the room and the identity; the app only ever sends a call id."
     ]
   },
   "ja": {
     "title": "SwiftUIのマッチングアプリにビデオ通話を付ける方法",
-    "description": "SwiftUIのマッチングアプリにpurpleUMeのiOS SDKで2人だけのビデオ通話を付けます。APNsでの呼び出し、アプリ内の着信画面、通報、モデレーションまで。",
+    "description": "SwiftUIのマッチングアプリにpurpleUMeのiOS SDKで2人だけのビデオ通話を付けます。アプリ内の着信画面、応答と拒否、通報、モデレーションまで。",
     "keywords": ["マッチングアプリ ビデオ通話 SwiftUI", "iOS ビデオ通話 作り方", "SwiftUI 着信画面", "Swift WebRTC"],
-    "lede": "マッチした2人は、やり取りの画面からどちらでもビデオ通話をかけられます。SwiftUIのアプリはAPNsの通知で呼び出しを受け、自前の着信画面を出し、purpleUMeのiOS SDKで2人だけのルームに入ります。通報すると通話が終わり、相手は二度と入れなくなります。",
+    "lede": "マッチした2人が、マッチの一覧から顔を見て話す通話に移れるiPhoneのアプリです。SwiftUIのアプリは画面に出ている間、1秒ごとにサーバーへ通話の状態を聞き、応答と拒否のある自前の着信画面を出します。応答すると、2台ともpurpleUMeのiOS SDKで2人しか入れないルームに入ります。通報すると通話が終わり、相手からはかけられなくなります。",
     "build": [
-      "やり取りの画面のツールバーにあるビデオ通話のボタン。お互いにマッチし、メッセージを交わした相手にだけ出します。",
-      "全画面のカバーで出す着信画面。相手の写真、応答、拒否、残り時間を表示します。",
-      "通話画面。相手の映像を画面いっぱいに、自分の映像を小さく出し、ミュート・カメラ・切り替え・終了の操作を置きます。",
-      "2台の間の通話の合図（呼び出し中・通話中・理由付きの終了）。入室後はルームのメッセージで送ります。",
-      "理由を選べる通報のシート。送ると通話が終わり、相手をブロックします。",
-      "両方の映像のトラックにモデレーションをかけ、引っかかったら相手の映像をぼかします。"
+      "マッチした2人のどちらかとしてサインインする仮のサインインと、ビデオ通話のボタンが付いたマッチの一覧。",
+      "応答と拒否のある着信画面と、取り消しのある発信画面。サーバーが返す通話の状態で切り替えます。",
+      "相手の映像を画面いっぱいに、自分の映像を隅に出し、ミュート、映像オフ、通報、終了を置いた通話画面。",
+      "通話が終わったあとの一文。拒否、不在、相手が切った、切断、通報、モデレーションによる終了を言い分けます。",
+      "確認のダイアログ付きの通報。通話を終え、相手をban付きで外し、2人の間の発信を30日止めます。",
+      "両方のカメラへのモデレーション。SDKが引っかかった映像をぼかすか覆い、その上に理由を出します。"
     ],
     "flow": [
-      { "from": "かける側（SwiftUIのアプリ）", "to": "バックエンド", "label": "マッチ相手に発信" },
-      { "from": "バックエンド", "to": "受ける側（SwiftUIのアプリ）", "label": "APNsの通知で着信" },
-      { "from": "受ける側（SwiftUIのアプリ）", "to": "バックエンド", "label": "応答してトークンをもらう" },
-      { "from": "受ける側（SwiftUIのアプリ）", "to": "purpleUMe", "label": "接続し、カメラとマイクを送信" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "通報された相手をban付きで外す" }
+      { "from": "かける側（SwiftUIのアプリ）", "to": "サーバー", "label": "POST /api/call" },
+      { "from": "受ける側（SwiftUIのアプリ）", "to": "サーバー", "label": "1秒ごとにGET /api/call、応答" },
+      { "from": "サーバー", "to": "受ける側（SwiftUIのアプリ）", "label": "通話のルームの接続トークン" },
+      { "from": "受ける側（SwiftUIのアプリ）", "to": "purpleUMe", "label": "接続し、カメラとマイクを送信" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチした2人それぞれに、通話のルームだけに入れるトークンをmessageの権限付きで作ります。" },
-      { "name": "iOS SDK room connection", "doc": "/docs/ios-sdk/", "use": "通話のモデルからasync/awaitで接続し、カメラとマイクを送信し、相手のトラックをSwiftUIのビューに出します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "終了の理由や通話中の小さな合図を2台の間で送ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された相手をルームから外し、入り直せないようにします。" },
-      { "name": "Moderation", "doc": "/docs/moderation/", "use": "引っかかった映像を見る側の端末でぼかし、モデレーションのイベントをアカウントに記録します。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "応答された通話の2人にだけ、その通話のルームの接続トークンを作ります。モデレーションを有効にし、メッセージの権限（grant）は付けません。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "通話が通話中になったのを問い合わせで知ったら、監視可能なモデルから再接続用のtokenProvider付きで参加し、カメラとマイクを送信（publish）します。" },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "相手のカメラを大きく、自分のプレビューを隅に、どちらもSwiftUIの中に出します。" },
+      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報された人をルームから外し、同じトークンで戻れないようにします。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "引っかかった映像を両方の端末でぼかすか覆い、moderation.flaggedのWebhookで通話を閉じます。" }
     ],
     "steps": [
-      "バックエンドに通話の発信・応答・拒否と通報のエンドポイントを作ります。サーバーSDK（Node・Python・Go・PHP）のどれかで、応答の後にだけトークンを作ります。",
-      "呼び出しは通話用のカテゴリーと短い音を付けたAPNsの通知で送ります。中身は通話のIDとかける側の名前です。",
-      "XcodeでSwift Package ManagerからpurpleUMeのiOS SDKを入れ、NSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書き、リモート通知を登録します。",
-      "@ObservableのCallModelを書きます。通話の段階（着信・接続中・通話中・終了）、相手の参加者、自分のミュートの状態を持ち、SDKの接続も持たせます。",
-      "呼び出しが届いたとき、またはその通知がタップされたときに、fullScreenCoverでIncomingCallViewを出します。応答したらカメラとマイクの許可を求め、応答のエンドポイントを呼んで接続します。",
-      "CallViewに相手の映像と操作のオーバーレイを置き、通報のシートを付けます。送るとバックエンドが相手をban付きで外し、ブロックを記録します。",
-      "2台の実機のiPhoneで試します。シミュレーターにはカメラがなく、通知の届き方も実機とは違います。"
+      "サーバーを書きます。利用者をセッションに封じるサインイン、通話のIDで扱う発信・応答・終了のルート、通話中の2人にだけ答えるトークンのルート、通報のルートです。",
+      "サーバーのルートと画面の決まりは、小さなHTTPのプロトコルの裏に置いたFoundationだけのSwiftのパッケージにまとめ、macOSでもLinuxでも`swift test`で確かめられるようにします。",
+      "XcodeでSwift Package ManagerからpurpleUMeのiOS SDKを正確な版で入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
+      "@Observableと@MainActorを付けたPhoneModelを書きます。最新の通話を持ち、通話中になったらルームに入り、終わったら出て、ルームのイベントのたびに映像の状態を作り直します。",
+      "scenePhaseに結び付けた.taskから1秒ごとにGET /api/callを呼び、通話の状態でマッチの一覧、着信画面、発信画面、通話画面を切り替えます。",
+      "ビデオ通話と応答の前にAVCaptureDeviceでカメラとマイクの許可を求め、確認のダイアログからサーバーに送る通報を付けます。",
+      "生のbodyで署名を確かめるmoderation.flaggedのWebhookを足し、シミュレーター2台、または映像を送れる実機のiPhoneとシミュレーターで試します。"
     ],
     "notes": [
-      "着信の体験はアプリが作ります。通知が届き、その後に自前の全画面のビューを出す流れです。ロック中の端末を鳴らせるのは通知の範囲までなので、タップして応答する流れを前提に作り、時間切れになったらやり取りの画面に不在着信を残します。",
-      "CallModelはビューの外（たとえばEnvironment）に置いて生かしておきます。シートを閉じたりタブを切り替えたりしても接続が切れません。モデレーションが見るのは映像で、年齢は推定しません。それ以外は登録と通報のルールで補います。"
+      "このアプリの呼び出しは問い合わせそのものです。着信画面が出るのは、アプリが開いていて前面にある間だけです。閉じているアプリに知らせるには、通話ができたときにサーバーからプッシュ通知を送り、そこから着信画面を開きます。通話の流れはそのまま使えます。",
+      "モデルはApp構造体が1度だけ作るので、SwiftUIがビューを何度作り直してもルームには触れません。誰が誰にかけられるか、ルーム、IDはサーバーが決め、アプリが送るのは通話のIDだけです。"
     ]
   }
 }

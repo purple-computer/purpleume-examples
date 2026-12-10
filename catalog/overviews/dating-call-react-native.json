@@ -2,84 +2,84 @@
   "name": "dating-call-react-native",
   "en": {
     "title": "How to build dating app video calls in React Native",
-    "description": "Add video calls between matches to a React Native dating app with purpleUMe, with an in-app ringing screen and push notifications that your app builds.",
-    "keywords": ["dating app video call react native", "react native incoming call screen", "match video date app", "react native push call notification"],
-    "lede": "Two people who matched in a dating app want to see each other before meeting. One taps Video call, the other's phone shows a ringing screen inside the app, and on Accept both join a purpleUMe room. Ringing, push and missed-call handling are parts your app builds on top of a call record on your backend.",
+    "description": "A React Native app for one-to-one video calls between two matched people, with its own Node.js server for calls, tokens and reports, using purpleUMe.",
+    "keywords": ["dating app video call react native", "react native incoming call screen", "match video date app", "react native one to one video call"],
+    "lede": "Two people who matched want to see each other before they meet. One taps Video call; while the other has the app open, their phone vibrates and shows Accept and Decline; both join a room only the two of them can enter. Report ends the call, removes the other person from the room with a ban and stops them from calling again. The server in the sample keeps the calls and signs the tokens; the API key secret never reaches the phone.",
     "build": [
-      "A Video call button in a match's chat, available only when both people have matched and neither has blocked the other.",
-      "A call record on the backend with ringing, accepted, declined, missed and ended states.",
-      "A push notification to the callee, and an in-app full-screen ringing screen with Accept and Decline when the app opens from it.",
-      "A video date screen with both cameras, mute and camera off; a person can join with the camera off and publish it only when they are ready.",
-      "Unmatch and Report from the call screen, which end the call and stop future calls between the two.",
-      "Moderation on both cameras, with flagged video blurred for the viewer."
+      "A sign-in screen with two test users, Alex and Sam, standing in for your accounts; the server answers with a session the app sends as a Bearer header.",
+      "A list of matches with a Video call button; the app asks the server once a second for the state of the call, and shows Calling, Ringing or the call itself from that state.",
+      "An incoming call inside the app: the phone vibrates in a pattern and shows Accept and Decline until the caller hangs up or the call times out.",
+      "A call screen with the other person full screen and your camera in a corner, Mute, Camera off, Hang up and Report.",
+      "Report from the call: the server ends the call, removes the other participant with a ban and blocks calls between the two for a while.",
+      "Moderation on both cameras: a flagged video is covered for the viewer, and the server's webhook ends the call of someone flagged."
     ],
     "flow": [
-      { "from": "Caller app", "to": "Dating backend", "label": "start a call to a match" },
-      { "from": "Dating backend", "to": "Callee app", "label": "push: incoming call" },
-      { "from": "Callee app", "to": "Dating backend", "label": "Accept: get a token" },
-      { "from": "Callee app", "to": "purpleUMe", "label": "join the call room, camera and microphone" },
-      { "from": "Caller app", "to": "purpleUMe", "label": "join the same room" }
+      { "from": "Caller app", "to": "Dating server", "label": "POST /api/call to a match" },
+      { "from": "Callee app", "to": "Dating server", "label": "sees the ringing call, POST /api/accept" },
+      { "from": "Callee app", "to": "Dating server", "label": "POST /api/token: room and identity decided by the server" },
+      { "from": "Callee app", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "Caller app", "to": "purpleUMe", "label": "Room.connect to the same call room" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens only for the two matched users and only after the callee accepts, with a ttl that covers a date." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect both phones, publish camera and microphone, and render the other person full screen." },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "Move the call record to accepted and ended from server events, and mark calls nobody joined as missed." },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "Blur sexual content on camera for the viewer and send moderation.flagged webhooks to your backend." },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "End the call at once when someone reports the other person." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The server mints a token only for the two people of an accepted call, for the call's own room, with moderation on." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with getToken, publish the camera and microphone, render the other person with VideoView, and mute with localParticipant.setMuted." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "On a report, the server removes the reported person from the call room so they cannot join it again." },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "The server verifies the webhook on the raw body and ends the call of the person whose camera was flagged." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The app reads each publication's moderation state and covers a flagged video with a notice." }
     ],
     "steps": [
-      "Add the purpleUMe React Native SDK to the dating app with an Expo development build or bare React Native, and set camera and microphone permissions.",
-      "Add a calls table on the backend and a start-call endpoint that checks the match and block lists, creates the call with ringing state and a room name, and sends a push to the callee.",
-      "Send the push with your provider (APNs and FCM directly or through a service) and include the call id; on tap, open the app on the ringing screen.",
-      "Build the ringing screen with a ringtone and a timeout; Accept calls the backend, which mints both tokens, and Decline or timeout marks the call declined or missed.",
-      "On the caller's side, poll or listen on your own channel for accepted, then connect; on the callee's side, connect right after Accept.",
-      "Build the date screen with both videos, mute, camera off and end, and Report and Unmatch that call the backend.",
-      "Receive participant and moderation webhooks to close calls, record missed calls, and remove people who are flagged."
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK and react-native-webrtc, and add the camera, microphone and vibration permissions on Android and the usage strings on iOS.",
+      "Write a small Node.js server with a session per user, the list of who matched whom, and calls in a store: memory on one instance, Upstash Redis on Vercel.",
+      "Add the routes call, accept, end and token; the token route answers only to the two people of an accepted call and decides the room and identity itself.",
+      "In the app, poll the server for the current call and choose the screen from its state, with vibration while a call rings.",
+      "On the call screen, connect with the token route as getToken, publish the camera and microphone, and show the remote video large and your own small.",
+      "Add Report, which ends the call and removes the other person with a ban, and the moderation webhook, which ends a call when a camera is flagged.",
+      "Deploy the server to Vercel or Railway and point the app at its https address."
     ],
     "notes": [
-      "The ringing is the app's own screen. A high-priority push opens the app, and the ringing screen lives inside it rather than on the lock screen. Keep the push payload short and fetch the call state on open, because a push can arrive after the caller has already hung up.",
-      "Mint tokens at Accept, never with the push. A token in a notification can be read from the lock screen or logs; asking the backend for it after Accept also lets you refuse if the caller cancelled or the two have unmatched in the meantime."
+      "The ringing works while the app is open. To ring a phone whose app is closed, send a push from your server with your own provider and open the app on the incoming call; ask the server for the call state on open, because the caller may have hung up already. Do not put a token in the push: the app asks for it after Accept.",
+      "The web dating-call sample signs people in with a server action that a phone cannot call, so this sample has its own server with Bearer sessions. It keeps the same rules: who may call whom, the token only after Accept, and a report that bans."
     ]
   },
   "ja": {
     "title": "React Nativeでマッチングアプリのビデオ通話を作る方法",
-    "description": "React NativeのマッチングアプリにpurpleUMeで相手とのビデオ通話を足します。着信の画面とプッシュ通知はアプリ側で作ります。",
-    "keywords": ["マッチングアプリ ビデオ通話", "React Native 着信画面 作り方", "ビデオデート アプリ", "React Native プッシュ 通話"],
-    "lede": "マッチングアプリでつながった2人が、会う前に顔を見て話したいとします。片方がビデオ通話をタップすると、相手のスマートフォンにはアプリの中の着信画面が出て、応答すると2人ともpurpleUMeのルームに入ります。着信、プッシュ、不在着信の扱いは、バックエンドの通話の記録をもとにアプリが作ります。",
+    "description": "マッチした2人の1対1のビデオ通話をReact NativeとpurpleUMeで作ります。通話、接続トークン、通報はサンプルのNode.jsのサーバーが受け持ちます。",
+    "keywords": ["マッチングアプリ ビデオ通話 React Native", "React Native 着信画面", "1対1 ビデオ通話 アプリ", "ビデオデート アプリ 作り方"],
+    "lede": "マッチした2人が、会う前に顔を見て話すためのアプリです。片方がVideo callをタップすると、アプリを開いている相手のスマートフォンが振動してAcceptとDeclineを出し、2人だけが入れるルームに参加します。Reportを押すと通話が終わり、相手はルームから追い出されて（ban）、しばらく電話をかけられなくなります。通話の記録と接続トークンの発行はサンプルのサーバーが受け持ち、APIキーの秘密はスマートフォンに届きません。",
     "build": [
-      "マッチした相手とのチャットにあるビデオ通話ボタン。両方がマッチしていて、どちらもブロックしていないときだけ使えます。",
-      "呼び出し中・応答・拒否・不在・終了の状態を持つ、バックエンドの通話の記録。",
-      "相手へのプッシュ通知と、そこからアプリを開いたときの全画面の着信画面（応答と拒否）。",
-      "2人のカメラ、ミュート、カメラのオフがあるビデオデートの画面。準備ができるまでカメラを送信しないことで、映らないままにもできます。",
-      "通話の画面から使えるマッチ解除と通報。通話を終え、以後の2人の通話を止めます。",
-      "両方のカメラへのモデレーション。引っかかった映像は見る側でぼかします。"
+      "AlexとSamの2人の試験用ユーザーでサインインする画面。実際のアカウントの代わりで、サーバーが返すセッションをアプリはBearerヘッダーで送ります。",
+      "マッチした相手の一覧とVideo callボタン。アプリは1秒ごとにサーバーへ通話の状態を問い合わせ、その状態から発信中、着信中、通話中の画面を選びます。",
+      "アプリの中の着信。発信者が切るか時間切れになるまで、スマートフォンが決まった間隔で振動し、AcceptとDeclineを出します。",
+      "相手を全画面に、自分のカメラを隅に出す通話の画面。ミュート、カメラのオフ、切る、通報のボタンがあります。",
+      "通話中の通報。サーバーが通話を終わらせ、相手の参加者を追い出して（ban）、しばらく2人の間の電話を止めます。",
+      "両方のカメラのモデレーション。問題のある映像は見る側で覆い隠し、サーバーはWebhookを受けて、その人の通話を終わらせます。"
     ],
     "flow": [
-      { "from": "かける側のアプリ", "to": "マッチングのバックエンド", "label": "マッチした相手に発信" },
-      { "from": "マッチングのバックエンド", "to": "受ける側のアプリ", "label": "プッシュで着信を知らせる" },
-      { "from": "受ける側のアプリ", "to": "マッチングのバックエンド", "label": "応答してトークンを受け取る" },
-      { "from": "受ける側のアプリ", "to": "purpleUMe", "label": "通話ルームにカメラとマイクで入る" },
-      { "from": "かける側のアプリ", "to": "purpleUMe", "label": "同じルームに入る" }
+      { "from": "発信側のアプリ", "to": "マッチングのサーバー", "label": "マッチした相手へ POST /api/call" },
+      { "from": "着信側のアプリ", "to": "マッチングのサーバー", "label": "着信を見つけて POST /api/accept" },
+      { "from": "着信側のアプリ", "to": "マッチングのサーバー", "label": "POST /api/token（ルームと名前はサーバーが決める）" },
+      { "from": "着信側のアプリ", "to": "purpleUMe", "label": "Room.connect、カメラとマイク" },
+      { "from": "発信側のアプリ", "to": "purpleUMe", "label": "同じ通話のルームへ Room.connect" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチした2人の分だけ、受ける側が応答した後に、デートに足りるttlでトークンを作ります。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "2台のスマートフォンを接続し、カメラとマイクを送信（publish）し、相手を全画面で描きます。" },
-      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "サーバーのイベントで通話の記録を応答や終了に進め、誰も入らなかった通話を不在にします。" },
-      { "name": "Moderation settings", "doc": "/docs/moderation/", "use": "カメラに映った性的な内容を見る側でぼかし、moderation.flaggedのWebhookをバックエンドに送ります。" },
-      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "どちらかが相手を通報したら、すぐに通話を終わらせます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Acceptされた通話の2人にだけ、その通話専用のルームの接続トークンを、モデレーションを有効にして発行します。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "getToken付きのRoom.connectで参加し、カメラとマイクを送信（publish）し、相手をVideoViewで描き、localParticipant.setMutedでミュートします。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "通報を受けたサーバーが、通報された人を通話のルームから追い出し、入り直せないようにします。" },
+      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "サーバーは生のボディで署名を確かめ、カメラに問題が見つかった人の通話を終わらせます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "アプリは公開されたトラックごとのモデレーションの状態を読み、問題のある映像に知らせを重ねて隠します。" }
     ],
     "steps": [
-      "Expoの開発ビルドか素のReact Nativeで、マッチングアプリにpurpleUMeのReact Native SDKを入れ、カメラとマイクの権限を設定します。",
-      "バックエンドに通話の表と発信のエンドポイントを足します。マッチとブロックの一覧を確かめ、呼び出し中の状態とルーム名で通話を作り、相手にプッシュを送ります。",
-      "プッシュは自分の使う仕組み（APNsとFCMを直接、またはサービス経由）で送り、通話IDを入れます。タップされたらアプリを着信画面で開きます。",
-      "着信音と時間切れのある着信画面を作ります。応答はバックエンドを呼んで2人分のトークンを作り、拒否か時間切れで通話を拒否か不在にします。",
-      "かける側は、ポーリングか自分の経路で応答を待ってから接続します。受ける側は応答の直後に接続します。",
-      "2人の映像、ミュート、カメラのオフ、終了のあるデートの画面を作り、通報とマッチ解除はバックエンドを呼びます。",
-      "参加者とモデレーションのWebhookを受けて、通話を閉じ、不在着信を記録し、引っかかった人を外します。"
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDKとreact-native-webrtcを入れます。Androidにはカメラ、マイク、振動の権限を、iOSには使う理由の文を書きます。",
+      "ユーザーごとのセッション、誰と誰がマッチしたかの一覧、通話の記録を持つ小さなNode.jsのサーバーを書きます。記録は1台ならメモリー、VercelではUpstash Redisに置きます。",
+      "call、accept、end、tokenのルートを足します。tokenはAcceptされた通話の2人にだけ答え、ルームと名前をサーバーが決めます。",
+      "アプリはサーバーに今の通話を問い合わせ、その状態から画面を選びます。着信中は振動させます。",
+      "通話の画面では、tokenのルートをgetTokenにして接続し、カメラとマイクを送信して、相手の映像を大きく、自分を小さく出します。",
+      "通話を終わらせて相手を追い出す通報と、カメラに問題が見つかったときに通話を終わらせるモデレーションのWebhookを足します。",
+      "サーバーをVercelかRailwayに公開し、アプリの接続先をそのhttpsのアドレスにします。"
     ],
     "notes": [
-      "着信はアプリ自身の画面です。優先度の高いプッシュでアプリを開き、着信画面はロック画面ではなくアプリの中に出します。かける側がもう切っていてもプッシュが後から届くことがあるので、プッシュの中身は短くし、開いたときに通話の状態を取り直します。",
-      "トークンはプッシュには入れず、応答のときに作ります。通知の中のトークンはロック画面やログから読めてしまいます。応答の後にバックエンドに取りに行けば、その間にかける側が取り消したり、2人がマッチを解除したりしていた場合に断れます。"
+      "着信はアプリを開いている間に届きます。アプリを閉じている相手を呼ぶには、サーバーから自前のプッシュ通知を送り、開いたら着信の画面を出します。発信者がすでに切っていることがあるので、開いたときにサーバーへ通話の状態を問い合わせます。接続トークンはプッシュに入れず、Acceptのあとでアプリが取りに行きます。",
+      "Web版のdating-callはサインインにServer Actionを使い、スマートフォンからは呼べないため、このサンプルはBearerのセッションを使う専用のサーバーを持ちます。誰が誰に電話できるか、Acceptのあとにだけ接続トークンを出すこと、通報で追い出すことは同じです。"
     ]
   }
 }

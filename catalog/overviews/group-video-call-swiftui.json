@@ -2,82 +2,82 @@
   "name": "group-video-call-swiftui",
   "en": {
     "title": "How to build a group video meeting app with SwiftUI",
-    "description": "A SwiftUI group meeting app with purpleUMe: an @Observable call model, LazyVGrid tiles, in-app screen share and a token endpoint on your server.",
+    "description": "A SwiftUI group meeting app with purpleUMe: an @Observable meeting model, a LazyVGrid of tiles, a tap-to-spotlight view and in-app screen share.",
     "keywords": ["group video call swiftui", "swiftui video conference", "ios video meeting app", "swift webrtc group call", "swiftui lazyvgrid video"],
-    "lede": "An iPhone and iPad app for team meetings: a grid of cameras, a speaker you can pin, and the option to present a document or whiteboard from inside the app. The purpleUMe iOS SDK runs the call; SwiftUI views observe a single call model, and your server mints the token so no secret ships in the app.",
+    "lede": "An iPhone and iPad app for meetings: a host makes a meeting id with a passcode and sends it around, and everyone who enters it with a name lands in the same grid of cameras. One @Observable model owns the purpleUMe room and rebuilds the tiles after every event, and a small Node.js server makes the meeting ids and signs each connection token, so no secret ships in the app.",
     "build": [
-      "A meetings list and a join sheet with the camera preview, name and microphone and camera toggles.",
-      "A LazyVGrid of tiles that uses two columns on iPhone and more on iPad, with a pinned tile drawn larger.",
-      "Muted and camera-off states on each tile, plus a small quality indicator.",
-      "A Present button that shares the app's own screen, such as a document viewer or whiteboard screen inside the app.",
-      "Screens shared by people on the web or Android shown in a presenter area above the grid.",
-      "Correct behaviour when the app goes to the background, a phone call interrupts, or headphones are connected."
+      "A home screen with the meeting id and your name, and for the host a passcode and a New meeting button that copies the fresh id.",
+      "A MeetingModel marked @Observable and @MainActor that joins, publishes the camera and microphone, and turns room.events into a list of tiles.",
+      "A LazyVGrid with ceil(sqrt(n)) columns for n cameras; a screen share gets its own full-width tile above the grid.",
+      "A tap on any tile puts it on the whole screen and a second tap goes back; a share someone else starts takes the screen when nothing is pinned.",
+      "Mute, camera off, switch camera, share this app's screen and leave, with a Reconnecting label while the SDK restores the call.",
+      "A Core Swift package with the server's routes and the grid rules, tested with swift test on macOS and Linux."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "Your server", "label": "POST /meetings/{id}/token with the user's session" },
-      { "from": "Your server", "to": "SwiftUI app", "label": "token for the meeting room" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "join, publish camera, microphone, in-app screen" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "participants and tracks" }
+      { "from": "SwiftUI app", "to": "Your server", "label": "POST /api/meetings/<id>/join with a name, then /token with the session" },
+      { "from": "Your server", "to": "SwiftUI app", "label": "token for the meeting's room" },
+      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect, publish camera, microphone and the app's screen" },
+      { "from": "purpleUMe", "to": "SwiftUI app", "label": "participant and track events into the model" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect to the room, publish camera and microphone, and render remote video in a view wrapped for SwiftUI." },
-      { "name": "In-app screen share", "doc": "/docs/ios-sdk/", "use": "Share the app's own screen with ReplayKit in-app capture for the Present button." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server (Node, Python, Go or PHP), including the screen source for people allowed to present." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Provide a token closure that calls your server again so the SDK can rejoin after a network change." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Let iPhones on cellular receive lower layers when the grid holds many cameras." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign a ten-minute token for the room behind the meeting id, with the identity from the session and camera, microphone and screen as sources." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join from the model, publish the camera and microphone, and read room.events in a Task on the main actor." },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "Draw each camera or screen track in a tile; the SDK mirrors your own front camera." },
+      { "name": "publishScreen", "doc": "/docs/ios-sdk/", "use": "Share this app's own screen through ReplayKit in-app capture, and unpublish(source: .screen) to stop." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Set ConnectOptions.tokenProvider to the token route so the SDK gets a fresh token when it reconnects." }
     ],
     "steps": [
-      "Create a SwiftUI app, add the purpleUMe iOS SDK with Swift Package Manager, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
-      "Write the token endpoint on your server with one of the server SDKs; it checks the app's session and returns a token for the meeting room.",
-      "Write a CallModel class marked @Observable that connects, holds participants and tracks, and maps SDK events to published properties; create it in the meeting view with @State.",
-      "Wrap the SDK's video view in a UIViewRepresentable and build the grid with LazyVGrid, adapting columns to horizontalSizeClass and drawing the pinned tile larger.",
-      "Add the Present button that starts in-app screen share, and show remote screen tracks in a presenter area.",
-      "Handle scenePhase and audio session interruptions: pause the camera in the background and restore state when the app becomes active.",
-      "Test on real devices over Wi-Fi and cellular, then distribute through TestFlight."
+      "Write the server: meeting ids made of a random part and a MAC of it, a join route that seals a server-made identity into a session, and a token route that signs for the meeting's room.",
+      "Create the Xcode project with XcodeGen, add purpleume-ios-sdk at exact version 0.1.0-beta.4, and put the camera and microphone texts and the audio background mode in Info.plist.",
+      "Put the three requests and the grid rules in a Foundation-only Swift package, with an HTTP protocol so the tests can pass a fake.",
+      "Write MeetingModel: ask for camera and microphone access, connect with a tokenProvider, publish, and rebuild tiles, spotlight and button state after every event.",
+      "Build the grid with LazyVGrid keyed by tile id, a full-width row for screen shares, and a single TrackVideoView when a tile is pinned.",
+      "Add the buttons: setMuted for mute and camera off, switchCamera, publishScreen for this app's screen, and disconnect to leave.",
+      "Join from the iOS Simulator and a browser with the same meeting id, then from two phones to check the cameras, the spotlight and a screen share."
     ],
     "notes": [
-      "iOS shares only the app's own screen, so design what people present around that: a document viewer, a slide view or a whiteboard screen in your app. To show other apps or the desktop, people present from a laptop or Android and the iOS app displays it.",
-      "Keep the SDK objects inside the call model and give views plain values; SwiftUI recreates views often, and a video view should not reconnect because its parent re-rendered. Ringing, CallKit integration and push for incoming calls are not part of this meeting app; people join from links and the meetings list."
+      "SwiftUI rebuilds view structs often, so the room lives in a reference type the app creates once per meeting, and views receive plain tile values. Keying tiles by identity and kind keeps a video view attached to the same person when someone joins or leaves.",
+      "iOS shares only the app's own screen, and only while the app is in the foreground, so plan what people present inside your app. Screens shared from a browser or Android arrive like any other track and take the whole screen when nothing is pinned. The iOS Simulator has no camera: the app joins there with the microphone and still shows everyone else."
     ]
   },
   "ja": {
     "title": "SwiftUIでグループビデオ会議アプリを作る方法",
-    "description": "SwiftUIとpurpleUMeでグループ会議アプリを作ります。@Observableの通話モデル、LazyVGridのタイル、アプリ内の画面共有、サーバーのトークン発行で構成します。",
+    "description": "SwiftUIとpurpleUMeで会議アプリを作ります。@Observableの会議モデル、LazyVGridのタイル、タップで全画面、アプリ内の画面共有まで。",
     "keywords": ["グループビデオ通話 SwiftUI", "SwiftUI ビデオ会議", "iOS 会議アプリ", "Swift WebRTC", "SwiftUI LazyVGrid"],
-    "lede": "iPhoneとiPadのチーム会議アプリです。カメラのグリッド、ピン留めできる話者、アプリの中の資料やホワイトボードを見せる発表があります。通話はpurpleUMeのiOS SDKが動かし、SwiftUIのビューは1つの通話モデルを監視します。接続トークンはサーバーが作るので、アプリにシークレットは入りません。",
+    "lede": "iPhoneとiPadの会議アプリです。主催者が合言葉で会議IDを作って配り、そのIDと名前を入れた人が同じカメラのグリッドに入ります。@Observableのモデル1つがpurpleUMeのルームを持ってイベントのたびにタイルを作り直し、会議IDと接続トークンは小さなNode.jsのサーバーが作るので、アプリにシークレットは入りません。",
     "build": [
-      "会議の一覧と、カメラのプレビュー、名前、マイクとカメラの切り替えがある入室のシート。",
-      "iPhoneでは2列、iPadではそれ以上の列で並べるLazyVGridのタイル。ピン留めしたタイルは大きく描きます。",
-      "各タイルのミュートとカメラオフの状態と、小さな回線の表示。",
-      "アプリ自身の画面（アプリ内の資料ビューアーやホワイトボードの画面など）を共有する「発表」のボタン。",
-      "WebやAndroidの人が共有した画面を、グリッドの上の発表者の枠に出します。",
-      "アプリがバックグラウンドに入ったとき、電話が割り込んだとき、ヘッドホンをつないだときの正しいふるまい。"
+      "会議IDと名前を入れるホーム画面。主催者は合言葉を入れ、新しい会議のボタンで作ったIDをコピーします。",
+      "@Observableと@MainActorを付けたMeetingModel。参加してカメラとマイクを送信（publish）し、room.eventsをタイルの一覧に変えます。",
+      "カメラn台に対してceil(sqrt(n))列のLazyVGrid。画面共有はグリッドの上に横幅いっぱいのタイルで出します。",
+      "タイルをタップすると全画面、もう一度タップで戻ります。何も固定していないときは、他の人が始めた画面共有が全画面になります。",
+      "ミュート、カメラオフ、カメラの切り替え、このアプリの画面の共有、退出のボタン。SDKが通話を戻している間は再接続中と出します。",
+      "サーバーへのリクエストとグリッドの決まりを入れたCoreのSwiftパッケージ。macOSとLinuxでswift testが通ります。"
     ],
     "flow": [
-      { "from": "SwiftUIのアプリ", "to": "あなたのサーバー", "label": "ユーザーのセッションでPOST /meetings/{id}/token" },
+      { "from": "SwiftUIのアプリ", "to": "あなたのサーバー", "label": "名前でPOST /api/meetings/<id>/join、セッションで/token" },
       { "from": "あなたのサーバー", "to": "SwiftUIのアプリ", "label": "会議のルームの接続トークン" },
-      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "参加し、カメラ・マイク・アプリの画面を送信" },
-      { "from": "purpleUMe", "to": "SwiftUIのアプリ", "label": "参加者とトラック" }
+      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "Room.connect、カメラ・マイク・アプリの画面を送信" },
+      { "from": "purpleUMe", "to": "SwiftUIのアプリ", "label": "参加者とトラックのイベントをモデルへ" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "ルームに接続し、カメラとマイクを送信（publish）し、受信（subscribe）した映像をSwiftUI用に包んだビューに描きます。" },
-      { "name": "In-app screen share", "doc": "/docs/ios-sdk/", "use": "「発表」のボタンで、ReplayKitのアプリ内キャプチャーを使ってアプリ自身の画面を共有します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバー（Node・Python・Go・PHP）でトークンを作ります。発表してよい人にはscreenのsourceを含めます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "サーバーをもう一度呼ぶトークンのクロージャーを渡し、回線が変わった後にSDKが入り直せるようにします。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "グリッドのカメラが多いとき、モバイル回線のiPhoneには低い層を届けます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "会議IDのルームの接続トークンを10分の期限で作ります。IDはセッションから取り、権限（grant）のsourcesはカメラ、マイク、画面です。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "モデルから参加してカメラとマイクを送信し、メインアクターのTaskでroom.eventsを読みます。" },
+      { "name": "TrackVideoView", "doc": "/docs/ios-sdk/", "use": "カメラや画面のトラックをタイルに描きます。自分の前面カメラはSDKが左右反転します。" },
+      { "name": "publishScreen", "doc": "/docs/ios-sdk/", "use": "ReplayKitのアプリ内キャプチャーでこのアプリの画面を共有し、unpublish(source: .screen)で止めます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "ConnectOptions.tokenProviderにトークンのルートを渡し、再接続のときにSDKが新しいトークンを取れるようにします。" }
     ],
     "steps": [
-      "SwiftUIのアプリを作り、Swift Package ManagerでpurpleUMeのiOS SDKを入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "サーバーSDKのどれかでサーバーにトークンのエンドポイントを書きます。アプリのセッションを確かめ、会議のルームのトークンを返します。",
-      "@Observableを付けたCallModelのクラスを書きます。接続し、参加者とトラックを持ち、SDKのイベントをプロパティに写します。会議のビューで@Stateとして作ります。",
-      "SDKの映像のビューをUIViewRepresentableで包み、LazyVGridでグリッドを作ります。列数はhorizontalSizeClassに合わせ、ピン留めしたタイルは大きく描きます。",
-      "アプリ内の画面共有を始める「発表」のボタンを足し、他の人の画面のトラックは発表者の枠に出します。",
-      "scenePhaseとオーディオセッションの割り込みを扱います。バックグラウンドではカメラを止め、アプリが前面に戻ったら状態を戻します。",
-      "Wi-Fiとモバイル回線の実機で試してから、TestFlightで配ります。"
+      "サーバーを書きます。ランダムな部分とそのMACでできた会議ID、サーバーが作ったIDをセッションに封じる参加のルート、会議のルームのトークンを作るルートです。",
+      "XcodeGenでXcodeのプロジェクトを作り、purpleume-ios-sdkを0.1.0-beta.4に固定して足し、Info.plistにカメラとマイクの説明とaudioのバックグラウンドモードを書きます。",
+      "3つのリクエストとグリッドの決まりを、Foundationだけを使うSwiftパッケージに置きます。HTTPはプロトコルにして、テストで偽物を渡せるようにします。",
+      "MeetingModelを書きます。カメラとマイクの許可を求め、tokenProvider付きで接続して送信し、イベントのたびにタイル、全画面の対象、ボタンの状態を作り直します。",
+      "タイルのIDをキーにしたLazyVGridでグリッドを作ります。画面共有は横幅いっぱいの行にし、固定したタイルはTrackVideoView1つで全画面に出します。",
+      "ボタンを付けます。ミュートとカメラオフはsetMuted、カメラの切り替えはswitchCamera、画面共有はpublishScreen、退出はdisconnectです。",
+      "iOSシミュレーターとブラウザーから同じ会議IDで入り、次に2台のiPhoneでカメラ、全画面の切り替え、画面共有を確かめます。"
     ],
     "notes": [
-      "iOSで共有できるのはアプリ自身の画面だけなので、発表する内容はそれに合わせて設計します。アプリの中の資料ビューアー、スライドのビュー、ホワイトボードの画面などです。他のアプリやデスクトップを見せたいときは、ノートパソコンやAndroidから発表し、iOSのアプリはそれを表示します。",
-      "SDKのオブジェクトは通話モデルの中に置き、ビューには普通の値だけを渡します。SwiftUIはビューを頻繁に作り直すので、親が描き直されただけで映像のビューが再接続してはいけません。着信の呼び出し、CallKitとの連携、着信のプッシュはこの会議アプリには含めず、参加はリンクと会議の一覧から行います。"
+      "SwiftUIはビューの構造体を何度も作り直すので、ルームは会議ごとにアプリが1つだけ作る参照型に置き、ビューにはタイルの値だけを渡します。タイルのキーを参加者のIDと種類にしておくと、誰かが出入りしても映像のビューが同じ人につながったままになります。",
+      "iOSで共有できるのはこのアプリ自身の画面だけで、アプリが前面にある間に限られます。発表する内容はアプリの中に用意します。ブラウザーやAndroidから共有された画面は普通のトラックとして届き、何も固定していなければ全画面になります。iOSシミュレーターにはカメラがないので、そこではマイクだけで参加し、他の人の映像は表示されます。"
     ]
   }
 }

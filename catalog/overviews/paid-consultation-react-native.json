@@ -1,87 +1,173 @@
 {
   "name": "paid-consultation-react-native",
   "en": {
-    "title": "How to build a paid video consultation app with React Native",
-    "description": "A React Native app for paid 1:1 consultations: Stripe payment, a booking-bound purpleUMe token, an in-call notes channel and an Expo development build.",
-    "keywords": ["react native video consultation", "react native stripe booking", "expo paid video call", "react native 1:1 video app", "consultation app react native"],
-    "lede": "A marketplace of experts ships a React Native app: clients browse experts, pay for a slot, and at the booked time open the call from the app's upcoming list. Your API takes the payment through Stripe and mints a purpleUMe token for the booking's room; the React Native SDK runs the call, and room messages carry notes and links between the two sides.",
+    "title": "How to build a paid video consultation app in React Native",
+    "description": "A React Native client app for booked, paid video consultations: pick a slot, pay with Stripe Checkout, count down and join at the time, using purpleUMe.",
+    "keywords": [
+      "paid video consultation app react native",
+      "book and pay video call app",
+      "react native stripe video call",
+      "expert consultation app"
+    ],
+    "lede": "A client picks a free slot in the app, pays for it with Stripe Checkout in the browser, and comes back to a countdown. From five minutes before the start the app offers Join, and the client meets the consultant in a room that exists for that booking only; at the end of the slot the room closes. The consultant works from the web page of the paid-consultation sample, whose server the app uses as it is.",
     "build": [
-      "An upcoming-sessions tab that shows a Join button only inside the session's time window, computed by the server.",
-      "Payment with Stripe, either Checkout in an in-app browser or Stripe's React Native payment sheet, with the booking confirmed by the webhook.",
-      "A call screen with the expert full-screen, the client's preview in a corner, and controls for microphone, camera and switching to the rear camera.",
-      "A notes drawer where either side sends links or short text on a notes topic during the call.",
-      "A remaining-time pill and a gentle warning a few minutes before the end, sent by the server as a message.",
-      "Ratings after the call, saved with the session's join and leave times from webhooks."
+      "A list of free slots with their price, a name field and Book, which opens Stripe Checkout in the browser with Linking.openURL.",
+      "The client's bookings, kept while the app runs, each opening its own status screen.",
+      "A booking screen that asks the server every five seconds, waits for the payment, and counts down to the start by the server's clock.",
+      "A Join button from five minutes before the start; the call shows the consultant large and the client small, with Mute, Camera off and Leave.",
+      "The end of the slot: the server closes the room and the app goes back to the booking, which says the consultation has ended.",
+      "A cover over a video that moderation flagged, and a line while moderation is paused."
     ],
     "flow": [
-      { "from": "React Native app", "to": "Your API", "label": "pay for a slot, list upcoming sessions" },
-      { "from": "React Native app", "to": "Your API", "label": "request the call token" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "connect, publish, notes messages" },
-      { "from": "Your API", "to": "purpleUMe", "label": "time warning message, close the room" },
-      { "from": "purpleUMe", "to": "Your API", "label": "participant.joined and participant.left" }
+      {
+        "from": "Client app",
+        "to": "Consultation server",
+        "label": "POST /api/bookings: slot and name"
+      },
+      {
+        "from": "Client app",
+        "to": "Consultation server",
+        "label": "pays in Stripe Checkout, then GET the booking every 5 s"
+      },
+      {
+        "from": "Client app",
+        "to": "Consultation server",
+        "label": "POST /api/bookings/<id>/token at the time"
+      },
+      {
+        "from": "Client app",
+        "to": "purpleUMe",
+        "label": "Room.connect, camera and microphone"
+      },
+      {
+        "from": "Consultation server",
+        "to": "purpleUMe",
+        "label": "end of the slot: close the room"
+      }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the booking's room, publish camera and microphone, and render the expert's video." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send links and notes between client and expert on a notes topic." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token on your API with the message grant, only for the booking's two people, ending with the slot." },
-      { "name": "sendMessage", "doc": "/docs/messages/", "use": "Send the end-of-session warning from your API so both apps show it at the same moment." },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "Close the room when the paid time is over." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Save join and leave times next to the rating for refunds and payouts." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "The server mints a token only for a paid booking, from five minutes before the start, with a ttl that does not outlive the slot."
+      },
+      {
+        "name": "React Native SDK",
+        "doc": "/docs/react-native-sdk/",
+        "use": "Connect with getToken, publish the camera and microphone, and show the consultant with VideoView."
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "The server closes the booking's room at the end of the slot; the app sees disconnected and shows that the consultation ended."
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Both cameras are moderated; the app covers a flagged video and says when moderation is paused."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "getToken asks the same token route when the SDK reconnects, so a reconnect after the slot has ended is refused like a late join."
+      }
     ],
     "steps": [
-      "Write the API (Node, Python, Go or PHP): experts, slots, bookings, Stripe payment and webhook, the token endpoint with the time-window check, and the purpleUMe webhook.",
-      "Create the app; with Expo, set up a development build since the SDK includes native code, and add camera and microphone permissions in app.json or the native projects.",
-      "Build browsing and payment screens, and an upcoming tab that asks the API whether each session can be joined now.",
-      "Build the call screen as its own route in your navigator: connect on focus, disconnect on blur, and hold participants, tracks and notes in a context or a store such as Zustand.",
-      "Add the notes drawer with sendMessage and the message event, and show server warnings on a system topic as a banner.",
-      "Handle AppState and audio routing: stop the camera in the background, and let the user pick the speaker or earpiece.",
-      "Build with EAS or your own CI, ship to TestFlight and the Play internal track, and run a full paid booking in Stripe test mode on real phones."
+      "Run the paid-consultation sample's server with its Stripe keys and webhooks; on an emulator forward its port with adb reverse, deployed use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK, react-native-webrtc and React Navigation's native stack, and the camera and microphone permissions.",
+      "List the slots and post a booking; open the Checkout address the server returns in the browser.",
+      "Build the booking screen with a five-second poll, the payment state from the server, and a countdown corrected by the server's clock.",
+      "From five minutes before the start, ask for the token and connect; lay out the two videos with the controls.",
+      "Handle the room closing at the end of the slot, and point Stripe's return address at a page that opens the app."
     ],
     "notes": [
-      "With Expo, the SDK will not run in Expo Go; use a development build from the first day so camera permissions and native modules behave as they will in the store build.",
-      "App stores have rules for how live services are paid for inside apps; check them for your category before choosing between Stripe in a browser, Stripe's in-app payment sheet and in-app purchases. Whatever you choose, the token endpoint is the gate: no paid booking, no token."
+      "The payment is confirmed by Stripe's webhook to the server, not by the browser coming back. The app never decides that a booking is paid: it asks the server, which keeps phones and browsers on the same rules.",
+      "Checkout runs in the browser, whose cookies are not the app's, so the page Stripe returns to cannot open the booking. Use App Links and Universal Links to bring the client back into the app. Check the app store rules on payments for services between people before you submit."
     ]
   },
   "ja": {
-    "title": "React Nativeで有料ビデオ相談のアプリを作る方法",
-    "description": "React Nativeで有料の1対1相談のアプリを作ります。Stripeの支払い、予約に結び付いたpurpleUMeのトークン、通話中のメモ、Expoの開発ビルドです。",
-    "keywords": ["React Native ビデオ相談", "React Native Stripe 予約", "Expo 有料 ビデオ通話", "相談アプリ 作り方"],
-    "lede": "専門家のマーケットプレイスがReact Nativeのアプリを出します。相談者は専門家を見て枠に支払い、予約の時間にアプリの予定の一覧から通話を開きます。支払いはStripeを通して自社のAPIが受け、予約のルームのpurpleUMeの接続トークンもAPIが作ります。通話はReact NativeのSDKが動かし、2人の間のメモやリンクはルームのメッセージで送ります。",
+    "title": "React Nativeで有料のビデオ相談アプリを作る方法",
+    "description": "予約制で有料のビデオ相談の利用者アプリをReact NativeとpurpleUMeで作ります。枠を選んでStripeで払い、時間になったら参加します。",
+    "keywords": [
+      "有料 ビデオ相談 アプリ React Native",
+      "予約 決済 ビデオ通話 アプリ",
+      "React Native Stripe ビデオ通話",
+      "オンライン相談 アプリ 作り方"
+    ],
+    "lede": "利用者はアプリで空いている枠を選び、ブラウザーのStripe Checkoutで支払って、カウントダウンの画面に戻ります。開始の5分前からJoinが出て、その予約のためだけのルームで相談員と会います。枠の終わりにルームは閉じます。相談員はpaid-consultationのサンプルのWebページを使い、アプリはそのサーバーを手を加えずに使います。",
     "build": [
-      "サーバーが計算した相談の時間の範囲でだけ参加ボタンを出す、予定のタブ。",
-      "アプリ内ブラウザーのCheckoutか、StripeのReact Native用の支払いシートでの支払い。予約はWebhookで確定します。",
-      "専門家を全画面、自分のプレビューを隅に出し、マイク、カメラ、背面カメラへの切り替えの操作がある通話の画面。",
-      "通話中にどちらからでもnotesのトピックでリンクや短い文を送れるメモの引き出し。",
-      "残り時間の表示と、終わりの数分前にサーバーがメッセージで送る控えめな予告。",
-      "通話の後の評価。Webhookから得た入退室の時刻と一緒に保存します。"
+      "空いている枠と値段の一覧、名前の欄、Book。BookはLinking.openURLでブラウザーにStripe Checkoutを開きます。",
+      "アプリが動いている間に持つ自分の予約。それぞれが自分の状態の画面を開きます。",
+      "予約の画面。5秒ごとにサーバーへ問い合わせ、支払いを待ち、開始までをサーバーの時計で数えます。",
+      "開始の5分前から出るJoin。通話では相談員を大きく、利用者を小さく出し、ミュート、カメラのオフ、退出のボタンがあります。",
+      "枠の終わり。サーバーがルームを閉じ、アプリは予約の画面に戻って、相談が終わったことを伝えます。",
+      "モデレーションで問題のあった映像の覆いと、モデレーションが止まっている間の一言。"
     ],
     "flow": [
-      { "from": "React Nativeのアプリ", "to": "自社のAPI", "label": "枠に支払い、予定を一覧" },
-      { "from": "React Nativeのアプリ", "to": "自社のAPI", "label": "通話のトークンを求める" },
-      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "接続、送信、メモのメッセージ" },
-      { "from": "自社のAPI", "to": "purpleUMe", "label": "時間の予告、ルームを閉じる" },
-      { "from": "purpleUMe", "to": "自社のAPI", "label": "participant.joinedとparticipant.left" }
+      {
+        "from": "利用者のアプリ",
+        "to": "相談のサーバー",
+        "label": "POST /api/bookings：枠と名前"
+      },
+      {
+        "from": "利用者のアプリ",
+        "to": "相談のサーバー",
+        "label": "Stripe Checkoutで支払い、5秒ごとに予約を GET"
+      },
+      {
+        "from": "利用者のアプリ",
+        "to": "相談のサーバー",
+        "label": "時間になったら POST /api/bookings/<id>/token"
+      },
+      {
+        "from": "利用者のアプリ",
+        "to": "purpleUMe",
+        "label": "Room.connect、カメラとマイク"
+      },
+      {
+        "from": "相談のサーバー",
+        "to": "purpleUMe",
+        "label": "枠の終わり：ルームを閉じる"
+      }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "予約のルームに入り、カメラとマイクを送信（publish）し、専門家の映像を表示します。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "相談者と専門家の間で、notesのトピックでリンクやメモを送ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "自社のAPIで、予約の2人だけに、messageの権限付きで枠の終わりまでのトークンを作ります。" },
-      { "name": "sendMessage", "doc": "/docs/messages/", "use": "終わりの予告を自社のAPIから送り、2つのアプリに同時に出します。" },
-      { "name": "Rooms", "doc": "/docs/api/", "use": "支払った時間が終わったらルームを閉じます。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "返金と支払いのために、入退室の時刻を評価の横に保存します。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "支払い済みの予約にだけ、開始の5分前から、枠より長く使えない有効期限（ttl）で接続トークンを発行します。"
+      },
+      {
+        "name": "React Native SDK",
+        "doc": "/docs/react-native-sdk/",
+        "use": "getToken付きで接続し、カメラとマイクを送信（publish）し、相談員をVideoViewで出します。"
+      },
+      {
+        "name": "Rooms close",
+        "doc": "/docs/api/",
+        "use": "枠の終わりにサーバーが予約のルームを閉じ、アプリは切断を受けて相談が終わったことを出します。"
+      },
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "2人のカメラをモデレーションし、アプリは問題のある映像を隠し、モデレーションが止まっているときはそう伝えます。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "SDKがつなぎ直すとき、getTokenは同じ接続トークンのルートに問い合わせるので、枠が終わったあとのつなぎ直しは遅れた参加と同じく断られます。"
+      }
     ],
     "steps": [
-      "API（Node、Python、Go、PHP）を書きます。専門家、枠、予約、Stripeの支払いとWebhook、時間の範囲を確かめるトークンのエンドポイント、purpleUMeのWebhookです。",
-      "アプリを作ります。Expoなら、SDKにネイティブのコードが入っているので開発ビルドを用意し、app.jsonかネイティブのプロジェクトにカメラとマイクの権限を足します。",
-      "一覧と支払いの画面、各相談に今入れるかをAPIに尋ねる予定のタブを作ります。",
-      "通話の画面はナビゲーターの独立したルートにします。フォーカスで接続し、外れたら切断し、参加者、トラック、メモはcontextかZustandなどのストアに置きます。",
-      "sendMessageとmessageイベントでメモの引き出しを作り、systemのトピックで届くサーバーの予告を帯で出します。",
-      "AppStateと音の出力先を扱います。裏に回ったらカメラを止め、スピーカーか受話口かを選べるようにします。",
-      "EASか自社のCIでビルドし、TestFlightとPlayの内部テストに出し、実機でStripeのテストモードを使って有料の予約を一通り試します。"
+      "paid-consultationのサンプルのサーバーを、StripeのキーとWebhookを設定して動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDK、react-native-webrtc、React Navigationのnative stackと、カメラとマイクの権限を入れます。",
+      "枠を一覧にして予約を送り、サーバーが返すCheckoutのアドレスをブラウザーで開きます。",
+      "予約の画面を作ります。5秒ごとの問い合わせ、サーバーから見た支払いの状態、サーバーの時計で直したカウントダウンです。",
+      "開始の5分前から接続トークンを求めて接続し、2人の映像とボタンを並べます。",
+      "枠の終わりにルームが閉じたときの扱いを足し、Stripeの戻り先を、アプリを開くページにします。"
     ],
     "notes": [
-      "ExpoでもSDKはExpo Goでは動きません。最初の日から開発ビルドを使うと、カメラの許可やネイティブのモジュールがストアに出すビルドと同じように動きます。",
-      "アプリの中でライブのサービスにお金を払ってもらう方法には、アプリストアの決まりがあります。ブラウザーのStripe、Stripeのアプリ内の支払いシート、アプリ内課金のどれにするか決める前に、自分のカテゴリーの決まりを確かめてください。どれを選んでも入口はトークンのエンドポイントで、支払い済みの予約が無ければトークンは出ません。"
+      "支払いを確かめるのはサーバーに届くStripeのWebhookで、ブラウザーが戻ってきたことではありません。予約が支払い済みかどうかをアプリは決めず、サーバーに問い合わせます。スマートフォンにもブラウザーにも同じ決まりが効きます。",
+      "Checkoutはブラウザーで開き、ブラウザーのcookieはアプリのものではないので、Stripeが戻すページでは予約を開けません。App LinksとUniversal Linksで利用者をアプリに戻します。人と人のサービスの支払いについて、アプリストアの決まりを申請の前に確かめます。"
     ]
   }
 }

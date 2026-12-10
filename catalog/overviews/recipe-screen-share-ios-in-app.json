@@ -2,80 +2,152 @@
   "name": "recipe-screen-share-ios-in-app",
   "en": {
     "title": "How to share your iOS app's screen with SwiftUI and ReplayKit",
-    "description": "Share the screens of your own SwiftUI app into a purpleUMe room with ReplayKit in-app capture, next to the camera, with a clear on-screen indicator.",
-    "keywords": ["ios screen share swiftui", "replaykit in-app capture webrtc", "swift screen sharing video call", "share app screen ios"],
-    "lede": "A field technician or a support agent walks someone through the app they are both using: the iOS user taps Share, and the other participants see the app's own screens live. The iOS SDK captures with ReplayKit in-app capture, so what is shared is your app's windows, not the home screen or other apps.",
+    "description": "Share the screens of your own SwiftUI app into a purpleUMe room with ReplayKit in-app capture, next to the camera, with a banner while it is on.",
+    "keywords": [
+      "ios screen share swiftui",
+      "replaykit in-app capture webrtc",
+      "swift screen sharing video call",
+      "share app screen ios"
+    ],
+    "lede": "On iOS an app can record its own screens without an extension, through ReplayKit's in-app capture. The purpleUMe iOS SDK wraps it in publishScreen, so a SwiftUI app can show a form, a document or a drawing to the others in the call next to its camera. This recipe adds the button, a state machine for it, and a banner that tells people what everyone sees.",
     "build": [
-      "A Share Screen button in the call toolbar that starts ReplayKit in-app capture after the system prompt is accepted.",
-      "A red banner across the top of the app while sharing, so the user always knows their screens are visible to the room.",
-      "A list of the screens of your app that are safe to share; views showing passwords or card numbers are hidden or replaced while capture runs.",
-      "The camera keeps running beside the screen track, so viewers see both the face and the app.",
-      "Viewers on the Web, Android or iOS see the screen track as its own tile, labelled by its source.",
-      "Stop Sharing unpublishes the screen track and the camera tile goes back to full size."
+      "A Share this app's screen button that calls publishScreen and turns into Stop sharing.",
+      "A small state machine, idle, starting, sharing and stopping, tested with swift test, so double taps and refusals do nothing odd.",
+      "A red banner while sharing, which the others see as well.",
+      "A return to idle when the person stops from the status bar or iOS ends the capture, from the trackUnpublished event of your own screen.",
+      "Sentences for a refused prompt, a device without screen recording, and a token without the screen source.",
+      "Tiles for the others' cameras and, when they share, their screens shown whole."
     ],
     "flow": [
-      { "from": "iPhone (SwiftUI app)", "to": "Your token server", "label": "asks for a token with the screen source" },
-      { "from": "Your token server", "to": "iPhone (SwiftUI app)", "label": "token for the support room" },
-      { "from": "iPhone (SwiftUI app)", "to": "purpleUMe", "label": "joins, publishes camera, then the app screen" },
-      { "from": "purpleUMe", "to": "Viewer", "label": "screen track and camera track" }
+      {
+        "from": "SwiftUI app",
+        "to": "Token server",
+        "label": "passcode and room"
+      },
+      {
+        "from": "Token server",
+        "to": "SwiftUI app",
+        "label": "token with camera, microphone and screen"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "iOS",
+        "label": "publishScreen starts ReplayKit in-app capture"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "purpleUMe",
+        "label": "a video track with the source screen"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token whose sources include screen as well as camera and microphone, so the iOS user is allowed to share." },
-      { "name": "Screen share (ReplayKit in-app)", "doc": "/docs/ios-sdk/", "use": "Publish the app's own screen from the iOS SDK; capture stops when the app leaves the foreground." },
-      { "name": "trackPublished / trackSubscribed", "doc": "/docs/web-sdk/", "use": "On the viewer side, add a separate tile when a screen track arrives and remove it when it is unpublished." },
-      { "name": "Concepts: tracks and sources", "doc": "/docs/concepts/", "use": "Tell a screen track from a camera track by its source when laying out the viewer's grid." }
+      {
+        "name": "iOS SDK: publishScreen",
+        "doc": "/docs/ios-sdk/",
+        "use": "Capture this app's screens with ReplayKit and publish them as one video track."
+      },
+      {
+        "name": "iOS SDK: unpublish(source:)",
+        "doc": "/docs/ios-sdk/",
+        "use": "Stop the share; the SDK also unpublishes when the system ends the capture."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Put screen in grants.sources, or publishScreen fails with forbidden."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Pass a tokenProvider so a reconnect gets a fresh token for the same participant."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager and put the camera and microphone usage descriptions in Info.plist; ReplayKit in-app capture needs no broadcast extension target.",
-      "On your server, mint the token with sources camera, microphone and screen for the person who may share, and only camera and microphone for the others.",
-      "Hold the room in an ObservableObject that the SwiftUI views read, and connect when the call view appears.",
-      "Wire the Share button to the SDK's screen publish call; the system shows its own consent prompt, and the button state follows whether the screen track is published.",
-      "While sharing, swap sensitive views for a placeholder through an environment value, and show the sharing banner from the same state.",
-      "On the viewer side, place the screen track in a large tile and the camera in a small one, keyed by source.",
-      "Test on a device: the simulator does not represent ReplayKit timing, and capture pauses when the app goes to the background."
+      "Add screen to the sources of the token on the server, next to camera and microphone.",
+      "Join, publish the microphone and the camera, and keep the room's events in a loop.",
+      "Write the share state machine as a pure function and test every transition, including a refusal and a stop from the system.",
+      "On tap, call publishScreen and move to sharing or back to idle with a sentence for the error code.",
+      "On Stop, call unpublish(source: .screen); go back to idle when trackUnpublished arrives for your own screen publication.",
+      "Show the banner while sharing, and try it on a phone: the iOS prompt appears the first time."
     ],
     "notes": [
-      "In-app capture records only your app's windows. If users need to show Settings, another app or the home screen, that requires a broadcast upload extension, which this recipe does not cover; the iOS SDK shares the app's own screen only. Screen share audio is not sent either, so the microphone track carries the voice.",
-      "Treat what is on screen as data you are sending to other people. Decide which views may be captured, and blank out fields such as passwords, one-time codes and payment details while the share is active rather than relying on users to remember."
+      "In-app capture records only this app, and only while it is in front: the home screen, other apps and system prompts are never sent. Sharing the whole device takes a Broadcast Upload Extension, a separate process that this recipe leaves out.",
+      "Everything the app draws while sharing reaches the room. Hide views with private data while the state is sharing, and say before the tap what will be shown."
     ]
   },
   "ja": {
     "title": "SwiftUIとReplayKitでiOSアプリの画面を共有する方法",
-    "description": "ReplayKitのアプリ内キャプチャで、SwiftUIアプリ自身の画面をpurpleUMeのルームに共有します。カメラも並べ、共有中であることを画面に表示します。",
-    "keywords": ["iOS 画面共有 SwiftUI", "ReplayKit アプリ内キャプチャ", "Swift ビデオ通話 画面共有", "iOS アプリ 画面 共有"],
-    "lede": "現場の作業員やサポート担当が、同じアプリを見ながら相手に操作を案内する場面を想定しています。iOSの利用者が共有ボタンを押すと、ほかの参加者にアプリの画面がそのまま映ります。iOS SDKはReplayKitのアプリ内キャプチャを使うため、共有されるのは自分のアプリの画面だけで、ホーム画面やほかのアプリは映りません。",
+    "description": "ReplayKitのアプリ内キャプチャで、SwiftUIアプリ自身の画面をカメラと並べてpurpleUMeのルームに共有し、共有中は帯を出します。",
+    "keywords": [
+      "iOS 画面共有 SwiftUI",
+      "ReplayKit アプリ内キャプチャ",
+      "Swift ビデオ通話 画面共有",
+      "iOS アプリ 画面 共有"
+    ],
+    "lede": "iOSのアプリは、拡張機能なしでもReplayKitのアプリ内キャプチャで自分の画面を録画できます。purpleUMeのiOS SDKはそれをpublishScreenにまとめているので、SwiftUIのアプリは入力中のフォームや資料、手書きの図を、カメラと並べて通話の相手に見せられます。このレシピは、そのボタンと、ボタンのための状態遷移と、全員に見えていることを伝える帯を作ります。",
     "build": [
-      "通話のツールバーに画面共有ボタンを置き、システムの確認を許可するとReplayKitのアプリ内キャプチャが始まります。",
-      "共有中はアプリの上部に赤い帯を出し、自分の画面がルームに見えていることが常にわかるようにします。",
-      "共有してよい画面を決めておき、パスワードやカード番号が出る画面はキャプチャ中に隠すか差し替えます。",
-      "カメラは画面のトラックと並べて送り続けるので、見る側は顔とアプリの両方を見られます。",
-      "Web・Android・iOSの視聴者には、画面のトラックがソースで区別された別のタイルとして表示されます。",
-      "共有の停止で画面のトラックの送信をやめ、カメラのタイルが元の大きさに戻ります。"
+      "publishScreenを呼び、「共有を止める」に変わる共有のボタン。",
+      "idle、starting、sharing、stoppingの小さな状態遷移。swift testで確かめるので、二度押しや拒否でおかしなことが起きません。",
+      "共有中に出す赤い帯。相手の画面にも映ります。",
+      "ステータスバーから止めたときやiOSが録画を終えたときに、自分の画面のtrackUnpublishedで元に戻る処理。",
+      "確認を断られた、画面収録が使えない端末、接続トークンにscreenが無い、のそれぞれの文。",
+      "相手のカメラの枠と、相手が共有したときの画面の枠。画面は切らずに全体を出します。"
     ],
     "flow": [
-      { "from": "iPhone（SwiftUIアプリ）", "to": "トークンを発行するサーバー", "label": "screenを含む接続トークンを依頼" },
-      { "from": "トークンを発行するサーバー", "to": "iPhone（SwiftUIアプリ）", "label": "サポート用ルームのトークン" },
-      { "from": "iPhone（SwiftUIアプリ）", "to": "purpleUMe", "label": "参加してカメラ、続いてアプリの画面を送信" },
-      { "from": "purpleUMe", "to": "視聴者", "label": "画面とカメラのトラック" }
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "トークンサーバー",
+        "label": "合言葉とルーム"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "SwiftUIのアプリ",
+        "label": "カメラ・マイク・screenの接続トークン"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "iOS",
+        "label": "publishScreenでReplayKitのアプリ内キャプチャを開始"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "purpleUMe",
+        "label": "sourceがscreenの映像トラック"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "カメラとマイクに加えてscreenをソースに含めたトークンを作り、iOSの利用者が共有できるようにします。" },
-      { "name": "Screen share (ReplayKit in-app)", "doc": "/docs/ios-sdk/", "use": "iOS SDKからアプリ自身の画面を送信します。アプリが前面から外れるとキャプチャは止まります。" },
-      { "name": "trackPublished / trackSubscribed", "doc": "/docs/web-sdk/", "use": "見る側で、画面のトラックが届いたら別のタイルを足し、送信が終わったら外します。" },
-      { "name": "Concepts: tracks and sources", "doc": "/docs/concepts/", "use": "視聴者の画面割りを決めるとき、トラックのソースでカメラと画面を見分けます。" }
+      {
+        "name": "iOS SDK: publishScreen",
+        "doc": "/docs/ios-sdk/",
+        "use": "ReplayKitでこのアプリの画面を録り、一本の映像トラックとして送信（publish）します。"
+      },
+      {
+        "name": "iOS SDK: unpublish(source:)",
+        "doc": "/docs/ios-sdk/",
+        "use": "共有を止めます。システムが録画を終えたときもSDKが取り下げます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "grants.sourcesにscreenを入れます。無いとpublishScreenはforbiddenになります。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "tokenProviderを渡し、再接続のときに同じ参加者の新しいトークンを取れるようにします。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOS SDKを入れ、Info.plistにカメラとマイクの利用目的を書きます。ReplayKitのアプリ内キャプチャにはBroadcast Extensionのターゲットは要りません。",
-      "サーバーでは、共有してよい人にはcamera・microphone・screenのソースを、ほかの人にはcameraとmicrophoneだけを付けたトークンを作ります。",
-      "ルームはSwiftUIのビューが読むObservableObjectに持たせ、通話の画面が表示されたときに接続します。",
-      "共有ボタンをSDKの画面送信の呼び出しにつなぎます。システムが独自の確認を出し、ボタンの表示は画面のトラックを送信中かどうかに合わせます。",
-      "共有中は環境値を通じて機密を含むビューを差し替え、同じ状態から共有中の帯を表示します。",
-      "見る側では、ソースをキーにして画面のトラックを大きなタイル、カメラを小さなタイルに置きます。",
-      "実機で試します。シミュレーターではReplayKitの挙動を確かめきれず、アプリがバックグラウンドに回るとキャプチャは止まります。"
+      "サーバーで、接続トークンのsourcesにカメラとマイクに加えてscreenを入れます。",
+      "参加してマイクとカメラを送信し、ルームのイベントを受けるループを置きます。",
+      "共有の状態遷移を純粋な関数で書き、拒否やシステムからの停止も含めてすべての遷移を確かめます。",
+      "押されたらpublishScreenを呼び、sharingへ進むか、エラーコードの文を出してidleへ戻ります。",
+      "止めるときはunpublish(source: .screen)を呼び、自分の画面の公開のtrackUnpublishedが届いたらidleに戻します。",
+      "共有中は帯を出します。初回はiOSの確認が出るので、実機で試します。"
     ],
     "notes": [
-      "アプリ内キャプチャが映すのは自分のアプリの画面だけです。設定アプリやほかのアプリ、ホーム画面まで見せたい場合はBroadcast Upload Extensionが必要で、このレシピの範囲外です。iOS SDKが共有できるのはアプリ自身の画面です。画面共有の音声も送られないので、声はマイクのトラックで届けます。",
-      "画面に出ているものは、ほかの人に送るデータとして扱います。キャプチャしてよい画面を決め、パスワード、ワンタイムコード、支払い情報などは利用者の注意に頼らず、共有中はアプリ側で隠します。"
+      "アプリ内キャプチャが録るのはこのアプリだけで、前面にある間だけです。ホーム画面、ほかのアプリ、システムの確認は送られません。端末全体を共有するにはBroadcast Upload Extensionという別のプロセスが要り、このレシピには含めていません。",
+      "共有中にアプリが描くものはすべてルームに届きます。共有中は個人情報のあるビューを隠し、押す前に何が見えるかを伝えます。"
     ]
   }
 }
