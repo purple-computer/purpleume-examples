@@ -2,84 +2,80 @@
   "name": "fan-meeting-react-native",
   "en": {
     "title": "How to build a fan meet-and-greet app with React Native",
-    "description": "Timed one-to-one video calls between a talent and fans in line, in a React Native app with the purpleUMe SDK: server-admitted fans, in-room warnings and removal.",
+    "description": "The fan's side of a timed one-to-one meet-and-greet in React Native with purpleUMe: a ticket, the queue, a countdown from the server and removal at time up.",
     "keywords": ["react native fan meeting", "react native meet and greet", "react native timed video call", "fan queue video call app", "react native webrtc"],
-    "lede": "A talent meets fans one after another in short video calls from a phone or tablet, while the fans wait their turn in the app. The React Native app joins the talent's booth room with the purpleUMe React Native SDK; your backend decides who is next, and room messages carry the countdown and warnings to the people in the booth.",
+    "lede": "A fan enters a ticket code and a name, waits in the queue, and when their turn comes talks one to one with the talent for a set time. Both screens count down from the moment the fan is really in the room, the last ten seconds say it is time to say goodbye, and at zero the server removes the fan. The tickets, the queue, the clock and the tokens stay on the server of the web fan-meeting sample, unchanged; the talent and the staff use its web page.",
     "build": [
-      "A line screen showing the fan's place and an estimate, refreshed while the app is in the foreground.",
-      "A pre-call check that opens the camera and microphone before the turn comes, so permission prompts never eat into the slot.",
-      "A booth screen for the fan with the talent full screen, a countdown and a 10-seconds-left banner.",
-      "A talent screen with the fan's name and message from their ticket, the countdown, and Next.",
-      "Server-sent room messages for the slot start, the warning and the end, so both sides change screens at the same moment.",
-      "Moderation on the fans' cameras, and a Report button for the talent that removes the fan with ban."
+      "A ticket screen that takes a ticket code or the whole ticket link from the talent's page, and the name the talent will see.",
+      "A queue screen with the place in line, asked from the server every two seconds while the app is open.",
+      "The turn: the talent large, your own camera small, and a countdown that says it is time to say goodbye in the last ten seconds.",
+      "A thank-you screen when time is up, and screens for a used ticket and a missed turn.",
+      "A note on your own camera when moderation hides your video, and joining again if the connection is lost for good during the turn."
     ],
     "flow": [
-      { "from": "Fan (React Native app)", "to": "Your backend", "label": "get line position" },
-      { "from": "Your backend", "to": "Fan (React Native app)", "label": "admitted: booth token" },
-      { "from": "Fan (React Native app)", "to": "purpleUMe", "label": "join booth, publish camera and microphone" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "slot messages, then remove the fan" },
-      { "from": "purpleUMe", "to": "Fan (React Native app)", "label": "message events and participantLeft" }
+      { "from": "Fan (React Native app)", "to": "fan-meeting server", "label": "POST /api/redeem, then GET /api/turn every 2 s" },
+      { "from": "fan-meeting server", "to": "Fan (React Native app)", "label": "your turn: a token for the talent's room" },
+      { "from": "Fan (React Native app)", "to": "purpleUMe", "label": "join, publish camera and microphone" },
+      { "from": "fan-meeting server", "to": "purpleUMe", "label": "turn message with the end time, then remove with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the admitted fan's booth token with the message grant and a ttl that covers the slot." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect to the booth, publish camera and microphone, and render the other side's video." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send slot-start, warning and slot-end messages to the booth from the backend's timer." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End each slot by removing the fan; add ban when the talent reports them." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Start the backend's slot timer when the fan has actually joined." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect with the turn's token and messages on, publish the camera and microphone, and draw the talent with VideoView." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The server mints the fan's token only during the turn, with 60 seconds to join and moderation on." },
+      { "name": "rooms.sendMessage (server)", "doc": "/docs/messages/", "use": "When the fan is in the room, the server sends the end of the turn on the turn topic; the app takes it only from the server and for its own identity." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "At time up the server removes the fan, and the token cannot bring them back; the app sees disconnected and shows the thank-you screen." },
+      { "name": "moderation event", "doc": "/docs/moderation/", "use": "The fan's video is analysed; a flagged video is covered for the talent, and the app tells the fan." }
     ],
     "steps": [
-      "Write the backend with a server SDK: the line (join, position, next), token minting for the admitted fan, and a participant.joined webhook that starts a timer for that slot.",
-      "When the timer fires, send a warning message to the booth room, then a slot-end message, then remove the fan through the REST API.",
-      "In the React Native app, install the purpleUMe React Native SDK, run pod install for iOS, add camera and microphone usage strings to Info.plist and CAMERA and RECORD_AUDIO to AndroidManifest.xml.",
-      "Set up React Navigation with Line, PreCheck, Booth and Talent screens, and keep the line and call state in a small store such as Zustand.",
-      "On the Booth screen, connect with the token, subscribe to message events, show the countdown from the slot-start message's end time, and leave on slot-end or participantLeft.",
-      "Keep the device awake during the booth and use AppState to warn a fan who switches away while their turn is near.",
-      "Give the talent screen a Report button that calls the backend, which removes the fan with ban and records why."
+      "Run the fan-meeting sample's server as it is. On an emulator, forward its port with adb reverse; deployed, use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK and react-native-webrtc, and declare the camera, microphone and network permissions.",
+      "Redeem the ticket with fetch and credentials include: the server keeps the code in a cookie, and React Native sends it back on both platforms.",
+      "Ask GET /api/turn every two seconds; each answer moves the event on, carries the place or the turn, and the server's clock for the countdown.",
+      "On your turn, ask for the token, request the permissions, connect and publish the camera and microphone.",
+      "Start the countdown from the server's turn message, or from the poll if the message was missed, corrected by the difference between the clocks.",
+      "On disconnected, ask for the turn once more and show the thank-you screen, or join again while the turn goes on."
     ],
     "notes": [
-      "Room messages from the server keep both phones in step: the talent and the fan get the same slot-start and slot-end messages at once, rather than each running a separate timer. The removal is still what ends the slot; the messages make the change on screen look deliberate rather than like a dropped call.",
-      "The line itself lives on your backend, because fans who are waiting are not in any room. React Native has no screen share, which a meet-and-greet does not use. Test on real devices, since the simulator's camera behaviour differs."
+      "The countdown starts when the server sees the fan in the room, not when the token was issued, so a slow connection does not eat into the turn. The removal is what ends it; the message makes both screens change at the same moment.",
+      "The queue moves with the polls of the open app. When the system sends the app to the background the camera stops, so tell fans to keep the app open, or send a push notification when their turn is near."
     ]
   },
   "ja": {
     "title": "React Nativeでファンとのお話し会アプリを作る方法",
-    "description": "React NativeのアプリとpurpleUMeのSDKで、タレントと列に並んだファンが時間を区切って1対1で話すお話し会を作ります。ルームの中の知らせと退出はサーバーから。",
-    "keywords": ["お話し会 アプリ React Native", "React Native ビデオ通話", "ファンミーティング アプリ 作り方", "React Native WebRTC"],
-    "lede": "タレントはスマートフォンかタブレットから、ファンと次々に短いビデオ通話をし、ファンはアプリの中で順番を待ちます。React NativeのアプリはpurpleUMeのReact Native SDKでタレントのブースのルームに入ります。次が誰かを決めるのはバックエンドで、残り時間や知らせはルームのメッセージでブースの中の2人に届けます。",
+    "description": "React NativeとpurpleUMeで、時間を区切った1対1のお話し会のファンの側を作ります。チケット、待ち行列、サーバーからのカウントダウン、時間切れでの退出です。",
+    "keywords": ["お話し会 アプリ React Native", "React Native ビデオ通話", "ファンミーティング アプリ 作り方", "React Native WebRTC", "React Native 時間制 通話"],
+    "lede": "ファンはチケットのコードと名前を入れて列に並び、順番が来たら決まった時間だけタレントと1対1で話します。ファンが本当にルームに入った時点から両方の画面でカウントダウンが始まり、最後の10秒はお別れの時間だと表示し、0になるとサーバーがファンを退出させます。チケット、待ち行列、時計、トークンは、Web版のfan-meetingのサンプルのサーバーを手を加えずに使い、タレントとスタッフはそのWeb画面を使います。",
     "build": [
-      "列の画面。ファンの順番と目安を出し、アプリが前面にある間は更新し続けます。",
-      "通話前の確認。順番が来る前にカメラとマイクを開き、許可のダイアログで枠の時間を減らさないようにします。",
-      "ファンのブースの画面。タレントを全画面に、残り時間と「残り10秒」のバナー。",
-      "タレントの画面。チケットに書かれたファンの名前とひとこと、残り時間、次へのボタン。",
-      "枠の開始・知らせ・終了はサーバーから送るルームのメッセージにし、両方の画面が同時に切り替わるようにします。",
-      "ファンのカメラにモデレーションをかけ、タレントにはファンをban付きで外す通報のボタンを付けます。"
+      "チケットの画面。チケットのコードか、タレントの画面のチケットのリンクをそのまま受け付け、タレントに見える名前を入れます。",
+      "列の中の順番を出す待ちの画面。アプリが開いている間、2秒ごとにサーバーに聞きます。",
+      "順番の画面。タレントを大きく、自分のカメラを小さく出し、カウントダウンは最後の10秒でお別れの時間だと伝えます。",
+      "時間切れのあとのお礼の画面と、使用済みのチケットや順番を逃したときの画面。",
+      "モデレーションで自分の映像が隠されたときの自分のカメラの上のお知らせと、順番の間に接続が完全に切れたときの入り直し。"
     ],
     "flow": [
-      { "from": "ファン（React Nativeのアプリ）", "to": "バックエンド", "label": "列の順番を取る" },
-      { "from": "バックエンド", "to": "ファン（React Nativeのアプリ）", "label": "呼ばれたらブースのトークン" },
-      { "from": "ファン（React Nativeのアプリ）", "to": "purpleUMe", "label": "ブースに入り、カメラとマイクを送信" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "枠のメッセージ、その後ファンを外す" },
-      { "from": "purpleUMe", "to": "ファン（React Nativeのアプリ）", "label": "messageのイベントとparticipantLeft" }
+      { "from": "ファン（React Nativeのアプリ）", "to": "fan-meetingのサーバー", "label": "POST /api/redeem、その後2秒ごとに GET /api/turn" },
+      { "from": "fan-meetingのサーバー", "to": "ファン（React Nativeのアプリ）", "label": "順番: タレントのルームのトークン" },
+      { "from": "ファン（React Nativeのアプリ）", "to": "purpleUMe", "label": "参加、カメラとマイクを送信" },
+      { "from": "fan-meetingのサーバー", "to": "purpleUMe", "label": "終わりの時刻のturnメッセージ、続いてban付きで退出" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "呼ばれたファンのブースのトークンを、messageの権限と枠をまかなう期限で作ります。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ブースに接続し、カメラとマイクを送信し、相手の映像を描きます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "バックエンドのタイマーから、枠の開始・知らせ・終了のメッセージをブースに送ります。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ファンを外して各枠を終えます。タレントが通報したときはbanを付けます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "ファンが本当に入ってから、バックエンドで枠のタイマーを始めます。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "順番のトークンとメッセージの指定で接続し、カメラとマイクを送信（publish）して、VideoViewでタレントを描きます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーは順番の間だけファンのトークンを作ります。参加までの猶予は60秒で、モデレーションを有効にします。" },
+      { "name": "rooms.sendMessage（サーバー）", "doc": "/docs/messages/", "use": "ファンがルームに入ると、サーバーがturnのトピックで順番の終わりを送ります。アプリはサーバーからの、自分のidentity宛てのものだけを受け取ります。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "時間切れでサーバーがファンを退出させ、同じトークンでは戻れません。アプリはdisconnectedを受けてお礼の画面を出します。" },
+      { "name": "moderation event", "doc": "/docs/moderation/", "use": "ファンの映像を検査し、引っかかった映像はタレントの側で覆い、アプリはファン本人にそのことを伝えます。" }
     ],
     "steps": [
-      "サーバーSDKでバックエンドを書きます。列（並ぶ・順番・次へ）、呼ばれたファンのトークンの発行、その枠のタイマーを始めるparticipant.joinedのWebhookです。",
-      "タイマーが来たら、ブースのルームに知らせのメッセージ、続けて枠の終了のメッセージを送り、REST APIでファンを外します。",
-      "React NativeのアプリにpurpleUMeのReact Native SDKを入れ、iOSはpod installを実行します。Info.plistにカメラとマイクの用途を、AndroidManifest.xmlにCAMERAとRECORD_AUDIOを書きます。",
-      "React Navigationで列・事前確認・ブース・タレントの画面を作り、列と通話の状態はZustandなどの小さなストアに置きます。",
-      "ブースの画面ではトークンで接続し、messageのイベントを受け、枠の開始のメッセージに入った終了時刻から残り時間を出し、枠の終了かparticipantLeftで出ます。",
-      "ブースの間は画面が消えないようにし、順番が近いのにアプリを離れたファンにはAppStateで気付いて知らせます。",
-      "タレントの画面に通報のボタンを付けます。バックエンドを呼ぶと、ファンをban付きで外し、理由を記録します。"
+      "fan-meetingのサンプルのサーバーをそのまま動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDKとreact-native-webrtcを入れ、カメラ、マイク、ネットワークの権限を書きます。",
+      "チケットはcredentialsをincludeにしたfetchで使います。サーバーはコードをcookieに入れ、React NativeはどちらのOSでもそれを送り返します。",
+      "2秒ごとにGET /api/turnを聞きます。答えるたびにイベントが進み、答えには順番かターン、カウントダウン用のサーバーの時計が入っています。",
+      "順番が来たらトークンを頼み、許可を求め、接続してカメラとマイクを送信します。",
+      "カウントダウンはサーバーのturnメッセージから、取り逃したときは問い合わせの答えから始め、時計の差で補正します。",
+      "disconnectedを受けたらもう一度順番を聞いてお礼の画面を出すか、順番が続いていれば入り直します。"
     ],
     "notes": [
-      "サーバーからのルームのメッセージで、2台の端末の足並みがそろいます。それぞれがタイマーを持つのではなく、タレントとファンが同じ開始と終了のメッセージを同時に受け取ります。枠を終わらせるのはあくまで退出の処理で、メッセージがあることで画面の切り替わりが通話の途切れではなく予定どおりのものに見えます。",
-      "待っているファンはどのルームにも入っていないので、列はバックエンドに置きます。React Nativeでは画面共有を使えませんが、お話し会では使いません。シミュレーターのカメラは実機と動きが違うので、実機で試します。"
+      "カウントダウンはトークンを出した時点ではなく、サーバーがルームの中にファンを見つけた時点から始まるので、接続が遅くても話す時間は減りません。順番を終わらせるのは退出で、メッセージは両方の画面を同時に切り替えるためのものです。",
+      "列は開いているアプリの問い合わせで進みます。アプリが裏に回るとカメラが止まるので、ファンにはアプリを開いたまま待ってもらうか、順番が近づいたらプッシュ通知を送ってください。"
     ]
   }
 }

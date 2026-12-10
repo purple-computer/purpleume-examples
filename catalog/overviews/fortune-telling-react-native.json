@@ -1,87 +1,83 @@
 {
   "name": "fortune-telling-react-native",
   "en": {
-    "title": "How to build a pay-per-minute video reading app with React Native",
-    "description": "A React Native app for paid video readings with purpleUMe: React Navigation screens, a Node API for tokens and minutes billed from webhooks.",
-    "keywords": ["fortune telling app react native", "react native video call", "pay per minute video app", "psychic reading app react native", "react native webrtc"],
-    "lede": "Clients open the app, choose a reader, and pay for each minute of a private video reading. The React Native SDK runs the call on iOS and Android; a Node API with the server SDK mints tokens, keeps the ledger from participant webhooks, and sends the remaining time to the room as a message that both phones display.",
+    "title": "How to build a pay-per-minute video reading app in React Native",
+    "description": "A React Native client app for pay-per-minute video readings: hold the longest reading on the card, talk with the reader, pay for the minutes used, with purpleUMe.",
+    "keywords": ["fortune telling app react native", "pay per minute video call app", "psychic reading video app", "react native stripe per minute billing"],
+    "lede": "A client chooses the longest a reading may last, and a hold for that amount goes on the card through Stripe Checkout. Back in the app they join the reader, see the minutes counted so far, and after the reading the app says what was charged. The server counts the seconds the two were in the call together from purpleUMe webhooks and charges only the minutes used. The reader works from the web page of the fortune-telling sample, whose server the app uses as it is.",
     "build": [
-      "A stack of React Navigation screens: readers, reader profile, top-up, call and summary.",
-      "A credit balance kept by the Node API and shown on every screen through a React context.",
-      "A call screen with the reader's video, the client's own preview, mute, camera flip and a text box for questions sent as room messages.",
-      "A remaining-time pill driven by timer messages from the server, with a warning a minute before the end.",
-      "Camera paused while the app is in the background and restored when it returns, so a locked phone does not leave a frozen picture.",
-      "The server removes the client when credit runs out; the summary screen reads the reason from participantLeft."
+      "A start screen that shows whether the reader is available and the price of a minute, with a name field and a choice of 10, 20 or 30 minutes.",
+      "Continue to payment, which opens Stripe Checkout in the browser for a hold of the chosen minutes.",
+      "A reading screen that asks the server every three seconds and moves through the steps: waiting for the payment, ready to join, charging, done or expired.",
+      "The call: the reader large and the client small, the time together and the minutes so far, Mute, Camera off and End the reading.",
+      "After the reading, the amount charged in words, or that nothing was charged and the hold was released.",
+      "A cover over a video that moderation flagged."
     ],
     "flow": [
-      { "from": "React Native app", "to": "Node API", "label": "POST /readings with the user's session" },
-      { "from": "Node API", "to": "React Native app", "label": "room name and token" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Node API", "label": "participant webhooks" },
-      { "from": "Node API", "to": "purpleUMe", "label": "timer messages, remove at zero" }
+      { "from": "Client app", "to": "Readings server", "label": "POST /api/readings: name and minutes, Checkout hold" },
+      { "from": "Client app", "to": "Readings server", "label": "GET the reading every 3 s until paid, then the token" },
+      { "from": "Client app", "to": "purpleUMe", "label": "Room.connect with the reader" },
+      { "from": "purpleUMe", "to": "Readings server", "label": "participant.joined and participant.left" },
+      { "from": "Readings server", "to": "purpleUMe", "label": "end: close the room, then charge the minutes" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the room, publish camera and microphone, render video views, and listen for participantLeft and message events." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a short-lived token in the Node API with the message grant for chat and timer messages." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send the client's typed questions to the reader on a chat topic." },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "Push the remaining minutes from the Node API to both phones on a timer topic." },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "Open and close billing intervals after verifying the signature and skipping event ids already seen." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the reading for the client when the balance is used up." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The server mints a token only for a reading that is paid for and has not ended, for the reading's room and the client identity." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect with getToken, publish the camera and microphone, and show the reader with VideoView." },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "The server verifies them on the raw body and counts only the seconds the reader and the client were in the room at the same time." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the reading closes the room for both sides, after which nothing counts and the charge is made." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "Both cameras are moderated, and the app covers a flagged video." }
     ],
     "steps": [
-      "Create a React Native app with the community CLI (or Expo with a development build, since the SDK has native code) and add the purpleUMe React Native SDK.",
-      "Add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist and CAMERA and RECORD_AUDIO to the Android manifest, and request them on the screen before the call.",
-      "Write the Node API (Express or Fastify, deployed on Render or similar) with routes for login, balance and POST /readings, which mints the token with the server SDK.",
-      "Build the call screen: connect on mount with a getToken that calls the API again, render the reader's track and the local preview, and disconnect on unmount.",
-      "Use AppState to pause the camera track when the app goes to the background and publish again when it is active, keeping the microphone as the reading allows.",
-      "Add the webhook route: verify the signature on the raw body, de-duplicate on the event id, write intervals, and let a one-minute job charge them, send timer messages and remove the client at zero.",
-      "Test on real devices with poor networks, then ship through TestFlight and the Play Console internal track."
+      "Run the fortune-telling sample's server with Stripe in test mode and both webhooks; on an emulator forward its port with adb reverse, deployed use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK, react-native-webrtc and React Navigation's native stack, and the camera and microphone permissions.",
+      "Build the start screen from /api/status and post the reading; open the Checkout address in the browser.",
+      "Build the reading screen with a three-second poll and a step for each state the server reports.",
+      "When the reading is paid for, ask for the token, connect and publish, and show the minutes so far from the reading's status.",
+      "Add End the reading, and the screen that shows the amount charged once the server has captured it."
     ],
     "notes": [
-      "React Native keeps the secret problem simple: nothing secret goes in the JavaScript bundle, because anyone can unpack it. The app holds only the user's session; the Node API holds the API key secret and is the only place tokens are minted.",
-      "Phones change networks during a reading. The SDK reconnects by itself and calls getToken, so the API must answer that call quickly and only for a reading that is still paid. Screen share is not available in the React Native SDK; a reading uses camera and microphone only."
+      "The phone never counts the minutes that are paid for: the server does, from webhook times, so a client who closes the app or loses the network is charged for the time they were actually in the call together. The minutes on the call screen are the server's figure, refreshed every few seconds.",
+      "Stripe's return page opens in the browser, which does not carry the app's cookie; bring the client back to the app with App Links and Universal Links. Check the app store rules for payments for real-time services between people before you submit."
     ]
   },
   "ja": {
     "title": "React Nativeで分単位課金のビデオ占いアプリを作る方法",
-    "description": "React NativeとpurpleUMeで有料のビデオ鑑定アプリを作ります。React Navigationの画面、トークン用のNodeのAPI、Webhookによる分単位の課金で構成します。",
-    "keywords": ["占いアプリ React Native", "React Native ビデオ通話", "分課金 アプリ 作り方", "オンライン鑑定 アプリ", "React Native WebRTC"],
-    "lede": "相談者はアプリを開いて占い師を選び、1対1のビデオ鑑定を1分ごとに支払います。通話はReact Native SDKがiOSとAndroidで動かします。サーバーSDKを使うNodeのAPIがトークンを作り、参加者のWebhookから台帳をつけ、残り時間をルームのメッセージで送って両方のスマホに表示させます。",
+    "description": "分単位で払うビデオ占いの利用者アプリをReact NativeとpurpleUMeで作ります。最長の分をカードで確保し、使った分だけ払います。",
+    "keywords": ["占い アプリ React Native", "分単位 課金 ビデオ通話 アプリ", "ビデオ占い アプリ 作り方", "React Native Stripe 従量課金"],
+    "lede": "利用者は占いの最長の時間を選び、その金額をStripe Checkoutでカードに確保（オーソリ）します。アプリに戻って占い師と話し、それまでの分数を見ながら進み、終わるといくら請求されたかをアプリが伝えます。2人が同時に通話にいた秒数は、サーバーがpurpleUMeのWebhookから数え、使った分だけを請求します。占い師はfortune-tellingのサンプルのWebページを使い、アプリはそのサーバーを手を加えずに使います。",
     "build": [
-      "React Navigationの画面の流れ。占い師一覧、プロフィール、チャージ、通話、まとめの順です。",
-      "NodeのAPIが持つクレジット残高。Reactのcontextで、どの画面にも表示します。",
-      "通話の画面。占い師の映像、自分のプレビュー、ミュート、カメラ切り替え、質問を打ち込んでルームのメッセージで送る入力欄があります。",
-      "サーバーからのtimerメッセージで動く残り時間の表示。終わる1分前に知らせます。",
-      "アプリがバックグラウンドにある間はカメラを止め、戻ったら再開します。画面ロック中に止まった映像が残りません。",
-      "クレジットが尽きるとサーバーが相談者を外し、まとめの画面はparticipantLeftの理由を読んで表示します。"
+      "占い師が空いているかと1分の値段を出す最初の画面。名前の欄と、10分・20分・30分の選択があります。",
+      "Continue to payment。選んだ分の確保のために、ブラウザーでStripe Checkoutを開きます。",
+      "占いの画面。3秒ごとにサーバーへ問い合わせ、支払い待ち、参加できる、請求中、終わり、期限切れの段階を進みます。",
+      "通話。占い師を大きく、利用者を小さく出し、一緒にいた時間とそれまでの分数、ミュート、カメラのオフ、End the readingがあります。",
+      "占いのあと、請求した金額を言葉で出します。請求がないときは、確保が外れたことを伝えます。",
+      "モデレーションで問題のあった映像の覆い。"
     ],
     "flow": [
-      { "from": "React Nativeのアプリ", "to": "NodeのAPI", "label": "ユーザーのセッションでPOST /readings" },
-      { "from": "NodeのAPI", "to": "React Nativeのアプリ", "label": "ルーム名と接続トークン" },
-      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "NodeのAPI", "label": "参加者のWebhook" },
-      { "from": "NodeのAPI", "to": "purpleUMe", "label": "timerメッセージ、0で退出させる" }
+      { "from": "利用者のアプリ", "to": "占いのサーバー", "label": "POST /api/readings：名前と分数、Checkoutで確保" },
+      { "from": "利用者のアプリ", "to": "占いのサーバー", "label": "支払いまで3秒ごとに GET、続けて接続トークン" },
+      { "from": "利用者のアプリ", "to": "purpleUMe", "label": "占い師と Room.connect" },
+      { "from": "purpleUMe", "to": "占いのサーバー", "label": "participant.joined と participant.left" },
+      { "from": "占いのサーバー", "to": "purpleUMe", "label": "終わり：ルームを閉じ、分数を請求" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ルームに入り、カメラとマイクを送信（publish）し、映像のビューを描き、participantLeftとmessageのイベントを受けます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "NodeのAPIで短い期限のトークンを作ります。チャットとタイマーのため、messageの権限（grant）を付けます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "相談者が打った質問をchatのトピックで占い師に送ります。" },
-      { "name": "sendMessage (server)", "doc": "/docs/messages/", "use": "NodeのAPIからtimerのトピックで、残り分数を両方のスマホに送ります。" },
-      { "name": "participant.joined / participant.left", "doc": "/docs/webhooks/", "use": "署名を確かめ、見たことのあるイベントIDを飛ばしてから、課金の区間を開け閉めします。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "残高を使い切ったら相談者の鑑定を終えます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "支払い済みでまだ終わっていない占いにだけ、その占いのルームとclientの名前で接続トークンを発行します。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "getToken付きで接続し、カメラとマイクを送信（publish）し、占い師をVideoViewで出します。" },
+      { "name": "participant.joined and participant.left", "doc": "/docs/webhooks/", "use": "サーバーは生のボディで署名を確かめ、占い師と利用者が同時にルームにいた秒数だけを数えます。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End the readingで2人ともルームから出され、そのあとは数えずに請求します。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "2人のカメラをモデレーションし、アプリは問題のある映像を隠します。" }
     ],
     "steps": [
-      "コミュニティのCLIでReact Nativeのアプリを作り（Expoを使う場合は、SDKがネイティブコードを含むのでdevelopment buildにします）、purpleUMeのReact Native SDKを入れます。",
-      "Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを、AndroidのマニフェストにCAMERAとRECORD_AUDIOを書き、通話の前の画面で許可を求めます。",
-      "NodeのAPI（ExpressかFastifyで、Renderなどに公開）に、ログイン・残高・POST /readingsのルートを作ります。POST /readingsはサーバーSDKでトークンを作ります。",
-      "通話の画面を作ります。マウント時に接続し、getTokenはAPIをもう一度呼ぶようにし、占い師のトラックと自分のプレビューを描き、アンマウントで切断します。",
-      "AppStateを使い、アプリがバックグラウンドに入ったらカメラのトラックを止め、戻ったら送信し直します。マイクは鑑定の方針に合わせます。",
-      "Webhookのルートを足します。生の本文で署名を確かめ、イベントIDで重複を除いて区間を書きます。1分ごとの処理で請求し、timerメッセージを送り、0になったら相談者を外します。",
-      "回線の悪い実機で試してから、TestFlightとPlay Consoleの内部テストで配ります。"
+      "fortune-tellingのサンプルのサーバーを、Stripeのテストモードと2つのWebhookを設定して動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDK、react-native-webrtc、React Navigationのnative stackと、カメラとマイクの権限を入れます。",
+      "/api/statusから最初の画面を作り、占いを送って、Checkoutのアドレスをブラウザーで開きます。",
+      "3秒ごとに問い合わせる占いの画面を作り、サーバーが返す状態ごとに段階を出します。",
+      "支払い済みになったら接続トークンを求めて接続して送信し、占いの状態からそれまでの分数を出します。",
+      "End the readingと、サーバーが請求を確定したあとに金額を出す画面を足します。"
     ],
     "notes": [
-      "React Nativeでは、シークレットの扱いは単純です。JavaScriptのバンドルは誰でも開けるので、秘密は何も入れません。アプリが持つのはユーザーのセッションだけで、APIキーのシークレットはNodeのAPIにあり、トークンを作るのもそこだけです。",
-      "鑑定の途中でスマホの回線は変わります。SDKは自分で再接続してgetTokenを呼ぶので、APIはすばやく応え、まだ支払い済みの鑑定にだけトークンを返します。React Native SDKでは画面共有は使えません。鑑定で使うのはカメラとマイクだけです。"
+      "請求する分数を数えるのはスマートフォンではなくサーバーで、Webhookの時刻から数えます。アプリを閉じたりネットワークが切れたりしても、実際に2人が一緒にいた時間だけが請求されます。通話の画面の分数はサーバーの数字を数秒ごとに読み直したものです。",
+      "Stripeの戻り先のページはブラウザーで開き、アプリのcookieは付きません。App LinksとUniversal Linksで利用者をアプリに戻します。人と人のリアルタイムのサービスの支払いについて、アプリストアの決まりを申請の前に確かめます。"
     ]
   }
 }

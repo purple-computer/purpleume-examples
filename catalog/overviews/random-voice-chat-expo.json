@@ -2,82 +2,78 @@
   "name": "random-voice-chat-expo",
   "en": {
     "title": "How to build a random voice chat app with Expo",
-    "description": "An anonymous voice chat with strangers built in Expo: config plugins for microphone and background audio, Expo Router API routes for matching, and audio-only tokens.",
-    "keywords": ["random voice chat expo", "expo voice call app", "expo router audio chat", "anonymous voice chat expo"],
-    "lede": "A voice-only app made with Expo: tap Talk, get a random nickname, and talk to a stranger until one of you taps Next. The whole project, from the matching API route to the call screen, lives in one Expo Router app; the calls run on the purpleUMe React Native SDK in a development build, with tokens that allow audio and nothing else.",
+    "description": "An Expo Router app that pairs strangers for voice-only calls with the purpleUMe React Native SDK, using the random-voice-chat server unchanged.",
+    "keywords": ["random voice chat expo", "anonymous voice chat app", "expo voice call app", "talk to strangers app expo", "expo router audio call"],
+    "lede": "Voice only, no camera: someone opens the app, accepts the rules, taps Talk and is put with another person who is waiting, shown as a colour and a word rather than a face. Next moves on, Report removes the other person. The queue and the audio-only tokens come from the server of the web random-voice-chat sample, so the app and a browser share one queue; the app is Expo Router pages around the purpleUMe React Native SDK in a development build.",
     "build": [
-      "A Talk screen with a topic picker and the rules; the microphone prompt appears on the first Talk.",
-      "A matching API route that pairs people on the same topic first, assigns each a nickname and colour, and returns an audio-only token.",
-      "A call screen with the stranger's nickname, a muted badge, a timer and Next, plus a haptic tap when the call connects.",
-      "Report, keyed to an install id kept in SecureStore so a ban does not depend on the nickname.",
-      "Talking with the screen locked, set up through app.json instead of hand-edited native files.",
-      "A reconnect banner and a fallback to searching when the stranger does not come back."
+      "A rules page and a Talk button; the microphone permission is asked for when Talk is tapped, and the camera permission is blocked in app.json.",
+      "A searching state that asks the server once a second and waits longer when told to slow down.",
+      "The other person as a coloured circle with a word, lit while they speak, and a line under it when they leave or the connection drops.",
+      "Mute, Next, Report behind a system alert, and Stop.",
+      "On iOS, the talk goes on with the screen off through background audio; on Android, the app leaves the talk when it goes to the background."
     ],
     "flow": [
-      { "from": "Expo app", "to": "Expo API routes", "label": "POST /api/match with install id and topic" },
-      { "from": "Expo API routes", "to": "Expo app", "label": "room, nickname, audio-only token" },
-      { "from": "Expo app", "to": "purpleUMe", "label": "connect, publish microphone" },
-      { "from": "Expo API routes", "to": "purpleUMe", "label": "remove reported participant with ban" }
+      { "from": "Expo app", "to": "random-voice-chat server", "label": "POST /api/match with the cookie" },
+      { "from": "random-voice-chat server", "to": "Expo app", "label": "audio-only token" },
+      { "from": "Expo app", "to": "purpleUMe", "label": "connect, publish the microphone" },
+      { "from": "random-voice-chat server", "to": "purpleUMe", "label": "remove a reported person with ban" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens in the API route with maxResolution audio and microphone-only sources; call POST /v1/tokens if the host is not Node." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect, publish the microphone and play the stranger's audio on the call screen." },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "Tell the person the stranger moved on and go back to searching after a short pause." },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "Show the banner while the SDK rejoins with a fresh token from getToken." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Used by app/api/report+api.ts to remove the reported stranger." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with the token, publishMicrophone only, and setMuted for the mute button; the other voice plays without any view." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "Called by the server when someone in the app reports the other person." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getToken asks the server again, so a talk survives a switch between Wi-Fi and mobile data." },
+      { "name": "Pricing", "doc": "/pricing/", "use": "The server's tokens carry maxResolution audio, so the talks are billed at the audio rate." }
     ],
     "steps": [
-      "Create the app with create-expo-app, add expo-dev-client, the purpleUMe React Native SDK, expo-secure-store and expo-haptics, and make a development build with EAS Build.",
-      "In app.json, set ios.infoPlist with NSMicrophoneUsageDescription and UIBackgroundModes audio, and list RECORD_AUDIO under android.permissions; run prebuild or a new EAS build after each change.",
-      "Write app/api/match+api.ts: queue callers per topic, pick a nickname, mint audio-only tokens, and keep the queue in Redis or another shared store once deployed.",
-      "Write app/api/report+api.ts to remove the reported identity with ban and record the install id behind it.",
-      "Build app/index.tsx (Talk) and app/call.tsx with Expo Router, keeping the call phase in a context provided by app/_layout.tsx.",
-      "On the call screen, connect, publish the microphone, show the nickname and muted badge, fire a haptic on connect, and leave on Next or participantLeft.",
-      "Deploy the API routes, point the app's base URL at them through an environment variable, and ship builds with EAS to testers."
+      "Run the random-voice-chat sample's server as it is and point EXPO_PUBLIC_SERVER_URL at it; on the Android emulator, forward the port with adb reverse.",
+      "Create the Expo Router app with expo-dev-client, react-native-webrtc and the purpleUMe React Native SDK.",
+      "In app.json, write the microphone usage text, add RECORD_AUDIO, block CAMERA so the app never asks for it, and add the audio background mode for iOS. Build the development build with npx expo run.",
+      "Call the match, token and report routes from a plain TypeScript module with credentials include; the cookie the server sets keeps the app one visitor.",
+      "On a match, join and publish the microphone only. Draw the other person from their identity as a colour and a word, and light it from their audio level.",
+      "Wire Mute, Next, Report and Stop, and handle the other person leaving and a lost connection with a line that says which happened.",
+      "Listen to AppState: on Android, leave the talk in the background, because the system takes the microphone away from apps in the background without a foreground service."
     ],
     "notes": [
-      "In Expo the native settings this app needs (the microphone text, iOS background audio, Android permissions) are declared in app.json and applied by config plugins when the native projects are generated. That keeps them reviewable in one file, but they only take effect in a new build; an EAS Update can change the screens and the matching logic, not these settings or the SDK.",
-      "Android may stop a backgrounded app's microphone unless a foreground service is running; if long calls with the screen off matter on Android, add a config plugin or module that starts one during the call. With no camera, video moderation does not apply, so reports and bans are the protection."
+      "Moderation checks video only, so a voice app has no automatic check of what is said. Report and the ban carry that weight: keep Report one tap away and decide how long a ban lasts on your server.",
+      "Keeping an Android talk going with the screen off needs a foreground service of the microphone type with a notification, added with a config plugin. On iOS the audio background mode in app.json is enough."
     ]
   },
   "ja": {
-    "title": "Expoでランダム音声チャットを作る方法",
-    "description": "Expoで、知らない人と話す匿名の音声チャットを作ります。マイクとバックグラウンドの音声はconfig plugin、マッチングはExpo RouterのAPI Routes、トークンは音声だけです。",
-    "keywords": ["ランダム音声チャット Expo", "Expo 音声通話", "Expo Router ボイスチャット", "匿名 通話 アプリ 作り方"],
-    "lede": "Expoで作る声だけのアプリです。Talkを押すとランダムなニックネームが付き、どちらかがNextを押すまで知らない人と話せます。マッチングのAPI Routeから通話の画面まで、プロジェクト全体が1つのExpo Routerのアプリに入ります。通話は開発ビルドに入れたpurpleUMeのReact Native SDKで動き、接続トークンは音声だけを許します。",
+    "title": "Expoでランダムボイスチャットアプリを作る方法",
+    "description": "Expo RouterとpurpleUMeのReact Native SDKで、知らない人同士を声だけでつなぐアプリを作ります。サーバーはrandom-voice-chatのものをそのまま使います。",
+    "keywords": ["ランダムボイスチャット Expo", "匿名 通話アプリ 作り方", "Expo 音声通話", "知らない人と話す アプリ", "Expo Router 音声"],
+    "lede": "カメラを使わない、声だけのチャットです。アプリを開いてルールに同意し、Talkをタップすると、待っている人と組になります。相手は顔ではなく色と言葉で表します。Nextで次の人へ、Reportで相手を外します。待ち行列と音声だけの接続トークンはWeb版random-voice-chatのサンプルのサーバーが出すので、アプリとブラウザーで1つの待ち行列を使います。アプリはExpo Routerの画面と、development buildで動くpurpleUMeのReact Native SDKでできています。",
     "build": [
-      "話題を選べるTalkの画面とルール。マイクの許可は最初のTalkで出します。",
-      "同じ話題の人を先に組ませ、ニックネームと色を付けて、音声だけのトークンを返すマッチングのAPI Route。",
-      "相手のニックネーム、ミュートの印、通話時間、Nextのある通話の画面。つながった瞬間に端末を軽く振動させます。",
-      "SecureStoreに置いたインストールIDに結び付けた通報。banはニックネームに左右されません。",
-      "画面をロックしたままでの通話。ネイティブのファイルを手で直さず、app.jsonで設定します。",
-      "再接続の帯と、相手が戻らないときの探し中への戻り。"
+      "ルールの画面とTalkのボタン。マイクの権限はTalkをタップしたときに求め、カメラの権限はapp.jsonで外します。",
+      "1秒ごとにサーバーへ組み合わせを頼み、間隔を空けるよう言われたら待つ、探している状態。",
+      "相手を色の丸と言葉で表し、話している間は光らせる表示。相手が抜けたときと回線が切れたときは、その下に一行出します。",
+      "Mute、Next、システムのアラートで確かめてから送る通報、Stop。",
+      "iOSではバックグラウンドの音声で画面を消しても話を続け、Androidではアプリが裏に回ったら話から抜けます。"
     ],
     "flow": [
-      { "from": "Expoのアプリ", "to": "ExpoのAPI Routes", "label": "インストールIDと話題で POST /api/match" },
-      { "from": "ExpoのAPI Routes", "to": "Expoのアプリ", "label": "ルーム、ニックネーム、音声だけのトークン" },
+      { "from": "Expoのアプリ", "to": "random-voice-chatのサーバー", "label": "cookie付きで POST /api/match" },
+      { "from": "random-voice-chatのサーバー", "to": "Expoのアプリ", "label": "音声だけの接続トークン" },
       { "from": "Expoのアプリ", "to": "purpleUMe", "label": "接続、マイクを送信" },
-      { "from": "ExpoのAPI Routes", "to": "purpleUMe", "label": "通報された参加者をban付きで外す" }
+      { "from": "random-voice-chatのサーバー", "to": "purpleUMe", "label": "通報された人をban付きで外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "API Routeで、maxResolutionをaudio、sourcesをマイクだけにしたトークンを作ります。置き場所がNodeでなければPOST /v1/tokensを呼びます。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "通話の画面で接続し、マイクを送信（publish）して、相手の声を流します。" },
-      { "name": "participantLeft", "doc": "/docs/react-native-sdk/", "use": "相手が次へ進んだことを伝え、少し置いてから探し中に戻ります。" },
-      { "name": "reconnecting and reconnected", "doc": "/docs/reconnection/", "use": "SDKがgetTokenで新しいトークンを取ってつなぎ直す間、帯を出します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "app/api/report+api.tsから、通報された相手を外すのに使います。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "トークンでRoom.connectし、publishMicrophoneだけを呼び、MuteのボタンはsetMutedで作ります。相手の声は表示の部品なしで鳴ります。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "アプリの利用者が相手を通報したときにサーバーが呼びます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenがサーバーにもう一度頼むので、Wi-Fiとモバイル回線を切り替えても話が続きます。" },
+      { "name": "Pricing", "doc": "/pricing/", "use": "サーバーのトークンにはmaxResolutionのaudioが入るので、音声の料金で数えられます。" }
     ],
     "steps": [
-      "create-expo-appでアプリを作り、expo-dev-client、purpleUMeのReact Native SDK、expo-secure-store、expo-hapticsを入れて、EAS Buildで開発ビルドを作ります。",
-      "app.jsonのios.infoPlistにNSMicrophoneUsageDescriptionとUIBackgroundModesのaudioを、android.permissionsにRECORD_AUDIOを書きます。変えるたびにprebuildか新しいEASのビルドが要ります。",
-      "app/api/match+api.tsを書きます。話題ごとに並べ、ニックネームを選び、音声だけのトークンを作ります。公開後の待ち行列はRedisなどの共有の保存先に置きます。",
-      "app/api/report+api.tsを書き、通報されたidentityをban付きで外し、その裏のインストールIDを記録します。",
-      "Expo Routerでapp/index.tsx（Talk）とapp/call.tsxを作り、通話の段階はapp/_layout.tsxが渡すcontextに持ちます。",
-      "通話の画面では接続してマイクを送信し、ニックネームとミュートの印を出し、つながったら振動させ、NextかparticipantLeftで退出します。",
-      "API Routesを公開し、アプリが呼ぶURLを環境変数で向け、EASで試す人にビルドを配ります。"
+      "random-voice-chatのサンプルのサーバーをそのまま動かし、EXPO_PUBLIC_SERVER_URLにそのアドレスを入れます。Androidのエミュレーターからはadb reverseでポートを転送します。",
+      "expo-dev-client、react-native-webrtc、purpleUMeのReact Native SDKを入れたExpo Routerのアプリを作ります。",
+      "app.jsonにマイクの利用目的の文とRECORD_AUDIOを書き、CAMERAは外す権限に入れて求めないようにし、iOSのバックグラウンドの音声を足します。npx expo runでdevelopment buildを作ります。",
+      "match、token、reportのルートは、credentialsをincludeにしたfetchで素のTypeScriptのモジュールから呼びます。サーバーが付けるcookieで、アプリは同じ訪問者のままです。",
+      "組になったら参加し、マイクだけを送信（publish）します。相手は識別子（identity）から色と言葉を決めて描き、声の大きさで光らせます。",
+      "Mute、Next、通報、Stopをつなぎ、相手が抜けたときと回線が切れたときを分けて一行で伝えます。",
+      "AppStateを見て、Androidでは裏に回ったら話から抜けます。フォアグラウンドサービスのないアプリは、裏ではマイクをOSに止められるからです。"
     ],
     "notes": [
-      "Expoでは、このアプリが必要とするネイティブの設定（マイクの文言、iOSのバックグラウンドの音声、Androidの権限）をapp.jsonに書き、ネイティブのプロジェクトを作るときにconfig pluginが反映します。1つのファイルで見直せる代わりに、効くのは新しいビルドからです。EAS Updateで変えられるのは画面とマッチングのロジックで、これらの設定やSDKは変わりません。",
-      "Androidは、フォアグラウンドサービスが動いていないと裏に回ったアプリのマイクを止めることがあります。Androidで画面を消したまま長く話すことが大事なら、通話中にそれを起動するconfig pluginかモジュールを足します。カメラがないので映像のモデレーションは関係なく、守りの手段は通報とbanです。"
+      "モデレーションが見るのは映像だけなので、声のアプリでは話の中身を自動では確かめません。その分を通報とbanが受け持ちます。通報はすぐ押せる場所に置き、banの長さはサーバーで決めます。",
+      "Androidで画面を消しても話を続けるには、通知付きのmicrophone型のフォアグラウンドサービスが要り、config pluginで足します。iOSはapp.jsonのバックグラウンドの音声だけで足ります。"
     ]
   }
 }

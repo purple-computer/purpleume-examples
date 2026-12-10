@@ -3,81 +3,151 @@
   "en": {
     "title": "How to show moderation state on video tiles in SwiftUI",
     "description": "An iOS call screen in SwiftUI that turns purpleUMe moderation events into published state and shows blurred and blocked tiles with clear labels.",
-    "keywords": ["swiftui video moderation", "ios webrtc moderation ui", "purpleume ios sdk moderation", "swift video call tile"],
-    "lede": "On iPhone, a tile that suddenly goes blurry or blank looks like a bad connection unless the app says otherwise. This recipe takes the moderation events of the purpleUMe iOS SDK, moves them onto the main actor in an observable view model, and lets SwiftUI tile views draw a badge, a caption or a placeholder from that state.",
+    "keywords": [
+      "swiftui video moderation",
+      "ios webrtc moderation ui",
+      "purpleume ios sdk moderation",
+      "swift video call tile"
+    ],
+    "lede": "An iPhone call screen in SwiftUI that tells people what moderation did to each video instead of leaving a blurred or black tile unexplained. The purpleUMe iOS SDK blurs flagged video and shows a placeholder for blocked video by itself; the app keeps the category and action of each flag, adds a caption, a card or a badge to every tile, and lists the moderation events of the call.",
     "build": [
-      "A CallViewModel marked @MainActor that holds the room and a dictionary from track to moderation state.",
-      "A TileView that wraps the SDK's video view and overlays a badge and caption read from the view model.",
-      "A placeholder with the participant's name and an SF Symbol when a track is blocked, keeping the LazyVGrid layout stable.",
-      "An alert shown to the user when their own camera is the one flagged, with a short explanation.",
-      "VoiceOver labels on each state, so the change is announced and not only shown visually.",
-      "Cleanup when a track is unsubscribed or a participant leaves, removing the entry from the dictionary."
+      "A caption such as 'Blurred: violence' over a video the SDK blurs.",
+      "A card with the person's name and the reason over a video the server blocks, or holds back while moderation is unavailable with fail mode closed.",
+      "A badge under the tile for checked, flagged with notify, not checked right now, or paused.",
+      "A status line that says whether your own video is analysed, and why not when the project asked for it.",
+      "A list of the newest 100 moderation events: flagged, cleared, paused, resumed, not analysed, fail-over.",
+      "A token server that signs camera and microphone tokens behind a passcode."
     ],
     "flow": [
-      { "from": "iOS app", "to": "Your server", "label": "request a token" },
-      { "from": "Your server", "to": "iOS app", "label": "token" },
-      { "from": "iOS app", "to": "purpleUMe", "label": "connect with the iOS SDK, subscribe video" },
-      { "from": "purpleUMe", "to": "iOS app", "label": "moderation events per track" }
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "iPhone (SwiftUI app)",
+        "label": "token and seat"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone (SwiftUI app)",
+        "label": "moderation, trackModerationStatus, moderationStatus"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect to the room, render remote tracks in the SDK's video view, and receive moderation events for each track." },
-      { "name": "Moderation events", "doc": "/docs/moderation/", "use": "What notify, blur, block and disconnect mean for the receiver; blur is applied by the receiving SDK." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Your server mints the token the app connects with; the app never holds the API key secret." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK reconnects by itself; keep moderation state keyed by track so it survives a reconnect cleanly." },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "Keep a server-side record of flags for staff, apart from what the app shows." }
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "Categories, the actions notify, blur, block and disconnect, fail modes, and paused moderation on the Free plan."
+      },
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "The moderation, trackModerationStatus and moderationStatus events, publication.moderation, ModerationOptions(autoBlur:) and localParticipant.videoModerated."
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "moderation.flagged with the same incident id, for the records your staff review."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the camera and microphone token on the server."
+      }
     ],
     "steps": [
-      "Add the purpleUMe iOS SDK with Swift Package Manager and add camera and microphone usage descriptions to Info.plist.",
-      "Fetch a token from your server with URLSession and connect to the room from a CallViewModel that is an ObservableObject on the main actor.",
-      "Subscribe to the SDK's moderation events in the view model and write each one into a published dictionary keyed by track, hopping to the main actor before you mutate it.",
-      "Build TileView: the SDK video view through UIViewRepresentable if needed, with an overlay that switches on the state for that track.",
-      "Show a caption for blur, a placeholder card for block, and an alert for your own flagged camera; add accessibilityLabel text for each.",
-      "Remove entries when tracks are unsubscribed or participants leave, and release the view model when the call screen is dismissed.",
-      "Run on a real device with moderation set to notify or blur and watch each state on two phones."
+      "Turn on video moderation for the project in the dashboard and pick an action per category.",
+      "In a Foundation-only package, write overlayFor (state, last flag, fail mode, name to caption, card, badge or nothing), applyModeration and the event lines, and test them with XCTest.",
+      "Connect from a @MainActor ObservableObject with ModerationOptions(autoBlur: true), the default, so the SDK blurs the views of a track flagged with blur.",
+      "Read room.events: on moderation keep the category and action per publication sid, and add a line for moderation, trackModerationStatus and moderationStatus.",
+      "After every event, build one tile per camera publication from publication.moderation and the kept flag, and publish the array.",
+      "Draw each tile as a ZStack with the TrackVideoView and the caption or card above it, the badge below, and the status line from videoModerated and unmoderatedReason."
     ],
     "notes": [
-      "SDK callbacks may arrive off the main thread; SwiftUI state must change on the main actor. Doing the hop once in the view model keeps the views simple and avoids purple runtime warnings in Xcode.",
-      "The simulator has no camera, so test the flagged-sender case on a device. Moderation covers video only and does not estimate age; the app should word the states as what happened to the video, not as a judgement of the person."
+      "The category and action of a flag arrive only with the event, so a track flagged before you joined shows as flagged without them; the tile then says Hidden by moderation with the name only. The caption and card sit outside the blurred view, so the words stay sharp.",
+      "What users see is in the SDK; what staff review belongs on your server, with the moderation.flagged webhook and the incidents of the REST API. Moderation checks video in the categories sexual, violence and dangerous; audio and chat are not checked."
     ]
   },
   "ja": {
     "title": "SwiftUIで映像タイルにモデレーションの状態を出す方法",
     "description": "SwiftUIのiOSの通話画面で、purpleUMeのモデレーションのイベントを状態に変え、ぼかし・ブロックされたタイルを分かる表示にします。",
-    "keywords": ["SwiftUI モデレーション", "iOS ビデオ通話 タイル", "purpleUMe iOS SDK", "Swift 映像 ぼかし 表示"],
-    "lede": "iPhoneでは、タイルが急にぼけたり消えたりすると、アプリが何も言わなければ回線が悪いように見えます。このレシピでは、purpleUMeのiOS SDKのモデレーションのイベントを、メインアクター上の観察可能なビューモデルに移し、SwiftUIのタイルがその状態からバッジ、説明、プレースホルダーを描きます。",
+    "keywords": [
+      "SwiftUI モデレーション",
+      "iOS ビデオ通話 タイル",
+      "purpleUMe iOS SDK",
+      "Swift 映像 ぼかし 表示"
+    ],
+    "lede": "SwiftUIで作るiPhoneの通話画面で、ぼかしや黒いタイルを説明なしに放っておかず、モデレーションが映像に何をしたかを伝えます。purpleUMeのiOS SDKは検出された映像を自分でぼかし、ブロックされた映像には代わりの表示を出します。アプリは検出ごとのカテゴリーと対応を覚え、タイルに説明、カード、バッジを足し、通話中のモデレーションのイベントを一覧にします。",
     "build": [
-      "@MainActorを付け、ルームと、トラックからモデレーションの状態への辞書を持つCallViewModel。",
-      "SDKの映像ビューを包み、ビューモデルから読んだバッジと説明を重ねるTileView。",
-      "トラックがブロックされたときに名前とSF Symbolを出すプレースホルダー。LazyVGridの並びを崩しません。",
-      "自分のカメラが引っかかったときに出す短い説明付きのアラート。",
-      "状態ごとのVoiceOverのラベル。見た目だけでなく読み上げでも変化が伝わります。",
-      "トラックの受信が終わったときや参加者が出たときに辞書から消す後片付け。"
+      "SDKがぼかした映像の上に「Blurred: violence」のような説明。",
+      "サーバーがブロックした映像、またはモデレーションが使えずfail modeがclosedで止められた映像の上に、名前と理由のカード。",
+      "確認済み、notifyでの検出、今は確認されていない、一時停止中、をタイルの下に出すバッジ。",
+      "自分の映像が解析されているか、プロジェクトが求めているのに解析されないならその理由を出す1行。",
+      "検出、解除、一時停止、再開、解析されない、切り替えの、最新100件のモデレーションのイベントの一覧。",
+      "合言葉で守った、カメラとマイクのトークンを出すトークンサーバー。"
     ],
     "flow": [
-      { "from": "iOSアプリ", "to": "自分のサーバー", "label": "トークンを依頼" },
-      { "from": "自分のサーバー", "to": "iOSアプリ", "label": "接続トークン" },
-      { "from": "iOSアプリ", "to": "purpleUMe", "label": "iOS SDKで接続、映像を受信" },
-      { "from": "purpleUMe", "to": "iOSアプリ", "label": "トラックごとのモデレーションのイベント" }
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "moderation、trackModerationStatus、moderationStatus"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "ルームに入り、相手のトラックをSDKの映像ビューで描き、トラックごとのモデレーションのイベントを受けます。" },
-      { "name": "Moderation events", "doc": "/docs/moderation/", "use": "notify・blur・block・disconnectが受信側にとって何を意味するか。ぼかしは受信側のSDKがかけます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "アプリが使うトークンは自分のサーバーで作ります。アプリにAPIキーのシークレットは持たせません。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "SDKは自分で再接続します。状態をトラックごとに持っておけば、再接続の後も崩れません。" },
-      { "name": "moderation.flagged", "doc": "/docs/webhooks/", "use": "アプリの表示とは別に、スタッフ用の記録をサーバーに残します。" }
+      {
+        "name": "Moderation",
+        "doc": "/docs/moderation/",
+        "use": "カテゴリー、notify・blur・block・disconnectの対応、fail mode、Freeプランでの一時停止について書かれています。"
+      },
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "moderation・trackModerationStatus・moderationStatusのイベント、publication.moderation、ModerationOptions(autoBlur:)、localParticipant.videoModeratedを使います。"
+      },
+      {
+        "name": "Webhooks",
+        "doc": "/docs/webhooks/",
+        "use": "同じincidentのIDを持つmoderation.flaggedを、スタッフが確かめる記録に使います。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "カメラとマイクのトークンをサーバーで署名します。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでpurpleUMeのiOS SDKを入れ、Info.plistにカメラとマイクの利用目的を書きます。",
-      "URLSessionで自分のサーバーからトークンを取り、メインアクター上のObservableObjectであるCallViewModelからルームに入ります。",
-      "ビューモデルでSDKのモデレーションのイベントを購読し、メインアクターに移ってから、トラックをキーにした@Publishedの辞書に書き込みます。",
-      "TileViewを作ります。必要ならUIViewRepresentableでSDKの映像ビューを包み、そのトラックの状態で切り替わるoverlayを重ねます。",
-      "blurには説明、blockにはプレースホルダーのカード、自分のカメラが引っかかったときはアラートを出し、それぞれにaccessibilityLabelを付けます。",
-      "トラックの受信が終わったときや参加者が出たときに辞書から消し、通話画面を閉じたらビューモデルを手放します。",
-      "モデレーションをnotifyかblurにして実機で動かし、2台のiPhoneでそれぞれの状態を確かめます。"
+      "ダッシュボードでプロジェクトの映像のモデレーションを有効にし、カテゴリーごとの対応を選びます。",
+      "Foundationだけのパッケージに、overlayFor（状態、最後の検出、fail mode、名前から、説明・カード・バッジ・なしを決める）、applyModeration、イベントの行を書き、XCTestで試します。",
+      "@MainActorのObservableObjectから、既定のModerationOptions(autoBlur: true)で接続します。blurで検出されたトラックのビューはSDKがぼかします。",
+      "room.eventsを読み、moderationでは発行（publication）のsidごとにカテゴリーと対応を覚え、moderation、trackModerationStatus、moderationStatusごとに1行を足します。",
+      "イベントのたびに、カメラの発行ごとにpublication.moderationと覚えた検出からタイルを作り、配列を公開します。",
+      "各タイルはTrackVideoViewの上に説明かカードを重ねたZStackにし、下にバッジを置き、videoModeratedとunmoderatedReasonから自分の状態の1行を出します。"
     ],
     "notes": [
-      "SDKのコールバックはメインスレッド以外で届くことがありますが、SwiftUIの状態はメインアクターで変える必要があります。ビューモデルで一度だけ移しておけば、ビューは簡潔なままで、Xcodeの実行時の警告も出ません。",
-      "シミュレーターにはカメラがないので、送る側が引っかかる場面は実機で試します。モデレーションが見るのは映像だけで、年齢は推定しません。表示は人を評価する言葉ではなく、映像に何が起きたかを伝える言葉にします。"
+      "検出のカテゴリーと対応はイベントでしか届かないので、参加する前に検出されたトラックはそれらなしでflaggedになります。そのタイルには名前だけでHidden by moderationと出します。説明やカードはぼかしたビューの外に置くので、文字はくっきり読めます。",
+      "利用者に見せるものはSDKで、スタッフが確かめるものはサーバーで扱います。moderation.flaggedのWebhookとREST APIのincidentを使ってください。モデレーションが確かめるのは映像のsexual、violence、dangerousのカテゴリーで、音声とチャットは対象外です。"
     ]
   }
 }

@@ -3,81 +3,163 @@
   "en": {
     "title": "How to build a video call app in UIKit with the iOS SDK",
     "description": "A UIKit video call: a view controller owns the purpleUMe room, a collection view with a diffable data source shows the tiles, and your server mints tokens.",
-    "keywords": ["uikit video call", "ios video call view controller", "uicollectionview video grid", "swift uikit webrtc"],
-    "lede": "For an existing UIKit app that needs a call screen. A CallViewController owns the connection and its lifecycle, a UICollectionView with a diffable data source lays out participant tiles, and purpleUMe tokens come from your server over URLSession.",
+    "keywords": [
+      "uikit video call",
+      "ios video call view controller",
+      "uicollectionview video grid",
+      "swift uikit webrtc"
+    ],
+    "lede": "A UIKit app in a navigation controller: a join screen connects to the room named by the user, then pushes a CallViewController that owns the room as its delegate. A UICollectionView with a diffable data source keeps one cell per person, each holding the SDK's VideoView, and purpleUMe tokens come from a small Node.js server that checks a passcode first.",
     "build": [
-      "A CallViewController presented full screen from anywhere in the app, with the room name and user passed in.",
-      "A UICollectionView with a compositional layout that switches from one large tile to a grid as people join.",
-      "A diffable data source keyed by participant identity, so joins and leaves animate without reloading every cell.",
-      "Cells that host the SDK's video view and release it in prepareForReuse.",
-      "A toolbar with mute, camera flip and hang-up buttons, and a picture of the local camera in a corner.",
-      "An alert flow for denied camera or microphone access, with a button that opens Settings."
+      "A JoinViewController with a passcode, a name and a room name that asks for camera and microphone access, signs in, gets a token and connects.",
+      "A CallViewController that receives the connected room, sets itself as RoomDelegate, and publishes what the user allowed.",
+      "A compositional layout that gives two people half the screen each and switches to two columns from three people on.",
+      "A diffable data source keyed by participant identity, reconfiguring cells when a track or a mute changes instead of reloading them.",
+      "Cells that hold one VideoView, attach a track by setting videoView.track, detach it in prepareForReuse, and log the first frame through onVideoSizeChange.",
+      "Mute, video off, flip and end in the navigation toolbar, and the reason a call ended shown on the join screen."
     ],
     "flow": [
-      { "from": "iOS app (UIKit)", "to": "Your token server", "label": "POST /token" },
-      { "from": "Your token server", "to": "iOS app (UIKit)", "label": "connection token" },
-      { "from": "iOS app (UIKit)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "iOS app (UIKit)", "label": "participant and track events" }
+      {
+        "from": "iOS app (UIKit)",
+        "to": "Your token server",
+        "label": "POST /api/sign-in, then POST /api/token"
+      },
+      {
+        "from": "Your token server",
+        "to": "iOS app (UIKit)",
+        "label": "connection token"
+      },
+      {
+        "from": "iOS app (UIKit)",
+        "to": "purpleUMe",
+        "label": "connect, publish camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iOS app (UIKit)",
+        "label": "participant and track events"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint a token on your server for the room and the signed-in user." },
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect, publish the camera and microphone, and render each remote track in a video view inside a cell." },
-      { "name": "Participant left event", "doc": "/docs/ios-sdk/", "use": "Remove the participant's item from the snapshot, and show why they left when the reason is kicked." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass a token provider so the SDK can fetch a fresh token after a network change." },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "Let a host remove someone from the call through your server." }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Mint the token on the Node.js server for the room the app names, with the identity from the signed session."
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/ios-sdk/",
+        "use": "Connect from the join screen, then hand the room to the call screen, which publishes the camera and the microphone."
+      },
+      {
+        "name": "RoomDelegate",
+        "doc": "/docs/ios-sdk/",
+        "use": "Receive every room event on the main thread in the view controller and apply a new snapshot."
+      },
+      {
+        "name": "VideoView",
+        "doc": "/docs/ios-sdk/",
+        "use": "Render a participant's video inside a collection view cell by setting its track."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Set ConnectOptions.tokenProvider so the SDK fetches a fresh token after a network change."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
-      "Create CallViewController with a collection view, a compositional layout and a diffable data source whose item identifier is the participant identity.",
-      "In viewDidLoad, request camera and microphone access with AVCaptureDevice.requestAccess, then fetch the token and connect.",
-      "Handle SDK events on the main queue: apply a new snapshot when someone joins or leaves, and reconfigure only the cell whose track changed.",
-      "In the cell, add the SDK's video view as a subview, attach the track when configured, and detach it in prepareForReuse so a reused cell never shows the wrong person.",
-      "Disconnect in the hang-up action and in viewDidDisappear when the controller is being dismissed, and set the audio session for a voice call while connected.",
-      "Test rotation, a phone call interrupting the session, and a second device joining and leaving several times."
+      "Add purpleume-ios-sdk with Swift Package Manager at an exact version, and put the camera and microphone texts, the audio background mode and the scene configuration in Info.plist.",
+      "Write the token server: a sign-in that seals a server-made identity into a session, and a token route that mints for the room the app sends.",
+      "Write the client of the two routes as an actor in a Foundation-only package, so its unit tests pass a fake HTTP client.",
+      "In the join screen, request access with AVCaptureDevice.requestAccess, sign in, fetch the token, connect with a token provider, and push the call screen with the room.",
+      "In CallViewController, set room.delegate, publish, and after every event rebuild the tiles and apply a snapshot of identities to the diffable data source.",
+      "Write the cell around one VideoView: set its track when configured, set it to nil in prepareForReuse, and show the first letter of the name while there is no video.",
+      "Put Mute, Video off, Flip and End in the toolbar, then join from the Simulator and a browser in the same room, and try an iPhone for the camera."
     ],
     "notes": [
-      "Cell reuse is where UIKit video grids go wrong: a cell scrolled out and reused for another participant can keep the old track attached. Detach in prepareForReuse, and reconfigure items rather than reloading them when only mute state changes, so the video view is not torn down on every icon update.",
-      "If the app supports rotation and multitasking on iPad, recompute the layout in viewWillTransition rather than reconnecting. Ringing when someone calls is built in your app: build the incoming call screen and the push notifications in your app, and only connect once the user accepts."
+      "Cell reuse is where UIKit video grids go wrong: a cell reused for another participant can keep the old track attached. Detach in prepareForReuse, key the snapshot by identity, and reconfigure items rather than reloading them, so a mute icon change does not tear down the video view.",
+      "The iOS Simulator has no camera, so publishCamera fails there with device_not_found; the sample joins with the microphone and still shows the others' video. Ringing when someone calls is your app's job: build the incoming call screen and the push notifications, and connect once the user accepts."
     ]
   },
   "ja": {
     "title": "UIKitとiOSのSDKでビデオ通話アプリを作る方法",
     "description": "UIKitでビデオ通話を作ります。ビューコントローラーがルームを持ち、diffable data sourceのコレクションビューがタイルを並べ、トークンはサーバーで発行します。",
-    "keywords": ["UIKit ビデオ通話", "iOS ビューコントローラー 通話", "UICollectionView ビデオ", "Swift UIKit WebRTC"],
-    "lede": "通話画面を足したい既存のUIKitのアプリ向けです。CallViewControllerが接続とそのライフサイクルを持ち、diffable data sourceを使うUICollectionViewが参加者のタイルを並べます。purpleUMeの接続トークンは、URLSessionであなたのサーバーから受け取ります。",
+    "keywords": [
+      "UIKit ビデオ通話",
+      "iOS ビューコントローラー 通話",
+      "UICollectionView ビデオ",
+      "Swift UIKit WebRTC"
+    ],
+    "lede": "ナビゲーションコントローラーの上のUIKitのアプリです。参加画面が利用者の入れたルームにつなぎ、そのルームをデリゲートとして持つCallViewControllerを積みます。diffable data sourceを使うUICollectionViewが1人に1つのセルを保ち、各セルがSDKのVideoViewを持ちます。purpleUMeの接続トークンは、合言葉を確かめる小さなNode.jsのサーバーから受け取ります。",
     "build": [
-      "アプリのどこからでも全画面で表示するCallViewController。ルーム名とユーザーは呼び出し元から渡します。",
-      "人が増えるにつれて大きな1枚からグリッドへ切り替わる、compositional layoutのUICollectionView。",
-      "参加者のIDをキーにしたdiffable data source。入退室のたびにすべてのセルを読み直さず、アニメーションで出し入れします。",
-      "SDKのビデオのビューを持ち、prepareForReuseで手放すセル。",
-      "ミュート、カメラの切り替え、通話終了のボタンが並ぶツールバーと、隅に出す自分のカメラの映像。",
-      "カメラやマイクが拒否されたときのアラートと、設定アプリを開くボタン。"
+      "合言葉、名前、ルーム名を入れるJoinViewController。カメラとマイクの許可を求め、サインインし、トークンを受け取って接続します。",
+      "接続したルームを受け取り、自分をRoomDelegateにして、許された分を送信（publish）するCallViewController。",
+      "2人なら画面を半分ずつ、3人以上なら2列にするcompositional layout。",
+      "参加者のIDをキーにしたdiffable data source。トラックやミュートが変わったときは読み直さず、セルをreconfigureします。",
+      "1つのVideoViewを持つセル。videoView.trackに入れて映し、prepareForReuseで外し、onVideoSizeChangeで最初のフレームをログに出します。",
+      "ナビゲーションのツールバーに並ぶミュート、映像オフ、カメラの切り替え、終了と、参加画面に出す通話が終わった理由。"
     ],
     "flow": [
-      { "from": "iOSのアプリ（UIKit）", "to": "トークンサーバー", "label": "POST /token" },
-      { "from": "トークンサーバー", "to": "iOSのアプリ（UIKit）", "label": "接続トークン" },
-      { "from": "iOSのアプリ（UIKit）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "iOSのアプリ（UIKit）", "label": "参加者とトラックのイベント" }
+      {
+        "from": "iOSのアプリ（UIKit）",
+        "to": "トークンサーバー",
+        "label": "POST /api/sign-in、POST /api/token"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iOSのアプリ（UIKit）",
+        "label": "接続トークン"
+      },
+      {
+        "from": "iOSのアプリ（UIKit）",
+        "to": "purpleUMe",
+        "label": "接続、カメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iOSのアプリ（UIKit）",
+        "label": "参加者とトラックのイベント"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "ルームとログイン中のユーザーのトークンを、サーバーで作ります。" },
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "接続し、カメラとマイクを送信（publish）して、相手のトラックをセルの中のビデオのビューに表示します。" },
-      { "name": "Participant left event", "doc": "/docs/ios-sdk/", "use": "スナップショットからその人を外します。理由がkickedなら、外された旨を表示します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "トークンを返す処理を渡し、回線が変わったあとSDKが新しいトークンを取れるようにします。" },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "ホストがサーバーを通して、参加者を通話から外せるようにします。" }
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "アプリが指定したルームのトークンを、署名したセッションのIDでNode.jsのサーバーが作ります。"
+      },
+      {
+        "name": "Room.connect",
+        "doc": "/docs/ios-sdk/",
+        "use": "参加画面で接続し、ルームを通話画面に渡します。通話画面がカメラとマイクを送信します。"
+      },
+      {
+        "name": "RoomDelegate",
+        "doc": "/docs/ios-sdk/",
+        "use": "ルームのイベントをビューコントローラーのメインスレッドで受け、新しいスナップショットを当てます。"
+      },
+      {
+        "name": "VideoView",
+        "doc": "/docs/ios-sdk/",
+        "use": "コレクションビューのセルの中で、トラックを入れて参加者の映像を映します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "ConnectOptions.tokenProviderを渡し、回線が変わったあとにSDKが新しいトークンを取れるようにします。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOSのSDKを追加し、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "CallViewControllerを作ります。コレクションビュー、compositional layout、参加者のIDを項目の識別子にしたdiffable data sourceを用意します。",
-      "viewDidLoadでAVCaptureDevice.requestAccessによりカメラとマイクの許可を求め、それからトークンを取得して接続します。",
-      "SDKのイベントはメインキューで扱います。入退室では新しいスナップショットを適用し、トラックが変わったときはそのセルだけを設定し直します。",
-      "セルではSDKのビデオのビューをサブビューに足し、設定時にトラックをつなぎ、prepareForReuseで外します。使い回したセルに別の人が映ることを防ぎます。",
-      "通話終了の操作と、閉じられるときのviewDidDisappearで切断します。接続している間は、オーディオセッションを音声通話向けにします。",
-      "画面の回転、電話の着信による割り込み、もう1台の端末からの入退室の繰り返しを試します。"
+      "Swift Package Managerでpurpleume-ios-sdkを版を固定して足し、Info.plistにカメラとマイクの用途の文、audioのバックグラウンドモード、シーンの設定を書きます。",
+      "トークンサーバーを書きます。サーバーが作ったIDをセッションに封じるサインインと、アプリが送ったルームのトークンを作るルートの2つです。",
+      "2つのルートを呼ぶクライアントを、Foundationだけのパッケージのactorとして書き、単体テストで偽のHTTPを渡せるようにします。",
+      "参加画面でAVCaptureDevice.requestAccessで許可を求め、サインインしてトークンを取り、tokenProvider付きで接続して、ルームを持たせた通話画面を積みます。",
+      "CallViewControllerでroom.delegateを設定して送信し、イベントのたびにタイルを作り直して、IDのスナップショットをdiffable data sourceに当てます。",
+      "1つのVideoViewを持つセルを書きます。設定のときにトラックを入れ、prepareForReuseでnilに戻し、映像が無い間は名前の頭文字を出します。",
+      "ツールバーにミュート、映像オフ、切り替え、終了を置き、シミュレーターとブラウザーから同じルームに入って試し、カメラはiPhoneで確かめます。"
     ],
     "notes": [
-      "UIKitのビデオのグリッドでつまずくのはセルの使い回しです。画面外に出て別の参加者に使い回されたセルが、前のトラックをつないだままになることがあります。prepareForReuseで外し、ミュートの状態だけが変わったときは読み直しではなく設定し直しにして、アイコンが変わるたびにビデオのビューを作り直さないようにします。",
-      "iPadで回転やマルチタスクに対応するなら、つなぎ直さずにviewWillTransitionでレイアウトだけを計算し直します。着信を鳴らす仕組みはアプリで作ります。着信画面とプッシュ通知を用意し、ユーザーが応答してから接続します。"
+      "UIKitの映像のグリッドで崩れやすいのはセルの再利用です。別の参加者に使い回したセルに前のトラックが残ることがあります。prepareForReuseで外し、スナップショットのキーをIDにして、読み直しではなくreconfigureを使えば、ミュートの表示が変わるたびに映像のビューを作り直さずに済みます。",
+      "iOSのシミュレーターにはカメラが無く、publishCameraはdevice_not_foundで失敗します。このサンプルはマイクだけで参加し、相手の映像はそのまま映します。着信を鳴らすのはアプリの役目です。着信画面とプッシュ通知をアプリで作り、利用者が応じてから接続します。"
     ]
   }
 }

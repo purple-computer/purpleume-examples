@@ -1,85 +1,77 @@
 {
   "name": "fan-meeting-expo",
   "en": {
-    "title": "How to build a fan meet-and-greet app with Expo",
-    "description": "Timed one-to-one fan calls in an Expo app with purpleUMe: Expo Router API routes mint booth tokens, push says when a turn is near, a development build runs the SDK.",
-    "keywords": ["expo fan meeting app", "expo meet and greet video", "expo router api routes token", "expo timed video call", "expo webrtc"],
-    "lede": "Fans holding a ticket open the event from a link, wait in line, and meet the talent on video for their slot. The Expo app is a development build with the purpleUMe React Native SDK, Expo Router serves both the screens and the API routes that run the line and mint booth tokens, and push notifications call fans back when their turn is close.",
+    "title": "How to build an online meet-and-greet app with Expo",
+    "description": "The fans' side of an online meet-and-greet as an Expo Router app: a ticket, a queue and a timed turn with the talent on the purpleUMe React Native SDK.",
+    "keywords": ["online meet and greet app expo", "fan meeting app", "expo video call queue", "timed video call app", "expo router ticket queue"],
+    "lede": "Fans hold tickets for a short turn on video with a talent. In this Expo app a fan pastes the ticket link, types the name the talent will see and waits in the queue; at their turn the app joins the talent's room, shows the talent large and counts down, and when time is up the server removes the fan. The talent and the staff keep the web page of the fan-meeting sample, whose server the app uses unchanged, so fans in the app and in a browser share one queue.",
     "build": [
-      "A deep link from the ticket email that opens the event screen in the app, signed in and checked in.",
-      "A line screen with the fan's place and a push notification when they are next, so they can leave the app while waiting.",
-      "A booth screen with the talent's video, the fan's own preview, a countdown and a closing message before the end.",
-      "A talent screen with Next, Extend and Report, used on a tablet for the whole event.",
-      "API routes in the same project for joining the line, admitting the next fan and receiving webhooks.",
-      "Moderation on the fans' cameras, with flagged video blurred for the talent and a moderation.flagged record per ticket."
+      "A ticket page that reads the code from a pasted web link, the code itself or the app's own link, with the fan's name.",
+      "A queue page that asks the server every two seconds and shows the fan's place.",
+      "The turn: the talent large, the fan's camera in a corner, and a countdown to the end time the server set.",
+      "A thank-you page when the server ends the turn, and a way back to the ticket page for a fan who was called but did not join in time.",
+      "A notice on the fan's own preview when moderation hides the fan's video from the talent."
     ],
     "flow": [
-      { "from": "Fan (Expo app)", "to": "Expo Router API routes", "label": "join line, store push token" },
-      { "from": "Expo Router API routes", "to": "Fan (Expo app)", "label": "push: you are next, then booth token" },
-      { "from": "Fan (Expo app)", "to": "purpleUMe", "label": "join the booth room" },
-      { "from": "purpleUMe", "to": "Expo Router API routes", "label": "participant.joined webhook" },
-      { "from": "Expo Router API routes", "to": "purpleUMe", "label": "warning message, remove the fan" }
+      { "from": "Expo app", "to": "fan-meeting server", "label": "redeem the ticket, poll the turn" },
+      { "from": "fan-meeting server", "to": "Expo app", "label": "token at the fan's turn" },
+      { "from": "Expo app", "to": "purpleUMe", "label": "join the talent's room" },
+      { "from": "fan-meeting server", "to": "purpleUMe", "label": "end time on the turn topic, remove at time up" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the booth token in an Expo Router API route with the Node server SDK, for the admitted fan only." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the booth from the development build, publish the camera and render the talent." },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "Send the closing warning to the fan in the booth from the API route's timer." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "End the slot by removing the fan; with ban when the talent reports them." },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "Mark the moment the slot starts, verifying the signature on the raw request body." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with messages true, publish the camera and microphone, and VideoView for the talent and the fan." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "The server sends the turn's end time on the turn topic; the fan's token can receive but not send." },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "The server ends each turn on time by removing the fan with a ban." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The fan's token turns moderation on for the fan's camera, so flagged video is covered for the talent." }
     ],
     "steps": [
-      "Add the purpleUMe React Native SDK, expo-notifications, expo-keep-awake and expo-linking, set camera and microphone permissions in app.json, and build a development client with EAS.",
-      "Write the API routes under app/api: line+api.ts (join and position), next+api.ts (admit the next fan and mint their token) and webhooks+api.ts (participant.joined starts the slot).",
-      "Keep the line and slot times in a hosted database or Redis, since API routes run as separate requests with no shared memory.",
-      "On join, store the fan's Expo push token; when next admits someone, also notify the fan after them that they are up soon.",
-      "Build app/event/[id].tsx and app/booth/[id].tsx with Expo Router; the booth screen connects with the token, keeps the screen awake and shows the countdown.",
-      "Run the slot timer from a scheduled job that calls an API route every few seconds, sending the warning message and removing fans whose time is up.",
-      "Deploy the API routes with EAS Hosting (or any Node host), point the webhook at them, and ship fixes to screens during the event with EAS Update."
+      "Run the fan-meeting sample's server with its HOST_PASSCODE; the talent page issues tickets. Point EXPO_PUBLIC_SERVER_URL at the server and forward the port on the Android emulator.",
+      "Create the Expo Router app with expo-dev-client, react-native-webrtc and the purpleUMe React Native SDK, with a scheme for ticket links and the camera and microphone permissions in app.json, and build it with npx expo run.",
+      "Write the redeem, turn and token calls in a plain TypeScript module. The server keeps the ticket in a cookie, and React Native sends it back with every fetch to the same address.",
+      "On the ticket page, read the code from what the fan pasted, redeem it and move to the queue page, which polls the turn route and decides which screen the answer means.",
+      "At the turn, ask for the token, join with messages on and publish. Take the end time from the turn message or the next poll, correct it for the phone's clock, and count down.",
+      "When the room ends, poll once more: a used ticket means thank you, a missed turn sends the fan back with the ticket still valid."
     ],
     "notes": [
-      "Expo Router API routes let the token endpoint and the app share a repository and types, but they are server code: the API key secret lives only in the hosting environment and never in app.json or an EXPO_PUBLIC_ variable, which are bundled into the app.",
-      "A development build is needed for the SDK's native code, so test the whole booth flow on the build you will ship, not in Expo Go. EAS Update can change screens and timings during an event, but a new SDK version needs a new build through the stores."
+      "The polls move the event along on the server, as the fans' web page does, so the app keeps asking even while nothing changes on screen. Fans who put the phone down miss their turn: tell them the turn is near with a push notification from your server, which the app adds with its own push setup.",
+      "The fan's clock can be off by seconds. The server's end time is the truth; the app turns it into local time from the difference between the two clocks."
     ]
   },
   "ja": {
-    "title": "Expoでファンとのお話し会アプリを作る方法",
-    "description": "ExpoのアプリとpurpleUMeで、時間を区切ったファンとの1対1の通話を作ります。Expo RouterのAPIルートでブースのトークンを作り、順番が近づいたらプッシュで知らせます。",
-    "keywords": ["お話し会 アプリ Expo", "Expo ビデオ通話", "Expo Router API ルート", "Expo 時間制 通話"],
-    "lede": "チケットを持つファンはリンクからイベントを開き、列で待ち、自分の枠の間だけタレントとビデオで会います。ExpoのアプリはpurpleUMeのReact Native SDKを入れた開発ビルドで、Expo Routerが画面と、列を回してブースのトークンを作るAPIルートの両方を受け持ちます。順番が近づいたファンはプッシュ通知で呼び戻します。",
+    "title": "Expoでオンラインお話し会のアプリを作る方法",
+    "description": "オンラインお話し会のファン側をExpo Routerのアプリにします。チケット、待ち行列、時間を決めた順番の通話を、purpleUMeのReact Native SDKで作ります。",
+    "keywords": ["オンラインお話し会 アプリ", "オンライン握手会 作り方", "Expo ビデオ通話 待ち行列", "時間制 ビデオ通話", "Expo Router チケット"],
+    "lede": "ファンはチケットを持ち、タレントと短い時間ビデオで話します。このExpoのアプリでは、ファンがチケットのリンクを貼り、タレントに見せる名前を入れて列に並びます。順番が来るとアプリはタレントのルームに入り、タレントを大きく映して残り時間を数え、時間になるとサーバーがファンを外します。タレントとスタッフはfan-meetingのサンプルのWebの画面を使い、アプリもそのサーバーをそのまま使うので、アプリのファンとブラウザーのファンが1つの列に並びます。",
     "build": [
-      "チケットのメールのディープリンク。ログインと受付が済んだ状態でアプリのイベントの画面が開きます。",
-      "列の画面。自分の順番を出し、次になったらプッシュ通知で知らせるので、待つ間はアプリを離れられます。",
-      "ブースの画面。タレントの映像、自分のプレビュー、残り時間、終わる前のひとこと。",
-      "タレントの画面。次へ・延長・通報があり、イベントの間タブレットで使います。",
-      "同じプロジェクトの中のAPIルート。列に並ぶ、次のファンを入れる、Webhookを受ける、の3つです。",
-      "ファンのカメラにモデレーションをかけ、引っかかった映像はタレントの側でぼかし、チケットごとにmoderation.flaggedを記録します。"
+      "貼られたWebのリンク、コードそのもの、アプリのリンクのどれからでもコードを読み、ファンの名前を受け取るチケットの画面。",
+      "2秒ごとにサーバーに尋ね、列の何番目かを出す待ちの画面。",
+      "順番の画面。タレントを大きく、ファンのカメラを角に出し、サーバーが決めた終わりの時刻まで数えます。",
+      "サーバーが順番を終えたときのお礼の画面と、呼ばれたのに間に合わなかったファンをチケットの画面に戻す処理。",
+      "モデレーションでファンの映像がタレントから隠れたときに、ファン自身のプレビューに出すお知らせ。"
     ],
     "flow": [
-      { "from": "ファン（Expoのアプリ）", "to": "Expo RouterのAPIルート", "label": "列に並び、プッシュのトークンを保存" },
-      { "from": "Expo RouterのAPIルート", "to": "ファン（Expoのアプリ）", "label": "次の番だとプッシュ、続けてブースのトークン" },
-      { "from": "ファン（Expoのアプリ）", "to": "purpleUMe", "label": "ブースのルームに入る" },
-      { "from": "purpleUMe", "to": "Expo RouterのAPIルート", "label": "participant.joinedのWebhook" },
-      { "from": "Expo RouterのAPIルート", "to": "purpleUMe", "label": "知らせのメッセージ、ファンを外す" }
+      { "from": "Expoのアプリ", "to": "fan-meetingのサーバー", "label": "チケットを使う、順番を尋ねる" },
+      { "from": "fan-meetingのサーバー", "to": "Expoのアプリ", "label": "順番が来たら接続トークン" },
+      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "タレントのルームに参加" },
+      { "from": "fan-meetingのサーバー", "to": "purpleUMe", "label": "turnのトピックで終わりの時刻、時間で外す" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Expo RouterのAPIルートでNodeのサーバーSDKを使い、呼ばれたファンにだけブースのトークンを作ります。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "開発ビルドからブースに入り、カメラを送信し、タレントの映像を描きます。" },
-      { "name": "Server messages", "doc": "/docs/messages/", "use": "APIルートのタイマーから、ブースにいるファンへ終わりの知らせを送ります。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ファンを外して枠を終えます。タレントが通報したときはbanを付けます。" },
-      { "name": "participant.joined", "doc": "/docs/webhooks/", "use": "生のリクエストの本文で署名を確かめてから、枠が始まった時刻を記録します。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "messagesをtrueにしてRoom.connectし、カメラとマイクを送信（publish）、VideoViewでタレントとファンを描きます。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "サーバーが順番の終わりの時刻をturnのトピックで送ります。ファンのトークンは受け取れますが、送れません。" },
+      { "name": "Participants remove with ban", "doc": "/docs/api/", "use": "サーバーがファンをban付きで外し、順番を時間どおりに終えます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "ファンのトークンでファンのカメラのモデレーションを有効にし、判定された映像はタレントの側で覆われます。" }
     ],
     "steps": [
-      "purpleUMeのReact Native SDK、expo-notifications、expo-keep-awake、expo-linkingを入れ、カメラとマイクの権限をapp.jsonに書いて、EASで開発ビルドを作ります。",
-      "app/apiの下にAPIルートを書きます。line+api.ts（並ぶ・順番）、next+api.ts（次のファンを入れてトークンを作る）、webhooks+api.ts（participant.joinedで枠を始める）です。",
-      "APIルートはリクエストごとに別々に動き、メモリーを共有しないので、列と枠の時刻は外部のデータベースかRedisに置きます。",
-      "並んだときにファンのExpoのプッシュトークンを保存します。次へで誰かを入れたら、その次の人にもうすぐだと知らせます。",
-      "Expo Routerでapp/event/[id].tsxとapp/booth/[id].tsxを作ります。ブースの画面はトークンで接続し、画面を点けたままにして残り時間を出します。",
-      "枠のタイマーは、数秒ごとにAPIルートを呼ぶ定期のジョブで回し、知らせのメッセージを送って、時間が来たファンを外します。",
-      "APIルートはEAS Hosting（かNodeの動くホスト）で公開し、Webhookの宛先にします。イベント中の画面の修正はEAS Updateで届けます。"
+      "fan-meetingのサンプルのサーバーをHOST_PASSCODEを付けて動かします。チケットはタレントの画面で発行します。EXPO_PUBLIC_SERVER_URLにサーバーのアドレスを入れ、Androidのエミュレーターではポートを転送します。",
+      "expo-dev-client、react-native-webrtc、purpleUMeのReact Native SDKを入れたExpo Routerのアプリを作り、app.jsonにチケットのリンク用のスキームとカメラ・マイクの権限を書いて、npx expo runでビルドします。",
+      "redeem、turn、tokenの呼び出しを素のTypeScriptのモジュールに書きます。サーバーはチケットをcookieに入れ、React Nativeは同じアドレスへのfetchのたびにそれを送り返します。",
+      "チケットの画面では貼られた文字からコードを読み、redeemしてから待ちの画面に移ります。待ちの画面はturnのルートを尋ね、答えがどの画面に当たるかを決めます。",
+      "順番が来たらトークンをもらい、messagesを有効にして参加し、送信します。終わりの時刻はturnのメッセージか次の問い合わせから取り、端末の時計のずれを直して数えます。",
+      "ルームが終わったらもう一度尋ねます。使用済みならお礼、間に合わなかったならチケットを有効なままチケットの画面に戻します。"
     ],
     "notes": [
-      "Expo RouterのAPIルートを使うと、トークンのエンドポイントとアプリでリポジトリや型を共有できます。ただしこれはサーバーのコードです。APIキーのシークレットは公開先の環境にだけ置き、アプリに同梱されるapp.jsonやEXPO_PUBLIC_の変数には入れません。",
-      "SDKのネイティブコードのために開発ビルドが要るので、ブースの流れはExpo Goではなく、配るものと同じビルドで試します。EAS Updateならイベント中でも画面や時間の設定を変えられますが、SDKの版を上げるにはストアを通した新しいビルドが要ります。"
+      "Webのファンの画面と同じく、問い合わせがサーバーの進行を動かすので、画面が変わらない間もアプリは尋ね続けます。端末を置いたファンは順番を逃します。順番が近いことはサーバーからのプッシュ通知で知らせるとよく、その仕組みはアプリ側で用意します。",
+      "ファンの時計は数秒ずれていることがあります。正しいのはサーバーの終わりの時刻で、アプリは2つの時計の差からそれを端末の時刻に直します。"
     ]
   }
 }

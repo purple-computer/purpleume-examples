@@ -2,78 +2,152 @@
   "name": "recipe-device-switch-swiftui",
   "en": {
     "title": "How to switch camera and audio route in a SwiftUI video call",
-    "description": "Flip front and back cameras and choose speaker, earpiece or AirPods in a SwiftUI call on purpleUMe, using AVAudioSession for the audio route.",
-    "keywords": ["swiftui switch camera video call", "avaudiosession speaker override", "ios airpods route video call", "swiftui webrtc camera flip"],
-    "lede": "On iPhone the camera switch is the SDK's job and the audio route is AVAudioSession's. This recipe builds both into a SwiftUI call view: a flip button that republishes the camera through the purpleUMe iOS SDK, and an audio menu that uses the system route picker and the speaker override, reacting when AirPods connect or disconnect.",
+    "description": "Flip front and back cameras and choose speaker, earpiece or AirPods in a SwiftUI call on purpleUMe, with room.audio doing the AVAudioSession work.",
+    "keywords": [
+      "swiftui switch camera video call",
+      "avaudiosession speaker override",
+      "ios airpods route video call",
+      "swiftui webrtc camera flip"
+    ],
+    "lede": "A call on an iPhone moves between the speaker, the earpiece and AirPods, and people turn the camera around to show something. This recipe adds both controls to a SwiftUI call screen: a camera button that flips the published camera without a new track, and an audio menu that follows headsets coming and going. The purpleUMe iOS SDK does the AVAudioSession work; the app reads its published state.",
     "build": [
-      "A flip button that publishes the camera from the other position and animates the local preview.",
-      "A speaker toggle that overrides the output to the loudspeaker or returns it to the receiver.",
-      "The system route picker (AVRoutePickerView wrapped for SwiftUI) for AirPods and other Bluetooth outputs.",
-      "An observable call model that listens to AVAudioSession.routeChangeNotification and updates the toggle label.",
-      "Handling for interruptions such as an incoming phone call, pausing the camera and resuming afterwards.",
-      "A disabled state on the flip button while the new camera starts."
+      "A camera button that calls switchCamera and names the lens it switches to, from the published cameraPosition.",
+      "An audio menu built from room.audio.route and availableOutputs, with the line in use checked and Bluetooth listed only while a headset is connected.",
+      "A label that changes by itself when AirPods connect or a cable is unplugged, because route is @Published.",
+      "Sentences for a switch that fails: one camera only, no Bluetooth headset, iOS refusing the change.",
+      "A log line for every audioRouteChanged event, to watch iOS move the call.",
+      "A small token server with a passcode and a seat for reconnection."
     ],
     "flow": [
-      { "from": "SwiftUI view", "to": "AVAudioSession", "label": "category, speaker override, route picker" },
-      { "from": "AVAudioSession", "to": "SwiftUI view", "label": "route change and interruption notifications" },
-      { "from": "SwiftUI view", "to": "purpleUMe", "label": "republish the camera from the other position" },
-      { "from": "purpleUMe", "to": "SwiftUI view", "label": "remote tracks keep playing" }
+      {
+        "from": "SwiftUI app",
+        "to": "Token server",
+        "label": "passcode and room"
+      },
+      {
+        "from": "Token server",
+        "to": "SwiftUI app",
+        "label": "token for camera and microphone"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "purpleUMe",
+        "label": "joins and publishes the front camera"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "purpleUMe",
+        "label": "switchCamera: same publication, other lens"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK: publish camera", "doc": "/docs/ios-sdk/", "use": "Publish the camera from the front or back position when the flip button is tapped." },
-      { "name": "iOS SDK: join a room", "doc": "/docs/ios-sdk/", "use": "Keep the room connected through route changes and interruptions." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK reconnect after a phone call interrupted the app, using getToken for a fresh token." },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "The back camera's picture is sent in layers like the front one, so viewers on slow links stay on a layer that fits." }
+      {
+        "name": "iOS SDK: switchCamera",
+        "doc": "/docs/ios-sdk/",
+        "use": "Flip the published camera; the track sid stays, so the others keep the same tile."
+      },
+      {
+        "name": "iOS SDK: room.audio",
+        "doc": "/docs/ios-sdk/",
+        "use": "Read route and availableOutputs and call setOutput for speaker, earpiece, Bluetooth or automatic."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token on the server with the camera and the microphone as sources."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Pass a tokenProvider so a reconnect gets a fresh token for the same participant."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager and keep the room in an @Observable CallModel that the call view owns.",
-      "Set the audio session category for a voice or video chat before joining, so the system treats the app as a call.",
-      "Implement flip in the model: mark busy, stop the current camera track, publish from the other position, then clear busy on the main actor.",
-      "Wrap AVRoutePickerView in a UIViewRepresentable for Bluetooth outputs, and add a speaker toggle that sets or clears the speaker override.",
-      "Observe routeChangeNotification and interruptionNotification in the model and publish the new route and paused state to the view.",
-      "Test on an iPhone with AirPods and a wired headset; the simulator does not route audio like a phone."
+      "Join with Room.connect and publish the microphone and the front camera with CameraOptions(position: .front).",
+      "Observe the LocalParticipant and show the camera button only while cameraPosition is set; call switchCamera on tap.",
+      "Observe room.audio as an ObservableObject and build the menu from route and availableOutputs in a function you can test with swift test.",
+      "Call setOutput with the chosen output and turn deviceNotFound and deviceInUse into sentences.",
+      "Log RoomEvent.audioRouteChanged to see the system move the call when a headset connects or leaves.",
+      "Try it on a phone with AirPods; the Simulator has no camera and one output."
     ],
     "notes": [
-      "The speaker override resets when the route changes, for example when AirPods connect, so read the current route after every notification instead of trusting a stored Boolean. For video calls, starting on the loudspeaker matches what people expect when they hold the phone away from their face.",
-      "This app builds its own controls; it does not ring through the system call screen. If you add incoming calls, the ringing screen and push notification are yours to build, and the audio route logic here still applies once the call is accepted."
+      "The SDK configures the session for video calls: playAndRecord, mode videoChat, the speaker by default, Bluetooth HFP and A2DP allowed. Choosing the earpiece switches to voice processing for as long as it is chosen. For a call held to the ear from the start, connect with mode voiceChat and defaultToSpeaker false.",
+      "iOS lets people move call audio from Control Center too. Read the route from room.audio every time instead of keeping a copy, and the menu stays right."
     ]
   },
   "ja": {
     "title": "SwiftUIのビデオ通話でカメラと音声の出力先を切り替える方法",
-    "description": "SwiftUIのpurpleUMeの通話で前面と背面のカメラを切り替え、AVAudioSessionでスピーカー・受話口・AirPodsを選びます。",
-    "keywords": ["SwiftUI カメラ 切り替え 通話", "AVAudioSession スピーカー", "iOS AirPods 出力先 ビデオ通話", "SwiftUI WebRTC カメラ"],
-    "lede": "iPhoneでは、カメラの切り替えはSDKの役目で、音声の出力先はAVAudioSessionの役目です。このレシピでは両方をSwiftUIの通話ビューに組み込みます。purpleUMeのiOS SDKでカメラを送信し直す切り替えボタンと、システムの出力先ピッカーとスピーカーの切り替えを使う音声メニューを作り、AirPodsのつなぎ外しにも反応させます。",
+    "description": "SwiftUIのpurpleUMeの通話で前面と背面のカメラを切り替え、room.audioでスピーカー・受話口・AirPodsを選びます。AVAudioSessionの処理はSDKが行います。",
+    "keywords": [
+      "SwiftUI カメラ 切り替え 通話",
+      "AVAudioSession スピーカー",
+      "iOS AirPods 出力先 ビデオ通話",
+      "SwiftUI WebRTC カメラ"
+    ],
+    "lede": "iPhoneでの通話は、スピーカー、受話口、AirPodsのあいだを行き来し、何かを見せるためにカメラを裏返すこともよくあります。このレシピはSwiftUIの通話画面にその二つの操作を足します。新しいトラックを作らずに送信中のカメラを切り替えるボタンと、ヘッドセットのつなぎ外しに自分で追いつく音声のメニューです。AVAudioSessionの処理はpurpleUMeのiOS SDKが行い、アプリはその公開された状態を読みます。",
     "build": [
-      "反対側の位置からカメラを送信（publish）し、自分のプレビューをアニメーションで切り替えるボタン。",
-      "出力を本体のスピーカーに切り替えたり、受話口に戻したりするスイッチ。",
-      "AirPodsなどのBluetoothの出力を選ぶ、システムの出力先ピッカー（AVRoutePickerViewをSwiftUI用に包んだもの）。",
-      "AVAudioSession.routeChangeNotificationを受けてスイッチの表示を変える、観察できる通話のモデル。",
-      "電話の着信のような割り込みのときはカメラを止め、終わったら再開します。",
-      "新しいカメラが立ち上がるまでは、切り替えボタンを押せなくします。"
+      "switchCameraを呼び、公開されたcameraPositionから切り替え先のレンズ名を出すカメラのボタン。",
+      "room.audioのrouteとavailableOutputsから作る音声のメニュー。今の出力先に印を付け、Bluetoothはヘッドセットがつながっている間だけ出します。",
+      "routeが@Publishedなので、AirPodsをつないだりケーブルを抜いたりすると自分で変わる表示。",
+      "切り替えに失敗したときの文。カメラが一つだけ、Bluetoothのヘッドセットが無い、iOSが変更を断った、の三つです。",
+      "audioRouteChangedのイベントごとのログ。iOSが通話をどこへ移したかを見られます。",
+      "合言葉と、再接続のための座席（seat）を持つ小さなトークンサーバー。"
     ],
     "flow": [
-      { "from": "SwiftUIのビュー", "to": "AVAudioSession", "label": "カテゴリー、スピーカー、出力先ピッカー" },
-      { "from": "AVAudioSession", "to": "SwiftUIのビュー", "label": "経路変更と割り込みの通知" },
-      { "from": "SwiftUIのビュー", "to": "purpleUMe", "label": "反対側の位置でカメラを送信し直す" },
-      { "from": "purpleUMe", "to": "SwiftUIのビュー", "label": "相手のトラックは流れたまま" }
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "トークンサーバー",
+        "label": "合言葉とルーム"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "SwiftUIのアプリ",
+        "label": "カメラとマイクの接続トークン"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "purpleUMe",
+        "label": "参加して前面カメラを送信"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "purpleUMe",
+        "label": "switchCameraで同じ公開のままレンズを変更"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK: publish camera", "doc": "/docs/ios-sdk/", "use": "切り替えボタンが押されたら、前面か背面の位置からカメラを送信します。" },
-      { "name": "iOS SDK: join a room", "doc": "/docs/ios-sdk/", "use": "出力先の変更や割り込みの間も、ルームにはつながったままにします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "電話の着信でアプリが中断されたあとはSDKが再接続し、getTokenで新しいトークンを取ります。" },
-      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "背面カメラの映像も前面と同じく複数の層で送られ、回線の遅い相手には合う層が届きます。" }
+      {
+        "name": "iOS SDK: switchCamera",
+        "doc": "/docs/ios-sdk/",
+        "use": "送信中のカメラを裏返します。トラックのsidは変わらないので、相手の画面の枠もそのままです。"
+      },
+      {
+        "name": "iOS SDK: room.audio",
+        "doc": "/docs/ios-sdk/",
+        "use": "routeとavailableOutputsを読み、スピーカー・受話口・Bluetooth・自動をsetOutputで選びます。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "サーバーで、カメラとマイクをsourcesにした接続トークンに署名します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "tokenProviderを渡し、再接続のときに同じ参加者の新しいトークンを取れるようにします。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOS SDKを入れ、ルームは通話ビューが持つ@ObservableのCallModelに置きます。",
-      "参加の前に、音声セッションのカテゴリーを音声通話やビデオ通話向けにし、システムに通話アプリとして扱ってもらいます。",
-      "モデルに切り替えの処理を書きます。切り替え中にし、今のカメラのトラックを止め、反対側の位置から送信し、メインアクターで切り替え中を解きます。",
-      "Bluetoothの出力用にAVRoutePickerViewをUIViewRepresentableで包み、スピーカーの上書きを付けたり外したりするスイッチを足します。",
-      "モデルでrouteChangeNotificationとinterruptionNotificationを受け、新しい出力先と停止中かどうかをビューに伝えます。",
-      "AirPodsと有線のヘッドセットを使い、iPhoneの実機で試します。シミュレーターは電話と同じようには音声を流しません。"
+      "Room.connectで参加し、マイクと、CameraOptions(position: .front)で前面カメラを送信（publish）します。",
+      "LocalParticipantを監視し、cameraPositionがあるときだけカメラのボタンを出して、押したらswitchCameraを呼びます。",
+      "room.audioをObservableObjectとして監視し、routeとavailableOutputsからメニューを作ります。この関数はswift testで確かめられるように分けます。",
+      "選ばれた出力先でsetOutputを呼び、deviceNotFoundとdeviceInUseを文にします。",
+      "RoomEvent.audioRouteChangedをログに出し、ヘッドセットのつなぎ外しでシステムが通話を移すところを確かめます。",
+      "実機とAirPodsで試します。シミュレーターにはカメラが無く、出力先も一つです。"
     ],
     "notes": [
-      "スピーカーの上書きは、AirPodsがつながったときのように出力先が変わると元に戻ります。保存しておいた真偽値を信じず、通知のたびに今の出力先を読み直します。ビデオ通話では、顔から離して持つ人が多いので、本体のスピーカーで始めるのが自然です。",
-      "このアプリは操作を自分で作り、システムの通話画面で着信を鳴らすことはしません。着信を足すなら、呼び出し画面とプッシュ通知はアプリで作ります。応答したあとは、ここでの出力先の処理がそのまま使えます。"
+      "SDKはビデオ通話向けにセッションを設定します。playAndRecord、モードはvideoChat、既定はスピーカー、BluetoothのHFPとA2DPを許可します。受話口を選ぶと、その間は音声通話向けの処理に切り替わります。最初から耳に当てる通話にするなら、モードをvoiceChat、defaultToSpeakerをfalseにして接続します。",
+      "iOSではコントロールセンターからも通話の出力先を変えられます。出力先を手元に覚えておかず、毎回room.audioから読めば、メニューはずれません。"
     ]
   }
 }

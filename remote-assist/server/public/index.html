@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Remote assist: expert console</title>
+  <!--
+    The expert's console. The browser SDK comes from a CDN, pinned to one
+    version; "integrity" makes the browser refuse the file if a single byte
+    differs from the published package.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1d1b2e; background: #f6f5fb; }
+    main { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+    h1 { margin: 0 0 1rem; font-size: 1.3rem; }
+    form, .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: .75rem 0; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #c9c6da; border-radius: 6px; font: inherit; }
+    button { padding: .45rem .9rem; border: 0; border-radius: 6px; background: #3f3a8f; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #e3e1f0; color: #1d1b2e; }
+    ul { padding: 0; list-style: none; }
+    li { display: flex; gap: 1rem; align-items: center; padding: .5rem; background: #fff; border-radius: 6px; margin-bottom: .5rem; }
+    #picture { position: relative; background: #000; border-radius: 8px; overflow: hidden; height: 72vh; touch-action: none; }
+    #picture video, #picture canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #picture video { object-fit: contain; }
+    #picture canvas { cursor: crosshair; }
+    #waiting { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb; }
+    #status { min-height: 1.5em; color: #4d4a63; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Remote assist: expert console</h1>
+
+  <form id="sign-in">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <label>Expert passcode <input id="passcode" type="password" required autocomplete="current-password"></label>
+    <button>Sign in</button>
+  </form>
+
+  <section id="calls" hidden>
+    <div class="row"><h2>Technicians waiting</h2><button class="secondary" id="refresh">Refresh</button></div>
+    <ul id="call-list"></ul>
+  </section>
+
+  <section id="call" hidden>
+    <p id="job"></p>
+    <div id="picture"><p id="waiting">Waiting for the technician's camera</p><canvas id="ink"></canvas></div>
+    <p>Drag on the picture to draw an arrow, tap to draw a circle. They show on the technician's screen for eight seconds.</p>
+    <div class="row">
+      <button class="secondary" id="clear">Clear</button>
+      <button class="secondary" id="mute">Mute</button>
+      <button id="end">End call</button>
+    </div>
+  </section>
+
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module">
+  import { Room, PurpleumeError } from '@purpleume/rtc';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  const describe = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err?.message ?? err));
+  const MARK_MS = 8000;
+
+  let session;
+  let call;
+  let room;
+  let nextId = 1;
+  let marks = []; // { mark, until }, drawn here too
+
+  async function post(path, body) {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${session}` },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    return data;
+  }
+
+  $('sign-in').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/expert/sign-in', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: $('name').value, passcode: $('passcode').value }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      session = data.session;
+      $('sign-in').hidden = true;
+      $('calls').hidden = false;
+      await listCalls();
+    } catch (err) { show(describe(err)); }
+  });
+
+  // The calls with a technician in them now, from the server (the REST API).
+  async function listCalls() {
+    const { calls } = await post('/api/calls/open', {});
+    $('call-list').replaceChildren(...calls.map((c) => {
+      const li = document.createElement('li');
+      const text = document.createElement('span');
+      text.textContent = `${c.job} (${c.technician}${c.experts ? `, ${c.experts} expert(s) in` : ''})`;
+      const join = document.createElement('button');
+      join.textContent = 'Join';
+      join.onclick = () => joinCall(c);
+      li.append(text, join);
+      return li;
+    }));
+    show(calls.length ? '' : 'Nobody is waiting. The list refreshes every five seconds.');
+  }
+  $('refresh').onclick = () => listCalls().catch((err) => show(describe(err)));
+  setInterval(() => { if (!$('calls').hidden && session) listCalls().catch(() => {}); }, 5000);
+
+  // Asked again by the SDK when it reconnects.
+  const getToken = async () => (await post('/api/token', { call })).token;
+
+  const isTech = (p) => {
+    try { return JSON.parse(p?.metadata ?? '{}').role === 'tech'; } catch { return false; }
+  };
+  const video = () => $('picture').querySelector('video');
+
+  async function joinCall(c) {
+    call = c.call;
+    try {
+      room = await Room.connect(await getToken(), { getToken, messages: true });
+    } catch (err) { return show(describe(err)); }
+    $('calls').hidden = true;
+    $('call').hidden = false;
+    $('job').textContent = `${c.job}, with ${c.technician}`;
+    show('');
+    room.on('trackSubscribed', onTrack);
+    room.on('trackUnsubscribed', ({ track }) => {
+      track.detach().forEach((el) => el.remove());
+      $('waiting').hidden = Boolean(video());
+    });
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.publications.values()) if (pub.track) onTrack({ participant: p, track: pub.track });
+    }
+    // Got it from the technician, for the newest mark.
+    room.on('message', ({ topic, payload, participant }) => {
+      if (topic !== 'ack' || !isTech(participant)) return;
+      try { show(`${participant.name}: got it (mark ${Number(JSON.parse(payload).id)})`); } catch {}
+    });
+    // After a reconnect, send the marks still on screen again, so both sides match.
+    room.on('reconnected', () => { for (const m of live()) send(m); show(''); });
+    room.on('reconnecting', () => show('Reconnecting...'));
+    room.on('disconnected', ({ reason }) => {
+      $('call').hidden = true;
+      $('calls').hidden = false;
+      video()?.remove();
+      show(reason === 'room_closed' ? 'The call ended.' : `Left: ${reason}`);
+    });
+    try { await room.localParticipant.publishMicrophone(); } catch (err) { show(`Microphone: ${describe(err)}`); }
+  }
+
+  function onTrack({ participant, track }) {
+    const el = track.attach();
+    if (track.kind === 'video' && isTech(participant)) {
+      el.playsInline = true;
+      $('picture').prepend(el);
+      $('waiting').hidden = true;
+    } else {
+      el.hidden = true;
+      document.body.append(el);
+    }
+  }
+
+  // Where the frame sits inside the video element (object-fit: contain),
+  // so a mark is a fraction of the frame, not of the black bars.
+  function frameRect() {
+    const v = video();
+    const box = $('picture').getBoundingClientRect();
+    if (!v?.videoWidth) return null;
+    const aspect = v.videoWidth / v.videoHeight;
+    let w = box.width, h = box.height;
+    if (w / h > aspect) w = h * aspect; else h = w / aspect;
+    return { x: (box.width - w) / 2, y: (box.height - h) / 2, w, h, aspect, left: box.left, top: box.top };
+  }
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const toFrame = (e, r) => [clamp((e.clientX - r.left - r.x) / r.w), clamp((e.clientY - r.top - r.y) / r.h)];
+
+  async function send(mark) {
+    try {
+      await room.sendMessage(JSON.stringify(mark), { topic: 'annotate' });
+    } catch (err) { show(`Not sent: ${describe(err)}`); }
+  }
+
+  let start = null;
+  $('ink').addEventListener('pointerdown', (e) => { const r = frameRect(); if (r) start = { r, p: toFrame(e, r), x: e.clientX, y: e.clientY }; });
+  $('ink').addEventListener('pointerup', (e) => {
+    if (!start) return;
+    const { r, p } = start;
+    const q = toFrame(e, r);
+    const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12;
+    start = null;
+    const id = nextId++;
+    const aspect = Math.round(r.aspect * 1000) / 1000;
+    const mark = moved
+      ? { id, kind: 'arrow', x1: p[0], y1: p[1], x2: q[0], y2: q[1], aspect }
+      : { id, kind: 'circle', x: q[0], y: q[1], r: 0.08, aspect };
+    marks.push({ mark, until: Date.now() + MARK_MS });
+    send(mark);
+  });
+  $('clear').onclick = () => { marks = []; send({ kind: 'clear' }); };
+
+  const live = () => (marks = marks.filter((m) => m.until > Date.now())).map((m) => m.mark);
+
+  // The expert sees the same marks.
+  function draw() {
+    const c = $('ink');
+    const box = $('picture').getBoundingClientRect();
+    c.width = box.width; c.height = box.height;
+    const ctx = c.getContext('2d');
+    const r = frameRect();
+    if (r) {
+      ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      for (const m of live()) {
+        ctx.beginPath();
+        if (m.kind === 'circle') {
+          ctx.arc(r.x + m.x * r.w, r.y + m.y * r.h, m.r * r.w, 0, 2 * Math.PI);
+        } else {
+          const [x1, y1, x2, y2] = [r.x + m.x1 * r.w, r.y + m.y1 * r.h, r.x + m.x2 * r.w, r.y + m.y2 * r.h];
+          const t = Math.atan2(y2 - y1, x2 - x1);
+          ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+          for (const s of [Math.PI / 6, -Math.PI / 6]) { ctx.moveTo(x2, y2); ctx.lineTo(x2 - 24 * Math.cos(t + s), y2 - 24 * Math.sin(t + s)); }
+        }
+        ctx.stroke();
+      }
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+
+  $('mute').onclick = async () => {
+    const pub = room.localParticipant.getPublication('microphone');
+    if (!pub) return;
+    await room.localParticipant.setMuted('microphone', !pub.mutedByPublisher);
+    $('mute').textContent = pub.mutedByPublisher ? 'Unmute' : 'Mute';
+  };
+  $('end').onclick = async () => {
+    try { await post('/api/calls/end', { call }); } catch (err) { show(describe(err)); room?.disconnect(); }
+  };
+</script>
+</body>
+</html>
