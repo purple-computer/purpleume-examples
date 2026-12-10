@@ -38,14 +38,15 @@ echo "::group::$dir"
 
 # Many jobs fetch from Maven Central at once, and it answers 429 Too Many
 # Requests now and then: run ci.sh again after a pause when that was why it
-# failed (up to three times).
+# failed (up to three times). Gradle reports a refused plugin download only as
+# "could not resolve plugin artifact", without the status code.
 run_ci() {
   local log attempt
   log=$(mktemp)
   for attempt in 1 2 3; do
     if bash ci.sh 2>&1 | tee "$log"; then rm -f "$log"; return 0; fi
-    if [ "$attempt" = 3 ] || ! grep -q 'status code 429' "$log"; then rm -f "$log"; return 1; fi
-    echo "::warning::$dir: 429 from a package repository, trying again (attempt $((attempt + 1)))"
+    if [ "$attempt" = 3 ] || ! grep -qiE 'status code 429|could not resolve plugin artifact' "$log"; then rm -f "$log"; return 1; fi
+    echo "::warning::$dir: a package repository refused a download, trying again (attempt $((attempt + 1)))"
     sleep $((attempt * 60 + RANDOM % 30))
   done
 }
