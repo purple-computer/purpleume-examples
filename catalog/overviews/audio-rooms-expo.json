@@ -1,83 +1,77 @@
 {
   "name": "audio-rooms-expo",
   "en": {
-    "title": "How to build live audio rooms with Expo",
-    "description": "Audio-only live rooms in an Expo app: Expo Router screens, room messages for raised hands, and a server that swaps a listener's token for a speaker token.",
-    "keywords": ["expo audio rooms", "react native clubhouse clone", "expo live audio app", "expo voice rooms", "react native audio room sdk"],
-    "lede": "An Expo app where people browse live rooms, listen, and raise a hand to speak. The React Native SDK runs in a development build, raised hands and reactions travel as room messages, and the host's approval makes your server mint a speaker token that the listener reconnects with.",
+    "title": "How to build an audio rooms listener app with Expo",
+    "description": "The listeners' side of live audio talks as an Expo Router app: listen, raise a hand, take the stage when invited, on the purpleUMe React Native SDK.",
+    "keywords": ["audio rooms app expo", "clubhouse clone expo", "live audio app react native", "expo voice room", "raise hand audio app"],
+    "lede": "A host runs a live audio talk from a web page; people listen from this Expo app. A listener opens the talk's link, types a name and taps Listen. Raise hand reaches the host only; when the host's invitation arrives, Join the stage reconnects as a speaker with the microphone, and the host can mute or move them back. The app uses the server of the audio-rooms-nextjs sample unchanged, so app and browser listeners are one audience.",
     "build": [
-      "Expo Router screens: a tab with live rooms, a stack screen for a room, and a modal for starting one.",
-      "Tokens with maxResolution audio: listeners get publish false, speakers get the microphone source only.",
-      "Raise hand and emoji reactions sent as room messages on their own topics, shown live to the host and the audience.",
-      "Promotion: the host taps Invite to speak, your server mints a speaker token and sends the listener a message, and the listener's app reconnects as a speaker.",
-      "Host tools to mute a speaker or remove someone, done from your server through the REST API.",
-      "Background audio on iOS and Android so the room keeps playing with the app in the background."
+      "A home page for a pasted talk link, and app/talk/[id].tsx for the name and Listen, which the app's own talk links open directly.",
+      "The talk: the host's topic, the people on the stage with who is speaking, and the number of listeners.",
+      "Raise hand and Lower hand, sent to the host alone.",
+      "The host's invitation with Join the stage and Not now; on the stage, Mute and Leave the stage.",
+      "A line when the host mutes the microphone from the server, and a closing line when the host removes the listener."
     ],
     "flow": [
-      { "from": "Expo app", "to": "Your server", "label": "join, get a listener token" },
-      { "from": "Expo app", "to": "purpleUMe", "label": "connect; send hand messages" },
-      { "from": "Your server", "to": "purpleUMe", "label": "message to the listener: you are invited" },
-      { "from": "Expo app", "to": "Your server", "label": "fetch a speaker token, then reconnect and publish" }
+      { "from": "Expo app", "to": "audio-rooms server", "label": "name, then a token, with an invitation if any" },
+      { "from": "Expo app", "to": "purpleUMe", "label": "listen; raise a hand to the host" },
+      { "from": "audio-rooms server", "to": "purpleUMe", "label": "invitation or back to the audience, as a server message" },
+      { "from": "purpleUMe", "to": "Expo app", "label": "the stage's voices and the server's messages" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint listener and speaker tokens with maxResolution audio, and the message grant for both." },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect from the room screen, publish the microphone as a speaker, and play the speakers' audio." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send hands and reactions from the app, and send the invitation from your server to one listener with to." },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "Let the host silence a speaker without removing them from the stage." },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "Remove someone from the room, with ban when the host wants them kept out." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with messages true, publishMicrophone on the stage only, and setMuted; voices play without any view." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Raise hand as up or down on the hand topic, sent with to set to the host." },
+      { "name": "Messages from the server", "doc": "/docs/messages/", "use": "The invitation and the move back to the audience arrive on the stage topic with no sender, so the app trusts only those." },
+      { "name": "Participants mute", "doc": "/docs/api/", "use": "A mute from the host holds for the microphone until the room closes; the app shows mutedByServer and disables its Unmute." }
     ],
     "steps": [
-      "Create the app with create-expo-app, install expo-dev-client and the React Native SDK, and make a development build; Expo Go cannot load the SDK.",
-      "In app.json, set NSMicrophoneUsageDescription and UIBackgroundModes audio under ios.infoPlist, and RECORD_AUDIO under android.permissions.",
-      "Write the server: join returns a listener token, invite mints a speaker token for the listener and sends them a room message, and host routes call the REST API to mute or remove.",
-      "Build app/room/[id].tsx: connect with the listener token, split participants into stage and audience by whether they publish audio, and keep this in a small store such as Zustand.",
-      "Send hand and reaction messages on separate topics; on the host's screen, list raised hands in the order received.",
-      "When the invitation message arrives, ask the listener to confirm, fetch the speaker token, disconnect, reconnect with it, and publish the microphone.",
-      "Build release binaries with EAS Build and test on devices with the screen locked and on mobile data."
+      "Run the audio-rooms-nextjs sample's server with its HOST_PASSCODE and point EXPO_PUBLIC_SERVER_URL at it; on the Android emulator, forward the port with adb reverse.",
+      "Create the Expo Router app with expo-dev-client, react-native-webrtc and the purpleUMe React Native SDK. In app.json, ask for the microphone, block the camera, add the audio background mode for iOS and a scheme for talk links, then build with npx expo run.",
+      "Write the name and token calls as a plain TypeScript module with credentials include; the token call takes the invitation when there is one and returns the role the server chose.",
+      "Join as a listener with messages on. Split the stage from the audience by the role in each participant's metadata, and read the host's topic from the host's metadata.",
+      "Send Raise hand to the host only, and try again while the message channel is still opening right after joining.",
+      "On an invitation from the server, connect again with a token asked for with that invitation and publish the microphone; on a move back, connect again as a listener."
     ],
     "notes": [
-      "Changing role is a reconnect with a new token, not a permission flip inside the room, so make the transition visible: show joining the stage while the app reconnects, and keep playing audio until the new connection is up if you can. Trust the server, not the message: the invitation only tells the app to ask for a speaker token, and the server checks that the host really invited that person before minting it.",
-      "Listeners count toward the room size of your plan, which caps the audience per room. Moderation is for video and does not listen to audio, so the host's mute and remove buttons, and a report button that reaches your team, are the tools that keep a live audio room in order."
+      "Moving between the audience and the stage is a new connection with a new token, so the server decides every role. An invitation copied to another listener gives them a listener token, because the server checks it against the identity in their cookie.",
+      "Android takes the microphone away from apps in the background without a foreground service, so this app moves a speaker back to the audience there; listening goes on. iOS keeps both with the audio background mode."
     ]
   },
   "ja": {
-    "title": "Expoでライブ音声ルームを作る方法",
-    "description": "Expoのアプリで音声だけのライブルームを作ります。挙手はルームのメッセージで送り、サーバーが聞き手のトークンを話し手のトークンに替えます。",
-    "keywords": ["Expo 音声ルーム", "React Native Clubhouse風", "Expo ライブ音声", "React Native ボイスルーム"],
-    "lede": "配信中のルームを探して聞き、挙手して話せるExpoのアプリです。React NativeのSDKは開発ビルドで動かし、挙手とリアクションはルームのメッセージで届けます。ホストが認めるとサーバーが話し手のトークンを作り、聞き手はそれでつなぎ直します。",
+    "title": "Expoで音声ルームの聞き手用アプリを作る方法",
+    "description": "ライブ音声トークの聞き手側をExpo Routerのアプリにします。聞く、手を挙げる、招かれたら登壇する流れを、purpleUMeのReact Native SDKで作ります。",
+    "keywords": ["音声ルーム アプリ 作り方", "Clubhouse風 アプリ Expo", "ライブ音声 React Native", "Expo 音声配信 アプリ", "挙手 音声アプリ"],
+    "lede": "ホストはWebの画面からライブの音声トークを開き、聞き手はこのExpoのアプリで聞きます。聞き手はトークのリンクを開き、名前を入れてListenをタップします。挙手はホストにだけ届き、ホストの招待が届いたらJoin the stageで話し手として入り直し、マイクを使います。ホストはミュートしたり、聞き手に戻したりできます。アプリはaudio-rooms-nextjsのサンプルのサーバーをそのまま使うので、アプリとブラウザーの聞き手は1つの聴衆です。",
     "build": [
-      "Expo Routerの画面。配信中のルームのタブ、ルームのスタック画面、ルームを始めるモーダルです。",
-      "maxResolutionをaudioにしたトークン。聞き手はpublishをfalse、話し手はsourcesをマイクだけにします。",
-      "それぞれのトピックで送るルームのメッセージとしての挙手と絵文字のリアクション。ホストと聴衆にその場で見えます。",
-      "登壇の流れ。ホストが招待を押すとサーバーが話し手のトークンを作って聞き手にメッセージを送り、聞き手のアプリは話し手としてつなぎ直します。",
-      "話し手のミュートや退出させるホストの操作。サーバーからREST APIで行います。",
-      "iOSとAndroidのバックグラウンドの音声。アプリを裏に回してもルームの音声が続きます。"
+      "貼られたトークのリンクを受け取るホームの画面と、名前とListenを出すapp/talk/[id].tsx。アプリのリンクはこの画面を直接開きます。",
+      "トークの画面。ホストの話題、登壇している人と話している人、聞いている人数。",
+      "ホストだけに届くRaise handとLower hand。",
+      "Join the stageとNot nowのあるホストの招待。登壇中はMuteとLeave the stage。",
+      "ホストがサーバーからマイクを止めたときの一行と、ホストに外されたときの終わりの一行。"
     ],
     "flow": [
-      { "from": "Expoのアプリ", "to": "あなたのサーバー", "label": "参加して聞き手のトークンを受け取る" },
-      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "接続、挙手のメッセージを送る" },
-      { "from": "あなたのサーバー", "to": "purpleUMe", "label": "聞き手へのメッセージ：招待されました" },
-      { "from": "Expoのアプリ", "to": "あなたのサーバー", "label": "話し手のトークンを取り、つなぎ直して送信" }
+      { "from": "Expoのアプリ", "to": "audio-roomsのサーバー", "label": "名前、招待があれば添えてトークン" },
+      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "聞く、ホストに挙手" },
+      { "from": "audio-roomsのサーバー", "to": "purpleUMe", "label": "招待や聞き手に戻す知らせをサーバーのメッセージで" },
+      { "from": "purpleUMe", "to": "Expoのアプリ", "label": "登壇者の声とサーバーのメッセージ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "聞き手と話し手のトークンをmaxResolution audioで作ります。どちらにもmessageの権限（grant）を付けます。" },
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ルームの画面から接続し、話し手はマイクを送信（publish）して、話し手の音声を再生します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "アプリから挙手とリアクションを送り、サーバーからはtoで1人の聞き手に招待を送ります。" },
-      { "name": "Mute a track", "doc": "/docs/api/", "use": "ホストが話し手を壇上に残したまま声を止められるようにします。" },
-      { "name": "Remove participant", "doc": "/docs/api/", "use": "ルームから外します。ホストが戻らせたくないときはbanを付けます。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "messagesをtrueにしてRoom.connectし、登壇中だけpublishMicrophone、ミュートはsetMutedです。声は表示の部品なしで鳴ります。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "挙手をhandのトピックでupかdownとして、toにホストを入れて送ります。" },
+      { "name": "Messages from the server", "doc": "/docs/messages/", "use": "招待と聞き手に戻す知らせは、送り主のないメッセージとしてstageのトピックで届くので、アプリはそれだけを信じます。" },
+      { "name": "Participants mute", "doc": "/docs/api/", "use": "ホストのミュートはルームが閉じるまでマイクに残ります。アプリはmutedByServerを出し、自分のUnmuteを押せなくします。" }
     ],
     "steps": [
-      "create-expo-appでアプリを作り、expo-dev-clientとReact NativeのSDKを入れて開発ビルドを作ります。Expo GoではSDKを読み込めません。",
-      "app.jsonのios.infoPlistにNSMicrophoneUsageDescriptionとUIBackgroundModesのaudioを、android.permissionsにRECORD_AUDIOを書きます。",
-      "サーバーを書きます。参加は聞き手のトークンを返し、招待は聞き手用に話し手のトークンを作ってルームのメッセージを送り、ホストのルートはREST APIでミュートや退出をさせます。",
-      "app/room/[id].tsxを作ります。聞き手のトークンで接続し、音声を送信しているかで参加者を壇上と聴衆に分け、Zustandのような小さなストアに持ちます。",
-      "挙手とリアクションは別々のトピックで送ります。ホストの画面には挙手を届いた順に並べます。",
-      "招待のメッセージが届いたら聞き手に確認し、話し手のトークンを取得して切断し、それでつなぎ直してマイクを送信します。",
-      "EAS Buildでリリース用のビルドを作り、画面をロックした状態とモバイル回線で、実機で試します。"
+      "audio-rooms-nextjsのサンプルのサーバーをHOST_PASSCODEを付けて動かし、EXPO_PUBLIC_SERVER_URLにそのアドレスを入れます。Androidのエミュレーターからはadb reverseでポートを転送します。",
+      "expo-dev-client、react-native-webrtc、purpleUMeのReact Native SDKを入れたExpo Routerのアプリを作ります。app.jsonでマイクを求め、カメラは外し、iOSのバックグラウンドの音声とトークのリンク用のスキームを足して、npx expo runでビルドします。",
+      "名前とトークンの呼び出しを、credentialsをincludeにしたfetchで素のTypeScriptのモジュールに書きます。トークンの呼び出しは招待があればそれを添え、サーバーが決めた役割を返します。",
+      "messagesを有効にして聞き手として参加します。登壇者と聴衆は各参加者のmetadataの役割で分け、話題はホストのmetadataから読みます。",
+      "挙手はホストだけに送ります。参加した直後でメッセージの通り道がまだ開いていないときは送り直します。",
+      "サーバーから招待が届いたら、その招待を添えてもらったトークンで入り直してマイクを送信（publish）します。聞き手に戻す知らせなら、聞き手として入り直します。"
     ],
     "notes": [
-      "役割の変更はルームの中で権限を切り替えるのではなく、新しいトークンでのつなぎ直しです。つなぎ直している間は登壇中と表示し、できれば新しい接続ができるまで音声を流し続けて、切り替わりが見えるようにします。信じるのはメッセージではなくサーバーです。招待のメッセージはアプリに話し手のトークンを求めさせるだけで、サーバーはホストが本当にその人を招待したかを確かめてからトークンを作ります。",
-      "聞き手もプランのルームの人数に数えるので、1つのルームの聴衆の上限はそこで決まります。モデレーションは映像が対象で、音声は聞きません。ライブの音声ルームの秩序を保つのは、ホストのミュートと退出のボタン、そしてチームに届く通報のボタンです。"
+      "聴衆と登壇の行き来は新しいトークンでの新しい接続なので、役割は毎回サーバーが決めます。招待を別の聞き手に渡しても、サーバーはその人のcookieの識別子（identity）と照らすので、聞き手のトークンしか出ません。",
+      "Androidはフォアグラウンドサービスのないアプリのマイクを裏で止めるので、このアプリは裏に回った話し手を聴衆に戻します。聞くのは続きます。iOSはバックグラウンドの音声で両方を続けます。"
     ]
   }
 }

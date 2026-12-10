@@ -3,79 +3,141 @@
   "en": {
     "title": "How to show a live participant list in a SwiftUI video call",
     "description": "A SwiftUI participant list for a purpleUMe call: an observable view model updated from the iOS SDK's room events on the main actor, shown in a List or sheet.",
-    "keywords": ["swiftui participant list video call", "ios webrtc participant list", "swift video call attendees", "purpleume ios sdk swiftui"],
-    "lede": "In SwiftUI the participant list is a view model that publishes changes and views that redraw from it. The purpleUMe iOS SDK delivers participant and track events; this recipe moves them onto the main actor, keeps an ordered array in an observable class, and shows it in a sheet over the call with mute icons and a presenting badge.",
+    "keywords": [
+      "swiftui participant list video call",
+      "ios webrtc participant list",
+      "swift video call attendees",
+      "purpleume ios sdk swiftui"
+    ],
+    "lede": "A live list of who is in an iPhone video call, for a host who wants to see at a glance who came, who is muted and who has a weak connection. The purpleUMe iOS SDK delivers room events on the main actor; an observable view model rebuilds value-type rows from the room after each event, and a SwiftUI List redraws only the rows that changed.",
     "build": [
-      "A People sheet over the call, opened from a toolbar button showing the count.",
-      "Rows with name, avatar and SF Symbols for microphone and camera on or off.",
-      "A presenting badge when a participant shares their screen.",
-      "Swipe actions on rows for the host, which call your own server to remove or mute someone.",
-      "Correct state after the app returns from background or the network changes."
+      "A List with you first, then everyone else in the order they arrived, with a count in the section header.",
+      "Microphone and camera icons per row that tell off from muted, and a connection quality dot.",
+      "A line under the list for each person who left, with the reason: left, removed, banned, removed by moderation, lost their connection.",
+      "A Mute button that keeps your microphone published, so the others see muted instead of off.",
+      "The list dimmed while the SDK reconnects, and a line for each person who left in the meantime.",
+      "One VoiceOver element per row that reads the name, the microphone, the camera and the connection."
     ],
     "flow": [
-      { "from": "Your API", "to": "SwiftUI app", "label": "token and names for the room" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "connect with the iOS SDK" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "participant joined and left events" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "track published and muted events" }
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "iPhone (SwiftUI app)",
+        "label": "token and seat"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone (SwiftUI app)",
+        "label": "participantJoined, participantLeft, trackMuted, connectionQuality"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Join the room from Swift and receive participant and track events." },
-      { "name": "participantJoined", "doc": "/docs/ios-sdk/", "use": "Append to the view model's array on the main actor." },
-      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "Remove the participant and keep the reason for a short banner." },
-      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "Rebuild the array from the room's participants after the SDK reconnects with a fresh token." },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "Called by your server when the host swipes to remove someone; the app never holds the API key." }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "room.remoteParticipants, room.events on the main actor, getPublication(_:), participant.name, connectionQuality and setMuted(source:muted:)."
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "Participants, identities and tracks, and why the identity stays an id while the name is for display."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the token with the name shown in the list."
+      }
     ],
     "steps": [
-      "Add the purpleUMe iOS SDK with Swift Package Manager and set NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist.",
-      "Get the token from your API with async/await; the identity is your user id so rows can be matched with names you also return.",
-      "Write a CallViewModel marked @MainActor and @Observable (or ObservableObject on older targets) that holds an array of participant rows and connects the room.",
-      "Handle the SDK's participant and track events by updating the array on the main actor, since SwiftUI must only see changes there.",
-      "Show the sheet with List and ForEach keyed by identity; use Label with SF Symbols for media state and a badge for screen tracks.",
-      "Add swipe actions for hosts that call your server's remove or mute endpoint; let participantLeft update the list rather than removing the row yourself.",
-      "Watch scenePhase and the SDK's reconnected event, and rebuild the array from the room's current participants when either fires."
+      "Write Member as an Identifiable, Equatable struct and the ordering, the dropped-while-reconnecting check and the leave lines as plain functions in a Foundation-only package.",
+      "Connect from a @MainActor ObservableObject and sync once right away, since remoteParticipants is already filled when Room.connect returns.",
+      "Read room.events in a Task and, after every event, build a Member per participant from the room's state and order it against the previous list.",
+      "Assign the @Published array only when it changed, and show it with ForEach in a List.",
+      "Turn participantLeft and its reason into a line, and on reconnected compare the list before and after to name who left meanwhile.",
+      "Use setMuted(source: .microphone, muted:) for the Mute button rather than unpublishing."
     ],
     "notes": [
-      "iOS can share only the app's own screen (ReplayKit in-app), so a presenting badge from an iPhone means that participant is showing your app, not their home screen. Browsers and Android can share the full screen, and their screen tracks arrive the same way.",
-      "Updating @Published or @Observable properties from a background thread produces runtime warnings and missed redraws. Hop to the main actor in every SDK callback before touching view state."
+      "One sync from the room's state after any event is simpler and safer than patching the list per event type: a mute, a quality change or a rejoin all end in the same code. Because the rows are values, SwiftUI's diff keeps the cost to the rows that changed.",
+      "Names come from the token, so take them from your user's profile on the server rather than from a form. The reason in participantLeft is open-ended; show a default line for values a newer server may add."
     ]
   },
   "ja": {
     "title": "SwiftUIのビデオ通話で参加者の一覧をリアルタイムに表示する方法",
     "description": "purpleUMeのiOS SDKのルームのイベントをメインアクターで受けて観測可能なビューモデルを更新し、SwiftUIのListやシートで参加者の一覧を表示します。",
-    "keywords": ["SwiftUI 参加者一覧", "iOS ビデオ通話 参加者", "Swift WebRTC 参加者リスト", "purpleUMe iOS SDK"],
-    "lede": "SwiftUIでは、参加者の一覧は変化を知らせるビューモデルと、そこから描き直すビューで作ります。purpleUMeのiOS SDKが届ける参加者とトラックのイベントを、このレシピではメインアクターに移し、観測可能なクラスに順番付きの配列として持たせます。通話の上に出すシートには、ミュートのアイコンと発表中の印を付けます。",
+    "keywords": [
+      "SwiftUI 参加者一覧",
+      "iOS ビデオ通話 参加者",
+      "Swift WebRTC 参加者リスト",
+      "purpleUMe iOS SDK"
+    ],
+    "lede": "iPhoneのビデオ通話で、誰が来て、誰がミュートで、誰の回線が弱いかをホストがひと目で見られる参加者の一覧です。purpleUMeのiOS SDKはルームのイベントをメインアクターで届けます。観測できるビューモデルがイベントのたびにルームから値型の行を作り直し、SwiftUIのListは変わった行だけを描き直します。",
     "build": [
-      "人数を表示したツールバーのボタンから開く、通話の上の参加者のシート。",
-      "名前・アイコン、マイクとカメラのオン・オフを示すSF Symbolsが並ぶ行。",
-      "参加者が画面を共有しているときの「発表中」の印。",
-      "ホスト向けの行のスワイプ操作。自分のサーバーを呼んで、相手を外したりミュートしたりします。",
-      "バックグラウンドから戻った後や回線が変わった後にも正しい一覧。"
+      "自分が先頭、ほかの人は来た順に並ぶList。セクションの見出しに人数を出します。",
+      "行ごとのマイクとカメラのアイコン（オフとミュートを区別）と、接続品質の点。",
+      "抜けた人ごとに理由付きで書く一覧の下の行（退出、退出させられた、BAN、モデレーションによる退出、回線が切れた）。",
+      "マイクを送信したままにするミュートのボタン。ほかの人にはオフではなくミュートと見えます。",
+      "SDKが再接続している間は一覧を暗くし、その間に抜けた人ごとに1行を書きます。",
+      "名前、マイク、カメラ、接続を読み上げる、行ごとに1つのVoiceOverの要素。"
     ],
     "flow": [
-      { "from": "自分のAPI", "to": "SwiftUIアプリ", "label": "トークンとルームの名前の一覧" },
-      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "iOS SDKで接続" },
-      { "from": "purpleUMe", "to": "SwiftUIアプリ", "label": "参加者の入室・退室のイベント" },
-      { "from": "purpleUMe", "to": "SwiftUIアプリ", "label": "トラックの公開・ミュートのイベント" }
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "participantJoined、participantLeft、trackMuted、connectionQuality"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Swiftからルームに入り、参加者とトラックのイベントを受け取ります。" },
-      { "name": "participantJoined", "doc": "/docs/ios-sdk/", "use": "メインアクターでビューモデルの配列に足します。" },
-      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "参加者を外し、短いバナー用に理由を取っておきます。" },
-      { "name": "reconnected", "doc": "/docs/reconnection/", "use": "SDKが新しいトークンで再接続した後、ルームの参加者から配列を作り直します。" },
-      { "name": "participants remove", "doc": "/docs/api/", "use": "ホストがスワイプで外したときに自分のサーバーが呼びます。アプリはAPIキーを持ちません。" }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "room.remoteParticipants、メインアクターで届くroom.events、getPublication(_:)、participant.name、connectionQuality、setMuted(source:muted:)を使います。"
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "参加者、identity、トラックの考え方と、identityはIDのまま、名前は表示用であることの説明です。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "一覧に出す名前を入れてトークンを署名します。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでpurpleUMeのiOS SDKを入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "async/awaitで自分のAPIからトークンを取ります。IDは自分のユーザーIDにし、一緒に返す名前と行を突き合わせられるようにします。",
-      "@MainActorと@Observable（古い対象ならObservableObject）を付けたCallViewModelを書き、参加者の行の配列を持たせ、ルームへの接続もここで行います。",
-      "SDKの参加者とトラックのイベントでは、メインアクターの上で配列を更新します。SwiftUIが変化を見てよいのはそこだけです。",
-      "シートはListとIDをキーにしたForEachで作ります。メディアの状態はSF Symbols付きのLabel、画面のトラックには印を出します。",
-      "ホスト向けに、自分のサーバーの「外す」「ミュート」のエンドポイントを呼ぶスワイプ操作を付けます。行は自分で消さず、participantLeftに更新を任せます。",
-      "scenePhaseとSDKのreconnectedを見て、どちらかが起きたらルームの今の参加者から配列を作り直します。"
+      "MemberをIdentifiableでEquatableな構造体にし、並べ方、再接続中に抜けた人の判定、退出の行をFoundationだけのパッケージの関数にします。",
+      "@MainActorのObservableObjectから接続し、すぐに1回そろえます。Room.connectが返った時点でremoteParticipantsは埋まっています。",
+      "Taskでroom.eventsを読み、イベントのたびにルームの状態から参加者ごとのMemberを作り、前の一覧に合わせて並べます。",
+      "@Publishedの配列は変わったときだけ入れ替え、ListのForEachで表示します。",
+      "participantLeftとその理由を1行にし、reconnectedでは前後の一覧を比べて、その間に抜けた人を書きます。",
+      "ミュートのボタンには、送信の取り消しではなくsetMuted(source: .microphone, muted:)を使います。"
     ],
     "notes": [
-      "iOSで共有できるのはアプリ自身の画面だけ（アプリ内のReplayKit）です。iPhoneの参加者に発表中の印が付いているときは、ホーム画面ではなくあなたのアプリを映しています。ブラウザーとAndroidは画面全体を共有でき、その画面のトラックも同じように届きます。",
-      "バックグラウンドのスレッドから@Publishedや@Observableのプロパティを変えると、実行時の警告が出て描き直しが抜けます。SDKのコールバックでは、ビューの状態に触る前に必ずメインアクターへ移ります。"
+      "イベントの種類ごとに一覧を直すより、どのイベントのあとでもルームの状態から1回そろえるほうが単純で間違いがありません。ミュートも品質の変化も入り直しも同じコードに行き着きます。行が値なので、SwiftUIの差分で描き直すのは変わった行だけです。",
+      "名前はトークンから来るので、フォームではなくサーバーの利用者のプロフィールから取ってください。participantLeftの理由は増えることがあるので、新しい値には既定の行を出します。"
     ]
   }
 }

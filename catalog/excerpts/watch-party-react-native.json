@@ -1,0 +1,8 @@
+{
+  "name": "watch-party-react-native",
+  "file": "App.tsx",
+  "lang": "tsx",
+  "start": 257,
+  "end": 291,
+  "code": "const send = (message: PlaybackMessage, to?: string) =>\n  room.sendMessage(encode(message), { topic: PLAYBACK_TOPIC, to }).catch(() => undefined);\n// Playback commands of the others, late joiners asking where the party\n// is, and reactions.\nroom.on('message', (ev) => {\n  if (ev.topic === REACTION_TOPIC && ev.from && (REACTIONS as readonly string[]).includes(ev.payload)) {\n    setFloating((list) => [...list.slice(-7), { id: ++floatId.current, emoji: ev.payload }]);\n    return;\n  }\n  if (ev.topic !== PLAYBACK_TOPIC) return;\n  const message = decode(ev.payload);\n  if (message?.t === 'state' && accept(message, inStep.current)) {\n    apply(message);\n    inStep.current = true;\n  } else if (message?.t === 'hello' && ev.from && inStep.current) {\n    // Everyone in step answers, to the one who asked only.\n    const a = anchored.current;\n    void send({ t: 'state', playing: a.state.playing, position: expectedPosition(a, Date.now()), reply: true }, ev.from.identity);\n  }\n});\n// When messages open (and again after a reconnect), ask where the\n// party is. Nobody answers in an empty room: after two seconds the party\n// is ours, paused at 0.\nconst askWhere = () => {\n  inStep.current = false;\n  const ask = (tries: number) =>\n    room.sendMessage(encode({ t: 'hello' }), { topic: PLAYBACK_TOPIC }).catch(() => {\n      if (tries < 3) retry = setTimeout(() => void ask(tries + 1), 1000);\n    });\n  void ask(1);\n  clearTimeout(alone);\n  alone = setTimeout(() => (inStep.current = true), 2000);\n};\nroom.on('messagesState', ({ state }) => state === 'open' && askWhere());\nif (room.messagesState === 'open') askWhere();\n"
+}

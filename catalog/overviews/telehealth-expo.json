@@ -1,85 +1,77 @@
 {
   "name": "telehealth-expo",
   "en": {
-    "title": "How to build a telehealth video visit app with Expo",
-    "description": "An Expo app for video visits with Expo Router screens and API routes, a development build for native code, push when the clinician is ready, and purpleUMe.",
-    "keywords": ["telehealth app expo", "expo video call", "expo router telemedicine", "expo dev client webrtc", "video consultation expo"],
-    "lede": "Patients open the visit from a notification or a link, check their camera, and wait for the clinician to admit them. Expo Router provides both the screens and the API routes that hold the lobby and mint tokens, and a development build carries the purpleUMe React Native SDK's native code.",
+    "title": "How to build a patient app for online clinic visits with Expo",
+    "description": "The patients' side of online clinic visits as an Expo Router app: a connection check, a waiting room and a two-person visit with chat, on purpleUMe.",
+    "keywords": ["telehealth app expo", "online clinic visit app", "expo video consultation", "patient video call app", "waiting room video call react native"],
+    "lede": "A clinic sends the patient a visit link. In this Expo app the patient opens it, sees the round trip to purpleUMe, allows the camera and the microphone, types a name and waits; when the clinician admits them, the app joins a two-person visit with a chat beside the video, and End visit on the clinic side closes it. The clinicians keep the web page of the telehealth sample, whose server the app uses unchanged: the waiting room is the server refusing a token until Admit.",
     "build": [
-      "File-based screens under app/: the appointment list, app/visit/[id]/check.tsx, app/visit/[id]/lobby.tsx and app/visit/[id]/room.tsx.",
-      "API routes next to the screens: a check-in route, an admission route that returns a token once admitted, and a webhook route.",
-      "A push notification from your server when the clinician presses Admit, so the patient can leave the lobby screen without missing the start.",
-      "A deep link from the notification that opens the visit's room screen directly.",
-      "The visit with two videos, mute, camera off and leave, and a notes chat sent as room messages.",
-      "A summary screen after the visit, filled from the backend once the room.finished webhook arrives."
+      "A home page for a pasted visit link, and a dynamic route app/visit/[id].tsx that the app's own visit links open directly.",
+      "A check before the visit: the round trip measured without a token, the camera and microphone permissions, and the patient's name.",
+      "A waiting room that asks the server every three seconds for up to an hour and says so when the clinic cannot be reached.",
+      "The visit: the clinician large, the patient small, mute, camera off, Leave and a reconnecting notice.",
+      "A chat for spelling out names and doses, on the same topic as the clinic's web page, and a closing line that says why the visit ended."
     ],
     "flow": [
-      { "from": "Expo app", "to": "Expo Router API routes", "label": "check in for the visit" },
-      { "from": "Expo Router API routes", "to": "Expo app", "label": "push: you are admitted" },
-      { "from": "Expo app", "to": "Expo Router API routes", "label": "fetch token for the visit room" },
-      { "from": "Expo app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
-      { "from": "purpleUMe", "to": "Expo Router API routes", "label": "room.finished webhook" }
+      { "from": "Expo app", "to": "telehealth server", "label": "check in, ask the status" },
+      { "from": "telehealth server", "to": "Expo app", "label": "token only after Admit" },
+      { "from": "Expo app", "to": "purpleUMe", "label": "join the visit, publish, chat" },
+      { "from": "telehealth server", "to": "purpleUMe", "label": "close the room at End visit" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the visit room from app/visit/[id]/room.tsx in a development build, publish camera and microphone and render video views." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token inside an Expo Router API route with @purpleume/server, only for an admitted appointment." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Carry the notes chat between clinician and patient on a notes topic." },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "Receive room.finished in an API route, verify the signature on the raw request text and mark the appointment complete." },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "Point the SDK at the admission route so a reconnect gets a fresh token after the same check." }
+      { "name": "Network test", "doc": "/network-test/", "use": "listRegions and measureRtt show the round trip before the visit, with no token and nothing billed." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with getToken and messages, publish the camera and microphone, setMuted for the buttons, and VideoView for both people." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Chat lines on the chat topic, tried again while the message channel is still opening right after joining." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End visit on the clinic page closes the room; the app sees disconnected with room_closed." }
     ],
     "steps": [
-      "Create the project with create-expo-app, add expo-dev-client and the purpleUMe React Native SDK, and build a development build with EAS Build; Expo Go cannot load the SDK's native code.",
-      "Declare permissions in app.json: ios.infoPlist camera and microphone usage strings and android.permissions CAMERA and RECORD_AUDIO, so prebuild writes them into the native projects.",
-      "Lay out screens with Expo Router and use useLocalSearchParams to read the visit id; protect the visit group with a layout that redirects to sign-in when there is no session in expo-secure-store.",
-      "Write app/api/checkin+api.ts and app/api/admission+api.ts: the second returns a token from @purpleume/server only when the clinician has admitted this patient.",
-      "Register for push with expo-notifications, store the Expo push token with the appointment, and send a notification from the admit action that deep-links to the room screen.",
-      "On the room screen, connect with the token and getToken, publish camera and microphone, show the notes chat, and disconnect when the screen unmounts.",
-      "Add app/api/webhooks+api.ts for room.finished, then deploy the API routes with EAS Hosting or another server output and set the API key secret as a server-only environment variable."
+      "Run the telehealth sample's server with its CLINICIAN_PASSCODE and point EXPO_PUBLIC_SERVER_URL at it; on the Android emulator, forward the port with adb reverse.",
+      "Create the Expo Router app with expo-dev-client, react-native-webrtc and the purpleUMe React Native SDK, give app.json a scheme for visit links and the camera and microphone texts, and build with npx expo run.",
+      "Write check-in, status and token as a plain TypeScript module with credentials include and a time limit on every request, so a hanging request cannot freeze the waiting room.",
+      "Before the waiting room, measure the round trip and ask for the permissions, so the visit does not open with a system prompt.",
+      "Keep the waiting room's rules in their own module: admitted joins, ended or refused stops with the server's words, a network error keeps waiting with a notice.",
+      "At Admit, ask for the token, join with getToken pointing at the same route, publish, and wire the chat, mute, camera off and Leave."
     ],
     "notes": [
-      "A development build is required because the SDK contains native code. Keep the API key secret out of EXPO_PUBLIC_ variables: anything with that prefix is bundled into the app, while API routes read secrets on the server only.",
-      "Push is how an Expo app makes waiting bearable, but notifications can be delayed or turned off, so the lobby screen still polls while it is open. Clinical compliance and record keeping are the builder's responsibility and are not covered here."
+      "The waiting room costs nothing because the patient is not in a room while waiting. The app cannot skip it: the token route answers 403 until the clinician admits this patient, and after End visit getToken gets no new token for a reconnect.",
+      "This sample covers the call flow only. What a clinic must do with records, consent and where data is kept is a decision for the clinic and its advisers."
     ]
   },
   "ja": {
-    "title": "Expoでオンライン診療のビデオ通話アプリを作る方法",
-    "description": "Expo Routerの画面とAPIルート、ネイティブコード用の開発ビルド、医師の準備ができたときのプッシュ通知を使い、purpleUMeで診察をつなぎます。",
-    "keywords": ["オンライン診療 Expo", "Expo ビデオ通話", "Expo Router 遠隔診療", "Expo 開発ビルド WebRTC"],
-    "lede": "患者は通知かリンクから診察を開き、カメラを確かめて、医師が入室を許可するまで待ちます。Expo Routerが画面と、待合とトークン発行を受け持つAPIルートの両方を提供し、purpleUMeのReact Native SDKのネイティブコードは開発ビルドに含めます。",
+    "title": "Expoでオンライン診療の患者用アプリを作る方法",
+    "description": "オンライン診療の患者側をExpo Routerのアプリにします。接続の確認、待合室、チャット付きの2人の通話を、purpleUMeで作ります。",
+    "keywords": ["オンライン診療 アプリ 作り方", "Expo ビデオ通話 診療", "患者 アプリ ビデオ通話", "待合室 ビデオ通話", "React Native オンライン診療"],
+    "lede": "クリニックが患者に診療のリンクを送ります。このExpoのアプリで患者はリンクを開き、purpleUMeまでの往復時間を見て、カメラとマイクを許可し、名前を入れて待ちます。医師が入室を許可すると、アプリは映像の横にチャットのある2人の診療に入り、クリニック側のEnd visitで終わります。医師はtelehealthのサンプルのWebの画面を使い、アプリもそのサーバーをそのまま使います。待合室は、Admitまで接続トークンを出さないサーバーの仕組みです。",
     "build": [
-      "app/以下のファイルベースの画面。予約一覧、app/visit/[id]/check.tsx、app/visit/[id]/lobby.tsx、app/visit/[id]/room.tsxです。",
-      "画面の隣に置くAPIルート。受付、許可後にトークンを返す入室許可、Webhookの3つです。",
-      "医師がAdmitを押したときにサーバーから送るプッシュ通知。患者が待合の画面を離れていても開始を逃しません。",
-      "通知から診察のルームの画面を直接開くディープリンク。",
-      "2人の映像、ミュート、カメラのオフ、退出と、ルームのメッセージで送るメモのチャットがある診察の画面。",
-      "room.finishedのWebhookが届いたあと、バックエンドの内容で埋める診察後のまとめ画面。"
+      "貼られた診療リンクを受け取るホームの画面と、アプリのリンクで直接開く動的ルートapp/visit/[id].tsx。",
+      "診療の前の確認。トークンなしで測る往復時間、カメラとマイクの権限、患者の名前。",
+      "3秒ごとに最長1時間サーバーに尋ね、クリニックにつながらないときはそう伝える待合室。",
+      "診療の画面。医師を大きく、患者を小さく出し、ミュート、カメラのオフ、Leave、再接続中のお知らせがあります。",
+      "名前や薬の量を文字で伝えるチャット（クリニックのWebの画面と同じトピック）と、診療が終わった理由を伝える一行。"
     ],
     "flow": [
-      { "from": "Expoアプリ", "to": "Expo RouterのAPIルート", "label": "診察の受付" },
-      { "from": "Expo RouterのAPIルート", "to": "Expoアプリ", "label": "プッシュ：入室が許可されました" },
-      { "from": "Expoアプリ", "to": "Expo RouterのAPIルート", "label": "診察のルームのトークンを取得" },
-      { "from": "Expoアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
-      { "from": "purpleUMe", "to": "Expo RouterのAPIルート", "label": "room.finished のWebhook" }
+      { "from": "Expoのアプリ", "to": "telehealthのサーバー", "label": "受付、状態を尋ねる" },
+      { "from": "telehealthのサーバー", "to": "Expoのアプリ", "label": "Admitのあとだけ接続トークン" },
+      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "診療に参加、送信、チャット" },
+      { "from": "telehealthのサーバー", "to": "purpleUMe", "label": "End visitでルームを閉じる" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "開発ビルドのapp/visit/[id]/room.tsxから診察のルームに入り、カメラとマイクを送信（publish）して映像を表示します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Expo RouterのAPIルートの中で@purpleume/serverを使い、許可済みの予約にだけトークンを作ります。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "医師と患者の間のメモのチャットをnotesのトピックで運びます。" },
-      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "APIルートでroom.finishedを受け、リクエストの生のテキストで署名を確かめてから予約を完了にします。" },
-      { "name": "getToken", "doc": "/docs/reconnection/", "use": "SDKに入室許可のルートを教えておき、再接続のときも同じチェックを通して新しいトークンを受け取ります。" }
+      { "name": "Network test", "doc": "/network-test/", "use": "listRegionsとmeasureRttで、診療の前に往復時間を見せます。トークンは要らず、料金もかかりません。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "getTokenとmessagesを付けてRoom.connectし、カメラとマイクを送信（publish）、ボタンはsetMuted、2人ともVideoViewで描きます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックでチャットを送ります。参加した直後はメッセージの通り道がまだ開いていないことがあるので、そのときは送り直します。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "クリニックの画面のEnd visitがルームを閉じ、アプリにはroom_closedのdisconnectedが届きます。" }
     ],
     "steps": [
-      "create-expo-appでプロジェクトを作り、expo-dev-clientとpurpleUMeのReact Native SDKを加えて、EAS Buildで開発ビルドを作ります。Expo GoではSDKのネイティブコードを読み込めません。",
-      "app.jsonで権限を宣言します。ios.infoPlistにカメラとマイクの利用目的、android.permissionsにCAMERAとRECORD_AUDIOを書くと、prebuildがネイティブのプロジェクトに反映します。",
-      "Expo Routerで画面を並べ、useLocalSearchParamsで診察のIDを読みます。診察のグループはレイアウトで守り、expo-secure-storeにセッションがなければログイン画面へ送ります。",
-      "app/api/checkin+api.tsとapp/api/admission+api.tsを書きます。後者は、医師がこの患者を許可したときだけ@purpleume/serverでトークンを返します。",
-      "expo-notificationsでプッシュを登録し、Expoのプッシュトークンを予約と一緒に保存します。Admitの処理から、ルームの画面へのディープリンク付きの通知を送ります。",
-      "ルームの画面ではトークンとgetTokenで接続し、カメラとマイクを送信してメモのチャットを出し、画面が外れたら切断します。",
-      "room.finished用にapp/api/webhooks+api.tsを足し、APIルートをEAS Hostingなどのサーバーの出力で公開して、APIキーのシークレットはサーバーだけで読む環境変数に入れます。"
+      "telehealthのサンプルのサーバーをCLINICIAN_PASSCODEを付けて動かし、EXPO_PUBLIC_SERVER_URLにそのアドレスを入れます。Androidのエミュレーターからはadb reverseでポートを転送します。",
+      "expo-dev-client、react-native-webrtc、purpleUMeのReact Native SDKを入れたExpo Routerのアプリを作り、app.jsonに診療リンク用のスキームとカメラ・マイクの文を書いて、npx expo runでビルドします。",
+      "check-in、status、tokenを、credentialsをincludeにしたfetchで素のTypeScriptのモジュールに書きます。どの要求にも時間の上限を付け、応答のない要求で待合室が止まらないようにします。",
+      "待合室の前に往復時間を測って権限を求め、診療がシステムの確認の画面から始まらないようにします。",
+      "待合室の決まりは別のモジュールに置きます。許可されたら参加、終了や拒否ならサーバーの文で止め、通信のエラーならお知らせを出して待ち続けます。",
+      "Admitのあとでトークンをもらい、同じルートを呼ぶgetTokenを付けて参加し、送信して、チャット、ミュート、カメラのオフ、Leaveをつなぎます。"
     ],
     "notes": [
-      "SDKはネイティブコードを含むので、開発ビルドが必要です。APIキーのシークレットはEXPO_PUBLIC_の変数に入れないでください。この接頭辞の付いた値はアプリに埋め込まれます。APIルートならシークレットをサーバーの中だけで読めます。",
-      "Expoのアプリで待ち時間を苦にさせない手段はプッシュ通知ですが、通知は遅れたりオフにされたりします。待合の画面が開いている間は問い合わせも続けます。医療として使う場合の規制や記録の扱いは作る側の責任で、ここでは扱いません。"
+      "待っている間の患者はルームにいないので、待合室に料金はかかりません。アプリが待合室を飛ばすこともできません。医師がこの患者を許可するまでトークンのルートは403を返し、End visitのあとは再接続のgetTokenにも新しいトークンが出ません。",
+      "このサンプルが扱うのは通話の流れだけです。記録、同意、データの置き場所についてクリニックが何をすべきかは、クリニックと相談先が決めることです。"
     ]
   }
 }

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car walkaround</title>
+  <!--
+    The buyer's page. The browser SDK comes from a CDN, pinned to one version;
+    "integrity" makes the browser refuse the file if a single byte differs
+    from the published package.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #f4f3fa; background: #111018; }
+    main { max-width: 960px; margin: 0 auto; padding: 1rem; }
+    h1 { margin: 0 0 .25rem; font-size: 1.3rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: 1rem 0; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #4a4760; border-radius: 6px; background: #1d1b2b; color: inherit; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #5b52c7; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #2c2a3d; }
+    button:disabled { opacity: .5; cursor: default; }
+    #stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 9 / 16; max-height: 75vh; margin: 0 auto; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #waiting { position: absolute; inset: 0; display: grid; place-items: center; color: #b9b6cc; }
+    #status { min-height: 1.5em; color: #b9b6cc; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Car walkaround</h1>
+  <p id="vehicle"></p>
+
+  <form id="join-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <button id="join">Join</button>
+  </form>
+
+  <div id="call" hidden>
+    <div id="stage">
+      <p id="waiting">Waiting for the salesperson's camera</p>
+    </div>
+    <p>Ask to see:</p>
+    <div class="controls" id="requests"></div>
+    <div class="controls">
+      <button class="secondary" id="mute">Mute</button>
+      <button class="secondary" id="unmute-sound" hidden>Play sound</button>
+      <button id="leave">Leave</button>
+    </div>
+  </div>
+
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module">
+  import { Room, PurpleumeError } from '@purpleume/rtc';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  const describe = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err?.message ?? err));
+
+  // The walkaround comes after the # of the link the salesperson sent: it
+  // never reaches a server log or another site's Referer.
+  const walkaround = decodeURIComponent(location.hash.slice(1));
+
+  // What the buyer can ask for. Only the id travels; the salesperson's app
+  // has the same list (src/requests.ts) and shows its own text.
+  const REQUESTS = [
+    ['tires', 'Tires'],
+    ['interior', 'Interior'],
+    ['engine', 'Engine bay'],
+    ['odometer', 'Odometer'],
+    ['trunk', 'Trunk'],
+    ['start', 'Start the engine'],
+  ];
+  let session;
+  let room;
+
+  if (!walkaround) {
+    $('join-form').hidden = true;
+    show('Open the link the dealership sent you.');
+  }
+
+  const isSales = (p) => {
+    try { return JSON.parse(p?.metadata ?? '{}').role === 'sales'; } catch { return false; }
+  };
+
+  for (const [id, label] of REQUESTS) {
+    const b = document.createElement('button');
+    b.className = 'secondary';
+    b.textContent = label;
+    b.disabled = true;
+    b.onclick = async () => {
+      try {
+        // To the salesperson only; the payload is the request's id.
+        const sales = [...room.remoteParticipants.values()].find(isSales);
+        if (!sales) return show('The salesperson is not in the call yet.');
+        await room.sendMessage(id, { topic: 'request', to: sales.identity });
+        show(`Asked: ${label}`);
+      } catch (err) {
+        show(`Not sent: ${describe(err)}`);
+      }
+    };
+    $('requests').append(b);
+  }
+  // The buttons work while messages are connected.
+  const updateRequests = () => {
+    for (const b of $('requests').children) b.disabled = room?.messagesState !== 'open';
+  };
+
+  async function post(path, body, auth) {
+    const headers = { 'content-type': 'application/json' };
+    if (auth) headers.authorization = `Bearer ${auth}`;
+    const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    return data;
+  }
+
+  // Asked again by the SDK when it reconnects.
+  const getToken = async () => (await post('/api/token', {}, session)).token;
+
+  // The salesperson's camera fills the stage; nobody else sends video. Audio
+  // plays from a hidden element.
+  function onTrack({ participant, track }) {
+    const el = track.attach();
+    if (track.kind === 'video' && isSales(participant)) {
+      el.playsInline = true;
+      $('stage').prepend(el);
+      $('waiting').hidden = true;
+    } else {
+      el.hidden = true;
+      document.body.append(el);
+    }
+  }
+  function onTrackGone({ track }) {
+    track.detach().forEach((el) => el.remove());
+    $('waiting').hidden = Boolean($('stage').querySelector('video'));
+  }
+
+  $('join-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('join').disabled = true;
+    show('Joining...');
+    try {
+      const joined = await post('/api/walkarounds/join', { walkaround, name: $('name').value });
+      session = joined.session;
+      $('vehicle').textContent = joined.vehicle;
+      room = await Room.connect(await getToken(), { getToken, messages: true });
+    } catch (err) {
+      $('join').disabled = false;
+      return show(describe(err));
+    }
+    $('join-form').hidden = true;
+    $('call').hidden = false;
+    show('');
+    room.on('trackSubscribed', onTrack);
+    room.on('trackUnsubscribed', onTrackGone);
+    // Tracks that were subscribed while connect() was running.
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.publications.values()) if (pub.track) onTrack({ participant: p, track: pub.track });
+    }
+    room.on('playbackBlocked', () => { $('unmute-sound').hidden = false; });
+    room.on('messagesState', updateRequests);
+    updateRequests();
+    room.on('reconnecting', () => show('Reconnecting...'));
+    room.on('reconnected', () => show(''));
+    room.on('disconnected', ({ reason }) => {
+      $('call').hidden = true;
+      show(reason === 'room_closed' ? 'The salesperson ended the walkaround. Thank you for joining.' : `Left: ${reason}`);
+    });
+    // Your microphone, so you can talk with the salesperson. No camera: the
+    // only video in this room is the car.
+    try {
+      await room.localParticipant.publishMicrophone();
+    } catch (err) {
+      show(`Microphone: ${describe(err)}. You can still watch.`);
+    }
+  });
+
+  $('mute').onclick = async () => {
+    const pub = room.localParticipant.getPublication('microphone');
+    if (!pub) return;
+    await room.localParticipant.setMuted('microphone', !pub.mutedByPublisher);
+    $('mute').textContent = pub.mutedByPublisher ? 'Unmute' : 'Mute';
+  };
+  // Browsers start sound only after a click on the page.
+  $('unmute-sound').onclick = async () => {
+    await room.resumePlayback();
+    $('unmute-sound').hidden = room.playbackBlockedElements.length === 0;
+  };
+  $('leave').onclick = () => room?.disconnect();
+</script>
+</body>
+</html>

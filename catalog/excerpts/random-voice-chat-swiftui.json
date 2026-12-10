@@ -1,0 +1,8 @@
+{
+  "name": "random-voice-chat-swiftui",
+  "file": "App/Sources/VoiceModel.swift",
+  "lang": "swift",
+  "start": 74,
+  "end": 107,
+  "code": "/// Asks to be paired. Once the server pairs you, the answer carries a token\n/// for a new room made for voice only: `maxResolution: 'audio'` and the\n/// microphone as the only source.\nprivate func ask() async {\n    do {\n        let m = try await api.match()\n        if m.status == \"banned\" { return stop(\"You cannot be matched right now.\") }\n        guard m.matched, let token = m.token else { return }\n        var options = ConnectOptions()\n        // The SDK asks for a fresh token when it reconnects.\n        options.tokenProvider = { [api] in try await api.token() }\n        // Voice only: the audio session tuned for voice, still on the speaker.\n        options.audio = AudioOptions(mode: .voiceChat)\n        let room = try await Room.connect(token: token, options: options)\n        if Task.isCancelled { return await room.disconnect() }\n        self.room = room\n        match = m\n        events = Task { [weak self] in\n            for await event in room.events { self?.handle(event, in: room) }\n        }\n        try await room.localParticipant.publishMicrophone()\n        voiceLog.info(\"joined \\(room.name, privacy: .public) as \\(m.nickname ?? \"-\", privacy: .public)\")\n        phase = .talking\n        note = \"\"\n        refresh(room)\n    } catch let error as APIError {\n        note = error.message\n    } catch let error as PurpleumeError {\n        note = \"\\(error.code.rawValue): \\(error.message)\"\n        next()\n    } catch {\n        note = error.localizedDescription\n    }\n}\n"
+}

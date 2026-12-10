@@ -2,78 +2,152 @@
   "name": "recipe-mute-unmute-swiftui",
   "en": {
     "title": "How to add mute and camera-off controls in SwiftUI",
-    "description": "Microphone and camera mute in a SwiftUI call on purpleUMe: observable call state, muted badges on tiles, host mute and a notice message.",
-    "keywords": ["swiftui mute microphone call", "swiftui camera off button", "ios muted indicator video call", "swiftui call controls webrtc"],
-    "lede": "SwiftUI redraws from state, so mute controls are mostly about putting the right state in one place. This recipe keeps the local and remote mute flags in an observable call model fed by purpleUMe iOS SDK events, draws controls and tiles from it, and adds a host mute that runs through your backend with a notice sent as a room message.",
+    "description": "Microphone and camera mute in a SwiftUI call on purpleUMe: your own buttons, muted badges on tiles, and a host who mutes others from the server.",
+    "keywords": [
+      "swiftui mute microphone call",
+      "swiftui camera off button",
+      "ios muted indicator video call",
+      "swiftui call controls webrtc"
+    ],
+    "lede": "Mute is two features in one: your own buttons, and a host who can silence someone else. This recipe builds both in SwiftUI with the purpleUMe iOS SDK. Each tile shows a mic-off badge and initials when the camera is off, a host long-presses a tile to mute that person through your server and the REST API, and the muted person's app says so and cannot undo it.",
     "build": [
-      "A control bar with microphone and camera buttons using SF Symbols that change with the state.",
-      "Remote tiles that show a microphone-slash badge and replace video with an initials circle when the camera is off.",
-      "A host context menu on each tile with Mute, calling your backend.",
-      "A notice to the muted person as a room message, shown as an overlay at the top of the call view.",
-      "VoiceOver labels that read the participant's name and mute state together.",
-      "Audio interruptions handled: when a phone call takes the microphone, the button shows muted until the interruption ends."
+      "A microphone button and a camera button that call setMuted and read mutedByPublisher and mutedByServer, so they show who holds the mute.",
+      "Tiles rebuilt from the SDK after every room event: a badge from the microphone publication, video or initials from the camera publication.",
+      "One VoiceOver label per tile, such as microphone off, camera on.",
+      "A host role from a second passcode, and a long-press menu on guests' tiles: mute or allow the microphone or the camera.",
+      "A /api/mute endpoint on the token server that checks the host and calls participants.mute.",
+      "A notice for the muted person, The host muted your microphone, while unmuting is refused with forbidden."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "mute or unmute local tracks" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "track muted events, notice messages" },
-      { "from": "SwiftUI app", "to": "Your backend", "label": "host mute request" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "REST: mute a track, send a message" }
+      {
+        "from": "Host's app",
+        "to": "Token server",
+        "label": "POST /api/mute with the host passcode"
+      },
+      {
+        "from": "Token server",
+        "to": "purpleUMe",
+        "label": "participants.mute for that identity and source"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Guest's app",
+        "label": "trackMuted, mutedByServer on the guest's publication"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "Host's app",
+        "label": "trackMuted: the tile shows the badge"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK: tracks and events", "doc": "/docs/ios-sdk/", "use": "Receive track mute changes and update the call model on the main actor." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Receive the host's notice on a notices topic and show it as an overlay." },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "Mute someone else's microphone from your backend once the host role is checked." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with the message grant so the notice can reach the app." }
+      {
+        "name": "iOS SDK: setMuted and LocalTrackPublication",
+        "doc": "/docs/ios-sdk/",
+        "use": "Mute your own tracks and read mutedByPublisher and mutedByServer for the buttons."
+      },
+      {
+        "name": "REST API: mute a participant's track",
+        "doc": "/docs/api/",
+        "use": "Mute or allow a guest's microphone or camera from the server for the host."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign guest and host tokens; the identity prefix carries the role."
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "A server mute holds for that identity and source until the room closes, across a rejoin."
+      }
     ],
     "steps": [
-      "Create an @Observable CallModel with the room, the local mute flags and a dictionary from identity to remote mute flags.",
-      "Handle the SDK's track mute events in the model and update the dictionary on the main actor, so views redraw without extra bindings.",
-      "Build ControlBar and ParticipantTile views that read the model; the buttons call mute or unmute on the local tracks and never set the flag directly.",
-      "Add an accessibilityLabel that combines name and state, for example Aiko, microphone off.",
-      "On your backend, add a host mute endpoint that checks the session, mutes the target's microphone through the REST API and sends a notice message to that identity.",
-      "Show the notice from the message event as a transient overlay, and observe AVAudioSession interruptions to reflect a system-taken microphone."
+      "Join, publish the microphone and the camera, and keep the room's events in a loop that calls one refresh function.",
+      "In refresh, read each participant's microphone and camera publications into plain values and turn them into tiles with a function you test with swift test.",
+      "Wire the two buttons to setMuted on your own publications, and map forbidden to a sentence that names the host.",
+      "Give the token server two passcodes; the host passcode makes a host identity and an answer with host true.",
+      "Add /api/mute: check the host passcode, refuse hosts as targets, and call participants.mute with the source and muted.",
+      "Show the host's menu with contextMenu on guests' tiles, and let the tiles change when trackMuted arrives, not when the request returns."
     ],
     "notes": [
-      "Let the event write the state and the button only ask for a change. If the tap writes the flag first and the mute fails, the bar shows muted while others still hear you, which is the worst kind of mismatch for a mute button.",
-      "A host mute can be undone by the participant. For a stage where only some people may speak, mint audience tokens with publish set to false and switch people to a speaker token when they are invited up."
+      "A mute from the server lasts for that identity and source until the room closes, even if the person publishes again or rejoins; only the server lifts it. A track the person muted themselves stays muted when the host allows it again.",
+      "The SDK's participants are ObservableObjects, but a tile depends on two publications. Rebuilding small value types after each event keeps the view code flat and testable."
     ]
   },
   "ja": {
     "title": "SwiftUIでミュートとカメラオフの操作を付ける方法",
-    "description": "SwiftUIのpurpleUMeの通話で、観察できる通話の状態、枠のミュート表示、ホストによるミュートとお知らせのメッセージを作ります。",
-    "keywords": ["SwiftUI マイク ミュート", "SwiftUI カメラ オフ", "iOS ミュート 表示 ビデオ通話", "SwiftUI 通話 操作"],
-    "lede": "SwiftUIは状態から描き直すので、ミュートの操作で大事なのは、正しい状態を1か所に置くことです。このレシピでは、自分と相手のミュートのフラグを、purpleUMeのiOS SDKのイベントで動く観察できる通話のモデルに持たせ、操作と枠をそこから描きます。さらに、自社のバックエンドを通るホストのミュートと、ルームのメッセージで送るお知らせを足します。",
+    "description": "SwiftUIのpurpleUMeの通話で、自分のミュートとカメラオフ、枠のミュート表示、サーバーからほかの人をミュートするホストを作ります。",
+    "keywords": [
+      "SwiftUI マイク ミュート",
+      "SwiftUI カメラ オフ",
+      "iOS ミュート 表示 ビデオ通話",
+      "SwiftUI 通話 操作"
+    ],
+    "lede": "ミュートは、自分で使うボタンと、ほかの人を黙らせるホストの二つの機能からできています。このレシピはその両方を、purpleUMeのiOS SDKとSwiftUIで作ります。枠にはマイクオフの印と、カメラオフのときの頭文字を出し、ホストは枠を長押しして自社サーバーとREST API経由でその人をミュートします。ミュートされた人のアプリはそのことを伝え、自分では解除できません。",
     "build": [
-      "状態に応じてSF Symbolsが変わる、マイクとカメラのボタンを持つ操作バー。",
-      "マイクに斜線のバッジを出し、カメラが切れていれば映像を頭文字の丸に替える相手の枠。",
-      "枠ごとのホスト用コンテキストメニューの「ミュート」。自社のバックエンドを呼びます。",
-      "ミュートされた本人へのお知らせ。ルームのメッセージで届き、通話ビューの上部に重ねて出します。",
-      "参加者の名前とミュートの状態を一緒に読み上げるVoiceOverのラベル。",
-      "音声の割り込みへの対応。電話の着信がマイクを使っている間は、終わるまでボタンをミュートの表示にします。"
+      "setMutedを呼び、mutedByPublisherとmutedByServerを読むマイクとカメラのボタン。誰がミュートしているかが分かります。",
+      "ルームのイベントのたびにSDKから作り直す枠。マイクの公開から印を、カメラの公開から映像か頭文字を決めます。",
+      "枠ごとに一つのVoiceOverの読み上げ。たとえば「マイクオフ、カメラオン」です。",
+      "二つ目の合言葉で決まるホストの役割と、ゲストの枠の長押しメニュー。マイクやカメラを止めるか、許すかを選びます。",
+      "ホストを確かめてparticipants.muteを呼ぶ、トークンサーバーの/api/mute。",
+      "ミュートされた人への「ホストがマイクをミュートしました」の表示。その間、自分での解除はforbiddenで断られます。"
     ],
     "flow": [
-      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "自分のトラックをミュート・解除" },
-      { "from": "purpleUMe", "to": "SwiftUIのアプリ", "label": "トラックのミュートのイベント、お知らせ" },
-      { "from": "SwiftUIのアプリ", "to": "自社のバックエンド", "label": "ホストのミュート依頼" },
-      { "from": "自社のバックエンド", "to": "purpleUMe", "label": "REST: トラックのミュート、メッセージ送信" }
+      {
+        "from": "ホストのアプリ",
+        "to": "トークンサーバー",
+        "label": "ホストの合言葉でPOST /api/mute"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "purpleUMe",
+        "label": "そのidentityとsourceにparticipants.mute"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ゲストのアプリ",
+        "label": "trackMutedと、自分の公開のmutedByServer"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "ホストのアプリ",
+        "label": "trackMutedで枠に印"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK: tracks and events", "doc": "/docs/ios-sdk/", "use": "トラックのミュートの変化を受け、メインアクターで通話のモデルを更新します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "noticesのトピックでホストからのお知らせを受け、重ねて表示します。" },
-      { "name": "participants: mute a track", "doc": "/docs/api/", "use": "ホストの役割を確かめてから、バックエンドでほかの人のマイクをミュートします。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "お知らせがアプリに届くよう、messageの権限（grant）付きのトークンを作ります。" }
+      {
+        "name": "iOS SDK: setMuted and LocalTrackPublication",
+        "doc": "/docs/ios-sdk/",
+        "use": "自分のトラックをミュートし、ボタンのためにmutedByPublisherとmutedByServerを読みます。"
+      },
+      {
+        "name": "REST API: mute a participant's track",
+        "doc": "/docs/api/",
+        "use": "ホストのために、サーバーからゲストのマイクやカメラを止めたり許したりします。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "ゲストとホストの接続トークンに署名します。役割はidentityの頭に付けます。"
+      },
+      {
+        "name": "Concepts",
+        "doc": "/docs/concepts/",
+        "use": "サーバーからのミュートは、そのidentityとsourceについてルームが閉じるまで続き、入り直しても残ります。"
+      }
     ],
     "steps": [
-      "ルーム、自分のミュートのフラグ、参加者のIDから相手のミュートのフラグへの辞書を持つ@ObservableのCallModelを作ります。",
-      "モデルでSDKのトラックのミュートのイベントを受け、メインアクターで辞書を更新します。これでビューは余計なバインディングなしに描き直されます。",
-      "モデルを読むControlBarとParticipantTileのビューを作ります。ボタンは自分のトラックのミュートと解除を呼ぶだけで、フラグを直接書き換えません。",
-      "名前と状態をつないだaccessibilityLabelを付けます。たとえば「Aiko、マイクオフ」です。",
-      "バックエンドにホストのミュート用のエンドポイントを足します。セッションを確かめ、REST APIで相手のマイクをミュートし、その人あてにお知らせのメッセージを送ります。",
-      "messageのイベントから届いたお知らせを一時的に重ねて出し、AVAudioSessionの割り込みを見て、システムがマイクを使っていることを表示に反映します。"
+      "参加してマイクとカメラを送信（publish）し、ルームのイベントを受けるループから一つのrefresh関数を呼びます。",
+      "refreshでは、参加者ごとのマイクとカメラの公開を素の値に読み出し、swift testで確かめる関数で枠に変えます。",
+      "二つのボタンを自分の公開へのsetMutedにつなぎ、forbiddenはホストの名前を出す文にします。",
+      "トークンサーバーに合言葉を二つ持たせます。ホストの合言葉ではホストのidentityになり、答えにhost trueが付きます。",
+      "/api/muteを足します。ホストの合言葉を確かめ、ホストを対象にするのは断り、sourceとmutedでparticipants.muteを呼びます。",
+      "ゲストの枠にcontextMenuでホストのメニューを出し、枠はリクエストの戻りではなくtrackMutedが届いたときに変えます。"
     ],
     "notes": [
-      "状態を書くのはイベントで、ボタンは変更を頼むだけにします。タップでフラグを先に書き、ミュートが失敗すると、バーはミュートなのに相手には声が聞こえている状態になります。ミュートのボタンで起きるずれとしては、これがいちばん困ります。",
-      "ホストのミュートは、参加者が自分で解除できます。一部の人しか話せない舞台のような場面では、聴衆のトークンをpublishをfalseにして作り、壇上に招いた人には話す側のトークンに切り替えます。"
+      "サーバーからのミュートは、その人が送信し直しても入り直しても、ルームが閉じるまでそのidentityとsourceに残ります。外せるのはサーバーだけです。本人が自分で止めたトラックは、ホストが許しても止まったままです。",
+      "SDKの参加者はObservableObjectですが、一つの枠は二つの公開に左右されます。イベントのたびに小さな値の型を作り直すと、画面のコードが平らになり、テストもしやすくなります。"
     ]
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "recipe-participant-list-react-native",
+  "file": "App.tsx",
+  "lang": "tsx",
+  "start": 94,
+  "end": 132,
+  "code": "/** Rows from the room as it is now: you and room.remoteParticipants. */\nconst sync = useCallback(() => {\n  const gone = roster.sync([room.localParticipant, ...room.remoteParticipants.values()].map(memberOf));\n  setMembers(roster.members);\n  return gone;\n}, [room, roster]);\n\nuseEffect(() => {\n  // connect resolved with remoteParticipants already filled in;\n  // participantJoined fires only for people who come later.\n  sync();\n  const onLeft = ({ participant, reason }: ParticipantLeftEvent) => {\n    note(leftLine(participant.name ?? participant.identity, reason));\n    sync();\n  };\n  const onReconnecting = () => setReconnecting(true);\n  // After a reconnect the SDK has caught up with the room: sync, and say who\n  // went while this phone was away.\n  const onReconnected = () => {\n    setReconnecting(false);\n    for (const m of sync()) note(leftLine(m.name, 'reconnect'));\n  };\n  for (const name of SYNC_ON) room.on(name, sync);\n  room.on('participantLeft', onLeft);\n  room.on('reconnecting', onReconnecting);\n  room.on('reconnected', onReconnected);\n  // Back from the background: the phone may have missed events while it\n  // was suspended. Rebuild from the room instead of trusting them.\n  const sub = AppState.addEventListener('change', (state) => {\n    if (state === 'active') sync();\n  });\n  return () => {\n    for (const name of SYNC_ON) room.off(name, sync);\n    room.off('participantLeft', onLeft);\n    room.off('reconnecting', onReconnecting);\n    room.off('reconnected', onReconnected);\n    sub.remove();\n  };\n}, [room, sync, note]);\n"
+}

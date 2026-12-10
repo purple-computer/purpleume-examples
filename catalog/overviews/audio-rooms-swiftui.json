@@ -2,84 +2,84 @@
   "name": "audio-rooms-swiftui",
   "en": {
     "title": "How to build audio rooms with speakers and listeners in SwiftUI",
-    "description": "An iPhone app for live audio rooms built with SwiftUI and the purpleUMe iOS SDK: speakers on stage, listeners in the audience, raised hands and promotion.",
+    "description": "An iPhone app for live audio talks with SwiftUI and the purpleUMe iOS SDK: a host on stage, listeners in the audience, raised hands and invitations.",
     "keywords": ["audio rooms swiftui", "clubhouse clone ios", "swiftui live audio app", "ios audio chat rooms", "swift webrtc audio"],
-    "lede": "People open a room in the app, listen to the speakers on stage, raise a hand, and get invited up to talk. The SwiftUI app joins with the purpleUMe iOS SDK using an audio-only token, and your backend decides who may speak by minting a different token for speakers and listeners.",
+    "lede": "A host opens a talk with a topic and speaks; people see the live talks, type a name and listen. A listener raises a hand, the host invites them onto the stage, and they speak until the host sends them back. Roles live in the purpleUMe token, raised hands and invitations travel as room messages, and the server stores nothing.",
     "build": [
-      "A list of open rooms fetched from your backend, with the topic and the number of people listening.",
-      "A room screen with a grid of speaker avatars that light up while someone talks, and a count of listeners below.",
-      "Listeners join with a token that cannot publish; speakers join with one that may publish the microphone only.",
-      "A Raise hand button that sends a message on a hands topic; the host sees the queue and taps Invite.",
-      "Promotion: the invited listener asks the backend for a speaker token and rejoins the same room with it.",
-      "Audio keeps playing when the phone is locked or the user switches to another app."
+      "A home screen with the live talks, who is on the stage and how many listen, a name to listen with, and the host's topic and passcode.",
+      "A TalkModel marked @Observable and @MainActor that joins with a token for the role the server decides and reads room.events, room.messages and the messages state.",
+      "The stage (the host first) and the audience, split by the role in each participant's token metadata.",
+      "Raise hand for listeners, enabled while messages are open; the host's queue in the order the hands came, with Invite, Remove and Ban.",
+      "An invitation card: Join the stage asks for the microphone and connects again with the invitation, which gets a speaker token.",
+      "Mute and To audience for the host, and a note on the speaker's screen while the host holds the mute."
     ],
     "flow": [
-      { "from": "iPhone (SwiftUI app)", "to": "Your backend", "label": "join room as listener or speaker" },
-      { "from": "Your backend", "to": "iPhone (SwiftUI app)", "label": "audio-only token with the right grants" },
-      { "from": "iPhone (SwiftUI app)", "to": "purpleUMe", "label": "connect, publish microphone if speaker" },
-      { "from": "iPhone (SwiftUI app)", "to": "purpleUMe", "label": "raise hand message on the hands topic" },
-      { "from": "Your backend", "to": "purpleUMe", "label": "mute a track or remove a participant" }
+      { "from": "SwiftUI app", "to": "Your server", "label": "POST /api/talks/<id>/token with the session (and the invitation)" },
+      { "from": "Your server", "to": "SwiftUI app", "label": "audio-only token for host, speaker or listener" },
+      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect with messages, publish microphone on stage, raised hands to the host" },
+      { "from": "Your server", "to": "purpleUMe", "label": "stage message to one listener, mute, remove" },
+      { "from": "purpleUMe", "to": "SwiftUI app", "label": "audio tracks, participants and messages" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint audio-only tokens with maxResolution audio: publish false for listeners, sources microphone for speakers." },
-      { "name": "iOS SDK room connection", "doc": "/docs/ios-sdk/", "use": "Connect from Swift with a getToken closure, publish the microphone for speakers, and play subscribed audio." },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "Send raised hands and invitations on their own topics; the message grant is given to everyone in the room." },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "Let the host mute a speaker's microphone track or remove someone from the room through your backend." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Keep listening through a switch from Wi-Fi to cellular; the SDK fetches a fresh token by itself." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign tokens with maxResolution audio and the role in the metadata; listeners get publish false, speakers the microphone only, everyone the message grant." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join with ConnectOptions.messages, a voiceChat audio session and a tokenProvider, and publish the microphone on the stage." },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "Send raised hands to the host with room.sendMessage(topic: \"hand\", to: [\"host\"]), and trust stage messages only when they come from the server." },
+      { "name": "REST API", "doc": "/docs/api/", "use": "List the live talks, mute a speaker's microphone, and remove or ban a listener from the server." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The tokenProvider sends the invitation again, so a speaker who reconnects within two minutes stays on the stage." }
     ],
     "steps": [
-      "Write the token endpoint on your backend with one of the server SDKs (Node, Python, Go or PHP): it checks who the user is and whether they are the host or an invited speaker, then mints a token with maxResolution audio.",
-      "Create the Xcode project, add the purpleUMe iOS SDK with Swift Package Manager, add NSMicrophoneUsageDescription to Info.plist and turn on the Audio background mode.",
-      "Write a RoomModel class marked @Observable that owns the connection, the list of speakers, the listener count and the raised hands, and updates them from the SDK's events on the main actor.",
-      "Build the screens: a NavigationStack with the room list, a room view with a LazyVGrid of speakers, and a bottom bar with Raise hand, Mute and Leave.",
-      "Ask for microphone permission only when the user is promoted, not on launch, so listeners are never prompted.",
-      "Handle promotion: on an invite message for this user, ask the backend for a speaker token, disconnect, and connect again with the new token, keeping the screen in place.",
-      "Add host controls that call your backend, which mutes a track or removes a participant through the REST API."
+      "Write the server: talk ids with a MAC, a host sign-in, a listen route that seals a server-made identity, a token route that picks the role, and the host's invite, audience, mute and remove routes.",
+      "Create the Xcode project with XcodeGen, add purpleume-ios-sdk at exact version 0.1.0-beta.4, and put the microphone text and the audio background mode in Info.plist.",
+      "Put the routes, the roles from metadata, the stage split, the queue of hands and the stage message parser in a Foundation-only Swift package with tests.",
+      "Write TalkModel: connect with messages, read events, messages and $messagesState in three tasks, publish the microphone unless the role is listener, and rebuild the stage and the audience after every event.",
+      "Draw the talk in a List: the invitation card, the buttons of your role, the stage, and the audience with raised hands first for the host.",
+      "On Join the stage, ask for the microphone with AVAudioApplication and connect again with the invitation; on an audience message, connect again as a listener.",
+      "Start a talk in a browser or on one device and listen from the iOS Simulator, then raise a hand, invite and speak from two phones."
     ],
     "notes": [
-      "Grants live in the token, so promotion is a new token and a new connection, not a flag flipped in the room. Keep the rejoin short by fetching the speaker token before disconnecting, and show a brief Joining stage state in SwiftUI rather than leaving the room screen.",
-      "Configure AVAudioSession for playback and recording before connecting, and decide what happens when a phone call interrupts a speaker: muting the microphone and showing a banner keeps the stage from going silent without explanation. Room size depends on the plan, so large audiences need a plan that fits them."
+      "A change of role is a new token, so the model leaves the room and joins again rather than asking the SDK to publish with permissions it lacks. A listener's token cannot publish at all, which keeps a modified app quiet; To audience also mutes the speaker from the server first.",
+      "Hands are not stored: when the host's messages open, also after a reconnect, the host sends hand.ask and listeners with a hand up send it again. With the audio background mode the talk goes on while the phone is locked, and every listener counts toward the plan's participants per room."
     ]
   },
   "ja": {
     "title": "SwiftUIで話し手と聞き手のいる音声ルームを作る方法",
-    "description": "SwiftUIとpurpleUMeのiOS SDKで、登壇者と聴衆に分かれる音声ルームのiPhoneアプリを作ります。挙手と登壇への招待も扱います。",
+    "description": "SwiftUIとpurpleUMeのiOS SDKで音声のトークのアプリを作ります。登壇する主催者と聴衆、挙手、登壇への招待まで。",
     "keywords": ["音声ルーム SwiftUI", "Clubhouse 風 アプリ 作り方", "iOS 音声チャット", "SwiftUI WebRTC"],
-    "lede": "アプリでルームを開くと、登壇者の話を聞き、手を挙げ、招かれたら壇上で話せます。SwiftUIのアプリはpurpleUMeのiOS SDKで音声だけの接続トークンを使って入り、誰が話せるかはバックエンドが話し手と聞き手で別のトークンを発行して決めます。",
+    "lede": "主催者がテーマを決めてトークを開いて話し、他の人はライブのトークの一覧から名前を入れて聞きます。聞き手が手を挙げると主催者が登壇に招き、主催者が戻すまで話せます。役割はpurpleUMeの接続トークンに入れ、挙手と招待はルームのメッセージで届けるので、サーバーは何も保存しません。",
     "build": [
-      "バックエンドから取得した開催中のルームの一覧。テーマと聞いている人数を出します。",
-      "ルームの画面。登壇者のアイコンを並べ、話している人を光らせ、その下に聞き手の人数を出します。",
-      "聞き手は送信できないトークンで入り、登壇者はマイクだけ送信（publish）できるトークンで入ります。",
-      "挙手ボタンはhandsのトピックでメッセージを送ります。ホストは挙手の順番を見てInviteを押します。",
-      "登壇：招かれた聞き手はバックエンドに登壇者用のトークンをもらい、同じルームに入り直します。",
-      "画面をロックしたり別のアプリに切り替えたりしても、音声は流れ続けます。"
+      "ライブのトークの一覧、登壇中の人と聞いている人数、聞くための名前、主催者のテーマと合言葉を入れるホーム画面。",
+      "@Observableと@MainActorを付けたTalkModel。サーバーが決めた役割のトークンで参加し、room.events、room.messages、メッセージの状態を読みます。",
+      "参加者のトークンのメタデータにある役割で分けた、登壇（主催者が先頭）と聴衆。",
+      "メッセージがつながっている間だけ押せる聞き手の挙手。主催者は手が挙がった順に見て、招待、退出、BANができます。",
+      "招待のカード。登壇するを押すとマイクの許可を求め、招待を付けてつなぎ直し、話し手のトークンを受け取ります。",
+      "主催者のミュートと聴衆に戻す操作。主催者がミュートしている間は、話し手の画面にそのことを出します。"
     ],
     "flow": [
-      { "from": "iPhone（SwiftUIのアプリ）", "to": "バックエンド", "label": "聞き手か登壇者としてルームに入りたい" },
-      { "from": "バックエンド", "to": "iPhone（SwiftUIのアプリ）", "label": "権限を合わせた音声だけのトークン" },
-      { "from": "iPhone（SwiftUIのアプリ）", "to": "purpleUMe", "label": "接続し、登壇者ならマイクを送信" },
-      { "from": "iPhone（SwiftUIのアプリ）", "to": "purpleUMe", "label": "handsのトピックで挙手を送る" },
-      { "from": "バックエンド", "to": "purpleUMe", "label": "トラックのミュートや参加者の退出" }
+      { "from": "SwiftUIのアプリ", "to": "あなたのサーバー", "label": "セッション（と招待）でPOST /api/talks/<id>/token" },
+      { "from": "あなたのサーバー", "to": "SwiftUIのアプリ", "label": "主催者・話し手・聞き手の音声だけの接続トークン" },
+      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "メッセージ付きでRoom.connect、登壇中はマイクを送信、挙手を主催者へ" },
+      { "from": "あなたのサーバー", "to": "purpleUMe", "label": "聞き手1人へのstageのメッセージ、ミュート、退出" },
+      { "from": "purpleUMe", "to": "SwiftUIのアプリ", "label": "音声のトラック、参加者、メッセージ" }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにしたトークンを作ります。聞き手はpublishをfalse、登壇者はsourcesをmicrophoneだけにします。" },
-      { "name": "iOS SDK room connection", "doc": "/docs/ios-sdk/", "use": "SwiftからgetTokenのクロージャーを渡して接続し、登壇者はマイクを送信し、受信した音声を再生します。" },
-      { "name": "Messages", "doc": "/docs/messages/", "use": "挙手と招待をそれぞれのトピックで送ります。messageの権限はルームの全員に付けます。" },
-      { "name": "Participants and tracks", "doc": "/docs/api/", "use": "ホストの操作をバックエンドが受け、登壇者のマイクのトラックをミュートしたり、参加者をルームから外したりします。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Wi-Fiからモバイル回線に切り替わっても聞き続けられます。新しいトークンはSDKが自分で取りに行きます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "maxResolutionをaudioにし、役割をメタデータに入れてトークンを作ります。聞き手はpublish: false、話し手はマイクだけ、全員にmessageの権限（grant）を付けます。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "ConnectOptions.messages、voiceChatの音声セッション、tokenProviderで参加し、登壇中はマイクを送信（publish）します。" },
+      { "name": "Messages", "doc": "/docs/messages/", "use": "挙手はroom.sendMessage(topic: \"hand\", to: [\"host\"])で主催者だけに送り、stageのメッセージはサーバーから来たものだけを信じます。" },
+      { "name": "REST API", "doc": "/docs/api/", "use": "サーバーからライブのトークの一覧を取り、話し手のマイクをミュートし、聞き手を退出させたりBANしたりします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "tokenProviderが招待をもう一度送るので、2分以内に再接続した話し手は登壇したままです。" }
     ],
     "steps": [
-      "バックエンドにトークンのエンドポイントを作ります。サーバーSDK（Node・Python・Go・PHP）のどれかを使い、利用者がホストか招かれた登壇者かを確かめてから、maxResolutionをaudioにしたトークンを作ります。",
-      "Xcodeのプロジェクトを作り、Swift Package ManagerでpurpleUMeのiOS SDKを入れます。Info.plistにNSMicrophoneUsageDescriptionを書き、Background ModesのAudioを有効にします。",
-      "@ObservableのRoomModelクラスを作り、接続、登壇者の一覧、聞き手の人数、挙手を持たせます。SDKのイベントを受けたらメインアクターで更新します。",
-      "画面を組みます。NavigationStackにルームの一覧、ルームの画面には登壇者のLazyVGrid、下のバーに挙手・ミュート・退出を置きます。",
-      "マイクの許可は起動時ではなく、登壇に招かれたときに求めます。聞くだけの人には許可のダイアログを出しません。",
-      "登壇の処理を書きます。自分宛ての招待メッセージが届いたら、バックエンドから登壇者用のトークンをもらい、切断して新しいトークンで接続し直します。画面はそのままにします。",
-      "ホスト用の操作を付けます。バックエンドがREST APIでトラックをミュートし、参加者をルームから外します。"
+      "サーバーを書きます。MAC付きのトークID、主催者のサインイン、サーバーが作ったIDを封じる聞くためのルート、役割を決めるトークンのルート、主催者の招待・聴衆へ・ミュート・退出のルートです。",
+      "XcodeGenでXcodeのプロジェクトを作り、purpleume-ios-sdkを0.1.0-beta.4に固定して足し、Info.plistにマイクの説明とaudioのバックグラウンドモードを書きます。",
+      "ルート、メタデータからの役割、登壇と聴衆の分け方、挙手の列、stageのメッセージの読み方を、Foundationだけを使うSwiftパッケージに置いてテストします。",
+      "TalkModelを書きます。メッセージ付きで接続し、イベント、メッセージ、$messagesStateを3つのTaskで読み、聞き手でなければマイクを送信し、イベントのたびに登壇と聴衆を作り直します。",
+      "トークの画面をListで描きます。招待のカード、自分の役割のボタン、登壇、主催者には手を挙げた人を先にした聴衆です。",
+      "登壇するではAVAudioApplicationでマイクの許可を求めて招待付きでつなぎ直し、聴衆へのメッセージでは聞き手としてつなぎ直します。",
+      "ブラウザーか1台目でトークを始めてiOSシミュレーターで聞き、次に2台のiPhoneで挙手、招待、登壇を試します。"
     ],
     "notes": [
-      "権限（grant）はトークンに入っているので、登壇はルームの中のフラグの切り替えではなく、新しいトークンでの接続し直しになります。切断する前に登壇者用のトークンを取っておくと入り直しが短くなります。SwiftUIでは画面を閉じず、「登壇中に切り替え中」の短い状態を見せます。",
-      "接続の前にAVAudioSessionを再生と録音の用途に設定しておきます。登壇中に電話がかかってきたときの動きも決めておきます。マイクをミュートしてバナーを出せば、壇上が理由もなく無音になることを避けられます。1つのルームに入れる人数はプランで変わるので、聴衆が多い場合はそれに合うプランを選びます。"
+      "役割が変わると接続トークンも変わるので、モデルはルームを出て入り直します。聞き手のトークンは送信できないため、改造したアプリでも話せません。聴衆に戻すときは、先にサーバーから話し手のマイクをミュートします。",
+      "挙手は保存しません。主催者のメッセージがつながるたびに（再接続のあとも）主催者がhand.askを送り、手を挙げている聞き手が送り直します。audioのバックグラウンドモードで画面を消してもトークは続き、聞き手も1部屋の参加者数に数えます。"
     ]
   }
 }

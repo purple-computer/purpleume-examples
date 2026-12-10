@@ -2,78 +2,80 @@
   "name": "recipe-camera-mic-permissions-swiftui",
   "en": {
     "title": "How to ask for camera and microphone access in SwiftUI",
-    "description": "Use AVFoundation authorization in a SwiftUI app to ask for camera and microphone, handle denied and restricted, then join a purpleUMe room.",
+    "description": "Use AVCaptureDevice authorization in a SwiftUI app to ask for camera and microphone, handle denied and restricted, then join a purpleUMe room.",
     "keywords": ["swiftui camera permission", "avcapturedevice requestaccess", "ios microphone permission video call", "swiftui webrtc permissions"],
-    "lede": "iOS gives each app one chance to show the camera and microphone prompts, so the moment you ask matters. This recipe builds an observable permission model in Swift, a SwiftUI gate view that reads it, and a path to Settings for people who said no. Once access is granted, the view joins a purpleUMe room with the iOS SDK.",
+    "lede": "iOS shows each app the camera and microphone prompts once, so the moment you ask and what you do with a refusal matter. This recipe turns the two answers into one state for a SwiftUI gate screen, sends people to Settings only when that helps, and joins a purpleUMe room with the iOS SDK using a token that allows exactly what the person allowed.",
     "build": [
-      "An @Observable permission model that reports notDetermined, authorized, denied or restricted for video and audio.",
-      "A gate view with a short explanation and a Continue button that triggers the system prompts one after the other.",
-      "A Settings link for denied, and a different message for restricted, where a device policy blocks access and the person cannot change it.",
-      "A re-check when the scene phase returns to active, so the gate disappears after the person allows access in Settings.",
-      "Join with the microphone only when the camera is denied, using a token without the camera source.",
-      "A preview layer before joining so people see their framing."
+      "A decide function in a small Swift package that maps notDetermined, authorized, denied and restricted for camera and microphone to six gate states.",
+      "An @Observable PermissionModel that reads AVCaptureDevice.authorizationStatus and awaits requestAccess for video, then audio.",
+      "A gate view with one line per state: Continue, Open Settings for denied, and a plain explanation for restricted, where a device policy blocks access.",
+      "A scenePhase check that reads the answers again when the person comes back from Settings.",
+      "A token server that accepts camera and microphone, or the microphone only, and writes that into the token grants.",
+      "A call view that says in words when the device has no camera and keeps the microphone going."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "iOS", "label": "AVCaptureDevice.requestAccess" },
+      { "from": "SwiftUI app", "to": "iOS", "label": "AVCaptureDevice.requestAccess for video, then audio" },
       { "from": "iOS", "to": "SwiftUI app", "label": "authorized, denied or restricted" },
-      { "from": "SwiftUI app", "to": "Your backend", "label": "token request" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "joins with the iOS SDK and publishes" }
+      { "from": "SwiftUI app", "to": "Token server", "label": "passcode, room and the allowed sources" },
+      { "from": "Token server", "to": "SwiftUI app", "label": "token for those sources only" },
+      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect and publish what was allowed" }
     ],
     "apis": [
-      { "name": "iOS SDK: join and publish", "doc": "/docs/ios-sdk/", "use": "Connect and publish the camera and microphone from the call view after the permission model reports authorized." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your backend with sources limited to what the person allowed." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK reconnect when the app comes back from Settings, using getToken for a fresh token." },
-      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "Choose publish, subscribe and sources in the token to match a video or an audio-only join." }
+      { "name": "iOS SDK: Room.connect, publishMicrophone, publishCamera", "doc": "/docs/ios-sdk/", "use": "Join after the gate, publish the camera only when it was allowed, and read deviceNotFound and deviceInUse from PurpleumeError." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign the token on the server with grants.sources narrowed to camera and microphone, or the microphone only." },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "Write the grants out, because a token without grants allows every source." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass a tokenProvider so the SDK fetches a fresh token for the same participant when it reconnects." }
     ],
     "steps": [
-      "Add NSCameraUsageDescription and NSMicrophoneUsageDescription to the target's Info settings, written as one sentence each about the call; without them the app terminates when it asks.",
-      "Write a PermissionModel class that reads AVCaptureDevice.authorizationStatus for video and audio and exposes a combined state.",
-      "From the gate view's Continue button, await AVCaptureDevice.requestAccess for video and then for audio, and update the model on the main actor.",
-      "For denied, show a button that opens UIApplication.openSettingsURLString; for restricted, explain that the device is managed and offer to continue without the camera if the microphone is allowed.",
-      "Watch scenePhase in the view and re-read the status on active.",
-      "When ready, fetch the token and join with the iOS SDK; publish the camera only if video is authorized."
+      "Add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist, one sentence each about the call; without them iOS ends the app when it asks.",
+      "Write decide(camera:microphone:) in a Swift package that imports Foundation only, and test every pair of answers with swift test.",
+      "Wrap AVCaptureDevice in an @Observable model on the main actor: refresh reads the statuses, request awaits requestAccess for video and then audio.",
+      "Build the gate view from the state, with an Open Settings button for denied and none for restricted, and call refresh when scenePhase becomes active.",
+      "On the server, accept a non-empty subset of camera and microphone and mint the token with exactly those sources.",
+      "Join with Room.connect, publish the microphone, publish the camera only when allowed, and turn deviceNotFound into a sentence instead of an empty tile."
     ],
     "notes": [
-      "Changing camera or microphone access in Settings ends the running app on iOS, so the call view must be able to start fresh: keep the room name somewhere the app can restore it, and let the gate run again on launch. Test on a device, because the simulator has no camera.",
-      "The iOS SDK shares only the app's own screen, through ReplayKit inside the app. That uses its own system prompt at the moment sharing starts, and is not part of this gate."
+      "Turning camera or microphone access off in Settings ends the running app on iOS, while turning it on returns to the same screen. The gate therefore reads the answers on launch and on every return to the foreground instead of keeping them.",
+      "The Simulator has no camera: publishCamera throws deviceNotFound there, which is a good way to see the no-camera path. Test the video itself on a phone, and reset answers with simctl privacy between tries."
     ]
   },
   "ja": {
     "title": "SwiftUIでカメラとマイクの許可を求める方法",
-    "description": "SwiftUIのアプリでAVFoundationの許可を使ってカメラとマイクを求め、拒否や制限に対応してからpurpleUMeのルームに入ります。",
+    "description": "SwiftUIのアプリでAVCaptureDeviceの許可を使ってカメラとマイクを求め、拒否や制限に対応してからpurpleUMeのルームに入ります。",
     "keywords": ["SwiftUI カメラ 許可", "AVCaptureDevice requestAccess", "iOS マイク 権限 ビデオ通話", "SwiftUI WebRTC 権限"],
-    "lede": "iOSでは、カメラとマイクの確認を出せるのはアプリごとに1回だけなので、いつ求めるかが大事になります。このレシピでは、Swiftで観察できる権限のモデルを作り、それを読むSwiftUIの関門ビューと、断った人を設定アプリへ案内する道を用意します。許可が得られたら、iOS SDKでpurpleUMeのルームに入ります。",
+    "lede": "iOSがカメラとマイクの確認を出すのはアプリごとに一度だけなので、いつ求めるか、断られたらどうするかが大事になります。このレシピは二つの答えをSwiftUIの関門の画面用の一つの状態にまとめ、役に立つときだけ設定アプリへ案内し、本人が許可したものだけを認める接続トークンでiOS SDKからpurpleUMeのルームに入ります。",
     "build": [
-      "映像と音声それぞれについて、未決定・許可・拒否・制限を伝える@Observableの権限モデル。",
-      "短い説明と「続ける」ボタンのある関門ビュー。ボタンを押すとシステムの確認を1つずつ出します。",
-      "拒否のときは設定へのリンクを、制限のときは別の文言を出します。制限は機器の管理ポリシーで止められていて、本人には変えられない状態です。",
-      "シーンのフェーズがactiveに戻ったら確かめ直すので、設定で許可して戻ると関門が消えます。",
-      "カメラが拒否されたときは、カメラのsourceを含めないトークンでマイクだけで参加します。",
-      "参加前のプレビューで、映り方を確かめてもらいます。"
+      "カメラとマイクのnotDetermined・authorized・denied・restrictedを、関門の六つの状態に分けるdecide関数（小さなSwiftのパッケージ）。",
+      "AVCaptureDevice.authorizationStatusを読み、映像、次に音声の順でrequestAccessを待つ@ObservableのPermissionModel。",
+      "状態ごとに一行の説明を出す関門の画面。「続ける」、拒否のときは設定を開くボタン、制限のときは機器の管理で止められていることの説明を出します。",
+      "設定アプリから戻ったときに答えを読み直す、scenePhaseの監視。",
+      "カメラとマイク、またはマイクだけを受け付け、それを権限（grant）に書き込むトークンサーバー。",
+      "カメラが無い端末ではそう言葉で伝え、マイクで通話を続ける通話の画面。"
     ],
     "flow": [
-      { "from": "SwiftUIのアプリ", "to": "iOS", "label": "AVCaptureDevice.requestAccess" },
+      { "from": "SwiftUIのアプリ", "to": "iOS", "label": "映像、次に音声のAVCaptureDevice.requestAccess" },
       { "from": "iOS", "to": "SwiftUIのアプリ", "label": "許可・拒否・制限" },
-      { "from": "SwiftUIのアプリ", "to": "自社のバックエンド", "label": "トークンを要求" },
-      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "iOS SDKで参加して送信" }
+      { "from": "SwiftUIのアプリ", "to": "トークンサーバー", "label": "合言葉・ルーム・許可されたsources" },
+      { "from": "トークンサーバー", "to": "SwiftUIのアプリ", "label": "そのsourcesだけの接続トークン" },
+      { "from": "SwiftUIのアプリ", "to": "purpleUMe", "label": "Room.connectで参加し許可されたものを送信" }
     ],
     "apis": [
-      { "name": "iOS SDK: join and publish", "doc": "/docs/ios-sdk/", "use": "権限モデルが許可を返してから、通話のビューで接続し、カメラとマイクを送信（publish）します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドで、本人が許可した内容にsourcesを絞った接続トークンを作ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "設定アプリから戻ったときはSDKが再接続し、getTokenで新しいトークンを取ります。" },
-      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "映像ありか音声だけかに合わせて、トークンのpublish・subscribe・sourcesを決めます。" }
+      { "name": "iOS SDK: Room.connect, publishMicrophone, publishCamera", "doc": "/docs/ios-sdk/", "use": "関門の後に参加し、許可されたときだけカメラを送信（publish）します。PurpleumeErrorのdeviceNotFoundとdeviceInUseを読みます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで、grants.sourcesをカメラとマイク、またはマイクだけに絞った接続トークンに署名します。" },
+      { "name": "Concepts: grants", "doc": "/docs/concepts/", "use": "権限を省くとすべてのsourceが許されるので、必ず書き出します。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "tokenProviderを渡し、再接続のときに同じ参加者の新しいトークンをSDKが取りに行けるようにします。" }
     ],
     "steps": [
-      "ターゲットのInfoにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを足し、通話で使う理由をそれぞれ1文で書きます。これがないと、確認を出す時点でアプリが終了します。",
-      "映像と音声のAVCaptureDevice.authorizationStatusを読み、まとめた状態を公開するPermissionModelクラスを書きます。",
-      "関門ビューの「続ける」ボタンから、映像、次に音声の順でAVCaptureDevice.requestAccessをawaitし、メインアクターでモデルを更新します。",
-      "拒否のときはUIApplication.openSettingsURLStringを開くボタンを出します。制限のときは機器が管理されていることを説明し、マイクが使えるならカメラなしで続けられるようにします。",
-      "ビューでscenePhaseを見て、activeになったら状態を読み直します。",
-      "準備ができたらトークンを受け取ってiOS SDKで参加します。カメラを送信するのは映像が許可されているときだけです。"
+      "Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを足し、通話で何に使うかをそれぞれ一文で書きます。これが無いと、確認を出す時点でiOSがアプリを終了します。",
+      "decide(camera:microphone:)をFoundationだけを使うSwiftのパッケージに書き、答えの組み合わせをswift testですべて確かめます。",
+      "AVCaptureDeviceをメインアクターの@Observableのモデルで包みます。refreshは状態を読むだけ、requestは映像、次に音声のrequestAccessを待ちます。",
+      "状態から関門の画面を組み立てます。拒否には設定を開くボタンを出し、制限には出しません。scenePhaseがactiveになったらrefreshを呼びます。",
+      "サーバーでは、カメラとマイクの空でない組み合わせだけを受け付け、そのsourcesのまま接続トークンを作ります。",
+      "Room.connectで参加してマイクを送信し、許可されたときだけカメラを送信します。deviceNotFoundは空の枠にせず、文で伝えます。"
     ],
     "notes": [
-      "設定アプリでカメラやマイクの許可を変えると、iOSは動いているアプリを終了させます。そのため通話のビューは最初からやり直せる作りにしておきます。ルーム名をアプリが復元できる場所に残し、起動時に関門がもう一度走るようにします。シミュレーターにはカメラがないので、試すのは実機です。",
-      "iOS SDKが共有できるのは、ReplayKitを使ったアプリ自身の画面だけです。これは共有を始めるときに別のシステムの確認が出るもので、この関門には含めません。"
+      "設定アプリでカメラやマイクの許可を切ると、iOSは動いているアプリを終了させます。許可を入れたときは同じ画面に戻ります。そのため関門は答えを覚えておかず、起動時と前面に戻るたびに読み直します。",
+      "シミュレーターにはカメラが無く、publishCameraはdeviceNotFoundになります。カメラの無い端末の流れを確かめるのに使えます。映像そのものは実機で確かめ、試すたびにsimctl privacyで答えを消します。"
     ]
   }
 }
