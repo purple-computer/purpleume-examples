@@ -2,84 +2,82 @@
   "name": "group-video-call-react-native",
   "en": {
     "title": "How to build a group video meeting app with React Native",
-    "description": "A React Native group meeting app with purpleUMe: a FlatList grid, raised hands as room messages, and a FastAPI backend that mints tokens.",
-    "keywords": ["group video call react native", "react native video conference", "react native webrtc group", "react native meeting app", "raise hand video call"],
-    "lede": "People join a team meeting from their phone, see the others in a grid, raise a hand to speak and follow the person presenting. The React Native SDK carries camera and microphone on iOS and Android, room messages carry raised hands, and a Python FastAPI backend with the Python server SDK mints the tokens.",
+    "description": "A React Native group meeting app with purpleUMe: a FlatList grid with pages, a stage for screens shared from the web, and the group-video-call server unchanged.",
+    "keywords": ["group video call react native", "react native video conference", "react native webrtc group", "react native meeting app", "react native video grid"],
+    "lede": "People start or join a meeting from their phone, see everyone in a grid that pages at nine tiles, and watch a screen someone shares from a browser on a stage above the others. Meeting links, names and tokens stay on the server of the web group-video-call sample, unchanged, so phones and browsers meet in the same room. The work here is the phone side: the cookie, permissions, the grid and the camera controls.",
     "build": [
-      "A join flow on React Navigation: meeting list, pre-join with preview, then the call screen.",
-      "A grid built with FlatList and numColumns, rendering only the tiles on screen.",
-      "A raise-hand button that sends a message on a hands topic; raised hands appear in a queue at the top of the call.",
-      "A presenter view: when someone shares a screen from the web or Android, it fills the top half of the call.",
-      "Muted badges from trackMuted, and a connection quality dot per tile.",
-      "A host action in the backend that lowers all hands with a server message."
+      "A home screen: a host passcode for a new meeting, or a meeting link or id and a name to join one.",
+      "A grid built with FlatList and numColumns, one to three columns by the number of people, nine tiles per page with a pager.",
+      "A stage above a strip: a screen shared from a browser takes it first, otherwise the tile you tapped; the strip tells the SDK which tiles are on screen.",
+      "Mute, camera off and switching between the front and back camera, with a muted badge on each tile.",
+      "A connection quality dot on each tile, and a message when the meeting ends or the connection is lost."
     ],
     "flow": [
-      { "from": "React Native app", "to": "FastAPI backend", "label": "POST /meetings/{id}/token" },
-      { "from": "FastAPI backend", "to": "React Native app", "label": "token with the message grant" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "join, publish camera and microphone" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "sendMessage on the hands topic" },
-      { "from": "FastAPI backend", "to": "purpleUMe", "label": "server message: lower all hands" }
+      { "from": "Phone app (React Native)", "to": "group-video-call server", "label": "POST /api/meetings/{id}/join with a name" },
+      { "from": "group-video-call server", "to": "Phone app (React Native)", "label": "cookie, then a token for the meeting" },
+      { "from": "Phone app (React Native)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
+      { "from": "Browser (web sample)", "to": "purpleUMe", "label": "camera, microphone and screen" },
+      { "from": "purpleUMe", "to": "Phone app (React Native)", "label": "tiles and the shared screen" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the room, publish camera and microphone, render video views and listen for participant, track and message events." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token with the Python SDK in a FastAPI route, with the message grant for raised hands." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send raise and lower events on a hands topic so every phone keeps the same queue." },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "Let the host clear the queue from the backend with one server message to the room." },
-      { "name": "connectionQuality", "doc": "/docs/react-native-sdk/", "use": "Show a coloured dot per tile so people know whose connection is weak." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect with the meeting's token, publish the camera and microphone, mute with setMuted and draw every tile with VideoView." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The group-video-call server mints the token with the camera, microphone and screen sources, after it has checked the meeting cookie." },
+      { "name": "adaptiveStream and visible", "doc": "/docs/simulcast/", "use": "Tiles off screen in the strip get visible false, so the SDK stops their video and the small tiles receive small layers." },
+      { "name": "connectionQuality", "doc": "/docs/react-native-sdk/", "use": "Colour a dot on each tile, so people know whose connection is weak." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getToken asks the server for a new token when the SDK has to rejoin after a network change." }
     ],
     "steps": [
-      "Create a React Native app with the community CLI, add the purpleUMe React Native SDK and React Navigation, and declare camera and microphone permissions for iOS and Android.",
-      "Write the FastAPI backend: a dependency that checks the app's session, a POST route that mints the token with the Python SDK, and a host route that calls send_message.",
-      "Build the call screen: connect on focus with useFocusEffect, disconnect on blur, and keep participants and tracks in a useReducer fed by SDK events.",
-      "Render the grid with FlatList, numColumns and a memoised tile component, so scrolling does not re-render every video view.",
-      "Add the hands queue: send messages on the hands topic, reduce incoming messages into an ordered list, and clear it when the host message arrives.",
-      "Show a screen track from another participant in a presenter area above the grid, and switch back when trackUnsubscribed fires.",
-      "Deploy the FastAPI app on Render or Fly with uvicorn, and ship the app through TestFlight and the Play Console."
+      "Run the group-video-call sample's server as it is. On an emulator, forward its port with adb reverse; deployed, use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK and react-native-webrtc, and declare the camera, microphone and network permissions.",
+      "Call the server's routes with fetch and credentials include: React Native keeps the meeting cookie on both platforms, so the token route knows the name you joined with.",
+      "Accept a meeting id or a whole /m/ link from the web page, check its form, then join with a name and connect with the token.",
+      "Draw the grid with FlatList and numColumns; give the list a key per column count, since numColumns cannot change on a mounted list.",
+      "Put a remote screen publication or a tapped tile on the stage, and pass visible from onViewableItemsChanged to each VideoView in the strip.",
+      "Flip the camera by unpublishing it and publishing it again with the other facingMode."
     ],
     "notes": [
-      "The React Native SDK does not share the phone's screen, so presenting happens from a laptop or an Android phone; the React Native app shows those screens like any other track. Raised hands work across all of them because the web, Android and iOS SDKs read the same message topic.",
-      "Use React Navigation's focus events, not only component unmount, to connect and disconnect: a call screen can stay mounted under another screen, and a forgotten connection keeps the camera on. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "The React Native SDK does not share the phone's screen. People share from the web page of the sample, and the app shows that screen on the stage like any other track.",
+      "Room size follows the plan: Free 10, Pro 25, Business 100 people per room. With many people, the pages and visible keep the phone from decoding video nobody sees."
     ]
   },
   "ja": {
     "title": "React Nativeでグループビデオ会議アプリを作る方法",
-    "description": "React NativeとpurpleUMeでグループ会議アプリを作ります。FlatListのグリッド、ルームのメッセージでの挙手、トークンを作るFastAPIのバックエンドで構成します。",
-    "keywords": ["グループビデオ通話 React Native", "React Native ビデオ会議", "React Native WebRTC", "会議アプリ 作り方", "挙手 ビデオ通話"],
-    "lede": "スマホからチームの会議に入り、他の人をグリッドで見て、手を挙げて発言し、発表している人を追います。カメラとマイクはReact Native SDKがiOSとAndroidで運び、挙手はルームのメッセージで伝えます。接続トークンはPythonのサーバーSDKを使うFastAPIのバックエンドが作ります。",
+    "description": "React NativeとpurpleUMeでグループ会議アプリを作ります。ページ分けしたFlatListのグリッド、ブラウザーから共有した画面のステージ、group-video-callのサーバーをそのまま使います。",
+    "keywords": ["グループビデオ通話 React Native", "React Native ビデオ会議", "React Native WebRTC", "会議アプリ 作り方", "React Native ビデオ グリッド"],
+    "lede": "スマートフォンから会議を始めたり入ったりして、9枚ごとにページが変わるグリッドで全員を見られ、ブラウザーから誰かが共有した画面は上のステージに大きく出ます。会議のリンク、名前、トークンは、Web版のgroup-video-callのサンプルのサーバーを手を加えずに使うので、スマートフォンとブラウザーの人が同じルームで会えます。ここで作るのは端末の側です。cookie、権限、グリッド、カメラの操作を扱います。",
     "build": [
-      "React Navigationでの入室の流れ。会議の一覧、プレビュー付きの入室前、通話の画面の順です。",
-      "FlatListとnumColumnsで作るグリッド。画面に出ているタイルだけを描きます。",
-      "handsのトピックでメッセージを送る挙手のボタン。挙げた手は通話の上部に順番に並びます。",
-      "発表者のビュー。WebやAndroidの誰かが画面を共有すると、通話の上半分に出ます。",
-      "trackMutedによるミュートの印と、タイルごとの回線の状態の点。",
-      "サーバーのメッセージで全員の手を下ろす、バックエンドの主催者の操作。"
+      "最初の画面。ホストのパスコードで新しい会議を作るか、会議のリンクかIDと名前で会議に入ります。",
+      "FlatListとnumColumnsで作るグリッド。人数に応じて1〜3列にし、1ページ9枚でページを切り替えます。",
+      "ステージとその下の帯。ブラウザーから共有された画面を最優先で出し、なければタップしたタイルを出します。帯は画面に見えているタイルをSDKに伝えます。",
+      "ミュート、カメラのオフ、前後のカメラの切り替えと、各タイルのミュートの印。",
+      "各タイルの接続品質の点と、会議が終わったときや接続が切れたときのお知らせ。"
     ],
     "flow": [
-      { "from": "React Nativeのアプリ", "to": "FastAPIのバックエンド", "label": "POST /meetings/{id}/token" },
-      { "from": "FastAPIのバックエンド", "to": "React Nativeのアプリ", "label": "messageの権限付きのトークン" },
-      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信" },
-      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "handsのトピックでsendMessage" },
-      { "from": "FastAPIのバックエンド", "to": "purpleUMe", "label": "サーバーのメッセージで全員の手を下ろす" }
+      { "from": "スマートフォンのアプリ（React Native）", "to": "group-video-callのサーバー", "label": "名前付きで POST /api/meetings/{id}/join" },
+      { "from": "group-video-callのサーバー", "to": "スマートフォンのアプリ（React Native）", "label": "cookie、続いて会議のトークン" },
+      { "from": "スマートフォンのアプリ（React Native）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
+      { "from": "ブラウザー（Web版）", "to": "purpleUMe", "label": "カメラ、マイク、画面共有" },
+      { "from": "purpleUMe", "to": "スマートフォンのアプリ（React Native）", "label": "各タイルと共有された画面" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "ルームに入り、カメラとマイクを送信（publish）し、映像のビューを描き、参加者・トラック・メッセージのイベントを受けます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "FastAPIのルートでPython SDKを使ってトークンを作ります。挙手のためにmessageの権限（grant）を付けます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "handsのトピックで挙手と手を下ろす操作を送り、どのスマホでも同じ順番を保ちます。" },
-      { "name": "send_message", "doc": "/docs/messages/", "use": "主催者がバックエンドからルームに1つのメッセージを送り、順番待ちを空にします。" },
-      { "name": "connectionQuality", "doc": "/docs/react-native-sdk/", "use": "タイルごとに色の点を出し、誰の回線が弱いかわかるようにします。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "会議のトークンで接続し、カメラとマイクを送信（publish）して、setMutedでミュートし、各タイルをVideoViewで描きます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "group-video-callのサーバーが会議のcookieを確かめてから、カメラ、マイク、画面共有を許すトークンを作ります。" },
+      { "name": "adaptiveStream と visible", "doc": "/docs/simulcast/", "use": "帯の中で画面の外にあるタイルにはvisibleをfalseで渡し、SDKがその映像を止めます。小さなタイルには小さな層が届きます。" },
+      { "name": "connectionQuality", "doc": "/docs/react-native-sdk/", "use": "各タイルに色の点を出し、誰の回線が弱いかが分かるようにします。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わってSDKが入り直すとき、getTokenでサーバーに新しいトークンを頼みます。" }
     ],
     "steps": [
-      "コミュニティのCLIでReact Nativeのアプリを作り、purpleUMeのReact Native SDKとReact Navigationを入れ、iOSとAndroidのカメラとマイクの権限を宣言します。",
-      "FastAPIのバックエンドを書きます。アプリのセッションを確かめる依存関数、Python SDKでトークンを作るPOSTのルート、send_messageを呼ぶ主催者のルートです。",
-      "通話の画面を作ります。useFocusEffectで画面に来たら接続し、離れたら切断し、参加者とトラックはSDKのイベントで更新するuseReducerに持ちます。",
-      "グリッドはFlatList、numColumns、メモ化したタイルのコンポーネントで描き、スクロールのたびにすべての映像のビューを描き直さないようにします。",
-      "挙手の順番を作ります。handsのトピックでメッセージを送り、届いたメッセージを順番付きの一覧にまとめ、主催者のメッセージが来たら空にします。",
-      "他の参加者の画面のトラックはグリッドの上の発表者の枠に出し、trackUnsubscribedが来たら元に戻します。",
-      "FastAPIのアプリはuvicornでRenderかFlyに公開し、アプリはTestFlightとPlay Consoleで配ります。"
+      "group-video-callのサンプルのサーバーをそのまま動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDKとreact-native-webrtcを入れ、カメラ、マイク、ネットワークの権限を書きます。",
+      "サーバーのルートはcredentialsをincludeにしたfetchで呼びます。React NativeはどちらのOSでも会議のcookieを保存するので、トークンのルートは入ったときの名前を知っています。",
+      "会議のIDか、Web画面の /m/ のリンクをそのまま受け付けて形を確かめ、名前を付けて入り、トークンで接続します。",
+      "グリッドはFlatListとnumColumnsで描きます。表示中のリストではnumColumnsを変えられないので、列の数ごとにリストのkeyを変えます。",
+      "相手の画面共有か、タップしたタイルをステージに出し、帯の各VideoViewにはonViewableItemsChangedから求めたvisibleを渡します。",
+      "カメラの切り替えは、カメラをいったん外し、反対側のfacingModeで送信し直します。"
     ],
     "notes": [
-      "React Native SDKはスマホの画面を共有しないので、発表はノートパソコンかAndroidのスマホから行い、React Nativeのアプリはその画面を他のトラックと同じように表示します。挙手はWeb・Android・iOSのSDKが同じメッセージのトピックを読むので、どの端末の間でも通じます。",
-      "接続と切断にはコンポーネントのアンマウントだけでなく、React Navigationのフォーカスのイベントを使います。通話の画面は別の画面の下でマウントされたまま残ることがあり、切り忘れた接続はカメラを点けたままにします。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "React Native SDKはスマートフォンの画面を共有しません。画面はサンプルのWeb画面から共有し、アプリはその画面をほかの映像と同じようにステージに出します。",
+      "1つのルームに入れる人数はプランで決まります。Freeは10人、Proは25人、Businessは100人です。人数が多いときも、ページ分けとvisibleで、誰も見ていない映像をスマートフォンが復号しないようにします。"
     ]
   }
 }

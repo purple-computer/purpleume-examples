@@ -2,80 +2,152 @@
   "name": "recipe-audio-only-room-swiftui",
   "en": {
     "title": "How to build an audio-only room in SwiftUI",
-    "description": "An iPhone voice room in SwiftUI with the purpleUMe iOS SDK: audio-only tokens, AVAudioSession setup, background audio, interruptions and AirPods routing.",
-    "keywords": ["swiftui voice chat", "ios audio call webrtc swift", "swiftui audio only room", "avaudiosession voice room"],
-    "lede": "A running club's iPhone app opens a voice room for group runs: people talk with AirPods in and the phone in a pocket, often with the screen locked. The iOS SDK carries the audio, the token keeps the room to voice, and the app's job is the iOS audio session: categories, routes, interruptions and background mode.",
+    "description": "An iPhone voice room in SwiftUI with the purpleUMe iOS SDK: audio-only tokens, the voiceChat session, background audio, interruptions and AirPods.",
+    "keywords": [
+      "swiftui voice chat",
+      "ios audio call webrtc swift",
+      "swiftui audio only room",
+      "avaudiosession voice room"
+    ],
+    "lede": "A voice room needs less than a video call and more care with sound: the phone gets locked, a phone call cuts in, AirPods come and go. This recipe builds an iPhone voice room in SwiftUI with the purpleUMe iOS SDK, on tokens whose maxResolution is audio, so the room carries sound only and is billed at the audio rate.",
     "build": [
-      "A SwiftUI room view with a member list, a large mute button that can be hit while moving, and a leave button.",
-      "Audio that keeps flowing with the screen locked and the app in the background.",
-      "Correct routing: AirPods or other Bluetooth headsets when connected, the speaker otherwise, never the earpiece by surprise.",
-      "Recovery from interruptions: a phone call or Siri pauses the room audio and the app resumes it afterwards.",
-      "Short status lines (left, reconnecting, back) that VoiceOver reads aloud, since people are not looking at the screen.",
-      "Tokens minted with maxResolution audio and only the microphone source."
+      "A token server that signs every token with maxResolution audio and the microphone as the only source.",
+      "A join that sets the SDK's audio session to mode voiceChat with the speaker by default and Bluetooth allowed.",
+      "A member list rebuilt after every event: Microphone on, Muted or Listening.",
+      "The audio background mode, so the room goes on with the screen locked.",
+      "A line under the title for reconnecting and for an interruption by a phone call or Siri, from the audioInterruption event.",
+      "Output chips for AirPods, speaker and iPhone, from room.audio, and Mute and Leave buttons."
     ],
     "flow": [
-      { "from": "iPhone (SwiftUI app)", "to": "Your token server", "label": "join the group run room" },
-      { "from": "Your token server", "to": "iPhone (SwiftUI app)", "label": "token: maxResolution audio, microphone only" },
-      { "from": "iPhone (SwiftUI app)", "to": "purpleUMe", "label": "connects and publishes the microphone" },
-      { "from": "purpleUMe", "to": "iPhone (SwiftUI app)", "label": "other runners' audio, participant events" }
+      {
+        "from": "SwiftUI app",
+        "to": "Token server",
+        "label": "passcode and room"
+      },
+      {
+        "from": "Token server",
+        "to": "SwiftUI app",
+        "label": "token with maxResolution audio, microphone only"
+      },
+      {
+        "from": "SwiftUI app",
+        "to": "purpleUMe",
+        "label": "joins and publishes the microphone"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "SwiftUI app",
+        "label": "the others' audio, played without a view"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect from Swift, publish the microphone, mute it and receive participant and track events." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the run's tokens with maxResolution audio and sources microphone from your server." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Rely on the SDK to reconnect when the phone changes cell towers, and announce the state change." },
-      { "name": "participantLeft", "doc": "/docs/concepts/", "use": "Announce who dropped out of the run and why, using the reason the event carries." }
+      {
+        "name": "AccessToken.mint with maxResolution",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign tokens with maxResolution audio and grants.sources microphone so the room is audio only."
+      },
+      {
+        "name": "iOS SDK: AudioOptions and room.audio",
+        "doc": "/docs/ios-sdk/",
+        "use": "Connect with mode voiceChat, follow audioInterruption and audioRouteChanged, and move the output with setOutput."
+      },
+      {
+        "name": "iOS SDK: room.limits",
+        "doc": "/docs/ios-sdk/",
+        "use": "Read maxResolution and isAudioOnly after joining; video is refused with forbidden in such a room."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Pass a tokenProvider and show the reconnecting state while the SDK reconnects."
+      }
     ],
     "steps": [
-      "Add the iOS SDK with Swift Package Manager, add the microphone usage description, and turn on the Audio background mode in Signing and Capabilities.",
-      "Configure AVAudioSession with the playAndRecord category, voice chat mode, and options that allow Bluetooth and default to the speaker, before connecting.",
-      "Write the token route on your server with maxResolution audio and sources microphone, and fetch it from an async function in the app.",
-      "Keep the room in an @Observable model that the SwiftUI views read: members, mute state and connection state.",
-      "Observe audio session interruption notifications; on the end of an interruption reactivate the session so the room audio returns.",
-      "Observe route changes and update a small indicator (AirPods, speaker) so people know where the sound is going.",
-      "Post accessibility announcements for joins, leaves and reconnects, and test the whole run with the screen locked on a real device."
+      "On the server, mint every token of these rooms with maxResolution audio and grants.sources set to the microphone only.",
+      "Put NSMicrophoneUsageDescription and UIBackgroundModes audio in Info.plist, and leave the camera key out.",
+      "Connect with ConnectOptions(audio: AudioOptions(mode: .voiceChat, defaultToSpeaker: true)) and publish the microphone.",
+      "Loop over room.events and rebuild member rows and the status line from the participants after each event, in functions tested with swift test.",
+      "Show audioInterruption as a paused line, and the chips from room.audio.availableOutputs with setOutput on tap.",
+      "Turn the disconnected reason into a sentence, including the end of a project's free allowance."
     ],
     "notes": [
-      "On iOS the audio session decides most of what users experience: whether the call survives a locked screen, whether it plays in AirPods, and whether it comes back after a phone call. Set it up once, before connecting, and test interruptions on a device; the simulator does not reproduce them.",
-      "There is no ringing or system call screen in this recipe; the room is joined from inside the app. If you want incoming-call style ringing, the app builds its own push and screen. The audio-only token keeps the room to voice on every client."
+      "The first token fixes the room's class: a later token with another maxResolution is refused with room_resolution_mismatch. Keep the value in one place on the server.",
+      "Mode voiceChat turns on Apple's voice processing; defaultToSpeaker makes the room sound like a speakerphone until AirPods connect. For a room held to the ear, leave defaultToSpeaker off."
     ]
   },
   "ja": {
     "title": "SwiftUIで音声だけのルームを作る方法",
-    "description": "purpleUMeのiOS SDKとSwiftUIで作るiPhoneのボイスルームです。音声だけのトークン、AVAudioSession、バックグラウンド、割り込み、AirPodsへの出力を扱います。",
-    "keywords": ["SwiftUI ボイスチャット", "iOS 音声通話 Swift", "SwiftUI 音声のみ ルーム", "AVAudioSession ボイスルーム"],
-    "lede": "ランニングクラブのiPhoneアプリで、みんなで走るときにボイスルームを開く場面です。AirPodsを付けて端末はポケットに入れ、画面はたいていロックされています。音声はiOS SDKが運び、ルームはトークンで音声だけにします。アプリの役目はiOSのオーディオセッションで、カテゴリー、出力先、割り込み、バックグラウンドモードを扱います。",
+    "description": "purpleUMeのiOS SDKとSwiftUIで作るiPhoneのボイスルームです。音声だけのトークン、voiceChatのセッション、バックグラウンド、割り込み、AirPodsを扱います。",
+    "keywords": [
+      "SwiftUI ボイスチャット",
+      "iOS 音声通話 Swift",
+      "SwiftUI 音声のみ ルーム",
+      "AVAudioSession ボイスルーム"
+    ],
+    "lede": "ボイスルームはビデオ通話より要るものが少ない一方、音の扱いには気を配ります。画面はロックされ、電話が割り込み、AirPodsがつながったり外れたりします。このレシピは、maxResolutionがaudioの接続トークンを使い、音だけを運び音声の単価で課金されるiPhoneのボイスルームを、purpleUMeのiOS SDKとSwiftUIで作ります。",
     "build": [
-      "メンバーの一覧、走りながらでも押しやすい大きなミュートボタン、退出ボタンのあるSwiftUIのルームの画面。",
-      "画面をロックしてアプリがバックグラウンドにあっても、音声が流れ続けます。",
-      "出力先を正しく選びます。AirPodsなどのBluetoothヘッドセットがあればそちら、なければスピーカーにし、気づかないうちに受話口から鳴ることはありません。",
-      "割り込みから戻ります。電話やSiriでルームの音声が止まっても、終わればアプリが再開します。",
-      "画面を見ていない人のために、退出・再接続中・復帰などの短い状態をVoiceOverで読み上げます。",
-      "トークンはmaxResolutionをaudio、ソースをmicrophoneだけにして発行します。"
+      "すべての接続トークンにmaxResolution audioと、マイクだけのsourcesを書くトークンサーバー。",
+      "SDKの音声セッションを、モードvoiceChat、既定はスピーカー、Bluetooth許可にして参加する処理。",
+      "イベントのたびに作り直す参加者の一覧。「マイクオン」「ミュート」「聞いているだけ」を出します。",
+      "画面をロックしてもルームが続く、audioのバックグラウンドモード。",
+      "再接続中や、電話・Siriの割り込みをaudioInterruptionから読んで出す、題の下の一行。",
+      "room.audioから作るAirPods・スピーカー・iPhoneの出力先のボタンと、ミュートと退出のボタン。"
     ],
     "flow": [
-      { "from": "iPhone（SwiftUIアプリ）", "to": "トークンを発行するサーバー", "label": "ランのルームに参加" },
-      { "from": "トークンを発行するサーバー", "to": "iPhone（SwiftUIアプリ）", "label": "audio・microphoneだけのトークン" },
-      { "from": "iPhone（SwiftUIアプリ）", "to": "purpleUMe", "label": "接続してマイクを送信" },
-      { "from": "purpleUMe", "to": "iPhone（SwiftUIアプリ）", "label": "ほかのランナーの音声と参加者のイベント" }
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "トークンサーバー",
+        "label": "合言葉とルーム"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "SwiftUIのアプリ",
+        "label": "maxResolution audio、マイクだけの接続トークン"
+      },
+      {
+        "from": "SwiftUIのアプリ",
+        "to": "purpleUMe",
+        "label": "参加してマイクを送信"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "SwiftUIのアプリ",
+        "label": "ほかの人の音声。ビューなしで鳴ります"
+      }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Swiftから接続し、マイクの送信とミュートを行い、参加者とトラックのイベントを受けます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで、maxResolutionをaudio、ソースをmicrophoneにしたランのトークンを作ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "基地局が切り替わったときはSDKの再接続に任せ、状態の変化を読み上げます。" },
-      { "name": "participantLeft", "doc": "/docs/concepts/", "use": "イベントに含まれるreasonを使って、誰がなぜ抜けたかを知らせます。" }
+      {
+        "name": "AccessToken.mint with maxResolution",
+        "doc": "/docs/server-sdks/",
+        "use": "maxResolution audioとマイクだけのgrants.sourcesで署名し、音声だけのルームにします。"
+      },
+      {
+        "name": "iOS SDK: AudioOptions and room.audio",
+        "doc": "/docs/ios-sdk/",
+        "use": "モードvoiceChatで接続し、audioInterruptionとaudioRouteChangedを受け、setOutputで出力先を変えます。"
+      },
+      {
+        "name": "iOS SDK: room.limits",
+        "doc": "/docs/ios-sdk/",
+        "use": "参加後にmaxResolutionとisAudioOnlyを読みます。このルームでは映像はforbiddenで断られます。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "tokenProviderを渡し、SDKが再接続している間はその状態を出します。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでiOS SDKを入れ、マイクの利用目的を書き、Signing and CapabilitiesでAudioのバックグラウンドモードを有効にします。",
-      "接続の前にAVAudioSessionを設定します。カテゴリーはplayAndRecord、モードはボイスチャット、Bluetoothを許し既定の出力をスピーカーにするオプションを付けます。",
-      "サーバーにmaxResolutionをaudio、ソースをmicrophoneにしたトークンのルートを書き、アプリからはasyncの関数で取得します。",
-      "ルームはSwiftUIのビューが読む@Observableのモデルに持たせます。メンバー、ミュート、接続の状態です。",
-      "オーディオセッションの割り込みの通知を受け、割り込みが終わったらセッションを有効にし直して、ルームの音声を戻します。",
-      "出力先の変更の通知を受けて小さな表示（AirPods・スピーカー）を更新し、音がどこから出ているかわかるようにします。",
-      "参加・退出・再接続をアクセシビリティの読み上げで知らせ、実機で画面をロックしたまま一通り走って試します。"
+      "サーバーで、このルームの接続トークンにはすべてmaxResolution audioを付け、grants.sourcesはマイクだけにします。",
+      "Info.plistにNSMicrophoneUsageDescriptionとUIBackgroundModesのaudioを入れ、カメラのキーは入れません。",
+      "ConnectOptions(audio: AudioOptions(mode: .voiceChat, defaultToSpeaker: true))で接続し、マイクを送信（publish）します。",
+      "room.eventsを受けるループで、イベントのたびに参加者から一覧の行と状態の一行を作り直します。これらの関数はswift testで確かめます。",
+      "audioInterruptionは一時停止の一行で伝え、room.audio.availableOutputsから出力先のボタンを作って、押されたらsetOutputを呼びます。",
+      "disconnectedの理由を文にします。プロジェクトの無料枠を使い切ったときの文も含めます。"
     ],
     "notes": [
-      "iOSでは、利用者の体験の大半をオーディオセッションが決めます。画面ロックで通話が切れないか、AirPodsから鳴るか、電話のあとに戻るかです。接続の前に一度だけ設定し、割り込みは実機で試します。シミュレーターでは再現できません。",
-      "このレシピには着信音やシステムの通話画面はなく、ルームにはアプリの中から入ります。着信のように鳴らしたい場合は、プッシュ通知と画面をアプリで作ります。音声だけのトークンにより、どの端末から入ってもルームは音声のままです。"
+      "最初の接続トークンがルームの種類を決めます。あとから別のmaxResolutionのトークンで入ろうとするとroom_resolution_mismatchで断られるので、値はサーバーの一か所で持ちます。",
+      "モードvoiceChatではAppleの音声処理が働き、defaultToSpeakerでAirPodsがつながるまではスピーカーフォンのように鳴ります。耳に当てて使うルームならdefaultToSpeakerを外します。"
     ]
   }
 }

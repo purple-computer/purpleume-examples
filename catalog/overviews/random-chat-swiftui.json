@@ -2,82 +2,86 @@
   "name": "random-chat-swiftui",
   "en": {
     "title": "How to build a random video chat app with SwiftUI",
-    "description": "An iPhone app that pairs strangers for one-to-one video, built with SwiftUI, an observable call model, the purpleUMe iOS SDK and a small matching backend.",
+    "description": "An iPhone app that pairs strangers for one-to-one video, built with SwiftUI, an observable chat model, the purpleUMe iOS SDK and a small matching server.",
     "keywords": ["random video chat swiftui", "swiftui video call app", "ios random chat app", "omegle clone ios swift"],
-    "lede": "An iPhone app where one tap finds a stranger and opens a full-screen video call, and a swipe moves on to the next person. SwiftUI draws the screens from a single observable call model, the iOS SDK carries camera and microphone through purpleUMe, and a small backend you run handles matching, tokens and reports.",
+    "lede": "An iPhone app where one tap finds a stranger and opens a video call with a text chat beside it, Next moves on to someone else, and Report keeps that person out for a day. SwiftUI draws the screens from one @Observable model, the iOS SDK carries camera, microphone and chat through purpleUMe, and a small Node.js server you run handles the queue, tokens, reports and the moderation webhook.",
     "build": [
-      "A rules sheet shown on first launch, with the age confirmation and the reason the app needs the camera and microphone.",
-      "A searching view with a cancel button, driven by an async task that waits for the match endpoint to return a room and token.",
-      "A call view with the stranger's video filling the screen, your own preview in a corner, mute, camera flip and Next.",
-      "A chat overlay that sends room messages on a chat topic, so iPhone users can be paired with web users of the same queue.",
-      "A report menu on the stranger's video that sends the report to your backend, which removes them with a ban.",
-      "A blurred-video notice when moderation flags the stranger's camera."
+      "A rules screen with an adult confirmation, remembered with @AppStorage, before the chat screen.",
+      "A search that asks the server for a match once a second inside a Swift Task, which Next, Report and Stop cancel before starting the next one.",
+      "The stranger's video large and your own preview in a corner, each the SDK's TrackVideoView, with a notice when moderation hides a video.",
+      "A text chat on the topic chat, enabled only while the SDK says messages are open.",
+      "A Report button that makes the server remove the other person with a ban and keep them out of matching for 24 hours.",
+      "A fresh search when the other person leaves or never arrives within 15 seconds, with a sentence saying why."
     ],
     "flow": [
-      { "from": "iPhone app (SwiftUI)", "to": "Your matching backend", "label": "POST /match with URLSession" },
-      { "from": "Your matching backend", "to": "iPhone app (SwiftUI)", "label": "room name and token" },
-      { "from": "iPhone app (SwiftUI)", "to": "purpleUMe", "label": "connect, publish camera and microphone" },
-      { "from": "Your matching backend", "to": "purpleUMe", "label": "remove reported participant with ban" }
+      { "from": "iPhone app (SwiftUI)", "to": "Your matching server", "label": "POST /api/visitor, then /api/match every second" },
+      { "from": "Your matching server", "to": "iPhone app (SwiftUI)", "label": "token for a new room random-<uuid>" },
+      { "from": "iPhone app (SwiftUI)", "to": "purpleUMe", "label": "connect with messages, publish camera and microphone" },
+      { "from": "iPhone app (SwiftUI)", "to": "Your matching server", "label": "POST /api/report" },
+      { "from": "Your matching server", "to": "purpleUMe", "label": "remove the reported participant with ban" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect to the pair's room, publish the front camera and microphone, and receive the stranger's tracks and events in the call model." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted by the matching backend; the app never holds the API key secret." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines from the overlay and append received messages to the model's chat array." },
-      { "name": "moderation event", "doc": "/docs/moderation/", "use": "Set a flag on the model so the view shows a notice over the blurred stranger video." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Called by the backend when the report menu is used." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The server mints the token of each match: room and identity chosen by the server, camera, microphone and the message grant, with moderation on." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join with messages on and a tokenProvider that asks the server for a fresh token of the same match when the SDK reconnects." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on the topic chat and read the other person's lines from the room's messages stream." },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "The SDK blurs or covers a flagged video, and the publication's moderation state picks the notice over the tile." },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "The server removes a reported or flagged person with ban: true so their token cannot bring them back." },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "moderation.flagged reaches the server, which removes and bans that person the same way as a report." }
     ],
     "steps": [
-      "Run the random-chat backend (or your own) for matching, token minting and reports; the iPhone app only talks to it over HTTPS.",
-      "Create a SwiftUI app, add the purpleUMe iOS SDK with Swift Package Manager, and add NSCameraUsageDescription and NSMicrophoneUsageDescription to Info.plist.",
-      "Write a CallModel marked @Observable and @MainActor that holds the phase (rules, searching, inCall, ended), the room and the chat lines, and forwards SDK events into those properties.",
-      "Build the views in a NavigationStack: RulesView, SearchingView with a .task that calls the match endpoint and cancels if the person backs out, and CallView.",
-      "Wrap the SDK's video rendering view in a UIViewRepresentable for the stranger and the preview, and add buttons for mute, flip and Next.",
-      "Watch scenePhase: leave the room when the app moves to the background and start fresh from the rules sheet when it comes back.",
-      "Add the report menu and moderation notice, then distribute through TestFlight and test on cellular as well as Wi-Fi."
+      "Write the server: a visitor key route, a match route backed by memory or Upstash Redis, a token route for the current match, leave, report, and the signed moderation webhook.",
+      "Create the Xcode project with XcodeGen, add the iOS SDK with Swift Package Manager at an exact beta version, and add the camera and microphone usage texts and the audio background mode to Info.plist.",
+      "Put the server's routes in a Foundation-only Swift package as an actor behind an HTTP protocol, so swift test covers them with a fake on macOS and Linux.",
+      "Write the @MainActor @Observable ChatModel: one Task for the search and the call, Room.connect with messages and a tokenProvider, and readers of room.events, room.messages and room.$messagesState.",
+      "Rebuild the visible state from the room after every event: the peer's camera track, the moderation notices, and whether the chat box may send.",
+      "Build the views: the rules, the stranger large with your preview in a corner, the chat list and the Start, Next, Report and Stop buttons.",
+      "Test with two devices on the same server; the iOS Simulator has no camera, so it receives video but sends only audio."
     ],
     "notes": [
-      "Keeping all call state in one @Observable model on the main actor means SDK callbacks, network tasks and SwiftUI views agree on a single phase; views read it and never talk to the SDK directly. Swift structured concurrency also gives cancel for free: when SearchingView disappears, its task is cancelled and the backend can drop that person from the queue.",
-      "App Review expects apps with user-generated content to filter objectionable material, let people report and block, and publish contact details. Video moderation covers the filtering of camera images; reports, bans and text chat are handled by the app and the backend. The iOS SDK can only share the app's own screen, which a random chat does not need."
+      "Next, Report and Stop all cancel the Task that holds the current search and call before starting a new one, so an answer from an earlier search can never land in a later call. The model checks that an event still belongs to the current room before acting on it.",
+      "App Review expects apps with user-generated content to filter objectionable material, let people report and block, and publish a contact. Video moderation handles the camera images; reports, bans and the text chat are handled by the app and the server, and the chat is not moderated."
     ]
   },
   "ja": {
     "title": "SwiftUIでランダムビデオチャットを作る方法",
-    "description": "SwiftUI、Observableな通話モデル、purpleUMeのiOS SDK、小さなマッチングのサーバーで、知らない人と1対1でつなぐiPhoneのアプリを作ります。",
+    "description": "SwiftUI、Observableなモデル、purpleUMeのiOS SDK、小さなマッチングのサーバーで、知らない人と1対1でつなぐiPhoneのアプリを作ります。",
     "keywords": ["ランダムビデオチャット SwiftUI", "SwiftUI ビデオ通話", "iOS ランダムチャット", "Swift WebRTC アプリ"],
-    "lede": "1回のタップで知らない人を探して全画面のビデオ通話を開き、スワイプで次の人へ進むiPhoneのアプリです。画面はSwiftUIが1つのObservableな通話モデルから描き、カメラとマイクはiOS SDKがpurpleUMeへ運びます。マッチング、接続トークン、通報は自分で動かす小さなサーバーが受け持ちます。",
+    "lede": "1回のタップで知らない人を探し、文字のチャット付きのビデオ通話を開くiPhoneのアプリです。Nextで次の人へ進み、Reportでその人を1日マッチングから外します。画面はSwiftUIが1つの@Observableなモデルから描き、カメラ、マイク、チャットはiOS SDKがpurpleUMeへ運びます。待ち行列、接続トークン、通報、モデレーションのWebhookは、自分で動かす小さなNode.jsのサーバーが受け持ちます。",
     "build": [
-      "初回起動で出すルールのシート。年齢の確認と、カメラとマイクを使う理由を書きます。",
-      "キャンセルのボタンが付いた探し中の画面。マッチングのエンドポイントがルームとトークンを返すまで待つ非同期のタスクで動きます。",
-      "通話の画面。相手の映像を全画面に、自分のプレビューを角に置き、ミュート、カメラの切り替え、Nextを付けます。",
-      "ルームのメッセージをchatのトピックで送るチャットの重ね表示。同じ待ち行列のWebの利用者ともつながります。",
-      "相手の映像に付けた通報のメニュー。サーバーに送り、サーバーが相手をban付きで外します。",
-      "モデレーションで相手のカメラが引っかかったときの、ぼかした映像の上のお知らせ。"
+      "チャットの画面の前に出す、成人の確認付きのルールの画面。@AppStorageで覚えます。",
+      "SwiftのTaskの中で1秒ごとにサーバーへマッチングを尋ねる探し中の処理。Next、Report、Stopはこれを止めてから次を始めます。",
+      "相手の映像を大きく、自分のプレビューを角に置く画面。どちらもSDKのTrackVideoViewで、モデレーションが映像を隠したときはお知らせを出します。",
+      "トピックchatの文字のチャット。SDKがメッセージを開いていると言っている間だけ送れます。",
+      "サーバーが相手をbanで外し、24時間マッチングに出さないReportのボタン。",
+      "相手が出ていったときや15秒以内に来なかったときの、理由の一文と次の相手探し。"
     ],
     "flow": [
-      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "URLSessionで POST /match" },
-      { "from": "マッチングのサーバー", "to": "iPhoneのアプリ（SwiftUI）", "label": "ルーム名と接続トークン" },
-      { "from": "iPhoneのアプリ（SwiftUI）", "to": "purpleUMe", "label": "接続、カメラとマイクを送信" },
+      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "POST /api/visitor、1秒ごとに /api/match" },
+      { "from": "マッチングのサーバー", "to": "iPhoneのアプリ（SwiftUI）", "label": "新しいルーム random-<uuid> の接続トークン" },
+      { "from": "iPhoneのアプリ（SwiftUI）", "to": "purpleUMe", "label": "メッセージ付きで接続、カメラとマイクを送信" },
+      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "POST /api/report" },
       { "from": "マッチングのサーバー", "to": "purpleUMe", "label": "通報された参加者をban付きで外す" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "組のルームに入り、前面カメラとマイクを送信（publish）し、相手のトラックとイベントを通話モデルで受け取ります。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチングのサーバーが作ります。アプリはAPIキーのシークレットを持ちません。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "重ね表示からチャットを送り、届いたメッセージをモデルの配列に足します。" },
-      { "name": "moderation event", "doc": "/docs/moderation/", "use": "モデルにフラグを立て、ぼかされた相手の映像の上にお知らせを出します。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報のメニューが使われたときにサーバーから呼びます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "マッチごとの接続トークンをサーバーが作ります。ルームとIDはサーバーが決め、カメラ、マイク、メッセージの権限（grant）を付け、モデレーションをオンにします。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "メッセージをオンにし、再接続のときに同じマッチの新しいトークンをサーバーから取るtokenProviderを付けて参加します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "トピックchatで行を送り、相手の行はルームのmessagesのストリームから読みます。" },
+      { "name": "Moderation", "doc": "/docs/moderation/", "use": "引っかかった映像はSDKがぼかすか覆い、トラックのmoderationの状態でタイルの上のお知らせを決めます。" },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "通報された人やモデレーションで引っかかった人を、サーバーがban: trueで外し、同じトークンで戻れないようにします。" },
+      { "name": "Webhooks", "doc": "/docs/webhooks/", "use": "moderation.flaggedがサーバーに届くと、通報と同じようにその人を外してbanします。" }
     ],
     "steps": [
-      "マッチング、トークンの発行、通報にはrandom-chatのサーバー（か自前のサーバー）を動かします。iPhoneのアプリはHTTPSでそこと話すだけです。",
-      "SwiftUIのアプリを作り、Swift Package ManagerでpurpleUMeのiOS SDKを入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを足します。",
-      "@Observableと@MainActorを付けたCallModelを書きます。段階（ルール、探し中、通話中、終了）、ルーム、チャットの行を持ち、SDKのイベントをそのプロパティに流し込みます。",
-      "NavigationStackで画面を作ります。RulesView、マッチングを呼ぶ.taskを持ち戻ると取り消すSearchingView、CallViewです。",
-      "SDKの映像を描くビューをUIViewRepresentableで包んで相手とプレビューに使い、ミュート、切り替え、Nextのボタンを付けます。",
-      "scenePhaseを見て、アプリが裏に回ったらルームを出て、戻ってきたらルールのシートから始め直します。",
-      "通報のメニューとモデレーションのお知らせを足し、TestFlightで配って、Wi-Fiだけでなくモバイル回線でも試します。"
+      "サーバーを書きます。訪問者のキー、メモリーかUpstash Redisを使うマッチング、今のマッチのトークン、退出、通報、署名を確かめるモデレーションのWebhookのルートです。",
+      "XcodeGenでXcodeのプロジェクトを作り、Swift Package ManagerでiOS SDKをベータの版ちょうどで足し、Info.plistにカメラとマイクの用途の文とaudioのバックグラウンドモードを書きます。",
+      "サーバーのルートを呼ぶ部分を、HTTPのプロトコルの裏に置いたactorとしてFoundationだけのSwiftパッケージに入れ、macOSとLinuxのswift testで偽物を使って確かめます。",
+      "@MainActorで@ObservableなChatModelを書きます。探す処理と通話を1つのTaskにまとめ、メッセージとtokenProvider付きのRoom.connect、room.events、room.messages、room.$messagesStateを読む処理を置きます。",
+      "イベントのたびにルームから表示の状態を作り直します。相手のカメラのトラック、モデレーションのお知らせ、チャットの欄で送れるかどうかです。",
+      "ルール、大きな相手と角の自分、チャットの一覧、Start、Next、Report、Stopのボタンのビューを作ります。",
+      "同じサーバーにつないだ2台で試します。iOSシミュレーターにはカメラがないので、映像は受け取れますが送るのは音声だけです。"
     ],
     "notes": [
-      "通話の状態をメインアクター上の1つの@Observableなモデルに集めると、SDKのコールバック、通信のタスク、SwiftUIの画面が同じ段階を見ます。画面はモデルを読むだけで、SDKを直接触りません。Swiftの構造化された並行処理なので、SearchingViewが消えればタスクも取り消され、サーバーはその人を待ち行列から外せます。",
-      "App Reviewは、利用者が投稿する内容を扱うアプリに、不適切なものの除去、通報とブロックの手段、連絡先の掲示を求めます。カメラの映像の除去は映像のモデレーションが受け持ち、通報、ban、文字のチャットはアプリとサーバーで扱います。iOS SDKで共有できるのはアプリ自身の画面だけですが、ランダムチャットでは使いません。"
+      "Next、Report、Stopはどれも、今の相手探しと通話を持つTaskを止めてから次を始めます。前の相手探しの答えが後の通話に紛れ込むことはありません。イベントも、今のルームのものかを確かめてから扱います。",
+      "App Reviewは、利用者が作る内容を扱うアプリに、不適切なものを除く仕組み、通報とブロック、連絡先の公開を求めます。カメラの映像はモデレーションが受け持ち、通報、ban、文字のチャットはアプリとサーバーが受け持ちます。チャットはモデレーションの対象ではありません。"
     ]
   }
 }

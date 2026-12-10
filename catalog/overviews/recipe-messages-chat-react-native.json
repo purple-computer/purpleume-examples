@@ -2,80 +2,80 @@
   "name": "recipe-messages-chat-react-native",
   "en": {
     "title": "How to add text chat to a React Native video call",
-    "description": "In-call chat for a React Native app: room.sendMessage on a chat topic, message events into a FlatList, and a keyboard-aware composer over the video.",
+    "description": "In-call chat for a React Native app: room.sendMessage on a chat topic, message events into an inverted FlatList, and a keyboard-aware composer under the video.",
     "keywords": ["react native video call chat", "react native webrtc chat", "purpleume react native messages", "expo in-call chat"],
-    "lede": "On a phone the chat has to share the screen with the video and the keyboard. This React Native recipe opens the room with messages enabled, keeps incoming lines in state, shows them in an inverted FlatList on a bottom sheet over the call, and sends with room.sendMessage on a chat topic.",
+    "lede": "On a phone the chat has to share the screen with the video and the keyboard. This React Native recipe opens the room with messages enabled, keeps the lines of a chat topic in state, shows them in an inverted FlatList under a strip of video, and sends with room.sendMessage from a composer that stays above the keyboard.",
     "build": [
-      "A chat button on the call controls that opens a bottom sheet over the video, which keeps playing behind it.",
-      "An inverted FlatList so the newest line sits just above the input and the list does not need manual scrolling.",
-      "A composer wrapped in KeyboardAvoidingView, so the keyboard does not cover the input on iOS and Android.",
-      "A small floating preview of the last incoming line when the sheet is closed, that fades after a few seconds.",
-      "Private replies: long-press a line to answer only its sender."
+      "A token server that signs tokens with the message grant, next to the camera and the microphone.",
+      "A strip of video at the top that re-renders on video events only, never for a chat line.",
+      "An inverted FlatList, so the newest line sits just above the composer and the list needs no manual scrolling.",
+      "A composer in a KeyboardAvoidingView, enabled only while messages are open and the token allows sending, with a hint that says why otherwise.",
+      "Lines marked sending, sent or not sent, a 4096-byte limit counted in UTF-8, and the newest 200 lines kept."
     ],
     "flow": [
-      { "from": "React Native app", "to": "Your API", "label": "token with message: true" },
+      { "from": "React Native app", "to": "Token server", "label": "token with the message grant" },
       { "from": "React Native app", "to": "purpleUMe", "label": "Room.connect(token, { messages: true })" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "room.sendMessage on topic chat" },
-      { "from": "purpleUMe", "to": "React Native app", "label": "message event to the FlatList" }
+      { "from": "React Native app", "to": "purpleUMe", "label": "room.sendMessage(text, { topic: 'chat' })" },
+      { "from": "purpleUMe", "to": "React Native app", "label": "message events on the chat topic" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "Join with messages: true; the room API is the one of the Web SDK." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send text with a chat topic; pass to with one identity for a private reply." },
-      { "name": "message event", "doc": "/docs/messages/", "use": "payload, topic, from and sentAt for each line in the list." },
-      { "name": "messagesState", "doc": "/docs/messages/", "use": "Disable the composer and show a notice while the message connection is reconnecting." },
+      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "Join with messages: true; a second connection for messages opens next to the call." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send a line on the chat topic; it resolves when the server has accepted it." },
+      { "name": "message event", "doc": "/docs/messages/", "use": "payload, topic, from and participant for each line; no from means your server sent it." },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "Enable the composer only while the message connection is open." },
       { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Grant message to the participants who may write in the chat." }
     ],
     "steps": [
-      "Add @purpleume/react-native (with a development build under Expo) and mint tokens with the message grant.",
-      "Connect with messages: true and attach a room.on('message') listener in the same effect, removing it in the cleanup.",
-      "Prepend each chat-topic message to a state array of lines; give every line a key from sentAt and the sender's identity.",
-      "Render the lines with an inverted FlatList inside a bottom sheet, and the input with KeyboardAvoidingView (behavior padding on iOS).",
-      "Send with room.sendMessage, showing the line as pending until it resolves; on long-press, set the reply target and send with to.",
-      "When the sheet is closed, show the floating preview and increase an unread count on the chat button.",
-      "Test on a physical phone with the keyboard open, in both orientations, and while switching networks."
+      "Mint tokens on the server with grants that include message: true, and keep the API key secret there.",
+      "Connect with Room.connect(token, { getToken, messages: true }) and publish the camera and the microphone.",
+      "In the chat component, add listeners for message and messagesState with room.on and remove them with room.off in the effect's cleanup.",
+      "Keep the lines of the chat topic in state, append each received one with the sender's name, and drop the oldest beyond 200.",
+      "Render the lines reversed in an inverted FlatList with memoized rows, and the input in a KeyboardAvoidingView with padding on iOS; Android resizes the window with adjustResize.",
+      "On send, add the line as sending, await room.sendMessage with the chat topic, then mark it sent or not sent.",
+      "Disable the composer unless messagesState is open and localParticipant.permissions.canSendMessages is true."
     ],
     "notes": [
-      "Keep the message list outside the video components so that re-rendering lines does not re-render VideoView; a separate context or a memoised list component avoids dropped frames on older phones.",
-      "Chat lines are only delivered while connected and are not stored by the room. When the app comes back from the background, the message connection reconnects and lines sent in between are missed; load recent lines from your backend if your users expect a full history. Moderation in purpleUMe applies to video only."
+      "Keep the chat state away from the video components: here the video strip listens to video events only, so a busy chat does not re-render VideoView and drop frames on older phones.",
+      "Lines are delivered only to people with messages open at that moment and are not stored by the room. When the app comes back from the background, the message connection reconnects and lines sent in between are missed; save them through your backend if users expect a history. Moderation applies to video only, so filter chat text on your side if needed."
     ]
   },
   "ja": {
     "title": "React Nativeのビデオ通話にテキストチャットを付ける方法",
-    "description": "React Nativeの通話中チャットです。chatのトピックでroom.sendMessageし、messageイベントをFlatListに入れ、キーボードを避ける入力欄を映像に重ねます。",
+    "description": "React Nativeの通話中チャットです。chatのトピックでroom.sendMessageし、messageイベントを反転したFlatListに入れ、キーボードを避ける入力欄を映像の下に置きます。",
     "keywords": ["React Native ビデオ通話 チャット", "React Native WebRTC チャット", "purpleUMe React Native メッセージ", "Expo 通話 チャット"],
-    "lede": "スマートフォンでは、チャットは映像やキーボードと画面を分け合います。このReact Nativeのレシピは、メッセージを有効にしてルームを開き、届いた発言を状態に持ち、通話の上のボトムシートで逆向きのFlatListに表示し、chatのトピックでroom.sendMessageを使って送ります。",
+    "lede": "スマートフォンでは、チャットが映像やキーボードと画面を分け合います。このReact Nativeのレシピは、メッセージを有効にしてルームに入り、chatのトピックの行を状態に持ち、映像の帯の下の反転したFlatListに表示し、キーボードの上に残る入力欄からroom.sendMessageで送ります。",
     "build": [
-      "通話の操作ボタンに置いたチャットボタン。開くと映像の上にボトムシートが出て、後ろの映像は流れ続けます。",
-      "逆向きのFlatList。最新の発言が入力欄のすぐ上に来て、手でスクロールしなくて済みます。",
-      "KeyboardAvoidingViewで包んだ入力欄。iOSでもAndroidでもキーボードが入力欄を隠しません。",
-      "シートを閉じているときに最後の発言を小さく浮かべ、数秒で消えるプレビュー。",
-      "発言を長押しして、その送り手だけに返信する個別の返信。"
+      "カメラとマイクに加えて、message（メッセージ送信）の権限（grant）を付けたトークンに署名するトークンサーバー。",
+      "上部の映像の帯。映像のイベントでだけ描き直し、チャットの行では描き直しません。",
+      "反転したFlatList。最新の行が入力欄のすぐ上に来て、スクロールを手で合わせる必要がありません。",
+      "KeyboardAvoidingViewの中の入力欄。メッセージがつながっていて、トークンが送信を許すときだけ有効になり、そうでないときは理由を表示します。",
+      "送信中・送信済み・送れなかった、の印。UTF-8で数える4096バイトの上限と、最新200行の保持。"
     ],
     "flow": [
-      { "from": "React Nativeアプリ", "to": "API", "label": "message: true付きのトークン" },
+      { "from": "React Nativeアプリ", "to": "トークンサーバー", "label": "messageの権限付きのトークン" },
       { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "Room.connect(token, { messages: true })" },
-      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "chatのトピックでroom.sendMessage" },
-      { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "messageイベントをFlatListへ" }
+      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "room.sendMessage(text, { topic: 'chat' })" },
+      { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "chatのトピックのmessageイベント" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "messages: trueで入ります。ルームのAPIはWeb SDKと同じです。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックで文字を送ります。toに1人のidentityを渡すと個別の返信になります。" },
-      { "name": "message event", "doc": "/docs/messages/", "use": "一覧の各行に使うpayload・topic・from・sentAtを持ちます。" },
-      { "name": "messagesState", "doc": "/docs/messages/", "use": "メッセージの接続が再接続中のあいだは入力欄を止め、注記を出します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "チャットに書き込める参加者にmessageの権限（grant）を付けます。" }
+      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "messages: trueで入ります。通話とは別に、メッセージ用の接続がもう1本開きます。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "chatのトピックで一行を送ります。サーバーが受け付けた時点で完了します。" },
+      { "name": "message event", "doc": "/docs/messages/", "use": "行ごとのpayload・topic・from・participantです。fromが無ければ自社のサーバーが送ったものです。" },
+      { "name": "messagesState", "doc": "/docs/messages/", "use": "メッセージの接続がopenの間だけ入力欄を有効にします。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "チャットに書ける参加者にmessageの権限を付けます。" }
     ],
     "steps": [
-      "@purpleume/react-nativeを入れ（Expoでは開発ビルド）、messageの権限付きでトークンを作ります。",
-      "messages: trueで入り、同じエフェクトでroom.on('message')のリスナーを付け、クリーンアップで外します。",
-      "chatのトピックのメッセージを発言の配列の先頭に足します。各行のkeyはsentAtと送り手のidentityから作ります。",
-      "ボトムシートの中で逆向きのFlatListに描き、入力欄はKeyboardAvoidingView（iOSではbehaviorをpadding）で包みます。",
-      "room.sendMessageで送り、解決するまで送信中と表示します。長押しされたら返信先を決め、toを付けて送ります。",
-      "シートを閉じているときは浮かぶプレビューを出し、チャットボタンの未読の数を増やします。",
-      "実機で、キーボードを開いた状態、縦と横の両方、回線の切り替え中を試します。"
+      "サーバーでmessage: trueを含む権限のトークンを作ります。APIキーのシークレットはサーバーから出しません。",
+      "Room.connect(token, { getToken, messages: true })で入り、カメラとマイクを送信（publish）します。",
+      "チャットのコンポーネントで、room.onでmessageとmessagesStateのリスナーを付け、effectのクリーンアップでroom.offで外します。",
+      "chatのトピックの行を状態に持ち、受け取った行を送り主の名前付きで足し、200行を超えた古い行を捨てます。",
+      "行を逆順にして反転したFlatListに、メモ化した行のコンポーネントで描き、入力欄はiOSではpaddingのKeyboardAvoidingViewに入れます。AndroidはadjustResizeで画面が縮みます。",
+      "送信では行を送信中として足し、chatのトピックでroom.sendMessageを待ち、送信済みか送れなかったに変えます。",
+      "messagesStateがopenで、localParticipant.permissions.canSendMessagesがtrueのときだけ入力欄を有効にします。"
     ],
     "notes": [
-      "発言の一覧は映像のコンポーネントの外に置き、行を描き直してもVideoViewが描き直されないようにします。別のContextやメモ化した一覧のコンポーネントにすると、古い端末でもコマ落ちを避けられます。",
-      "チャットはつながっているあいだに届くだけで、ルームには残りません。アプリがバックグラウンドから戻るとメッセージの接続が張り直され、そのあいだの発言は届きません。利用者が履歴を期待するなら、最近の発言をバックエンドから読み込みます。purpleUMeのモデレーションは映像だけが対象です。"
+      "チャットの状態は映像のコンポーネントから離しておきます。ここでは映像の帯が映像のイベントだけを受けるので、チャットが賑わってもVideoViewが描き直されず、古い端末でもコマ落ちしにくくなります。",
+      "行はその時点でメッセージをつないでいる人にだけ届き、ルームには残りません。アプリがバックグラウンドから戻るとメッセージの接続がつなぎ直され、その間の行は届きません。履歴が要るなら自社のバックエンドに保存します。モデレーションは映像だけが対象なので、チャットの文章は必要に応じて自社側で確かめます。"
     ]
   }
 }

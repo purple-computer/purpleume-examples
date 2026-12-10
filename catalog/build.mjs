@@ -109,8 +109,28 @@ const STACKS = {
 
 // DEPLOY_OVERRIDE: samples whose server is not what their stack suggests.
 // recipe-active-speaker-flutter: a long-lived Go service with WebSockets.
+// The web servers below have render.yaml (or nothing besides Vercel), no railway.json.
 const DEPLOY_OVERRIDE = {
   'recipe-active-speaker-flutter': { primary: 'railway', also: [], part: 'token-server' },
+  // Mobile apps that use a web sample's server unchanged: that server's hosts.
+  'random-voice-chat-expo': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'random-voice-chat-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'group-video-call-expo': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'group-video-call-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'fan-meeting-expo': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'fan-meeting-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'telehealth-expo': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'telehealth-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'audio-rooms-expo': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'audio-rooms': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'fortune-telling-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'live-commerce-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'watch-party-react-native': { primary: 'vercel', also: ['render'], part: 'token-server' },
+  'random-chat-expo': { primary: 'vercel', also: [], part: 'token-server' },
+  'random-chat-react-native': { primary: 'vercel', also: [], part: 'token-server' },
+  'live-stage-react-native': { primary: 'vercel', also: [], part: 'token-server' },
+  'online-class-react-native': { primary: 'vercel', also: [], part: 'token-server' },
+  'paid-consultation-react-native': { primary: 'vercel', also: [], part: 'token-server' },
 };
 
 // deployOf: where a sample of this kind deploys best (plan section 5-3).

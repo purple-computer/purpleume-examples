@@ -1,83 +1,77 @@
 {
   "name": "group-video-call-expo",
   "en": {
-    "title": "How to build a group video meeting app with Expo",
-    "description": "An Expo group meeting app with purpleUMe: Expo Router links, an API route that requests tokens, a development build and EAS for builds.",
-    "keywords": ["group video call expo", "expo video conference app", "expo router video call", "expo webrtc development build", "react native expo meeting"],
-    "lede": "A meeting link opens straight into the Expo app, which shows a camera grid, a chat drawer and quick reactions. Expo Router handles both the deep link and an API route that gets the connection token; the purpleUMe React Native SDK runs the call, which means the app ships as a development build rather than in Expo Go.",
+    "title": "How to build a group video call app with Expo",
+    "description": "An Expo Router app for meetings of several people, with a grid, pages and a focus view, on the purpleUMe React Native SDK and the group-video-call server.",
+    "keywords": ["group video call expo", "expo meeting app", "zoom clone expo", "expo router video conference", "react native group call expo"],
+    "lede": "A meeting app for phones: the host creates a meeting with a passcode, shares its link, and everyone who opens it types a name and joins. The grid changes its columns as people come and go, turns into pages past nine people, and a tap puts one person large. Meetings, names and tokens come from the server of the web group-video-call sample, unchanged, so the app and browsers are in the same meeting; the app is three Expo Router routes in a development build.",
     "build": [
-      "Meeting links like /meet/abc123 that open app/meet/[id].tsx through Expo Router, on the phone or as a universal link.",
-      "A pre-join sheet with preview, name and microphone and camera switches.",
-      "A camera grid that rearranges for portrait and landscape.",
-      "A chat drawer and reaction buttons, both sent as room messages and shown to every participant.",
-      "Screens shared from laptops or Android phones shown large above the grid.",
-      "A leave button that returns to the meetings tab and a toast when someone leaves."
+      "A home page that creates a meeting with the host passcode or opens one from its link or id.",
+      "app/m/[id].tsx, a dynamic route that asks for the name, so a meeting link with the app's scheme lands on the right page.",
+      "A grid of tiles whose columns follow the number of people, with pages of nine and buttons to move between them.",
+      "A focus view: a tap on a tile shows that person large with the others in a strip; the Android back button returns to the grid.",
+      "Mute and camera buttons, Leave, and Invite, which opens the system share sheet with the meeting's link."
     ],
     "flow": [
-      { "from": "Expo app", "to": "Expo Router API route", "label": "POST /api/token for the meeting id" },
-      { "from": "Expo Router API route", "to": "purpleUMe", "label": "POST /v1/tokens with the API key" },
-      { "from": "Expo Router API route", "to": "Expo app", "label": "token for the meeting room" },
-      { "from": "Expo app", "to": "purpleUMe", "label": "join, publish, send chat and reactions" }
+      { "from": "Expo app", "to": "group-video-call server", "label": "create or join with a name" },
+      { "from": "group-video-call server", "to": "Expo app", "label": "token for the meeting's room" },
+      { "from": "Expo app", "to": "purpleUMe", "label": "connect, publish, subscribe to everyone" },
+      { "from": "Browser", "to": "purpleUMe", "label": "the same meeting from the web page" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Join the meeting, publish camera and microphone, and render each participant's video in the grid." },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Get a token from the API route; EAS Hosting runs routes on a Workers runtime, so the REST call replaces the Node SDK." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send chat lines on a chat topic and reactions on a reactions topic." },
-      { "name": "message", "doc": "/docs/messages/", "use": "Append chat lines to the drawer and float reactions over the sender's tile." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Pass getToken so the SDK can call the API route again when the phone reconnects." }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with the meeting's token, publishCamera and publishMicrophone, setMuted for the buttons, and a VideoView for each tile." },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "Each camera is sent in several layers and each phone receives the one its bandwidth allows, which matters when a phone on mobile data shows many tiles." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getToken asks the server's token route again, so a phone that changes networks returns to the meeting." },
+      { "name": "Concepts", "doc": "/docs/concepts/", "use": "The server names the room and the identity; the app only knows the meeting id." }
     ],
     "steps": [
-      "Create an Expo app with Expo Router, install the purpleUMe React Native SDK and expo-dev-client, and build a development build with EAS Build; Expo Go cannot load the SDK's native code.",
-      "Declare camera and microphone permissions in app.json (ios.infoPlist usage strings and android.permissions) and rebuild after changing them.",
-      "Write app/api/token+api.ts: check the user's session, call POST /v1/tokens with the API key from a server environment variable, and return the token.",
-      "Write app/meet/[id].tsx: read the id with useLocalSearchParams, show the pre-join sheet, then connect and keep participants and messages in a store such as Zustand.",
-      "Build the grid with flex-wrap tiles that use useWindowDimensions for orientation, and add the chat drawer and reaction bar.",
-      "Configure the scheme and associated domains in app.json so meeting links open the app, and test them on both platforms.",
-      "Deploy the API routes with EAS Hosting, set the API key secret as an EAS environment variable, and submit store builds with EAS Submit."
+      "Run the group-video-call sample's server with its HOST_PASSCODE and point EXPO_PUBLIC_SERVER_URL at it; on the Android emulator, forward the port with adb reverse.",
+      "Create the Expo Router app with expo-dev-client, react-native-webrtc and the purpleUMe React Native SDK. Give app.json a scheme for meeting links and the camera and microphone permissions, then build with npx expo run.",
+      "Write the server calls (create, join, token) in a plain TypeScript module with credentials include, and read the meeting id from a pasted link or id.",
+      "Add app/m/[id].tsx: ask for a name, join through the server, then connect with the token and publish the camera and the microphone.",
+      "Re-render on participant and track events, and lay the tiles out with a small function of the number of people: columns, pages of nine and the page in view. Keep it free of React Native imports so it runs in Node tests.",
+      "Add the focus view on a tap, the Android back button to leave it, mute, camera off, Leave and Invite through Share."
     ],
     "notes": [
-      "Two Expo details shape this sample. The SDK has native code, so the team works with a development build from the first day; and the token route runs where EAS Hosting runs it, a Workers runtime, which is why it uses POST /v1/tokens instead of the Node server SDK.",
-      "Presenting comes from people on laptops or Android, and the Expo app displays their screens. Chat and reactions need the message grant in the token. Room size follows the plan: Free 10, Pro 25, Business 100 participants per room."
+      "Expo Router turns the file app/m/[id].tsx into the path /m/<id>, the same path as the web page, so groupvideocall://m/<id> opens the meeting in the app. Opening https links in the app needs Android App Links and iOS universal links for your domain.",
+      "Every participant is billed, and phones decode every tile on screen. Pages of nine keep the number of videos a phone shows at once small."
     ]
   },
   "ja": {
-    "title": "Expoでグループビデオ会議アプリを作る方法",
-    "description": "ExpoとpurpleUMeでグループ会議アプリを作ります。Expo Routerのリンク、トークンを取りに行くAPIルート、development build、EASでのビルドで構成します。",
-    "keywords": ["グループビデオ通話 Expo", "Expo ビデオ会議", "Expo Router 通話", "Expo development build", "Expo 会議アプリ"],
-    "lede": "会議のリンクからExpoのアプリが直接開き、カメラのグリッド、チャットの引き出し、リアクションが使えます。ディープリンクと接続トークンを取りに行くAPIルートはどちらもExpo Routerが扱い、通話はpurpleUMeのReact Native SDKが動かします。そのためアプリはExpo Goではなくdevelopment buildで動かします。",
+    "title": "Expoでグループビデオ通話アプリを作る方法",
+    "description": "Expo RouterとpurpleUMeのReact Native SDKで、グリッド、ページ送り、大きく映す表示を持つ複数人の会議アプリを作ります。サーバーはgroup-video-callのものです。",
+    "keywords": ["グループビデオ通話 Expo", "Expo 会議アプリ", "Expo Router ビデオ会議", "Zoom風 アプリ 作り方", "React Native 複数人 通話"],
+    "lede": "スマートフォン向けの会議アプリです。ホストがパスコードで会議を作ってリンクを送り、開いた人は名前を入れて参加します。グリッドは人数に合わせて列を変え、10人目からはページに分かれ、タップした人を大きく映します。会議、名前、接続トークンはWeb版group-video-callのサンプルのサーバーをそのまま使うので、アプリとブラウザーが同じ会議に入れます。アプリはdevelopment buildで動く、Expo Routerの3つのルートです。",
     "build": [
-      "/meet/abc123のような会議リンク。Expo Router経由でapp/meet/[id].tsxを開き、スマホではユニバーサルリンクとしても働きます。",
-      "プレビュー、名前、マイクとカメラの切り替えがある入室前のシート。",
-      "縦向きと横向きで並び方が変わるカメラのグリッド。",
-      "チャットの引き出しとリアクションのボタン。どちらもルームのメッセージで送り、参加者全員に表示します。",
-      "ノートパソコンやAndroidのスマホから共有された画面を、グリッドの上に大きく表示します。",
-      "会議のタブに戻る退出のボタンと、誰かが抜けたときのトースト。"
+      "ホストのパスコードで会議を作るか、リンクやIDから会議を開くホームの画面。",
+      "名前を聞く動的ルートのapp/m/[id].tsx。アプリのスキームの会議リンクがそのままこの画面に届きます。",
+      "人数に合わせて列を変えるタイルのグリッド。9人ずつのページと、ページを移るボタンがあります。",
+      "タイルをタップするとその人を大きく、他の人を下の帯に出す表示。Androidの戻るボタンでグリッドに戻ります。",
+      "マイクとカメラのボタン、Leave、システムの共有シートで会議のリンクを送るInvite。"
     ],
     "flow": [
-      { "from": "Expoのアプリ", "to": "Expo RouterのAPIルート", "label": "会議IDでPOST /api/token" },
-      { "from": "Expo RouterのAPIルート", "to": "purpleUMe", "label": "APIキーでPOST /v1/tokens" },
-      { "from": "Expo RouterのAPIルート", "to": "Expoのアプリ", "label": "会議のルームの接続トークン" },
-      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "参加、送信、チャットとリアクション" }
+      { "from": "Expoのアプリ", "to": "group-video-callのサーバー", "label": "会議を作る、名前で参加" },
+      { "from": "group-video-callのサーバー", "to": "Expoのアプリ", "label": "会議のルームの接続トークン" },
+      { "from": "Expoのアプリ", "to": "purpleUMe", "label": "接続、送信、全員を受信" },
+      { "from": "ブラウザー", "to": "purpleUMe", "label": "Webの画面から同じ会議に" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "会議に入り、カメラとマイクを送信（publish）し、各参加者の映像をグリッドに描きます。" },
-      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "APIルートからトークンを取ります。EAS HostingはルートをWorkersのランタイムで動かすので、NodeのSDKの代わりにRESTを呼びます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "チャットはchatのトピック、リアクションはreactionsのトピックで送ります。" },
-      { "name": "message", "doc": "/docs/messages/", "use": "チャットの行を引き出しに足し、リアクションは送った人のタイルの上に浮かべます。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenを渡し、スマホが再接続するときにSDKがAPIルートをもう一度呼べるようにします。" }
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "会議のトークンでRoom.connectし、publishCameraとpublishMicrophoneで送信（publish）、ボタンはsetMuted、タイルごとにVideoViewを置きます。" },
+      { "name": "Simulcast", "doc": "/docs/simulcast/", "use": "各カメラは複数の層で送られ、スマートフォンは回線に合う層を受け取ります。モバイル回線で多くのタイルを映すときに効きます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenがサーバーのトークンのルートをもう一度呼ぶので、回線が変わっても会議に戻ります。" },
+      { "name": "Concepts", "doc": "/docs/concepts/", "use": "ルーム名と識別子（identity）はサーバーが決め、アプリが知るのは会議のIDだけです。" }
     ],
     "steps": [
-      "Expo RouterでExpoのアプリを作り、purpleUMeのReact Native SDKとexpo-dev-clientを入れて、EAS Buildでdevelopment buildを作ります。Expo GoはSDKのネイティブコードを読み込めません。",
-      "app.jsonにカメラとマイクの権限（ios.infoPlistの説明文とandroid.permissions）を書き、変えたらビルドし直します。",
-      "app/api/token+api.tsを書きます。利用者のセッションを確かめ、サーバーの環境変数にあるAPIキーでPOST /v1/tokensを呼び、トークンを返します。",
-      "app/meet/[id].tsxを書きます。useLocalSearchParamsでIDを読み、入室前のシートを出してから接続し、参加者とメッセージはZustandなどのストアに持ちます。",
-      "useWindowDimensionsで向きに合わせるflex-wrapのタイルでグリッドを作り、チャットの引き出しとリアクションのバーを足します。",
-      "app.jsonにスキームと関連ドメインを設定して会議のリンクでアプリが開くようにし、両方のプラットフォームで試します。",
-      "APIルートはEAS Hostingで公開し、APIキーのシークレットをEASの環境変数に入れ、ストア用のビルドはEAS Submitで提出します。"
+      "group-video-callのサンプルのサーバーをHOST_PASSCODEを付けて動かし、EXPO_PUBLIC_SERVER_URLにそのアドレスを入れます。Androidのエミュレーターからはadb reverseでポートを転送します。",
+      "expo-dev-client、react-native-webrtc、purpleUMeのReact Native SDKを入れたExpo Routerのアプリを作ります。app.jsonに会議リンク用のスキームとカメラ・マイクの権限を書き、npx expo runでビルドします。",
+      "作成、参加、トークンのサーバーの呼び出しを、credentialsをincludeにしたfetchで素のTypeScriptのモジュールに書き、貼られたリンクやIDから会議のIDを取り出します。",
+      "app/m/[id].tsxを足します。名前を聞いてサーバー経由で参加し、トークンで接続してカメラとマイクを送信します。",
+      "参加者とトラックのイベントで描き直し、タイルの並びは人数を受け取る小さな関数で決めます（列の数、9人ずつのページ、表示中のページ）。React Nativeをimportしないので、Nodeのテストで確かめられます。",
+      "タップで大きく映す表示、そこから戻るAndroidの戻るボタン、ミュート、カメラのオフ、Leave、Shareを使ったInviteを足します。"
     ],
     "notes": [
-      "このサンプルの形を決めるExpoの事情は2つです。SDKがネイティブコードを持つので最初の日からdevelopment buildで開発すること、そしてトークンのルートはEAS Hostingが動かす場所、つまりWorkersのランタイムで動くことです。後者のためにNodeのサーバーSDKではなくPOST /v1/tokensを使います。",
-      "発表はノートパソコンやAndroidの人が行い、Expoのアプリはその画面を表示します。チャットとリアクションにはトークンにmessageの権限（grant）が必要です。1ルームの人数はプランに従います。Freeは10人、Proは25人、Businessは100人です。"
+      "Expo Routerはapp/m/[id].tsxを/m/<id>という、Webの画面と同じパスにします。そのためgroupvideocall://m/<id>でアプリの会議の画面が開きます。httpsのリンクをアプリで開くには、自分のドメインでAndroid App LinksとiOSのuniversal linksを設定します。",
+      "参加者ごとに料金がかかり、スマートフォンは画面のタイルをすべて復号します。9人ずつのページにすると、一度に映す映像の数を抑えられます。"
     ]
   }
 }

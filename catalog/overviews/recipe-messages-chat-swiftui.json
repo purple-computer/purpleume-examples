@@ -3,79 +3,151 @@
   "en": {
     "title": "How to add text chat to a SwiftUI video call",
     "description": "Chat inside an iOS call: ConnectOptions(messages: true), the room.messages AsyncStream into a SwiftUI list, and room.sendMessage(_:topic:to:).",
-    "keywords": ["swiftui video call chat", "ios webrtc text chat", "purpleume ios sendMessage", "swift in-call messaging"],
-    "lede": "A chat sheet for an iPhone call, built with SwiftUI and Swift concurrency. The room is opened with messages enabled, a task reads room.messages as an AsyncStream and appends each line to an observable model, and the composer sends with try await room.sendMessage on a chat topic.",
+    "keywords": [
+      "swiftui video call chat",
+      "ios webrtc text chat",
+      "purpleume ios sendMessage",
+      "swift in-call messaging"
+    ],
+    "lede": "A text chat inside an iPhone video call, for the link someone wants to share or the line typed when the microphone has to stay off. The purpleUMe iOS SDK opens a message connection next to the call; the app reads room.messages as an AsyncStream into a SwiftUI List and sends with room.sendMessage, with the composer enabled only while messages are open.",
     "build": [
-      "A chat button on the call controls that opens a sheet with medium and large detents, so the video stays visible above it.",
-      "A ScrollViewReader list that scrolls to the newest line whenever one arrives.",
-      "A composer with a TextField and a send button that is disabled while room.messagesState is not open.",
-      "Private messages by choosing a participant in a Menu, sent with to set to their identity.",
-      "A badge with the unread count on the chat button while the sheet is closed."
+      "A strip of video at the top and a List of chat lines under it that scrolls to the newest line.",
+      "A composer with a Send key whose placeholder follows the message connection: connecting, open, not offered, or not allowed by the token.",
+      "Your own lines marked sending, then sent or not sent, from the result of room.sendMessage.",
+      "Lines from other participants with their names, and lines from your server marked as Server.",
+      "A draft check for 1 to 4096 bytes of UTF-8 and the newest 200 lines kept on screen.",
+      "A token server that signs tokens with the message grant behind a passcode."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "Your server", "label": "token with the message grant" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect(token:options:) with messages: true" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "try await room.sendMessage(text, topic: \"chat\")" },
-      { "from": "purpleUMe", "to": "SwiftUI app", "label": "for await m in room.messages" }
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "iPhone (SwiftUI app)",
+        "label": "token and seat"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "room.sendMessage(text, topic: \"chat\")"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone (SwiftUI app)",
+        "label": "room.messages: lines from the others"
+      }
     ],
     "apis": [
-      { "name": "ConnectOptions messages", "doc": "/docs/ios-sdk/", "use": "messages: true opens the message connection when the room connects; the default is off." },
-      { "name": "room.messages", "doc": "/docs/messages/", "use": "AsyncStream of RoomMessage values with payload, topic and sender, read in a task." },
-      { "name": "room.sendMessage(_:topic:to:)", "doc": "/docs/messages/", "use": "Async throwing send of a text line, to everyone or to the identities in to." },
-      { "name": "room.messagesState", "doc": "/docs/ios-sdk/", "use": "Published state; going from connecting back to open means lines may have been missed." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token with the message grant for participants who may write." }
+      {
+        "name": "Messages",
+        "doc": "/docs/messages/",
+        "use": "Payload size, topics, delivery only to whoever has messages open, and the message grant."
+      },
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "ConnectOptions(messages: true), the room.messages AsyncStream, room.messagesState and room.sendMessage(_:topic:to:)."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign a token with grants that include message: true."
+      }
     ],
     "steps": [
-      "Mint tokens with message: true in the grants on your server.",
-      "Create ConnectOptions with messages: true (plus your tokenProvider) and connect with Room.connect(token:options:).",
-      "In an @Observable ChatModel, start a Task that runs for await message in room.messages, keeps those with topic chat, and appends them on the main actor.",
-      "Build the sheet: a List inside ScrollViewReader keyed by a line id, scrolling to the last id in onChange of the line count.",
-      "Send with try await room.sendMessage(text, topic: \"chat\", to: recipient.map { [$0] }); show an inline error if it throws.",
-      "Disable the send button with .disabled(room.messagesState != .open) and show a small notice while it is connecting.",
-      "Cancel the reading task when the call ends so the stream is released."
+      "Add message: true to the grants the token server signs; without it localParticipant.permissions.canSendMessages is false.",
+      "Keep ChatLine, the draft check, the newest-lines cap and the composer rules per messages state in a Foundation-only package with XCTest cases.",
+      "Connect with ConnectOptions(tokenProvider:messages:) and start a Task that reads room.messages where the topic is chat, appending a line on the main actor.",
+      "Derive the composer's state from the @Published room.messagesState and the permission, and disable it unless messages are open.",
+      "On send, append the line as sending, await room.sendMessage(text, topic: \"chat\"), and mark it sent or not sent.",
+      "Show the lines in a List inside a ScrollViewReader and scroll to the newest id when it changes."
     ],
     "notes": [
-      "Keep the chat model owned by the call's model, not by the sheet: a sheet's view state is discarded when it closes, and the reading task should continue so unread counts stay correct.",
-      "The room does not store chat. Lines sent while the app is suspended in the background, or while the message connection reconnects, are not delivered later; if your users need the full conversation, save it through your backend. purpleUMe moderation looks at video, not at chat text."
+      "room.messages is a stream of its own, apart from room.events, so a busy chat cannot hold up the call's events; both are bounded for a slow reader. Your own lines do not come back through it, which is why the app keeps their status itself.",
+      "Messages are not stored and lines sent while the message connection reconnects are missed. Save the conversation through your server if people need it later, and filter text on your side if your app needs that: moderation checks video only."
     ]
   },
   "ja": {
     "title": "SwiftUIのビデオ通話にテキストチャットを付ける方法",
     "description": "ConnectOptions(messages: true)で入り、room.messagesのAsyncStreamをSwiftUIの一覧に流し、room.sendMessage(_:topic:to:)で送るiOSの通話中チャットです。",
-    "keywords": ["SwiftUI ビデオ通話 チャット", "iOS WebRTC チャット", "purpleUMe iOS sendMessage", "Swift 通話中 メッセージ"],
-    "lede": "SwiftUIとSwiftの並行処理で作る、iPhoneの通話のチャットのシートです。メッセージを有効にしてルームを開き、タスクがroom.messagesをAsyncStreamとして読んで観測できるモデルに発言を足し、入力欄はchatのトピックでtry await room.sendMessageを使って送ります。",
+    "keywords": [
+      "SwiftUI ビデオ通話 チャット",
+      "iOS WebRTC チャット",
+      "purpleUMe iOS sendMessage",
+      "Swift 通話中 メッセージ"
+    ],
+    "lede": "iPhoneのビデオ通話の中で使うテキストチャットです。共有したいリンクや、マイクを切ったままにしたいときのひと言に使えます。purpleUMeのiOS SDKが通話の横にメッセージ用の接続を開き、アプリはroom.messagesをAsyncStreamとして読んでSwiftUIのListに流し、room.sendMessageで送ります。入力欄はメッセージの接続が開いている間だけ使えます。",
     "build": [
-      "通話の操作ボタンに置いたチャットボタン。中と大の高さのシートが開き、上に映像が見えたままになります。",
-      "新しい発言が届くたびに一番下までスクロールするScrollViewReaderの一覧。",
-      "TextFieldと送信ボタンの入力欄。room.messagesStateがopenでないあいだは送信ボタンを押せなくします。",
-      "Menuで参加者を選び、toにそのidentityを入れて送る個別のメッセージ。",
-      "シートを閉じているあいだ、チャットボタンに出す未読の数のバッジ。"
+      "上に映像の帯、その下に最新の行まで送られるチャットのList。",
+      "メッセージの接続に合わせて案内が変わる、送信キー付きの入力欄（接続中、開いている、提供されていない、トークンで許されていない）。",
+      "自分の行はroom.sendMessageの結果から、送信中、送信済み、送れなかった、を表示します。",
+      "ほかの参加者の行には名前を、サーバーからの行にはServerを付けます。",
+      "下書きをUTF-8で1〜4096バイトに収める確認と、画面に残す最新200行。",
+      "合言葉で守った、message（メッセージの権限）付きのトークンを出すトークンサーバー。"
     ],
     "flow": [
-      { "from": "SwiftUIアプリ", "to": "サーバー", "label": "messageの権限付きのトークン" },
-      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "messages: trueでRoom.connect(token:options:)" },
-      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "try await room.sendMessage(text, topic: \"chat\")" },
-      { "from": "purpleUMe", "to": "SwiftUIアプリ", "label": "for await m in room.messages" }
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "room.sendMessage(text, topic: \"chat\")"
+      },
+      {
+        "from": "purpleUMe",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "room.messages：ほかの人の行"
+      }
     ],
     "apis": [
-      { "name": "ConnectOptions messages", "doc": "/docs/ios-sdk/", "use": "messages: trueでルームの接続と一緒にメッセージの接続を開きます。既定ではオフです。" },
-      { "name": "room.messages", "doc": "/docs/messages/", "use": "payload・topic・送り手を持つRoomMessageのAsyncStreamで、タスクの中で読みます。" },
-      { "name": "room.sendMessage(_:topic:to:)", "doc": "/docs/messages/", "use": "全員か、toに書いたidentityだけに文字を送る、asyncでthrowsの関数です。" },
-      { "name": "room.messagesState", "doc": "/docs/ios-sdk/", "use": "公開された状態です。connectingからopenに戻ったら取りこぼしがあり得ます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "書き込める参加者にはmessageの権限（grant）付きでトークンを作ります。" }
+      {
+        "name": "Messages",
+        "doc": "/docs/messages/",
+        "use": "大きさの上限、トピック、そのとき開いている人にだけ届くこと、messageの権限（grant）について書かれています。"
+      },
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "ConnectOptions(messages: true)、room.messagesのAsyncStream、room.messagesState、room.sendMessage(_:topic:to:)を使います。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "message: trueを含む権限でトークンを署名します。"
+      }
     ],
     "steps": [
-      "サーバーで、grantsにmessage: trueを含めたトークンを作ります。",
-      "messages: true（とtokenProvider）を持つConnectOptionsを作り、Room.connect(token:options:)でつなぎます。",
-      "@ObservableのChatModelでTaskを起こし、for await message in room.messagesでchatのトピックのものだけをメインアクターで足していきます。",
-      "シートを作ります。ScrollViewReaderの中のListを行のIDで並べ、行数のonChangeで最後のIDまでスクロールします。",
-      "try await room.sendMessage(text, topic: \"chat\", to: recipient.map { [$0] })で送り、throwsしたらその場にエラーを出します。",
-      ".disabled(room.messagesState != .open)で送信ボタンを止め、connectingのあいだは小さな注記を出します。",
-      "通話が終わったら読むタスクをキャンセルし、ストリームを手放します。"
+      "トークンサーバーが署名する権限にmessage: trueを足します。ないとlocalParticipant.permissions.canSendMessagesがfalseになります。",
+      "ChatLine、下書きの確認、最新行の上限、メッセージの状態ごとの入力欄の決まりは、Foundationだけのパッケージに置いてXCTestで試します。",
+      "ConnectOptions(tokenProvider:messages:)で接続し、トピックがchatのroom.messagesを読むTaskを始め、メインアクターの上で行を足します。",
+      "入力欄の状態は@Publishedのroom.messagesStateと権限から決め、メッセージが開いていなければ使えなくします。",
+      "送るときは行を送信中で足し、room.sendMessage(text, topic: \"chat\")を待ち、送信済みか送れなかったかに変えます。",
+      "行はScrollViewReaderの中のListに出し、最新のidが変わったらそこまで送ります。"
     ],
     "notes": [
-      "チャットのモデルはシートではなく通話のモデルに持たせます。シートのビューの状態は閉じると捨てられますが、未読の数を正しく保つには読むタスクが動き続ける必要があります。",
-      "ルームはチャットを保存しません。アプリがバックグラウンドで止まっているあいだや、メッセージの接続を張り直しているあいだの発言は、後から届きません。会話を全部残したいなら、バックエンドに保存します。purpleUMeのモデレーションが見るのは映像で、チャットの文字は見ません。"
+      "room.messagesはroom.eventsとは別の流れなので、チャットが混んでも通話のイベントは遅れません。どちらも読むのが遅い相手には上限があります。自分の行はこの流れでは戻ってこないので、状態はアプリが自分で持ちます。",
+      "メッセージは保存されず、メッセージの接続が再接続している間の行は届きません。あとで読む必要があるならサーバーで会話を保存し、文字を確かめる必要があればアプリ側で絞り込んでください。モデレーションが確かめるのは映像だけです。"
     ]
   }
 }

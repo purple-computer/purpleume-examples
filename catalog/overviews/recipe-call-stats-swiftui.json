@@ -3,79 +3,151 @@
   "en": {
     "title": "How to read call stats (RTT, packet loss, bitrate) in SwiftUI",
     "description": "Read RTT, packet loss and bitrates from the purpleUMe iOS SDK with room.stats() in a SwiftUI task loop and show them in a call quality sheet.",
-    "keywords": ["swiftui webrtc stats", "ios call quality rtt", "swift packet loss bitrate", "purpleume ios stats"],
-    "lede": "An iPhone video call with a quality panel that shows what the network is doing right now. A SwiftUI view model asks the purpleUMe iOS SDK for a stats summary on a timer inside a structured task, and the view renders round-trip time, packet loss and the send and receive bitrates.",
+    "keywords": [
+      "swiftui webrtc stats",
+      "ios call quality rtt",
+      "swift packet loss bitrate",
+      "purpleume ios stats"
+    ],
+    "lede": "An iPhone call in SwiftUI with a call quality sheet for support and for curious users. While the sheet is open, its task calls room.stats() from the purpleUMe iOS SDK every two seconds and shows the round trip, packet loss, bitrates up and down, the network path and the kind of node, with a Swift Charts line of the last minute. Closing the sheet ends the loop, and a button copies a JSON report for a support ticket.",
     "build": [
-      "A call view that connects with a token fetched from your server and shows the remote video full screen with your own camera in a corner.",
-      "A signal-bars button in the toolbar that opens a sheet with RTT, packet loss, upload and download bitrates and whether media is relayed.",
-      "A banner that appears when packet loss stays above a threshold for several samples in a row, telling the user their network is struggling.",
-      "A Swift Charts line of the last sixty seconds of RTT so short spikes remain visible.",
-      "An export of the recent samples as text through ShareLink for support."
+      "A Stats button that presents a sheet with medium and large detents over the call.",
+      "Rows for round trip, packet loss, sending and receiving bitrates, the path (udp, tcp or relay), the node and your connection quality.",
+      "Numbers in red above 300 ms of round trip or 3 % of loss, with dashes until the first measurement.",
+      "A LineMark chart of the round trips of the last minute, kept in a 30-sample history.",
+      "A Copy diagnostics button that writes the room, the session id, the connection and the samples as JSON to the clipboard.",
+      "A token server that signs camera and microphone tokens behind a passcode."
     ],
     "flow": [
-      { "from": "SwiftUI app", "to": "Your server", "label": "GET a token for the call" },
-      { "from": "Your server", "to": "SwiftUI app", "label": "connection token" },
-      { "from": "SwiftUI app", "to": "purpleUMe", "label": "Room.connect(token:options:), publish camera" },
-      { "from": "SwiftUI app", "to": "SwiftUI app", "label": "task loop: try await room.stats()" }
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "Token server",
+        "label": "passcode, room and name"
+      },
+      {
+        "from": "Token server",
+        "to": "iPhone (SwiftUI app)",
+        "label": "token and seat"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "joins, publishes camera and microphone"
+      },
+      {
+        "from": "iPhone (SwiftUI app)",
+        "to": "purpleUMe",
+        "label": "room.stats() every two seconds while the sheet is open"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the token on your server; reading stats needs nothing beyond joining." },
-      { "name": "Room.connect(token:options:)", "doc": "/docs/ios-sdk/", "use": "Join the room asynchronously from the view model." },
-      { "name": "room.stats()", "doc": "/docs/ios-sdk/", "use": "Return RoomStats with rttMs, packetLoss, bitrateUp, bitrateDown, connectionType and timestamp." },
-      { "name": "room.events", "doc": "/docs/ios-sdk/", "use": "Pause the stats loop while the room is reconnecting and resume after reconnected." },
-      { "name": "Network test", "doc": "/network-test/", "use": "Link from the quality sheet so users can check their network outside a call." }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "room.stats() returns RoomStats with rttMs, packetLoss, bitrateUp, bitrateDown, connectionType and a timestamp; room.connectionInfo says which node."
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "Skip samples while the room is not connected and clear the history on reconnected."
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "Sign the camera and microphone token on the server, locally."
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "The next step when the numbers stay red."
+      }
     ],
     "steps": [
-      "Add the purpleUMe iOS package with Swift Package Manager and set NSCameraUsageDescription and NSMicrophoneUsageDescription in Info.plist.",
-      "Write an @Observable (or ObservableObject) CallModel that fetches the token with URLSession and calls Room.connect(token:options:), then publishes the camera and microphone.",
-      "Start the sampling in a .task modifier on the call view: loop while not cancelled, call try await room.stats(), append the result to a capped array, and sleep two seconds with Task.sleep.",
-      "Convert for display: rttMs as whole milliseconds, packetLoss times 100 as a percentage, bitrates divided by 1000 as kbit/s, and show a dash for nil values.",
-      "Render the sheet with a Grid of labelled values and a Chart of RTT from the stored samples.",
-      "Listen on room.events and skip sampling while reconnecting; when the view disappears SwiftUI cancels the task, which ends the loop.",
-      "Add a ShareLink that exports the samples with their timestamps and connection type."
+      "Generate the Xcode project with XcodeGen and add purpleume-ios-sdk at an exact version; Swift Charts comes with iOS.",
+      "Keep formatting, thresholds, the 30-sample history and the diagnostics JSON in a Foundation-only Swift package with XCTest cases.",
+      "In a @MainActor ObservableObject, write sample(): return unless room.state is connected, call room.stats(), and append the values to a @Published history.",
+      "Present the sheet from the call screen and attach .task to it with a loop that awaits sample() and sleeps two seconds; SwiftUI cancels it when the sheet closes.",
+      "Clear the history on reconnected, because rates from before the reconnect would mislead.",
+      "Build the diagnostics from room.name, room.sid, room.connectionInfo and the samples, and copy them with UIPasteboard."
     ],
     "notes": [
-      "Tying the loop to .task means it stops on its own when the call view leaves the screen, so there is no timer to invalidate by hand. room.stats() is async and throws; catch the error after a disconnect and end the loop rather than retrying.",
-      "When the app goes to the background iOS suspends it and the SDK reconnects when it returns, so expect a gap in the samples rather than a long run of zeros. connectionType relay means the call passes through a TURN server, which is a common reason for higher RTT on hotel or office Wi-Fi."
+      "Tying the loop to the sheet's .task means no timer to stop by hand: closing the sheet, leaving the call or the view going away all cancel it, and stats() is never called for a closed room. The SDK has already turned counters into rates, so the app only formats.",
+      "The diagnostics hold the room name and session id but no media and no participant names. If room names reveal who talks to whom, ask before attaching them to a ticket."
     ]
   },
   "ja": {
     "title": "SwiftUIで通話の統計（RTT・パケットロス・ビットレート）を読む方法",
     "description": "purpleUMeのiOS SDKのroom.stats()をSwiftUIのtaskで定期的に呼び、RTT・パケットロス・ビットレートを通話品質のシートに表示します。",
-    "keywords": ["SwiftUI WebRTC 統計", "iOS 通話品質", "Swift パケットロス", "purpleUMe iOS stats"],
-    "lede": "今のネットワークの様子を見せる品質パネル付きのiPhoneのビデオ通話です。SwiftUIのビューモデルが構造化されたタスクの中でpurpleUMeのiOS SDKに統計の要約を問い合わせ、ビューが往復時間、パケットロス、送受信のビットレートを描きます。",
+    "keywords": [
+      "SwiftUI WebRTC 統計",
+      "iOS 通話品質",
+      "Swift パケットロス",
+      "purpleUMe iOS stats"
+    ],
+    "lede": "SwiftUIで作るiPhoneの通話に、サポートや気になった利用者のための通話品質のシートを付けます。シートが開いている間はそのtaskがpurpleUMeのiOS SDKのroom.stats()を2秒ごとに呼び、往復時間、パケットロス、送受信のビットレート、経路、つながっているノードの種類を表示し、直近1分をSwift Chartsの線で描きます。シートを閉じればループは終わり、ボタンでサポート用のJSONをコピーできます。",
     "build": [
-      "サーバーから取った接続トークンで入り、相手の映像を全面に、自分のカメラを隅に出す通話画面。",
-      "ツールバーの電波アイコンから開くシート。RTT、パケットロス、上りと下りのビットレート、TURN経由かどうかを出します。",
-      "パケットロスが何回か続けてしきい値を超えたら出るバナー。回線が苦しいことを利用者に知らせます。",
-      "直近60秒のRTTをSwift Chartsの折れ線で描き、瞬間的な悪化も見えるようにします。",
-      "最近の値をShareLinkで文字として書き出し、サポートに送れるようにします。"
+      "通話の上にmediumとlargeの高さで出すシートを開く、統計のボタン。",
+      "往復時間、パケットロス、送信と受信のビットレート、経路（udp、tcp、relay）、ノード、自分の接続品質の行。",
+      "往復時間が300ミリ秒、ロスが3%を超えたら赤にし、最初の計測までは横棒を出します。",
+      "30件の履歴に持つ直近1分の往復時間を、LineMarkのグラフで描きます。",
+      "ルーム、セッションのID、接続先、計測値をJSONでクリップボードに入れる、診断のコピーボタン。",
+      "合言葉で守った、カメラとマイクのトークンを出すトークンサーバー。"
     ],
     "flow": [
-      { "from": "SwiftUIアプリ", "to": "サーバー", "label": "通話のトークンをGET" },
-      { "from": "サーバー", "to": "SwiftUIアプリ", "label": "接続トークン" },
-      { "from": "SwiftUIアプリ", "to": "purpleUMe", "label": "Room.connect(token:options:)、カメラを送信" },
-      { "from": "SwiftUIアプリ", "to": "SwiftUIアプリ", "label": "taskのループでtry await room.stats()" }
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "トークンサーバー",
+        "label": "合言葉、ルーム、名前"
+      },
+      {
+        "from": "トークンサーバー",
+        "to": "iPhone（SwiftUIアプリ）",
+        "label": "トークンとseat"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "参加してカメラとマイクを送信"
+      },
+      {
+        "from": "iPhone（SwiftUIアプリ）",
+        "to": "purpleUMe",
+        "label": "シートが開いている間、2秒ごとにroom.stats()"
+      }
     ],
     "apis": [
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーでトークンを作ります。統計を読むのにルームに入る以上の権限（grant）はいりません。" },
-      { "name": "Room.connect(token:options:)", "doc": "/docs/ios-sdk/", "use": "ビューモデルから非同期でルームに入ります。" },
-      { "name": "room.stats()", "doc": "/docs/ios-sdk/", "use": "rttMs、packetLoss、bitrateUp、bitrateDown、connectionType、timestampを持つRoomStatsを返します。" },
-      { "name": "room.events", "doc": "/docs/ios-sdk/", "use": "再接続中は統計のループを休ませ、reconnectedの後に再開します。" },
-      { "name": "Network test", "doc": "/network-test/", "use": "品質のシートからリンクし、通話の外でもネットワークを確かめられるようにします。" }
+      {
+        "name": "iOS SDK",
+        "doc": "/docs/ios-sdk/",
+        "use": "room.stats()がrttMs、packetLoss、bitrateUp、bitrateDown、connectionType、timestampを持つRoomStatsを返し、room.connectionInfoがノードを示します。"
+      },
+      {
+        "name": "Reconnection",
+        "doc": "/docs/reconnection/",
+        "use": "ルームが接続中でない間は計測を飛ばし、reconnectedで履歴を消します。"
+      },
+      {
+        "name": "AccessToken.mint",
+        "doc": "/docs/server-sdks/",
+        "use": "カメラとマイクのトークンをサーバー上で署名します。"
+      },
+      {
+        "name": "Network test",
+        "doc": "/network-test/",
+        "use": "数値が赤いままのときの次の手順です。"
+      }
     ],
     "steps": [
-      "Swift Package ManagerでpurpleUMeのiOSパッケージを入れ、Info.plistにNSCameraUsageDescriptionとNSMicrophoneUsageDescriptionを書きます。",
-      "@Observable（またはObservableObject）のCallModelを作り、URLSessionでトークンを取ってRoom.connect(token:options:)を呼び、カメラとマイクを送信（publish）します。",
-      "通話画面の.taskで取得を始めます。キャンセルされるまでtry await room.stats()を呼んで上限つきの配列に足し、Task.sleepで2秒待つ、を繰り返します。",
-      "表示用に変換します。rttMsは整数のミリ秒、packetLossは100倍して%、ビットレートは1000で割ってkbit/s、nilは「—」です。",
-      "ラベル付きの値をGridで並べ、ためた値からRTTのChartを描いてシートにします。",
-      "room.eventsを聞き、再接続中は取得を飛ばします。画面が消えるとSwiftUIがtaskをキャンセルし、ループも終わります。",
-      "値をtimestampと接続の種類ごと書き出すShareLinkを付けます。"
+      "XcodeGenでXcodeのプロジェクトを作り、purpleume-ios-sdkを版を固定して入れます。Swift ChartsはiOSに含まれます。",
+      "表示の整形、しきい値、30件の履歴、診断のJSONはFoundationだけのSwiftパッケージに置き、XCTestで試します。",
+      "@MainActorのObservableObjectにsample()を書きます。room.stateがconnectedでなければ戻り、room.stats()を呼び、値を@Publishedの履歴に足します。",
+      "通話画面からシートを出し、そのシートに.taskを付けてsample()と2秒の待ちを繰り返します。シートを閉じるとSwiftUIがtaskを取り消します。",
+      "reconnectedで履歴を消します。再接続の前の値から出したレートは誤解のもとです。",
+      "room.name、room.sid、room.connectionInfoと計測値から診断を作り、UIPasteboardでコピーします。"
     ],
     "notes": [
-      "ループを.taskに結び付けておくと、通話画面が閉じたときに自然に止まり、手でタイマーを無効にする必要がありません。room.stats()はasyncでthrowsなので、切断後のエラーは受け止めてループを終え、やり直しはしません。",
-      "アプリがバックグラウンドに回るとiOSはアプリを止め、戻るとSDKが再接続します。そのため値にはゼロが続くのではなく空白ができます。connectionTypeがrelayならTURNサーバー経由で、ホテルや会社のWi-FiでRTTが高くなるよくある理由です。"
+      "ループをシートの.taskに結び付けると、手で止めるタイマーが要りません。シートを閉じる、通話を出る、ビューが消える、のどれでも取り消され、閉じたルームにstats()を呼ぶことはありません。カウンターからレートへの変換はSDKが済ませているので、アプリは整形するだけです。",
+      "診断にはルーム名とセッションのIDが入りますが、メディアや参加者の名前は入りません。ルーム名から誰と誰の通話かが分かるなら、問い合わせに付ける前に本人に確かめてください。"
     ]
   }
 }

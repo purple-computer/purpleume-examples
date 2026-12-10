@@ -4,76 +4,76 @@
     "title": "How to build a push-to-talk button in React Native",
     "description": "A hold-to-talk button for a React Native purpleUMe call: Pressable press-in and press-out, haptic feedback, a mute when the app leaves the foreground.",
     "keywords": ["react native push to talk", "walkie talkie app react native", "hold to talk button", "react native webrtc mute"],
-    "lede": "Field crews, event staff and gamers talk in short bursts with a thumb on the screen. This recipe builds a walkie-talkie style button for a React Native app on purpleUMe: the microphone is published once and unmuted only while the button is held, with feedback the user can feel.",
+    "lede": "Field crews, event staff and gamers talk in short bursts with a thumb on the screen. This recipe builds a walkie-talkie channel for a React Native app on purpleUMe: an audio room where the microphone is published once, muted, and opened only while a large button is held, with a vibration the user can feel.",
     "build": [
-      "A large round Hold to talk button at the bottom of the call screen, with Pressable handling press in and press out.",
-      "A short vibration when the microphone opens and closes, so users know without looking.",
-      "A list of the people in the room with a highlight on whoever is talking now.",
-      "A mute when the app goes to the background, a call comes in or the button is dragged away.",
-      "An optional one-speaker rule kept by your server, so only one person holds the floor at a time."
+      "A token server that signs tokens for an audio room with the microphone as the only source.",
+      "A large round Hold to talk button, with Pressable's onPressIn opening the microphone and onPressOut closing it, also when the finger slides off.",
+      "A short vibration when the microphone opens and a shorter one when it closes, so users know without looking.",
+      "A Lock open toggle for a longer turn, and a release of the button and the lock when AppState leaves active.",
+      "A list of the people in the channel with a Talking badge on whoever has the microphone open, yours included."
     ],
     "flow": [
-      { "from": "React Native app", "to": "Your API server", "label": "asks for a token" },
-      { "from": "Your API server", "to": "React Native app", "label": "connection token" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "publishMicrophone, setMuted on press in and out" },
-      { "from": "purpleUMe", "to": "React Native app", "label": "trackMuted from the other talkers" }
+      { "from": "React Native app", "to": "Token server", "label": "audio-room token, microphone only" },
+      { "from": "React Native app", "to": "purpleUMe", "label": "publishMicrophone, then setMuted(true)" },
+      { "from": "React Native app", "to": "purpleUMe", "label": "setMuted(false) while the button is held" },
+      { "from": "purpleUMe", "to": "React Native app", "label": "trackMuted for every microphone" }
     ],
     "apis": [
       { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "Join with a token from your server and getToken for reconnects when the phone changes network." },
-      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "Open the microphone on onPressIn and close it on onPressOut, keeping the published track." },
-      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "Highlight the participant who is talking in the list." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Announce who holds the floor when you enforce one speaker at a time." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint audio-only tokens with the microphone source, since a radio channel needs no camera." }
+      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "Open the microphone on press-in and close it on press-out, keeping the published track." },
+      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "Show the Talking badge on the participant whose microphone opened." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint tokens with maxResolution audio and sources set to microphone, since a radio channel needs no camera." }
     ],
     "steps": [
-      "Add the purpleUMe React Native SDK to a bare app or an Expo development build, and add the microphone usage text on iOS and RECORD_AUDIO on Android.",
-      "Mint tokens on your server with sources set to microphone only and maxResolution audio, and fetch one when the user opens a channel.",
-      "Join with Room.connect, call publishMicrophone, and mute it at once with setMuted.",
-      "Wrap the button in Pressable: onPressIn unmutes and vibrates, onPressOut mutes and vibrates; keep the state in a ref as well as in React state so a fast tap does not race.",
-      "Subscribe to AppState and mute when the state is not active; on Android, also mute when the hardware back button leaves the screen.",
-      "Render the member list and highlight talkers from trackMuted; if you enforce one speaker, send a floor message on press in and grey out the button for others."
+      "Mint tokens on your server with maxResolution: 'audio' and grants whose sources are microphone only.",
+      "Ask for RECORD_AUDIO on Android, join with Room.connect, call publishMicrophone and mute it at once with setMuted('microphone', true).",
+      "Keep the push-to-talk state outside React: a set of holds and a lock, with setMuted called only when the answer changes and the calls chained so they run in order.",
+      "Wrap the button in Pressable: onPressIn presses, onPressOut releases, and each change calls Vibration.vibrate with a longer buzz for open than for close.",
+      "Add an AppState listener that lets go of the button and the lock when the state is not active.",
+      "Re-render on trackMuted, participantJoined and participantLeft, and badge everyone whose microphone publication is not muted.",
+      "Show a clear line when unmuting is refused with forbidden: the server has muted that microphone and only the server can lift it."
     ],
     "notes": [
-      "Talk only works while the app is in the foreground unless you set up background audio yourself: the audio background mode on iOS and a foreground service on Android. Decide whether your radio should keep receiving with the screen off, because that is what makes background setup necessary.",
-      "A one-speaker rule based on messages is cooperative: two people can press within the same instant. For a strict floor, ask your server for the floor before unmuting and let it answer; the button stays disabled until it says yes."
+      "The button only works while the app is in the foreground unless you set up background audio yourself: the audio background mode on iOS and a foreground service on Android. Decide whether the channel should keep receiving with the screen off, because that is what makes the background setup necessary.",
+      "Muting happens in the app, so a changed app can stay open. People who must never speak get a token with publish false, and a moderator silences someone through the REST API mute, which only the server can lift. Two people can press at the same instant; for one speaker at a time, let your server grant the floor before the app unmutes."
     ]
   },
   "ja": {
     "title": "React Nativeでプッシュトゥトークのボタンを作る方法",
     "description": "purpleUMeを使うReact Nativeの通話に、押している間だけ話せるボタンを付けます。Pressableで押す・離すを受け、振動で知らせ、アプリが裏に回ったらミュートします。",
     "keywords": ["React Native プッシュトゥトーク", "トランシーバー アプリ", "押して話す ボタン", "React Native マイク ミュート"],
-    "lede": "現場の作業班、イベントのスタッフ、ゲームの仲間は、画面に親指を置いて短く話します。このレシピでは、purpleUMeを使うReact Nativeのアプリにトランシーバーのようなボタンを作ります。マイクは1回だけ送信（publish）し、ボタンを押している間だけミュートを解き、手に伝わる合図を返します。",
+    "lede": "現場の作業員やイベントのスタッフ、ゲームの仲間は、画面に親指を置いて短く話します。このレシピは、purpleUMeを使うReact Nativeアプリにトランシーバーのようなチャンネルを作ります。音声だけのルームで、マイクは一度だけ送信（publish）してミュートし、大きなボタンを押している間だけ開き、指で分かる振動で知らせます。",
     "build": [
-      "通話の画面の下に大きな丸いHold to talkボタン。押す・離すはPressableが受けます。",
-      "マイクが開くときと閉じるときの短い振動。画面を見なくても分かるようにします。",
-      "ルームにいる人の一覧。今話している人を目立たせます。",
-      "アプリがバックグラウンドに回ったとき、着信があったとき、指がボタンから外れたときのミュート。",
-      "必要なら、自分のサーバーで「話せるのは1人だけ」の決まりを持たせます。"
+      "マイクだけを送れる、音声だけのルームのトークンに署名するトークンサーバー。",
+      "大きな丸い「Hold to talk」のボタン。PressableのonPressInでマイクを開き、onPressOutで閉じます。指が外へずれたときも閉じます。",
+      "マイクが開くときに短く、閉じるときにさらに短く鳴る振動。画面を見なくても分かります。",
+      "長く話すための「Lock open」の切り替えと、AppStateがactiveでなくなったらボタンとロックを放す処理。",
+      "チャンネルの参加者の一覧と、マイクが開いている人（自分を含む）に付くTalkingの印。"
     ],
     "flow": [
-      { "from": "React Nativeのアプリ", "to": "APIサーバー", "label": "トークンを求める" },
-      { "from": "APIサーバー", "to": "React Nativeのアプリ", "label": "接続トークン" },
-      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "publishMicrophone、押す・離すでsetMuted" },
-      { "from": "purpleUMe", "to": "React Nativeのアプリ", "label": "他の人のtrackMuted" }
+      { "from": "React Nativeアプリ", "to": "トークンサーバー", "label": "音声ルームのトークン、マイクだけ" },
+      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "publishMicrophoneの後にsetMuted(true)" },
+      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "押している間はsetMuted(false)" },
+      { "from": "purpleUMe", "to": "React Nativeアプリ", "label": "全員のマイクのtrackMuted" }
     ],
     "apis": [
-      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "サーバーから受け取ったトークンで入ります。電話がネットワークを切り替えたときの再接続のためにgetTokenも渡します。" },
-      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "onPressInでマイクを開き、onPressOutで閉じます。送信中のトラックはそのままです。" },
-      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "一覧の中で、話している参加者を目立たせます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "1人ずつ話す決まりにするとき、誰が話しているかを知らせます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "無線のチャンネルにカメラは要らないので、microphoneのソースだけの音声専用トークンを作ります。" }
+      { "name": "Room.connect", "doc": "/docs/react-native-sdk/", "use": "自社のサーバーのトークンで入り、回線が変わったときの再接続のためにgetTokenを渡します。" },
+      { "name": "setMuted", "doc": "/docs/react-native-sdk/", "use": "押したらマイクを開き、離したら閉じます。送信中のトラックはそのままです。" },
+      { "name": "trackMuted", "doc": "/docs/react-native-sdk/", "use": "マイクが開いた参加者にTalkingの印を付けます。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "無線のチャンネルにカメラは要らないので、maxResolutionをaudio、sourcesをmicrophoneにしてトークンを作ります。" }
     ],
     "steps": [
-      "素のReact NativeのアプリかExpoの開発ビルドにpurpleUMeのReact Native SDKを入れ、iOSにはマイクの利用目的の文、AndroidにはRECORD_AUDIOを加えます。",
-      "サーバーでsourcesをmicrophoneだけ、maxResolutionをaudioにしたトークンを作り、利用者がチャンネルを開いたときに取りに行きます。",
-      "Room.connectで入ってpublishMicrophoneを呼び、すぐにsetMutedでミュートします。",
-      "ボタンをPressableで包みます。onPressInでミュートを解いて振動させ、onPressOutでミュートして振動させます。素早く叩いたときに順番が狂わないよう、状態はReactの状態に加えてrefにも持ちます。",
-      "AppStateを購読し、activeでなくなったらミュートします。Androidでは戻るボタンで画面を離れたときもミュートします。",
-      "参加者の一覧を描き、trackMutedで話している人を目立たせます。1人ずつにする場合は、押したときに発言権のメッセージを送り、他の人のボタンを灰色にします。"
+      "サーバーで、maxResolution: 'audio'と、sourcesがmicrophoneだけの権限（grant）でトークンを作ります。",
+      "AndroidではRECORD_AUDIOを求め、Room.connectで入り、publishMicrophoneの後すぐにsetMuted('microphone', true)でミュートします。",
+      "プッシュトゥトークの状態はReactの外に持ちます。押さえているもののセットとロックを持ち、答えが変わったときだけsetMutedを呼び、呼び出しはつないで順番どおりに実行します。",
+      "ボタンをPressableで包みます。onPressInで押し、onPressOutで放し、変わるたびにVibration.vibrateを呼びます。開くときは閉じるときより長く鳴らします。",
+      "AppStateのリスナーを足し、activeでなくなったらボタンとロックを放します。",
+      "trackMuted・participantJoined・participantLeftで描き直し、マイクの送信がミュートでない人に印を付けます。",
+      "解除がforbiddenで断られたら、サーバーがそのマイクをミュートしていて、解除できるのはサーバーだけだと分かる一行を出します。"
     ],
     "notes": [
-      "バックグラウンドの音声を自分で設定しない限り、話せるのはアプリが前面にある間だけです。iOSはaudioのバックグラウンドモード、Androidはフォアグラウンドサービスが要ります。画面を消しても受信を続ける無線にするかどうかを先に決めます。その場合にバックグラウンドの設定が必要になります。",
-      "メッセージで決める「1人ずつ」は、参加者どうしの申し合わせです。2人が同じ瞬間に押すこともあります。厳密にするなら、ミュートを解く前にサーバーへ発言権を求め、許可が返るまでボタンを押せないままにします。"
+      "バックグラウンドの音声を自分で用意しない限り、ボタンはアプリが前面にある間だけ使えます。iOSのaudioのバックグラウンドモードとAndroidのフォアグラウンドサービスです。画面を消してもチャンネルを聞き続けるかを決めます。それがバックグラウンドの準備が要るかどうかを決めます。",
+      "ミュートはアプリの中で行うので、作り替えたアプリなら開いたままにできます。決して話してはいけない人にはpublishをfalseにしたトークンを渡し、司会が誰かを黙らせるときはREST APIのミュートを使います。これはサーバーにしか解除できません。二人が同時に押すこともあるので、一度に一人に限るなら、アプリがミュートを解く前にサーバーが発言権を与える作りにします。"
     ]
   }
 }

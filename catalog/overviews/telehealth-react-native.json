@@ -1,83 +1,85 @@
 {
   "name": "telehealth-react-native",
   "en": {
-    "title": "How to build a telehealth video visit app with React Native",
-    "description": "A React Native patient app for video visits: React Navigation screens, a lobby on your Node backend, admission, in-call chat and reconnection.",
-    "keywords": ["telehealth app react native", "react native video consultation", "react native doctor call", "telemedicine react native webrtc"],
-    "lede": "A patient taps the visit in the app, runs a short device check, and waits until the clinician admits them. A Node backend with the purpleUMe server SDK keeps the lobby and mints the token at admission; the React Native SDK joins the room, shows both videos and carries a small chat for spelling out medicines.",
+    "title": "How to build a patient app for video visits in React Native",
+    "description": "A React Native patient app for video visits: check in from the clinic's link, wait until the clinician admits you, then a two-person call with chat, using purpleUMe.",
+    "keywords": ["telehealth app react native", "patient video visit app", "react native doctor video call", "clinic video consultation app"],
+    "lede": "A clinic sends the patient a visit link. In the app the patient pastes it, types a name and taps I am ready; the app waits until the clinician admits them, then joins a two-person video call with a chat. The clinician works from the web page of the telehealth sample, whose server the app uses as it is: it mints the patient's token only after Admit, so nobody enters a visit early.",
     "build": [
-      "A stack of React Navigation screens: Appointments, Device check, Lobby, Visit and Summary, with the visit screen blocking the hardware back button while connected.",
-      "A device check that requests camera and microphone through react-native-permissions and shows a preview before the patient checks in.",
-      "A lobby that refreshes the admission status with React Query and moves to the visit screen as soon as a token comes back.",
-      "Remote and local video views, plus buttons for mute, camera off, switch camera and leave.",
-      "A chat drawer whose lines are room messages on a notes topic, so the clinician can send a medicine name or a link to a form.",
-      "A connection-quality indicator and a reconnecting overlay driven by room events."
+      "A check-in screen that reads the visit id from the pasted link and sends only the patient's name; the server keeps the patient's identity in a signed cookie.",
+      "A waiting screen that asks the server every three seconds for the visit's state, stops after an hour and offers Keep waiting.",
+      "The visit screen, opened when the clinician admits the patient: the clinician large, the patient in a corner, Mute, Camera off and Leave.",
+      "A chat on the same topic as the clinic's page, with a retry while the message channel is still opening after joining.",
+      "A Reconnecting notice while the connection drops, and a return to check-in with a line that says the visit has ended when the clinic closes the room.",
+      "Screens in a React Navigation native stack, with no back gesture on the visit."
     ],
     "flow": [
-      { "from": "React Native app", "to": "Node backend", "label": "check in, poll admission" },
-      { "from": "Node backend", "to": "React Native app", "label": "token for the visit room" },
-      { "from": "React Native app", "to": "purpleUMe", "label": "join, publish camera and microphone, send notes" },
-      { "from": "Node backend", "to": "purpleUMe", "label": "close the room at End visit" }
+      { "from": "Patient app", "to": "Clinic server", "label": "POST /api/visits/<id>/check-in with a name" },
+      { "from": "Patient app", "to": "Clinic server", "label": "GET status every 3 s until admitted" },
+      { "from": "Patient app", "to": "Clinic server", "label": "POST /api/visits/<id>/token after Admit" },
+      { "from": "Patient app", "to": "purpleUMe", "label": "Room.connect, camera, microphone and chat" },
+      { "from": "Clinic server", "to": "purpleUMe", "label": "End visit: close the room" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Connect with the token, publish camera and microphone, and render participants' video views in the visit screen." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the patient's token in the admission route of the Node backend, with the message grant for the notes chat." },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Send notes lines on a notes topic and append incoming message events to the chat drawer." },
-      { "name": "connectionQuality and reconnecting", "doc": "/docs/reconnection/", "use": "Show the patient when their network is weak and when the SDK is rejoining by itself." },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "Close the visit room from the backend when the clinician ends the visit." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "The clinic server mints the patient's token only after the clinician admits them, for the visit's room and the identity in the cookie." },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "Room.connect with getToken and messages on, publish the camera and microphone, and show the clinician with VideoView." },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "Chat lines on the topic the clinic's page uses, read back with the message event." },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End visit closes the room; the app gets disconnected with room_closed and goes back to check-in." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getToken asks the same route, so a reconnect goes through the same check, and the app shows a notice while it is reconnecting." }
     ],
     "steps": [
-      "Create the app with the React Native CLI, install the purpleUMe React Native SDK, run pod install, and add camera and microphone usage strings to Info.plist and the matching permissions to AndroidManifest.xml.",
-      "Write the Node backend with Express and @purpleume/server: POST /checkin marks the appointment as waiting, GET /admission returns 204 until the clinician admits and then a token for the visit room.",
-      "Set up React Navigation with a native stack and pass the appointment id through route params; keep the signed-in session in a context so every request carries it.",
-      "Build the device check with react-native-permissions; when the result is blocked, show a button that opens the system settings for the app.",
-      "Use React Query with a refetch interval on the lobby screen, and stop polling once a token arrives and navigate to the visit screen.",
-      "In the visit screen, connect in an effect, publish camera and microphone, attach remote tracks, subscribe to message and connection events, and disconnect in the effect's cleanup.",
-      "Add End visit on the clinician side (web or the same app with a clinician role) that calls the backend to close the room, and show the summary screen when the patient is disconnected."
+      "Run the telehealth sample's server as it is; on an emulator forward its port with adb reverse, deployed use its https address.",
+      "Create a React Native app with the New Architecture, add the purpleUMe React Native SDK, react-native-webrtc and React Navigation's native stack, and the camera and microphone permissions.",
+      "Build check-in: take the visit id out of the link, post the name, and ask for the camera and microphone permissions while the patient waits.",
+      "Build the waiting screen with a three-second poll, a time limit on each request and an hour in all.",
+      "On admitted, replace the waiting screen with the visit screen, connect, publish, and lay out the two videos.",
+      "Add the chat with room.sendMessage and the message event, and retry a send that fails with not_connected right after joining.",
+      "Handle reconnecting and the disconnected reasons, and let Leave and End visit take the patient back to the start."
     ],
     "notes": [
-      "Treat the app's lifecycle as part of the call. When AppState goes to background, iOS stops the camera; turn on the audio background mode only if the visit should keep the microphone running while the patient looks at another app, and tell them the clinician will not see them meanwhile.",
-      "React Native has no screen share in the SDK, which rarely matters for a visit; if the clinician needs to show a document, the clinician's web client can share a screen. Compliance and record keeping for clinical use belong to the builder and are outside this guide."
+      "The waiting is the app's own screen and the server's rule: the token route refuses until the clinician admits the patient, and refuses again after the visit ends. That keeps the rule in one place for browser and phone patients alike.",
+      "On Android, the activity starts without saved state, so after the system ended the app in the background it opens on check-in instead of trying to restore a call. Describe the call flow only in your app; what a medical service must meet is for you and your advisers to settle."
     ]
   },
   "ja": {
-    "title": "React Nativeでオンライン診療アプリを作る方法",
-    "description": "React Nativeの患者アプリで、React Navigationの画面遷移、Nodeのバックエンドの待合、入室許可、診察中のチャット、再接続までを作ります。",
-    "keywords": ["オンライン診療 React Native", "React Native ビデオ通話", "遠隔診療 アプリ 作り方", "React Native WebRTC"],
-    "lede": "患者はアプリで予約をタップし、短い機器チェックのあと、医師が入室を許可するまで待ちます。待合と入室時のトークン発行はpurpleUMeのサーバーSDKを使うNodeのバックエンドが受け持ちます。React Native SDKがルームに入って双方の映像を出し、薬の名前を伝えるための小さなチャットも運びます。",
+    "title": "React Nativeで患者用のオンライン診療アプリを作る方法",
+    "description": "オンライン診療の患者側をReact NativeとpurpleUMeで作ります。リンクから受付し、医療者に通されたら2人のビデオ通話とチャットに入ります。",
+    "keywords": ["オンライン診療 アプリ React Native", "患者 ビデオ通話 アプリ", "React Native 診療 ビデオ", "クリニック オンライン相談 アプリ"],
+    "lede": "クリニックが患者に受診のリンクを送ります。患者はアプリにそれを貼り、名前を入れてI am readyをタップします。アプリは医療者が通すまで待ち、そのあと2人のビデオ通話とチャットに入ります。医療者はtelehealthのサンプルのWebページを使い、アプリはそのサーバーを手を加えずに使います。患者の接続トークンはAdmitのあとにしか出ないので、早く入ることはできません。",
     "build": [
-      "React Navigationの画面のスタック（予約一覧、機器チェック、待合、診察、まとめ）。診察中は端末の戻るボタンで抜けないようにします。",
-      "react-native-permissionsでカメラとマイクを求め、受付の前にプレビューを見せる機器チェック。",
-      "React Queryで入室許可の状態を取り直し、トークンが返った時点で診察の画面へ進む待合。",
-      "相手と自分の映像、ミュート、カメラのオフ、カメラの切り替え、退出のボタン。",
-      "notesのトピックでルームのメッセージを送るチャット欄。医師が薬の名前や問診票へのリンクを送れます。",
-      "ルームのイベントで動く回線品質の表示と、再接続中の表示。"
+      "受付の画面。貼られたリンクから受診のIDを読み、患者の名前だけを送ります。サーバーは患者の名前（identity）を署名付きのcookieに入れて持ちます。",
+      "待つ画面。3秒ごとにサーバーへ受診の状態を問い合わせ、1時間で止めてKeep waitingを出します。",
+      "医療者が通すと開く通話の画面。医療者を大きく、患者を隅に出し、ミュート、カメラのオフ、退出のボタンがあります。",
+      "クリニックのページと同じトピックのチャット。参加した直後でメッセージの通り道がまだ開いていないときは送り直します。",
+      "接続が切れている間のReconnectingの表示と、クリニックがルームを閉じたときに受付の画面へ戻って受診が終わったことを伝える流れ。",
+      "React Navigationのnative stackに置いた画面。通話の画面では戻るジェスチャーを使えなくします。"
     ],
     "flow": [
-      { "from": "React Nativeアプリ", "to": "Nodeのバックエンド", "label": "受付し、入室許可を問い合わせる" },
-      { "from": "Nodeのバックエンド", "to": "React Nativeアプリ", "label": "診察のルームのトークン" },
-      { "from": "React Nativeアプリ", "to": "purpleUMe", "label": "参加し、カメラとマイクを送信、メモを送る" },
-      { "from": "Nodeのバックエンド", "to": "purpleUMe", "label": "診察終了でルームを閉じる" }
+      { "from": "患者のアプリ", "to": "クリニックのサーバー", "label": "名前を付けて POST /api/visits/<id>/check-in" },
+      { "from": "患者のアプリ", "to": "クリニックのサーバー", "label": "通されるまで3秒ごとに状態を GET" },
+      { "from": "患者のアプリ", "to": "クリニックのサーバー", "label": "Admitのあとに POST /api/visits/<id>/token" },
+      { "from": "患者のアプリ", "to": "purpleUMe", "label": "Room.connect、カメラ、マイク、チャット" },
+      { "from": "クリニックのサーバー", "to": "purpleUMe", "label": "End visit：ルームを閉じる" }
     ],
     "apis": [
-      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "トークンで接続し、カメラとマイクを送信（publish）し、診察の画面に参加者の映像を表示します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Nodeのバックエンドの入室許可のルートで患者のトークンを作ります。チャット用にmessageの権限（grant）も付けます。" },
-      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "notesのトピックでメモを送り、届いたmessageイベントをチャット欄に足していきます。" },
-      { "name": "connectionQuality and reconnecting", "doc": "/docs/reconnection/", "use": "回線が弱いときと、SDKが自分で入り直しているときを患者に知らせます。" },
-      { "name": "Rooms close", "doc": "/docs/api/", "use": "医師が診察を終えたら、バックエンドから診察のルームを閉じます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "クリニックのサーバーは、医療者が通したあとにだけ、受診のルームとcookieの名前で患者の接続トークンを発行します。" },
+      { "name": "React Native SDK", "doc": "/docs/react-native-sdk/", "use": "getTokenとmessagesを付けたRoom.connectで参加し、カメラとマイクを送信（publish）し、医療者をVideoViewで出します。" },
+      { "name": "room.sendMessage", "doc": "/docs/messages/", "use": "クリニックのページと同じトピックにチャットを送り、messageイベントで受け取ります。" },
+      { "name": "Rooms close", "doc": "/docs/api/", "use": "End visitでルームが閉じ、アプリはroom_closedの切断を受けて受付の画面に戻ります。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "getTokenは同じルートに問い合わせるので、つなぎ直しも同じ確認を通ります。つなぎ直している間はアプリが知らせを出します。" }
     ],
     "steps": [
-      "React Native CLIでアプリを作り、purpleUMeのReact Native SDKを入れてpod installを実行します。Info.plistにカメラとマイクの利用目的を、AndroidManifest.xmlに対応する権限を書きます。",
-      "NodeのバックエンドをExpressと@purpleume/serverで書きます。POST /checkinは予約を待合中にし、GET /admissionは医師が許可するまで204を返し、許可後は診察のルームのトークンを返します。",
-      "React Navigationのネイティブスタックを組み、予約のIDはルートのパラメーターで渡します。ログイン中のセッションはContextに置き、すべてのリクエストに付けます。",
-      "機器チェックはreact-native-permissionsで作ります。結果がblockedなら、アプリの設定画面を開くボタンを出します。",
-      "待合の画面ではReact Queryのrefetch間隔で問い合わせ、トークンが届いたら問い合わせを止めて診察の画面へ移ります。",
-      "診察の画面ではuseEffectの中で接続し、カメラとマイクを送信し、相手のトラックをつなぎ、messageと回線のイベントを受け取ります。effectの後片付けで切断します。",
-      "医師の側（Webか、医師の役割で開いた同じアプリ）にEnd visitを付けてバックエンドからルームを閉じ、患者側は切断されたらまとめの画面を出します。"
+      "telehealthのサンプルのサーバーをそのまま動かします。エミュレーターからはadb reverseでポートを転送し、公開したあとはそのhttpsのアドレスを使います。",
+      "New ArchitectureのReact Nativeアプリを作り、purpleUMeのReact Native SDK、react-native-webrtc、React Navigationのnative stackと、カメラとマイクの権限を入れます。",
+      "受付を作ります。リンクから受診のIDを取り出して名前を送り、待っている間にカメラとマイクの許可を求めます。",
+      "3秒ごとに問い合わせる待つ画面を作ります。1回ごとの問い合わせと全体の1時間に、それぞれ時間の上限を付けます。",
+      "admittedになったら待つ画面を通話の画面に置き換え、接続して送信し、2人の映像を並べます。",
+      "room.sendMessageとmessageイベントでチャットを足し、参加直後にnot_connectedで失敗した送信は送り直します。",
+      "つなぎ直しと切断の理由を扱い、LeaveでもEnd visitでも最初の画面に戻れるようにします。"
     ],
     "notes": [
-      "アプリのライフサイクルも通話の一部として扱います。AppStateがbackgroundになるとiOSはカメラを止めます。患者がほかのアプリを見ている間もマイクを生かしたいときだけaudioのバックグラウンドモードを有効にし、その間は医師から姿が見えないことを伝えておきます。",
-      "React NativeのSDKには画面共有がありませんが、診察ではあまり困りません。資料を見せたいときは医師のWebのクライアントから画面を共有できます。医療として使う場合の規制や記録の扱いは作る側の責任で、このガイドの範囲外です。"
+      "待つ画面はアプリのもので、決まりはサーバーにあります。医療者が通すまで接続トークンのルートは断り、受診が終わったあとも断ります。ブラウザーの患者にもスマートフォンの患者にも、同じ決まりが一か所で効きます。",
+      "Androidではアクティビティを保存した状態なしで起動するので、裏でOSがアプリを終わらせたあとは、通話を戻そうとせず受付から開きます。アプリで扱うのは通話の流れで、医療のサービスとして満たすべきことは、作る人と相談相手が決めます。"
     ]
   }
 }

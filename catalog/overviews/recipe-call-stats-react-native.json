@@ -4,76 +4,74 @@
     "title": "How to collect RTT, packet loss and bitrates in React Native",
     "description": "Sample call stats in a React Native app, summarise them on the device, and send one compact record per call to your backend for a call-quality dashboard.",
     "keywords": ["react native webrtc stats", "react native packet loss rtt", "mobile video call quality metrics", "react native call analytics"],
-    "lede": "A product team wants to know how calls in their mobile app actually perform: which networks lose packets, which phones send low frame rates, whether a release made things worse. The React Native app samples stats during each call, summarises them on the phone, and sends one small record per call to the team's backend.",
+    "lede": "When users say a call was bad, you want numbers from their phone, not a guess. This recipe samples room.getStats every two seconds in a React Native call on purpleUMe, shows the last sample in a small panel, folds every sample into a summary on the device, and sends one compact record per call to your backend, the row of a call-quality dashboard.",
     "build": [
-      "Stats sampled every five seconds during a call, slowed to every fifteen seconds when the app is in the background.",
-      "A per-call summary computed on the device: median and 95th percentile round-trip time, average loss, average sent and received bitrate, frames per second.",
-      "Context added to the summary: platform, OS version, app version and network type, but nothing that identifies the user beyond your own account ID.",
-      "One record sent when the call ends, kept in local storage and retried on the next launch if the send fails.",
-      "A developer-only overlay in debug builds that shows the live numbers on top of the call."
+      "A two-second timer that reads room.getStats while the room is connected and skips ticks while it reconnects.",
+      "A panel with round trip, loss, bitrates up and down and the network path, red past 300 ms or 3 %.",
+      "A summary on the device in constant memory: duration, samples, average and worst round trip and loss, average bitrates and the share of each path.",
+      "One POST per call to your backend when the room disconnects, with the seat that proves who sent it.",
+      "A backend route that checks the passcode and the seat, keeps only known fields within range, and stores one row.",
+      "Unit tests for the formatting, the summary and the route, without a network."
     ],
     "flow": [
-      { "from": "Phone (React Native app)", "to": "purpleUMe", "label": "joins, publishes and subscribes" },
-      { "from": "Phone (React Native app)", "to": "Phone (React Native app)", "label": "stats sample every 5 s, summary on device" },
-      { "from": "Phone (React Native app)", "to": "Your backend", "label": "one summary record per call" },
-      { "from": "purpleUMe", "to": "Your backend", "label": "participant.left webhook to close the record" }
+      { "from": "React Native app", "to": "purpleUMe", "label": "join, then getStats every two seconds" },
+      { "from": "React Native app", "to": "Your backend", "label": "one record per call, with the seat" },
+      { "from": "Your backend", "to": "Dashboard", "label": "one row per call" }
     ],
     "apis": [
-      { "name": "room.getStats", "doc": "/docs/react-native-sdk/", "use": "Read the call's counters from the React Native SDK on a timer and compute rates from the differences." },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "Mark the call as ended on the server even if the app was killed before sending its summary." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Count reconnects in the summary and reset the previous sample after each one." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Mint the call token with the identity your backend uses to join the summary and the webhook." }
+      { "name": "room.getStats", "doc": "/docs/react-native-sdk/", "use": "Read rttMs, packetLoss, bitrateUp, bitrateDown and connectionType, already turned into rates by the SDK." },
+      { "name": "disconnected event", "doc": "/docs/react-native-sdk/", "use": "Stop sampling and send the record when the person leaves or the room ends." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Sign tokens and give the app a seat that the stats route checks later." },
+      { "name": "Network test", "doc": "/network-test/", "use": "Send people whose numbers point at their own network to a test that measures without joining a call." }
     ],
     "steps": [
-      "Use a development build on Expo, add the React Native SDK, and add NetInfo and a storage library such as MMKV or AsyncStorage.",
-      "Write a useCallStats(room) hook that starts a five-second interval after connecting, and switches to fifteen seconds on AppState background.",
-      "On each tick read the SDK's stats, compute bitrates and loss from the difference to the previous sample, and push the values into arrays held in a ref, not in state.",
-      "Count reconnecting events and reset the previous sample on reconnected so no rate spans a gap.",
-      "When the call ends, compute medians, percentiles and averages, add platform and network context, save the record locally and post it to your backend.",
-      "On the backend, receive participant.left webhooks, verify the signature, and close any call whose summary did not arrive, so dashboards count crashed calls too.",
-      "Show the live overlay only when __DEV__ is true, reading the same ref the summary uses."
+      "Sign tokens on the backend with a seat, an HMAC of the identity and the room, and join with Room.connect and getToken.",
+      "Start a two-second interval that calls room.getStats only while room.state is connected.",
+      "Write formatSample and CallSummary as plain TypeScript and test them with node:test.",
+      "Show the last sample in a panel under the video, with dashes until the first measurement.",
+      "On disconnected, build the record and post it with the room and the seat to your stats route.",
+      "On the backend, check the passcode and the seat, clamp the values, and store one row per call in your database or analytics."
     ],
     "notes": [
-      "Sending every sample from every phone is heavy on battery and data and rarely needed; a summary per call answers most questions. Keep raw samples only in debug builds or for a small share of calls you choose on the server.",
-      "Field names in stats reports differ slightly between platforms, so normalise them in one function and test on both iOS and Android before trusting a dashboard. Tell users in your privacy notice that you collect call-quality metrics."
+      "A record per call is small enough to keep for every call, while raw samples are not. If you need samples for a support case, keep them on the device and attach them only when the user reports a problem.",
+      "When the app is killed or the phone loses power, disconnected never runs. Keep the summary in storage during the call and send it on the next start if every call must be counted."
     ]
   },
   "ja": {
     "title": "React NativeでRTT・パケットロス・ビットレートを集める方法",
     "description": "React Nativeのアプリで通話の統計を取り、端末でまとめ、通話ごとに1件の小さな記録をバックエンドに送って品質のダッシュボードにします。",
     "keywords": ["React Native WebRTC 統計", "React Native パケットロス", "モバイル 通話品質 計測", "React Native 通話 分析"],
-    "lede": "モバイルアプリの通話が実際にどう動いているかを、製品チームが知りたい場面です。どの回線でパケットが失われるか、どの端末のフレームレートが低いか、リリースで悪くなっていないか。React Nativeのアプリは通話中に統計を取り、端末でまとめ、通話ごとに1件の小さな記録をチームのバックエンドに送ります。",
+    "lede": "通話が悪かったと言われたとき、推測ではなく相手の端末の数字がほしくなります。このレシピでは、purpleUMeを使ったReact Nativeの通話でroom.getStatsを2秒ごとに読み、最後の値を小さな表に出し、全ての値を端末でまとめ、通話ごとに1件の小さな記録を自社のバックエンドに送ります。それが品質のダッシュボードの1行になります。",
     "build": [
-      "通話中は5秒ごとに統計を取り、アプリがバックグラウンドのときは15秒ごとに減らします。",
-      "端末で作る通話ごとのまとめ。往復時間の中央値と95パーセンタイル、平均のロス、送受信の平均ビットレート、フレームレートです。",
-      "まとめにはプラットフォーム、OSの版、アプリの版、ネットワークの種類を加えます。利用者を特定する情報は自社のアカウントID以外入れません。",
-      "通話が終わったら1件送ります。端末に保存しておき、送れなければ次の起動でやり直します。",
-      "デバッグビルドだけで出る、通話の上に今の数値を重ねる開発者用の表示。"
+      "ルームが接続中の間だけroom.getStatsを読み、再接続中は飛ばす2秒ごとのタイマー。",
+      "往復時間、ロス、上りと下りのビットレート、経路を出し、300ミリ秒か3%を超えると赤くなる表。",
+      "一定のメモリで持つ端末上のまとめ。時間、回数、往復時間とロスの平均と最悪値、ビットレートの平均、経路ごとの割合。",
+      "ルームから出たときに一度だけ送る、送り主を示す席つきのバックエンドへのPOST。",
+      "合言葉と席を確かめ、決まった項目を範囲内でだけ残し、1行を保存するバックエンドのルート。",
+      "書式、まとめ、ルートの、ネットワークを使わない単体テスト。"
     ],
     "flow": [
-      { "from": "スマートフォン（React Nativeアプリ）", "to": "purpleUMe", "label": "参加して送受信" },
-      { "from": "スマートフォン（React Nativeアプリ）", "to": "スマートフォン（React Nativeアプリ）", "label": "5秒ごとに統計を取り端末でまとめる" },
-      { "from": "スマートフォン（React Nativeアプリ）", "to": "自社のバックエンド", "label": "通話ごとに1件のまとめ" },
-      { "from": "purpleUMe", "to": "自社のバックエンド", "label": "participant.leftのWebhookで記録を閉じる" }
+      { "from": "React Nativeのアプリ", "to": "purpleUMe", "label": "参加し、2秒ごとにgetStats" },
+      { "from": "React Nativeのアプリ", "to": "自社のバックエンド", "label": "通話ごとに1件の記録と席" },
+      { "from": "自社のバックエンド", "to": "ダッシュボード", "label": "通話ごとに1行" }
     ],
     "apis": [
-      { "name": "room.getStats", "doc": "/docs/react-native-sdk/", "use": "React Native SDKからタイマーで通話のカウンターを読み、差分から速度を出します。" },
-      { "name": "participant.left", "doc": "/docs/webhooks/", "use": "まとめを送る前にアプリが終了しても、サーバー側で通話を終了として記録します。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "まとめに再接続の回数を入れ、再接続のたびに前回のサンプルを捨てます。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "バックエンドがまとめとWebhookを結び付けるのに使うidentityで、通話のトークンを作ります。" }
+      { "name": "room.getStats", "doc": "/docs/react-native-sdk/", "use": "SDKが率にしたrttMs、packetLoss、bitrateUp、bitrateDown、connectionTypeを読みます。" },
+      { "name": "disconnected event", "doc": "/docs/react-native-sdk/", "use": "退出やルームの終了で計測を止め、記録を送ります。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "接続トークンに署名し、統計のルートがあとで確かめる席をアプリに渡します。" },
+      { "name": "Network test", "doc": "/network-test/", "use": "数字が本人のネットワークを指しているときに、通話に入らずに測れるテストへ案内します。" }
     ],
     "steps": [
-      "Expoでは開発ビルドを使い、React Native SDKと、NetInfo、MMKVやAsyncStorageなどの保存用ライブラリーを入れます。",
-      "useCallStats(room)フックを書きます。接続後に5秒の間隔で動かし、AppStateがbackgroundになったら15秒に切り替えます。",
-      "毎回SDKの統計を読み、前回との差からビットレートとロスを出して、stateではなくrefに持つ配列に足します。",
-      "reconnectingの回数を数え、reconnectedで前回のサンプルを捨てて、途切れをまたぐ速度が出ないようにします。",
-      "通話が終わったら中央値、パーセンタイル、平均を計算し、プラットフォームとネットワークの情報を加えて端末に保存し、バックエンドへ送ります。",
-      "バックエンドではparticipant.leftのWebhookを受けて署名を確かめ、まとめが届かなかった通話も閉じて、落ちた通話もダッシュボードに数えます。",
-      "今の数値の表示は__DEV__がtrueのときだけ出し、まとめと同じrefを読みます。"
+      "バックエンドで、IDとルームのHMACである席を付けて接続トークンに署名し、Room.connectとgetTokenで参加します。",
+      "room.stateがconnectedの間だけroom.getStatsを呼ぶ、2秒の間隔のタイマーを始めます。",
+      "formatSampleとCallSummaryを普通のTypeScriptとして書き、node:testで確かめます。",
+      "最後の値を映像の下の表に出し、最初の測定まではダッシュにします。",
+      "disconnectedで記録を作り、ルームと席と一緒に統計のルートへPOSTします。",
+      "バックエンドでは合言葉と席を確かめ、値を範囲に収め、通話ごとに1行をデータベースや分析の仕組みに保存します。"
     ],
     "notes": [
-      "すべての端末からすべてのサンプルを送ると、電池と通信量の負担が大きく、たいてい必要もありません。疑問の多くは通話ごとのまとめで答えられます。生のサンプルはデバッグビルドか、サーバーで選んだ一部の通話だけにします。",
-      "統計の項目名はプラットフォームによって少し違うので、1つの関数でそろえ、ダッシュボードを信じる前にiOSとAndroidの両方で確かめます。通話品質の指標を集めていることは、プライバシーの説明で利用者に伝えます。"
+      "通話ごとの記録は全ての通話について持てる大きさですが、生の値はそうではありません。問い合わせのために値が要るなら、端末に置いておき、利用者が問題を知らせたときだけ添えます。",
+      "アプリが終了させられたり電源が切れたりすると、disconnectedは呼ばれません。全ての通話を数えたいなら、通話中にまとめを保存しておき、次の起動のときに送ります。"
     ]
   }
 }

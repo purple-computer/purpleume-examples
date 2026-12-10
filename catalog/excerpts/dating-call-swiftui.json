@@ -1,0 +1,8 @@
+{
+  "name": "dating-call-swiftui",
+  "file": "App/Sources/PhoneModel.swift",
+  "lang": "swift",
+  "start": 126,
+  "end": 156,
+  "code": "private func join(_ call: CallInfo) {\n    roomCallId = call.id\n    inRoom = true\n    callStatus = \"Connecting...\"\n    Task {\n        // The server gives a token only to the two people in this call,\n        // only once it was answered, for the call's room and your identity.\n        let server = self.server\n        let id = call.id\n        do {\n            var options = ConnectOptions()\n            options.tokenProvider = { try await server.token(id: id) }\n            let r = try await Room.connect(token: try await server.token(id: id), options: options)\n            guard roomCallId == call.id else { return await r.disconnect() }\n            room = r\n            events = Task { [weak self] in\n                for await event in r.events { self?.handle(event, in: r) }\n            }\n            callStatus = \"In a call with \\(call.peer.name)\"\n            await publish { try await r.localParticipant.publishCamera() }\n            await publish { try await r.localParticipant.publishMicrophone() }\n        } catch let error as ServerError {\n            callStatus = error.message\n        } catch let error as PurpleumeError {\n            callStatus = \"\\(error.code.rawValue): \\(error.message)\"\n        } catch {\n            callStatus = \"\\(error)\"\n        }\n        refresh()\n    }\n}\n"
+}

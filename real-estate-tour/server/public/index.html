@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Property tour</title>
+  <!--
+    The buyer's page. The browser SDK comes from a CDN, pinned to one version;
+    "integrity" makes the browser refuse the file if a single byte differs
+    from the published package.
+  -->
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #f4f3fa; background: #111018; }
+    main { max-width: 960px; margin: 0 auto; padding: 1rem; }
+    h1 { margin: 0 0 .25rem; font-size: 1.3rem; }
+    form, .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin: 1rem 0; }
+    label { display: grid; gap: .2rem; font-size: .85rem; }
+    input { padding: .45rem .6rem; border: 1px solid #4a4760; border-radius: 6px; background: #1d1b2b; color: inherit; font: inherit; }
+    button { padding: .5rem 1rem; border: 0; border-radius: 6px; background: #5b52c7; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #2c2a3d; }
+    button:disabled { opacity: .5; cursor: default; }
+    #stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 9 / 16; max-height: 75vh; margin: 0 auto; }
+    #stage video { width: 100%; height: 100%; object-fit: contain; }
+    #where { position: absolute; left: 50%; top: .75rem; transform: translateX(-50%); padding: .3rem .9rem; border-radius: 999px; background: rgb(0 0 0 / .6); font-weight: 600; }
+    #waiting { position: absolute; inset: 0; display: grid; place-items: center; color: #b9b6cc; }
+    #status { min-height: 1.5em; color: #b9b6cc; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Property tour</h1>
+  <p id="address"></p>
+
+  <form id="join-form">
+    <label>Your name <input id="name" required maxlength="40" autocomplete="name"></label>
+    <button id="join">Join the tour</button>
+  </form>
+
+  <div id="call" hidden>
+    <div id="stage">
+      <p id="waiting">Waiting for the agent's camera</p>
+      <span id="where" hidden></span>
+    </div>
+    <div class="controls">
+      <button class="secondary" id="mute">Mute</button>
+      <button class="secondary" id="unmute-sound" hidden>Play sound</button>
+      <button id="leave">Leave</button>
+    </div>
+  </div>
+
+  <p id="status" role="status"></p>
+</main>
+
+<script type="module">
+  import { Room, PurpleumeError } from '@purpleume/rtc';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (text) => { $('status').textContent = text; };
+  const describe = (err) => (err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err?.message ?? err));
+
+  // The tour comes after the # of the link the agent sent: it never reaches
+  // a server log or another site's Referer.
+  const tour = decodeURIComponent(location.hash.slice(1));
+  let session;
+  let room;
+
+  if (!tour) {
+    $('join-form').hidden = true;
+    show('Open the link the agent sent you.');
+  }
+
+  const isAgent = (p) => {
+    try { return JSON.parse(p?.metadata ?? '{}').role === 'agent'; } catch { return false; }
+  };
+
+  async function post(path, body, auth) {
+    const headers = { 'content-type': 'application/json' };
+    if (auth) headers.authorization = `Bearer ${auth}`;
+    const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    return data;
+  }
+
+  // Asked again by the SDK when it reconnects.
+  const getToken = async () => (await post('/api/token', {}, session)).token;
+
+  // The agent's camera fills the stage; nobody else sends video. Audio (the
+  // agent and the other buyers) plays from hidden elements.
+  function onTrack({ participant, track }) {
+    const el = track.attach();
+    if (track.kind === 'video' && isAgent(participant)) {
+      el.playsInline = true;
+      $('stage').prepend(el);
+      $('waiting').hidden = true;
+    } else {
+      el.hidden = true;
+      document.body.append(el);
+    }
+  }
+  function onTrackGone({ track }) {
+    track.detach().forEach((el) => el.remove());
+    $('waiting').hidden = Boolean($('stage').querySelector('video'));
+  }
+
+  $('join-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('join').disabled = true;
+    show('Joining...');
+    try {
+      const joined = await post('/api/tours/join', { tour, name: $('name').value });
+      session = joined.session;
+      $('address').textContent = joined.address;
+      room = await Room.connect(await getToken(), { getToken, messages: true });
+    } catch (err) {
+      $('join').disabled = false;
+      return show(describe(err));
+    }
+    $('join-form').hidden = true;
+    $('call').hidden = false;
+    show('');
+    room.on('trackSubscribed', onTrack);
+    room.on('trackUnsubscribed', onTrackGone);
+    // Tracks that were subscribed while connect() was running.
+    for (const p of room.remoteParticipants.values()) {
+      for (const pub of p.publications.values()) if (pub.track) onTrack({ participant: p, track: pub.track });
+    }
+    room.on('playbackBlocked', () => { $('unmute-sound').hidden = false; });
+    // The label the agent tapped: where in the property the camera is now.
+    // Only the agent's messages count; the text is shown as text.
+    room.on('message', ({ topic, payload, participant }) => {
+      if (topic !== 'label' || !isAgent(participant)) return;
+      $('where').textContent = payload.slice(0, 40);
+      $('where').hidden = false;
+    });
+    room.on('reconnecting', () => show('Reconnecting...'));
+    room.on('reconnected', () => show(''));
+    room.on('disconnected', ({ reason }) => {
+      $('call').hidden = true;
+      show(reason === 'room_closed' ? 'The agent ended the tour. Thank you for joining.' : `Left the tour: ${reason}`);
+    });
+    // Your microphone, so you can ask to see a cupboard or the view.
+    try {
+      await room.localParticipant.publishMicrophone();
+    } catch (err) {
+      show(`Microphone: ${describe(err)}. You can still watch.`);
+    }
+  });
+
+  $('mute').onclick = async () => {
+    const pub = room.localParticipant.getPublication('microphone');
+    if (!pub) return;
+    await room.localParticipant.setMuted('microphone', !pub.mutedByPublisher);
+    $('mute').textContent = pub.mutedByPublisher ? 'Unmute' : 'Mute';
+  };
+  // Browsers start sound only after a click on the page.
+  $('unmute-sound').onclick = async () => {
+    await room.resumePlayback();
+    $('unmute-sound').hidden = room.playbackBlockedElements.length === 0;
+  };
+  $('leave').onclick = () => room?.disconnect();
+</script>
+</body>
+</html>

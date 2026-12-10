@@ -2,82 +2,84 @@
   "name": "random-voice-chat-swiftui",
   "en": {
     "title": "How to build a random voice chat app with SwiftUI",
-    "description": "An anonymous iPhone voice chat with strangers: SwiftUI views over an observable call model, the purpleUMe iOS SDK with audio-only tokens, Next and Report.",
+    "description": "An anonymous iPhone voice chat with strangers: SwiftUI views over an observable model, the purpleUMe iOS SDK with audio-only tokens, Next and Report.",
     "keywords": ["random voice chat swiftui", "ios voice chat app swift", "anonymous voice call ios", "swiftui audio call"],
-    "lede": "An iPhone app for talking to strangers by voice: hold the phone to your ear or use the speaker, see only the other person's random nickname, and tap Next when the conversation is over. SwiftUI renders a small observable model, the iOS SDK publishes the microphone to purpleUMe, and your backend matches people and mints audio-only tokens.",
+    "lede": "An iPhone app for talking to strangers by voice: tap Talk, hear someone, see only their random nickname and colour, and tap Next when the conversation is over. SwiftUI renders one @Observable model, the iOS SDK publishes the microphone to purpleUMe, and a small Node.js server pairs people and mints tokens that only allow audio.",
     "build": [
-      "A start view with a Talk button, a topic picker and the rules; the microphone permission is requested when Talk is first tapped.",
-      "A call view that shows the stranger's nickname on a colour field, a muted badge, the elapsed time and large Mute and Next buttons.",
-      "Haptic feedback when a stranger is found and when they leave, so the phone can stay in a pocket.",
-      "Report with a reason picker; the backend bans the install behind the nickname.",
-      "Calls that keep going with the screen locked, using the audio background mode.",
-      "A searching state that can be cancelled at any time, which removes the person from the queue."
+      "A rules screen, then a Talk button that asks for the microphone with AVAudioApplication the first time.",
+      "A search that asks the server once a second inside a Swift Task, which Stop and Next cancel.",
+      "Both sides of the call as a coloured circle with a nickname, and (muted) beside whoever muted, so silence is not mistaken for a dropped call.",
+      "Mute, Next, Report and Stop; Report makes the server remove the stranger with a ban and keep their phone out of matching for a day.",
+      "A 20-second wait when the stranger's network drops, and a new search when they leave on purpose.",
+      "Calls that keep going with the screen locked, using the audio background mode."
     ],
     "flow": [
-      { "from": "iPhone app (SwiftUI)", "to": "Your matching backend", "label": "POST /match with install id and topic" },
-      { "from": "Your matching backend", "to": "iPhone app (SwiftUI)", "label": "room, nickname, audio-only token" },
-      { "from": "iPhone app (SwiftUI)", "to": "purpleUMe", "label": "connect, publish microphone" },
-      { "from": "Your matching backend", "to": "purpleUMe", "label": "remove reported participant with ban" }
+      { "from": "iPhone app (SwiftUI)", "to": "Your matching server", "label": "POST /api/match every second, with the device id" },
+      { "from": "Your matching server", "to": "iPhone app (SwiftUI)", "label": "nickname, colour and an audio-only token" },
+      { "from": "iPhone app (SwiftUI)", "to": "purpleUMe", "label": "connect, publish the microphone" },
+      { "from": "iPhone app (SwiftUI)", "to": "Your matching server", "label": "POST /api/report" },
+      { "from": "Your matching server", "to": "purpleUMe", "label": "remove the reported participant with ban" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "Connect with the audio-only token, publish the microphone, play the stranger's audio and pass room events to the model." },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted on the backend with maxResolution audio and microphone as the only source; the nickname is the identity." },
-      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "Trigger the haptic and move back to searching when the stranger taps Next." },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "Let the SDK rejoin after the phone changes networks, getting a fresh token from the backend." },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "Called by the backend when Report is submitted." }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Minted on the server with maxResolution audio and the microphone as the only source; the nickname is the name and the colour goes in metadata." },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "Join with AudioOptions in voiceChat mode and a tokenProvider, then publishMicrophone; the stranger's voice plays without a view." },
+      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "The reason tells a dropped network (timeout, wait for them) from leaving (search again)." },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "The SDK rejoins after the phone changes networks and asks the server for a fresh token through tokenProvider." },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "Called by the server with ban: true when Report is tapped." }
     ],
     "steps": [
-      "Run the random-voice-chat backend or your own in Node, Python, Go or PHP to queue callers, pick nicknames and mint audio-only tokens.",
-      "Create a SwiftUI app, add the purpleUMe iOS SDK with Swift Package Manager, add NSMicrophoneUsageDescription, and turn on Background Modes with Audio in the target's capabilities.",
-      "Create a VoiceCallModel (@Observable, @MainActor) holding the phase, nickname, muted state and timer, and inject it into the view tree with .environment.",
-      "Create a random install id on first launch and keep it in the Keychain, then send it with every match and report request.",
-      "Write StartView and CallView; start matching in a Task stored on the model so Cancel can cancel it and tell the backend to drop the person.",
-      "In the call, connect, publish the microphone, update the muted badge from mute events, and use UINotificationFeedbackGenerator for found and left.",
-      "Test through TestFlight with the screen locked, with headphones and Bluetooth, and while moving between Wi-Fi and cellular."
+      "Write the server: a match route that hands out a device id and pairs callers, a fresh-token route, leave, and report with a ban by device and address.",
+      "Create the Xcode project with XcodeGen, add the iOS SDK with Swift Package Manager at an exact beta version, and add NSMicrophoneUsageDescription and the audio background mode to Info.plist.",
+      "Put the server calls in a Foundation-only Swift package as an actor, with the HTTP and the stored device id behind protocols so swift test covers them on macOS and Linux.",
+      "Write the @MainActor @Observable VoiceModel: a search Task that calls the match route, Room.connect with a tokenProvider, publishMicrophone, and a reader of room.events.",
+      "Rebuild both sides from the room after every event: nicknames from participant names, the stranger's colour from participant.metadata, and mute from the microphone publications.",
+      "Build the rules and call views with Talk, Mute, Next, Report and Stop.",
+      "Test with two simulators or a simulator and a phone on the same server, then with the screen locked and while moving between Wi-Fi and cellular."
     ],
     "notes": [
-      "Because nothing is shown but a nickname, an iPhone voice call is often used with the screen off. The audio background mode keeps the session running then; the app should still leave the room when the person ends the call or when the stranger has left and nobody tapped anything for a while, so a forgotten call does not keep minutes running.",
-      "Without video there is nothing for purpleUMe moderation to inspect, and audio moderation is not in the product. A Keychain install id survives app reinstalls on the same device, which makes it a reasonable key for bans in an anonymous app."
+      "The token's maxResolution audio makes it an audio room: the server refuses camera and screen whatever an app tries, and the minutes are priced as audio. Without video there is nothing for purpleUMe moderation to inspect, so Report and the server's bans are the safety tools.",
+      "The device id lives in UserDefaults, so deleting the app gives a new one; the server's ban by address catches part of that. If your users sign in, ban the account instead."
     ]
   },
   "ja": {
     "title": "SwiftUIでランダム音声チャットを作る方法",
-    "description": "SwiftUIとObservableな通話モデル、音声だけのトークンで使うpurpleUMeのiOS SDKで、知らない人と話す匿名のiPhoneの音声チャットを作ります。",
+    "description": "SwiftUIとObservableなモデル、音声だけのトークンで使うpurpleUMeのiOS SDKで、知らない人と話す匿名のiPhoneの音声チャットを作ります。",
     "keywords": ["ランダム音声チャット SwiftUI", "iOS 音声通話 アプリ", "匿名 通話 iPhone", "Swift ボイスチャット"],
-    "lede": "知らない人と声で話すiPhoneのアプリです。耳に当てても、スピーカーでも話せ、見えるのは相手のランダムなニックネームだけで、話し終えたらNextを押します。SwiftUIが小さなObservableなモデルを描き、iOS SDKがマイクをpurpleUMeへ送信し、組み合わせと音声だけの接続トークンは自分のサーバーが受け持ちます。",
+    "lede": "知らない人と声で話すiPhoneのアプリです。Talkを押すと相手とつながり、見えるのは相手のランダムなニックネームと色だけで、話し終えたらNextを押します。SwiftUIが1つの@Observableなモデルを描き、iOS SDKがマイクをpurpleUMeへ送信（publish）し、組み合わせと音声だけを許す接続トークンは小さなNode.jsのサーバーが受け持ちます。",
     "build": [
-      "Talkのボタン、話題の選択、ルールのある最初の画面。マイクの許可は最初にTalkを押したときに求めます。",
-      "通話の画面。色の背景に相手のニックネームを出し、ミュートの印、経過時間、大きなミュートとNextのボタンを置きます。",
-      "相手が見つかったときと抜けたときの振動。スマートフォンをポケットに入れたままでも分かります。",
-      "理由を選ぶ通報。サーバーはニックネームの裏にあるインストールをbanします。",
-      "audioのバックグラウンドモードで、画面をロックしても続く通話。",
-      "いつでも取り消せる探し中の状態。取り消すと待ち行列からも外れます。"
+      "ルールの画面と、最初に押したときにAVAudioApplicationでマイクの許可を求めるTalkのボタン。",
+      "SwiftのTaskの中で1秒ごとにサーバーへ尋ねる相手探し。StopとNextで止まります。",
+      "色の丸とニックネームで出す2人。ミュートした側には(muted)を付け、無音を切断と取り違えないようにします。",
+      "Mute、Next、Report、Stop。Reportではサーバーが相手をbanで外し、その端末を1日マッチングに出しません。",
+      "相手の回線が切れたときの20秒の待ちと、自分から抜けたときの次の相手探し。",
+      "audioのバックグラウンドモードで、画面をロックしても続く通話。"
     ],
     "flow": [
-      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "インストールIDと話題で POST /match" },
-      { "from": "マッチングのサーバー", "to": "iPhoneのアプリ（SwiftUI）", "label": "ルーム、ニックネーム、音声だけのトークン" },
+      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "端末IDを付けて1秒ごとに POST /api/match" },
+      { "from": "マッチングのサーバー", "to": "iPhoneのアプリ（SwiftUI）", "label": "ニックネーム、色、音声だけのトークン" },
       { "from": "iPhoneのアプリ（SwiftUI）", "to": "purpleUMe", "label": "接続、マイクを送信" },
+      { "from": "iPhoneのアプリ（SwiftUI）", "to": "マッチングのサーバー", "label": "POST /api/report" },
       { "from": "マッチングのサーバー", "to": "purpleUMe", "label": "通報された参加者をban付きで外す" }
     ],
     "apis": [
-      { "name": "iOS SDK", "doc": "/docs/ios-sdk/", "use": "音声だけのトークンで接続し、マイクを送信（publish）し、相手の声を流し、ルームのイベントをモデルに渡します。" },
-      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで、maxResolutionをaudio、sourcesをマイクだけにして作ります。identityはニックネームです。" },
-      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "相手がNextを押したら振動させ、探し中に戻ります。" },
-      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わったらSDKにつなぎ直させ、新しいトークンはサーバーから取ります。" },
-      { "name": "participants remove with ban", "doc": "/docs/api/", "use": "通報が送られたときにサーバーから呼びます。" }
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "サーバーで、maxResolutionをaudio、sourcesをマイクだけにして作ります。ニックネームを名前に、色をmetadataに入れます。" },
+      { "name": "Room.connect", "doc": "/docs/ios-sdk/", "use": "voiceChatのAudioOptionsとtokenProviderを付けて参加し、publishMicrophoneで声を送ります。相手の声はビューなしで流れます。" },
+      { "name": "participantLeft", "doc": "/docs/ios-sdk/", "use": "理由で、回線が切れた（timeout、戻るのを待つ）のか、抜けた（次を探す）のかを分けます。" },
+      { "name": "Reconnection", "doc": "/docs/reconnection/", "use": "回線が変わるとSDKがつなぎ直し、tokenProviderでサーバーから新しいトークンを取ります。" },
+      { "name": "participants.remove", "doc": "/docs/api/", "use": "Reportが押されたときに、サーバーがban: trueで呼びます。" }
     ],
     "steps": [
-      "random-voice-chatのサーバーか、Node、Python、Go、PHPの自前のサーバーを動かし、待ち行列、ニックネーム、音声だけのトークンを受け持たせます。",
-      "SwiftUIのアプリを作り、Swift Package ManagerでpurpleUMeのiOS SDKを入れ、NSMicrophoneUsageDescriptionを足し、ターゲットのCapabilitiesでBackground ModesのAudioを有効にします。",
-      "VoiceCallModel（@Observable、@MainActor）を作り、段階、ニックネーム、ミュート、タイマーを持たせ、.environmentで画面に渡します。",
-      "初回起動でランダムなインストールIDを作ってKeychainに入れ、マッチングと通報のリクエストに毎回付けます。",
-      "StartViewとCallViewを書きます。マッチングはモデルが持つTaskで始め、キャンセルでそれを取り消してサーバーに待ち行列から外してもらいます。",
-      "通話中は接続してマイクを送信し、ミュートのイベントで印を更新し、見つかったときと抜けたときにUINotificationFeedbackGeneratorで振動させます。",
-      "TestFlightで、画面をロックした状態、ヘッドホンやBluetooth、Wi-Fiとモバイル回線の移動を試します。"
+      "サーバーを書きます。端末IDを渡して相手と組み合わせるマッチング、新しいトークン、退出、端末とアドレスでbanする通報のルートです。",
+      "XcodeGenでXcodeのプロジェクトを作り、Swift Package ManagerでiOS SDKをベータの版ちょうどで足し、Info.plistにNSMicrophoneUsageDescriptionとaudioのバックグラウンドモードを書きます。",
+      "サーバーを呼ぶ部分をFoundationだけのSwiftパッケージにactorとして入れ、HTTPと端末IDの保存をプロトコルの裏に置いて、macOSとLinuxのswift testで確かめます。",
+      "@MainActorで@ObservableなVoiceModelを書きます。マッチングを呼ぶ探索のTask、tokenProvider付きのRoom.connect、publishMicrophone、room.eventsを読む処理です。",
+      "イベントのたびにルームから2人を作り直します。ニックネームは参加者の名前、相手の色はparticipant.metadata、ミュートはマイクのトラックから取ります。",
+      "Talk、Mute、Next、Report、Stopのあるルールと通話のビューを作ります。",
+      "同じサーバーにつないだ2台のシミュレーターか、シミュレーターと実機で試し、画面のロックやWi-Fiとモバイル回線の移動も確かめます。"
     ],
     "notes": [
-      "見えるのはニックネームだけなので、iPhoneの音声通話は画面を消して使われることがよくあります。そのときはaudioのバックグラウンドモードがセッションを保ちます。それでも、通話を終えたときや相手が抜けたまま誰も操作しないときにはアプリからルームを出て、忘れられた通話が分数を使い続けないようにします。",
-      "映像がないのでpurpleUMeのモデレーションが見るものはなく、音声のモデレーションは製品にありません。KeychainのインストールIDは同じ端末でアプリを入れ直しても残るので、匿名のアプリでbanの鍵に使えます。"
+      "トークンのmaxResolutionをaudioにすると音声のルームになり、アプリが何をしてもサーバーはカメラと画面を受け付けず、分数は音声の料金で数えます。映像がないのでpurpleUMeのモデレーションが見るものはなく、身を守る手段は通報とサーバーのbanです。",
+      "端末IDはUserDefaultsにあるので、アプリを消すと新しくなります。サーバーのアドレスでのbanがその一部を補います。利用者がサインインするなら、アカウントをbanします。"
     ]
   }
 }
