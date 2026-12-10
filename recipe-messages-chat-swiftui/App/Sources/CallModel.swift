@@ -24,12 +24,10 @@ final class CallModel: ObservableObject {
             room: roomName.trimmingCharacters(in: .whitespaces).lowercased(),
             name: name.trimmingCharacters(in: .whitespaces))
         do {
-            // purpleume:excerpt start
             // messages: true opens a second connection for messages next to the call.
             let room = try await Room.connect(
                 token: try await tokens.fetch(),
                 options: ConnectOptions(tokenProvider: { try await tokens.fetch() }, messages: true))
-            // purpleume:excerpt end
             self.room = room
             status = ""
             listen(to: room)
@@ -57,7 +55,6 @@ final class CallModel: ObservableObject {
                 log.info("message from \(message.from?.identity ?? "server", privacy: .public)")
             }
         })
-        // purpleume:excerpt end
         tasks.append(Task { [weak self] in
             for await event in room.events {
                 guard let self else { return }
@@ -73,7 +70,6 @@ final class CallModel: ObservableObject {
         })
     }
 
-    // purpleume:excerpt start
     /// Adds the line as sending, then sent or not sent. Your own lines do not come back through room.messages.
     func send(_ text: String) async {
         guard let room, draftError(text) == nil else { return }
@@ -88,7 +84,7 @@ final class CallModel: ObservableObject {
             status = describe(error)
         }
     }
-    // purpleume:excerpt end
+        // purpleume:excerpt end
 
     private func add(_ line: ChatLine) { lines = appendLine(lines, line) }
 

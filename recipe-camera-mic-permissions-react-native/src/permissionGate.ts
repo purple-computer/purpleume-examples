@@ -33,7 +33,6 @@ export interface GateState {
 
 const allowed = (s: Status) => s === 'granted' || s === 'limited';
 
-// purpleume:excerpt start
 /**
  * One state for the screen from the two statuses. `asked`: the app has asked
  * in this run; before that, `denied` means "not asked yet".
@@ -46,7 +45,6 @@ export function decide(camera: Status, microphone: Status, asked: boolean): Gate
   if (allowed(microphone)) return { gate: 'microphoneOnly', ...extra };
   return { gate: asked ? 'askAgain' : 'ask', ...extra };
 }
-// purpleume:excerpt end
 
 /** What the token may allow for this state, and so what the call publishes. */
 export function sourcesFor(state: GateState): ('camera' | 'microphone')[] {

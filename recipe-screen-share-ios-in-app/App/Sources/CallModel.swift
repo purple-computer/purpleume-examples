@@ -51,6 +51,7 @@ final class CallModel {
         }
     }
 
+    // purpleume:excerpt start
     /// ReplayKit in-app capture through the SDK: iOS asks the first time,
     /// then only this app's own screens are sent, while it is in front.
     func toggleShare() async {
@@ -80,6 +81,7 @@ final class CallModel {
             break
         }
     }
+    // purpleume:excerpt end
 
     func leave() async {
         watcher?.cancel()

@@ -30,6 +30,7 @@ final class CallModel {
         let tokens = TokenClient(endpoint: endpoint, passcode: passcode, room: roomName, name: name.isEmpty ? "iPhone" : name)
         joining = true
         defer { joining = false }
+        // purpleume:excerpt start
         // The app's session first, then the room, which leaves it alone.
         self.session = session
         self.style = style
@@ -54,6 +55,7 @@ final class CallModel {
             // manageSession: false. Set the app's plan again once it runs.
             log.info("session after publishing: \(session.describe(), privacy: .public)")
             session.start(style)
+        // purpleume:excerpt end
         } catch let failure as TokenFailure {
             error = failure.message
             session.stop()

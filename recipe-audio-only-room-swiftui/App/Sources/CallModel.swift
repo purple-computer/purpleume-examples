@@ -37,6 +37,7 @@ final class CallModel {
         joining = true
         defer { joining = false }
         do {
+            // purpleume:excerpt start
             let token = try await tokens.fetch()
             // voiceChat: the mode iOS tunes for voice. defaultToSpeaker: a room
             // is listened to like a speakerphone; AirPods take over when connected.
@@ -52,6 +53,7 @@ final class CallModel {
             }
             try await room.localParticipant.publishMicrophone()
             refresh()
+            // purpleume:excerpt end
         } catch let failure as TokenFailure {
             error = failure.message
         } catch {

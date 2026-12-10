@@ -85,7 +85,6 @@ export default function TalkPage() {
   }
 
   async function connect(gen: number, token: string, mine: Me): Promise<void> {
-    // purpleume:excerpt start
     setPhase('connecting');
     setMe(mine);
     let r: Room;
@@ -103,6 +102,7 @@ export default function TalkPage() {
     current.current = r;
     setRoom(r);
 
+    // purpleume:excerpt start
     for (const event of REFRESH_ON) r.on(event, refresh);
     r.on('participantJoined', () => {
       setAway(false);

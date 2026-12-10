@@ -47,11 +47,9 @@ struct CallScreen: View {
     @State private var autoSent = false
 
     var body: some View {
-        // purpleume:excerpt start
         // messagesState is @Published: the composer follows it.
         let state = ChatState(rawValue: room.messagesState.rawValue) ?? .off
         let allowed = local.permissions.canSendMessages
-        // purpleume:excerpt end
         VStack(spacing: 8) {
             HStack {
                 Text(room.name).font(.headline)

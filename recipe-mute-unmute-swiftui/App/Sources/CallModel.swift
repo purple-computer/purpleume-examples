@@ -69,6 +69,7 @@ final class CallModel {
         }
     }
 
+    // purpleume:excerpt start
     /// Your own button. A muted track stays published and sends nothing.
     func toggle(_ source: Source) async {
         guard let room, let publication = room.localParticipant.getPublication(source == .camera ? .camera : .microphone) else { return }
@@ -92,6 +93,7 @@ final class CallModel {
             notice = failure.message
         } catch {}
     }
+    // purpleume:excerpt end
 
     func leave() async {
         watcher?.cancel()
