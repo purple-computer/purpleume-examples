@@ -64,14 +64,12 @@ struct CallScreen: View {
             .frame(height: 160)
             if !model.status.isEmpty { Text(model.status).font(.footnote).foregroundStyle(.secondary) }
             List {
-                // purpleume:excerpt start
                 // Rows are values keyed by identity: only the rows that changed are redrawn.
                 Section("In the call (\(model.members.count))") {
                     ForEach(model.members) { member in
                         MemberRow(member: member)
                     }
                 }
-                // purpleume:excerpt end
                 if !model.leaves.isEmpty {
                     Section("Left") {
                         ForEach(Array(model.leaves.prefix(20).enumerated()), id: \.offset) { _, line in

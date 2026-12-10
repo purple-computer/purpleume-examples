@@ -165,7 +165,6 @@ function Lesson({ name, onLeft }: { name: string; onLeft: (why: string) => void 
     setConnected(false);
     setNote(why);
 
-    // purpleume:excerpt start
     let r: Room;
     try {
       r = await Room.connect(await server.token(), { getToken: () => server.token(), messages: true });
@@ -184,6 +183,7 @@ function Lesson({ name, onLeft }: { name: string; onLeft: (why: string) => void 
     r.on('trackSubscribed', ({ participant, publication }) => {
       console.log(`[online-class] subscribed to ${publication.source} of ${participant.identity}`);
     });
+    // purpleume:excerpt start
     r.on('message', ({ payload, topic, from, participant }) => {
       if (topic === TOPIC.speak) {
         // Only the server may say this; it sends without `from`. The token is

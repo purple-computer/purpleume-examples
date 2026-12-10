@@ -51,7 +51,6 @@ final class CallModel: ObservableObject {
         sync(room)
     }
 
-    // purpleume:excerpt start
     private func handle(_ event: RoomEvent, _ room: Room) {
         switch event {
         case .participantLeft(let participant, let reason):
@@ -74,6 +73,7 @@ final class CallModel: ObservableObject {
         }
         // One sync after every event: joins, leaves, mutes, quality.
         sync(room)
+    // purpleume:excerpt start
     }
 
     /// The rows from the room's state: you first, everyone else in their place.

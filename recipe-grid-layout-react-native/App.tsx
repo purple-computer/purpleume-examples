@@ -59,11 +59,9 @@ export default function App() {
           PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
         ]);
       }
-      // purpleume:excerpt start
       // Adaptive stream: each VideoView's height and its `visible` prop pick
       // the quality the server sends for it.
       const joined = await Room.connect(await tokens.fetch(), { getToken: tokens.fetch, adaptiveStream: true });
-      // purpleume:excerpt end
       roomRef.current = joined;
       joined.on('disconnected', ({ reason }) => {
         roomRef.current = undefined;

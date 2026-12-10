@@ -90,7 +90,6 @@ final class CallViewController: UIViewController, RoomDelegate {
         navigationController?.setToolbarHidden(true, animated: animated)
     }
 
-    // purpleume:excerpt start
     /// Publishes what the user allowed. A failure leaves the call going without that device.
     private func publish() async {
         if camera { await attempt { _ = try await self.room.localParticipant.publishCamera() } }
@@ -115,7 +114,6 @@ final class CallViewController: UIViewController, RoomDelegate {
         }
         refresh()
     }
-    // purpleume:excerpt end
 
     private func attempt(_ run: () async throws -> Void) async {
         do {
