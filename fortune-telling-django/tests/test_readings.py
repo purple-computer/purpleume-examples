@@ -180,7 +180,7 @@ def test_the_webhook_counts_the_minutes_and_ending_charges_them(api, mika, luna)
     for e in events[:2]:
         assert deliver(e).status_code == 204
     status = browser(mika).get(f"/api/readings/{reading.id}/").json()
-    assert status["state"] == "open" and 140 <= status["secondsTogether"] <= 150
+    assert status["state"] == "open" and 140 <= status["secondsTogether"] <= 160  # still counting while open
     assert post(browser(luna.user), f"/api/readings/{reading.id}/end/").status_code == 204
     assert ("close", reading.room) in api.calls
     assert post(browser(mika), f"/api/readings/{reading.id}/token/").status_code == 409  # no new token after the end

@@ -1,5 +1,6 @@
 import json
 import os
+import time
 
 # Made-up values in the right format: these tests never call purpleUMe.
 os.environ["PURPLEUME_API_SECRET"] = "pum_sk_01JCM4T8Z2Q0V7N3K5R9XB6DYE_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
@@ -17,7 +18,8 @@ import app
 import catchup
 from store import SQLiteStore, UpstashStore, open_store
 
-NOW = 1_796_800_000  # 2026-12-09
+# The app's routes read the clock, so the events of the tests are recent ones.
+NOW = int(time.time())
 
 
 def event(n, type_="participant.joined", created=None):
