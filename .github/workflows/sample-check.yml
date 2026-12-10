@@ -59,10 +59,21 @@ jobs:
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/central-mirror.gradle <<'EOF'
           def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-          beforeSettings { settings ->
-            // Declaring any plugin repository drops the default plugin portal: keep it.
-            settings.pluginManagement.repositories { maven { url = mirror }; gradlePluginPortal() }
-            settings.dependencyResolutionManagement.repositories { maven { url = mirror } }
+          // Put the mirror first and keep the example's own repositories, in
+          // their order, after it.
+          def first = { repos ->
+            def r = repos.maven { url = mirror; name = 'CentralMirror' }
+            repos.remove(r)
+            repos.addFirst(r)
+          }
+          settingsEvaluated { settings ->
+            def plugins = settings.pluginManagement.repositories
+            // No plugin repository declared means the plugin portal: keep it.
+            def none = plugins.isEmpty()
+            first(plugins)
+            if (none) plugins.gradlePluginPortal()
+            def deps = settings.dependencyResolutionManagement.repositories
+            if (!deps.isEmpty()) first(deps)
           }
           allprojects { buildscript.repositories { maven { url = mirror } } }
           EOF
