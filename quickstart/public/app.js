@@ -1,7 +1,20 @@
 import { Room, PurpleumeError } from '/rtc.js';
 
 const $ = (id) => document.getElementById(id);
-const show = (text) => { $('status').textContent = text; };
+const show = (text, link) => {
+  $('status').textContent = text;
+  if (link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    a.textContent = link.text;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    $('status').append(' ', a);
+  }
+};
+// When the connection to purpleUMe cannot be opened, the network test shows
+// what this network blocks (a proxy, a firewall, a VPN).
+const NETWORK_TEST = { href: 'https://purpleume.com/network-test/', text: 'Run the network test' };
 
 // Each tab is a different participant. A second join with the same identity
 // would replace the first.
@@ -53,7 +66,11 @@ $('join').onclick = async () => {
   } catch (err) {
     await room?.disconnect();
     reset();
-    show(err instanceof PurpleumeError ? `${err.code}: ${err.message}` : String(err));
+    if (err instanceof PurpleumeError) {
+      show(`${err.code}: ${err.message}`, err.code === 'connection_failed' ? NETWORK_TEST : undefined);
+    } else {
+      show(String(err));
+    }
   }
 };
 // purpleume:excerpt end
