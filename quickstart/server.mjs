@@ -27,6 +27,7 @@ const files = {
   '/': ['public/index.html', 'text/html; charset=utf-8'],
   '/app.js': ['public/app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['public/style.css', 'text/css; charset=utf-8'],
+  '/favicon.svg': ['public/favicon.svg', 'image/svg+xml'],
   // The browser SDK is a single ES module, so no bundler is needed.
   '/rtc.js': ['node_modules/@purpleume/rtc/dist/index.js', 'text/javascript; charset=utf-8'],
 };
@@ -53,6 +54,8 @@ const server = createServer(async (req, res) => {
       return json(200, { token });
     }
 
+    // Browsers ask for /favicon.ico on their own; the page names the SVG.
+    if (url.pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     const file = files[url.pathname];
     if (!file) return json(404, { error: 'not found' });
     const body = await readFile(new URL(file[0], import.meta.url));
@@ -63,6 +66,14 @@ const server = createServer(async (req, res) => {
     console.error(err);
     json(500, { error: 'internal error' });
   }
+});
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${port} is already in use (EADDRINUSE). Set another one in .env, for example PORT=3001, and open http://localhost:3001.`);
+    process.exit(1);
+  }
+  throw err;
 });
 
 // Only this computer can reach the server: /token has no sign-in.
