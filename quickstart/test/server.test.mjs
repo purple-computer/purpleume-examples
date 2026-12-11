@@ -25,11 +25,13 @@ before(async () => {
 after(() => server.kill());
 
 test('serves the page, its script and the browser SDK', async () => {
-  for (const [path, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/rtc.js', 'text/javascript']]) {
+  for (const [path, type] of [['/', 'text/html'], ['/app.js', 'text/javascript'], ['/style.css', 'text/css'], ['/rtc.js', 'text/javascript'], ['/favicon.svg', 'image/svg']]) {
     const res = await fetch(base + path);
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('content-type'), new RegExp(type), path);
   }
+  // Browsers ask for this one on their own; it must not be an error in the console.
+  assert.equal((await fetch(`${base}/favicon.ico`)).status, 204);
   assert.equal((await fetch(`${base}/nope`)).status, 404);
 });
 
@@ -52,4 +54,18 @@ test('/token refuses a request that came through a proxy', async () => {
 test('/token refuses an identity the SDK does not accept', async () => {
   const res = await fetch(`${base}/token?identity=`);
   assert.equal(res.status, 400);
+});
+
+test('a port that is taken gives a message that says what to do', async () => {
+  const second = spawn(process.execPath, ['server.mjs'], {
+    cwd: new URL('..', import.meta.url),
+    env: { ...process.env, PURPLEUME_API_SECRET: SECRET, PORT: String(PORT) },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let err = '';
+  second.stderr.on('data', (d) => { err += d; });
+  const [code] = await once(second, 'exit');
+  assert.equal(code, 1);
+  assert.match(err, new RegExp(`Port ${PORT} is already in use \\(EADDRINUSE\\)`));
+  assert.match(err, /PORT=/);
 });

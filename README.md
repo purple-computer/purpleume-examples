@@ -4,87 +4,522 @@ Example applications for [purpleUMe](https://purpleume.com/), WebRTC rooms with 
 
 Each folder is a complete application with its own README. The examples install the published SDKs: [`@purpleume/rtc`](https://www.npmjs.com/package/@purpleume/rtc) for the browser, [`@purpleume/react`](https://www.npmjs.com/package/@purpleume/react), [`@purpleume/react-native`](https://www.npmjs.com/package/@purpleume/react-native), [`purpleume`](https://pub.dev/packages/purpleume) for Flutter, and the server SDKs [`@purpleume/server`](https://www.npmjs.com/package/@purpleume/server) for Node.js, [`purpleume`](https://pypi.org/project/purpleume/) for Python, [`purpleume-go-sdk`](https://github.com/purple-computer/purpleume-go-sdk) for Go and [`purpleume/purpleume`](https://packagist.org/packages/purpleume/purpleume) for PHP.
 
+## Start here
+
 | Example | What it shows |
 | --- | --- |
-| [`quickstart`](quickstart/) | A video call between two browser tabs: a token server in Node.js and one web page |
-| [`obs-broadcast`](obs-broadcast/) | Broadcast from OBS Studio over WHIP, and watch in the browser with a token that cannot publish |
-| [`nextjs`](nextjs/) | A video call in Next.js (App Router): a Client Component, a token Route Handler and a webhook receiver |
-| [`random-chat`](random-chat/) | Random video chat with moderation: matching, Next, Report and text chat, ready to deploy to Vercel |
-| [`live-stage`](live-stage/) | Live broadcast with audience participation: viewers raise a hand, the host brings them on stage and sends them back; go live from the browser or OBS, ready to deploy to Vercel |
-| [`online-class`](online-class/) | An online class: a teacher with camera, microphone and screen share, students who watch, raise a hand and are allowed to speak, text chat, ready to deploy to Vercel |
-| [`paid-consultation`](paid-consultation/) | Paid one-to-one video consultations: slots, Stripe Checkout (test mode), a room per booking that opens on time and closes at the end, ready to deploy to Vercel |
-| [`dating-call`](dating-call/) | A drop-in 1:1 video call for a dating app: React components for ringing, Accept and Decline, the call, Report and moderation, with the server pieces in Next.js |
-| [`react`](react/) | A video call between two browser tabs in React (Vite) with the hooks and components of `@purpleume/react` |
-| [`flutter`](flutter/) | A video call in a Flutter app on Android and iOS with the `purpleume` package, and a local token server |
-| [`react-native`](react-native/) | A video call in a React Native app on Android and iOS with `@purpleume/react-native`, and a local token server |
-| [`python-fastapi`](python-fastapi/) | The quickstart video call with a Python (FastAPI) server: token endpoint, webhook receiver and tests |
-| [`go`](go/) | The quickstart video call with a Go (net/http) server: token endpoint and webhook receiver in one binary |
-| [`php`](php/) | The quickstart video call with plain PHP on the built-in web server: token endpoint and webhook receiver |
-| [`webhooks`](webhooks/) | A webhook receiver on node:http: raw-body signature check, de-duplication on the event id, and catch-up from `GET /v1/events` |
-| [`whep-viewer`](whep-viewer/) | Watch a room over WHEP with plain `RTCPeerConnection` and `fetch`, no SDK, with tokens that can only watch |
-| [`python-voice-agent`](python-voice-agent/) | A voice agent in Python that joins a room from the server, listens and talks back: echo with no other service, or any OpenAI-style API |
-| [`go-recorder`](go-recorder/) | A Go program on your server that joins a room and records each track to its own file, leaving out video that moderation conceals |
-| [`wordpress-plugin`](wordpress-plugin/) | A WordPress plugin: a block and a shortcode that put a video room on any page, roles that publish or only watch, a settings page, a REST token route and a webhook receiver that fires WordPress actions |
-| [`vanilla-cdn`](vanilla-cdn/) | A video call in one HTML file with no build step: `@purpleume/rtc` from jsDelivr with an import map and its hash, and one token function for Vercel or a small Node server |
-| [`token-without-sdk`](token-without-sdk/) | Connection tokens without an SDK: `POST /v1/tokens` with curl, and local Ed25519 signing in Node, Python, Go, PHP, Ruby and C#, each checked against the SDK test vectors |
-| [`random-chat-laravel`](random-chat-laravel/) | The random video chat in Laravel: matching under a cache lock, Next, Report, text chat and moderation, with the PHP SDK |
-| [`random-chat-nuxt`](random-chat-nuxt/) | The random video chat in Nuxt: Nitro server routes for matching and Report, Vue components for the call, ready to deploy to Vercel |
-| [`random-chat-react-native`](random-chat-react-native/) | The random video chat as a React Native app on Android and iOS, using the server of `random-chat` |
-| [`expo`](expo/) | A video call in an Expo app with a development build, and a Vercel Function next to it that mints the token |
-| [`support-widget`](support-widget/) | Video customer support pasted into any website with one script tag: a button in a Shadow DOM, a queue, and an agent console that answers |
-| [`moderation-admin`](moderation-admin/) | An admin console for moderation: incidents, live rooms and their participants, remove and ban, and the project's moderation settings |
-| [`fortune-telling`](fortune-telling/) | Pay-per-minute video readings: a card hold with Stripe Checkout, minutes counted from `participant.joined` and `participant.left` webhooks, and capture at the end |
-| [`webrtc-to-hls`](webrtc-to-hls/) | A Go participant that turns one speaker in a room into HLS with ffmpeg, served with a player page for large audiences |
-| [`recipe-mute-unmute-vanilla`](recipe-mute-unmute-vanilla/) | Mute and unmute camera and microphone and show the state of others. |
-| [`recipe-device-switch-vanilla`](recipe-device-switch-vanilla/) | Switch camera, microphone and speaker during a call. |
-| [`recipe-screen-share-vanilla`](recipe-screen-share-vanilla/) | Share the screen in the browser. |
-| [`recipe-messages-chat-vanilla`](recipe-messages-chat-vanilla/) | Text chat with room messages. |
-| [`recipe-active-speaker-vanilla`](recipe-active-speaker-vanilla/) | Highlight who is speaking. |
-| [`recipe-call-stats-vanilla`](recipe-call-stats-vanilla/) | Read RTT, packet loss and bitrates with getStats. |
-| [`recipe-reconnection-vanilla`](recipe-reconnection-vanilla/) | Handle reconnecting and reconnected, with getToken for a fresh token. |
-| [`recipe-raise-hand-vanilla`](recipe-raise-hand-vanilla/) | Raise a hand with a message topic. |
-| [`recipe-reactions-vanilla`](recipe-reactions-vanilla/) | Emoji reactions over messages. |
-| [`recipe-participant-list-vanilla`](recipe-participant-list-vanilla/) | Live participant list with join and leave. |
-| [`recipe-grid-layout-vanilla`](recipe-grid-layout-vanilla/) | Responsive video grid for any number of participants. |
-| [`recipe-call-ended-reasons-vanilla`](recipe-call-ended-reasons-vanilla/) | Tell the user why the call ended: kicked, room closed, connection lost. |
-| [`recipe-mute-unmute-react`](recipe-mute-unmute-react/) | Mute and unmute camera and microphone and show the state of others. |
-| [`recipe-messages-chat-react`](recipe-messages-chat-react/) | Text chat with room messages. |
-| [`recipe-screen-share-react`](recipe-screen-share-react/) | Share the screen in the browser. |
-| [`recipe-connection-quality-react`](recipe-connection-quality-react/) | Show each participant's connection quality. |
-| [`recipe-moderation-events-ui-react`](recipe-moderation-events-ui-react/) | Show moderation state on video tiles from SDK moderation events. |
-| [`recipe-kick-participant-node`](recipe-kick-participant-node/) | Remove a participant from your server. |
-| [`recipe-ban-participant-node`](recipe-ban-participant-node/) | Remove and ban a participant. |
-| [`recipe-remote-mute-node`](recipe-remote-mute-node/) | Mute a participant's track from your server. |
-| [`recipe-rooms-rest-node`](recipe-rooms-rest-node/) | Create, list and close rooms with the REST API. |
-| [`recipe-viewer-token`](recipe-viewer-token/) | Viewer tokens that cannot publish (publish false). |
-| [`recipe-webhook-dedupe`](recipe-webhook-dedupe/) | Process each webhook once with the event id. |
-| [`recipe-kick-participant-python`](recipe-kick-participant-python/) | Remove a participant from your server. |
-| [`recipe-remote-mute-python`](recipe-remote-mute-python/) | Mute a participant's track from your server. |
-| [`recipe-rooms-rest-python`](recipe-rooms-rest-python/) | Create, list and close rooms with the REST API. |
-| [`recipe-usage-api-python`](recipe-usage-api-python/) | Read usage from the REST API for your own dashboard. |
-| [`recipe-moderation-settings-api-python`](recipe-moderation-settings-api-python/) | Read and change moderation settings from your server. |
-| [`recipe-token-refresh-node`](recipe-token-refresh-node/) | Mint short-lived tokens and refresh them before rejoining. |
-| [`recipe-token-refresh-python`](recipe-token-refresh-python/) | Mint short-lived tokens and refresh them before rejoining. |
-| [`token-node-express`](token-node-express/) | A token endpoint in Express with a purpleUMe server SDK. |
-| [`token-flask`](token-flask/) | A token endpoint in Flask with a purpleUMe server SDK. |
-| [`token-django`](token-django/) | A token endpoint in Django with a purpleUMe server SDK. |
-| [`token-aspnet-core`](token-aspnet-core/) | A token endpoint in ASP.NET Core without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. |
-| [`webhook-csharp`](webhook-csharp/) | Verify and handle purpleUMe webhooks in ASP.NET Core: signature on the raw body, de-duplication, quick 2xx. |
-| [`webhook-laravel`](webhook-laravel/) | Verify and handle purpleUMe webhooks in Laravel: signature on the raw body, de-duplication, quick 2xx. |
-| [`webhook-django`](webhook-django/) | Verify and handle purpleUMe webhooks in Django: signature on the raw body, de-duplication, quick 2xx. |
-| [`rest-go`](rest-go/) | Manage rooms and participants with the REST API from Go. |
-| [`rest-php`](rest-php/) | Manage rooms and participants with the REST API from PHP. |
-| [`moderation-api-node`](moderation-api-node/) | Moderation settings and incidents from Node.js. |
-| [`moderation-api-python`](moderation-api-python/) | Moderation settings and incidents from Python. |
-| [`moderation-api-go`](moderation-api-go/) | Moderation settings and incidents from Go. |
-| [`moderation-api-php`](moderation-api-php/) | Moderation settings and incidents from PHP. |
-| [`events-catchup-go`](events-catchup-go/) | Catch up on missed webhook events with GET /v1/events in Go. |
-| [`file-to-room`](file-to-room/) | Play a video file into a room with FFmpeg over WHIP. |
-| [`vue`](vue/) | Video call in Vue 3 with composables. |
-| [`sveltekit`](sveltekit/) | Video call in SvelteKit with a +server.ts token endpoint. |
-| [`angular`](angular/) | Video call in Angular with a service wrapping the room. |
-| [`remix`](remix/) | Video call in Remix (React Router) with a loader/action for tokens. |
-| [`vite-vanilla-ts`](vite-vanilla-ts/) | Video call in plain TypeScript with Vite. |
+| [`quickstart`](quickstart/) | A video call between two browser tabs: a token server in Node.js and one web page. The [Quickstart](https://purpleume.com/docs/quickstart/) on the site walks through it |
+| [`react`](react/) | The same call in React (Vite) with the hooks and components of `@purpleume/react` |
+| [`nextjs`](nextjs/) | The same call in Next.js (App Router), with a token Route Handler and a webhook receiver |
+| [`python-fastapi`](python-fastapi/), [`go`](go/), [`php`](php/) | The quickstart call with a Python, Go or PHP server |
+| [`flutter`](flutter/), [`react-native`](react-native/), [`expo`](expo/) | A video call in a mobile app on Android and iOS |
+| [`random-chat`](random-chat/) | A complete application: random video chat with matching, Report, text chat and moderation, ready to deploy |
+
+If a call does not connect, run the [network test](https://purpleume.com/network-test/).
+
+## All examples
+
+Every example with code in this repository, by category. Each one also has a page on the site with a diagram and the APIs it uses; the site's [list of examples](https://purpleume.com/examples/) can be searched and filtered by stack, and also describes examples that have no code yet.
+
+<!-- index:start (generated by catalog/readme.mjs; do not edit by hand) -->
+
+Jump to: [Use cases](#use-cases) · [Frameworks, apps and recipes](#frameworks-apps-and-recipes) · [Server languages and APIs](#server-languages-and-apis) · [AI](#ai) · [Media, IoT and broadcast](#media-iot-and-broadcast) · [Integrations and migration](#integrations-and-migration)
+
+### Use cases
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`random-chat`](random-chat/) | Next.js | Random one-to-one video chat with matching, Next, Report, text chat and moderation. | [page](https://purpleume.com/examples/random-chat/) |
+| [`live-stage`](live-stage/) | Next.js | Live stream where viewers raise a hand and the host brings them on stage; go live from the browser or OBS. | [page](https://purpleume.com/examples/live-stage/) |
+| [`online-class`](online-class/) | Next.js | Online class: teacher with camera and screen share, students raise hands and are allowed to speak, chat. | [page](https://purpleume.com/examples/online-class/) |
+| [`paid-consultation`](paid-consultation/) | Next.js | Paid 1:1 video consultation with slots, Stripe Checkout and a room per booking. | [page](https://purpleume.com/examples/paid-consultation/) |
+| [`dating-call`](dating-call/) | Next.js | Video calls inside a dating app: ringing, accept/decline, call, report and moderation. | [page](https://purpleume.com/examples/dating-call/) |
+| [`telehealth`](telehealth/) | Next.js | Online clinic visits: the patient waits until the clinician admits them (the app mints the token only after admitting); no medical compliance claims. | [page](https://purpleume.com/examples/telehealth/) |
+| [`fortune-telling`](fortune-telling/) | Next.js | Pay-per-minute video readings: minutes counted from participant.joined/left webhooks, billing per minute. | [page](https://purpleume.com/examples/fortune-telling/) |
+| [`support-widget`](support-widget/) | JavaScript | Video customer support widget pasted into any website with one script tag; agents answer from a console. | [page](https://purpleume.com/examples/support-widget/) |
+| [`live-commerce`](live-commerce/) | Next.js | Live shopping: host streams, product cards pushed to viewers with messages, buy button. | [page](https://purpleume.com/examples/live-commerce/) |
+| [`audio-rooms`](audio-rooms/) | React Native | Audio-only rooms with speakers and listeners (maxResolution audio); promoting a listener means a new token. | [page](https://purpleume.com/examples/audio-rooms/) |
+| [`webinar`](webinar/) | Next.js | Webinar with a few presenters and Q&A over messages; large audiences on higher plans. | [page](https://purpleume.com/examples/webinar/) |
+| [`tutoring-whiteboard`](tutoring-whiteboard/) | React | One-to-one tutoring with a shared whiteboard synchronised over messages. | [page](https://purpleume.com/examples/tutoring-whiteboard/) |
+| [`job-interview`](job-interview/) | Next.js | Video job interviews with evaluation notes; recording done by a Go participant program you run. | [page](https://purpleume.com/examples/job-interview/) |
+| [`podcast-recorder`](podcast-recorder/) | Go (participant) | Remote podcast recording: each speaker recorded to its own audio file by a Go participant. | [page](https://purpleume.com/examples/podcast-recorder/) |
+| [`real-estate-tour`](real-estate-tour/) | React Native | Remote property viewing with the phone rear camera. | [page](https://purpleume.com/examples/real-estate-tour/) |
+| [`paid-live-ticket`](paid-live-ticket/) | Next.js | Ticketed paid live stream: Stripe payment, then a viewer token. | [page](https://purpleume.com/examples/paid-live-ticket/) |
+| [`watch-party`](watch-party/) | React | Watch a video together with faces on: playback position synchronised over messages. | [page](https://purpleume.com/examples/watch-party/) |
+| [`remote-assist`](remote-assist/) | React Native | Remote field assistance: technician camera plus arrows drawn by the expert, sent as messages. | [page](https://purpleume.com/examples/remote-assist/) |
+| [`online-proctoring`](online-proctoring/) | React | Online exam proctoring with camera and screen share (web). | [page](https://purpleume.com/examples/online-proctoring/) |
+| [`fitness-class`](fitness-class/) | Flutter | Online fitness class: instructor on stage, participants in a grid. | [page](https://purpleume.com/examples/fitness-class/) |
+| [`language-exchange`](language-exchange/) | Next.js | Language exchange matching by language pair with a timer. | [page](https://purpleume.com/examples/language-exchange/) |
+| [`random-chat-react-native`](random-chat-react-native/) | React Native | The random chat app on phones with React Native, using the random-chat server. | [page](https://purpleume.com/examples/random-chat-react-native/) |
+| [`random-chat-flutter`](random-chat-flutter/) | Flutter | The random chat app on phones with Flutter. | [page](https://purpleume.com/examples/random-chat-flutter/) |
+| [`random-voice-chat`](random-voice-chat/) | Next.js | Anonymous random voice-only calls (maxResolution audio). | [page](https://purpleume.com/examples/random-voice-chat/) |
+| [`dating-call-react-native`](dating-call-react-native/) | React Native | Dating app calls on phones with an in-app ringing screen built by the app (the SDK has no CallKit). | [page](https://purpleume.com/examples/dating-call-react-native/) |
+| [`moderation-live-demo`](moderation-live-demo/) | React | A page that shows automatic video moderation acting on a camera (blur, block) and the events it sends. | [page](https://purpleume.com/examples/moderation-live-demo/) |
+| [`moderation-admin`](moderation-admin/) | Next.js | Admin console for moderation: list incidents from the REST API, look at them, ban participants. | [page](https://purpleume.com/examples/moderation-admin/) |
+| [`moderation-alerts`](moderation-alerts/) | Node.js | Send moderation.flagged webhooks to Slack or Discord. | [page](https://purpleume.com/examples/moderation-alerts/) |
+| [`report-and-ban`](report-and-ban/) | Next.js | User reports collected by the app, reviewed, then ban through the REST API. | [page](https://purpleume.com/examples/report-and-ban/) |
+| [`moderation-presets`](moderation-presets/) | Node.js | Moderation settings per kind of app (random chat, broadcast, class) with PATCH /v1/moderation/settings. | [page](https://purpleume.com/examples/moderation-presets/) |
+| [`group-video-call`](group-video-call/) | Next.js | Group video meeting with a grid, active speaker and screen share. | [page](https://purpleume.com/examples/group-video-call/) |
+| [`virtual-office`](virtual-office/) | Next.js | Always-on virtual office: one room per team, drop in and out. | [page](https://purpleume.com/examples/virtual-office/) |
+| [`study-together`](study-together/) | Next.js | Study-with-me rooms: cameras on, microphones off, a shared timer over messages. | [page](https://purpleume.com/examples/study-together/) |
+| [`office-hours`](office-hours/) | Next.js | Office hours queue: students wait in line, the teacher calls the next one into a 1:1 room. | [page](https://purpleume.com/examples/office-hours/) |
+| [`town-hall`](town-hall/) | Next.js | Company town hall: leadership on stage, employees watch and send questions. | [page](https://purpleume.com/examples/town-hall/) |
+| [`live-auction`](live-auction/) | Next.js | Live auction: auctioneer on video, bids sent as messages and checked by the server. | [page](https://purpleume.com/examples/live-auction/) |
+| [`fan-meeting`](fan-meeting/) | Next.js | Online meet-and-greet: timed 1:1 calls between a talent and fans in a queue. | [page](https://purpleume.com/examples/fan-meeting/) |
+| [`music-lessons`](music-lessons/) | Next.js | Online music lessons: high-quality audio settings and a teacher camera on the instrument. | [page](https://purpleume.com/examples/music-lessons/) |
+| [`cooking-class`](cooking-class/) | Next.js | Cooking class with two cameras for the instructor (face and counter). | [page](https://purpleume.com/examples/cooking-class/) |
+| [`coaching-session`](coaching-session/) | Next.js | Paid coaching sessions with booking and session notes. | [page](https://purpleume.com/examples/coaching-session/) |
+| [`legal-consultation`](legal-consultation/) | Next.js | Online legal consultation booking with a private room per appointment. | [page](https://purpleume.com/examples/legal-consultation/) |
+| [`interpreter-on-demand`](interpreter-on-demand/) | Next.js | Human interpreter joins a call on demand as a third participant. | [page](https://purpleume.com/examples/interpreter-on-demand/) |
+| [`sign-language-relay`](sign-language-relay/) | Next.js | Video call where a sign-language interpreter joins, with a pinned interpreter view. | [page](https://purpleume.com/examples/sign-language-relay/) |
+| [`family-call-kiosk`](family-call-kiosk/) | React | Tablet kiosk that lets an older family member answer video calls with one tap. | [page](https://purpleume.com/examples/family-call-kiosk/) |
+| [`insurance-video-inspection`](insurance-video-inspection/) | React Native | Claims inspection: the customer shows damage with the phone camera, the adjuster takes snapshots. | [page](https://purpleume.com/examples/insurance-video-inspection/) |
+| [`car-walkaround`](car-walkaround/) | React Native | Dealer video walkaround of a car for a remote buyer. | [page](https://purpleume.com/examples/car-walkaround/) |
+| [`hotel-concierge`](hotel-concierge/) | Next.js | Hotel concierge video desk reachable from a QR code in the room. | [page](https://purpleume.com/examples/hotel-concierge/) |
+| [`museum-live-tour`](museum-live-tour/) | Next.js | Live museum tour: guide with a phone camera, visitors watch and ask questions. | [page](https://purpleume.com/examples/museum-live-tour/) |
+| [`travel-live-tour`](travel-live-tour/) | React Native | Live travel tour streamed from a phone outdoors to paying viewers. | [page](https://purpleume.com/examples/travel-live-tour/) |
+| [`call-in-show`](call-in-show/) | Next.js | Call-in show: the host brings callers from a queue on air. | [page](https://purpleume.com/examples/call-in-show/) |
+| [`ama-live`](ama-live/) | Next.js | Live Q&A (AMA): viewers send questions, a moderator picks them. | [page](https://purpleume.com/examples/ama-live/) |
+| [`community-voice-channels`](community-voice-channels/) | Next.js | Community voice channels like a chat server: always-open audio rooms. | [page](https://purpleume.com/examples/community-voice-channels/) |
+| [`game-lobby-video`](game-lobby-video/) | React | Video chat in a game lobby before a match. | [page](https://purpleume.com/examples/game-lobby-video/) |
+| [`esports-casting`](esports-casting/) | Next.js | Two casters commentate together over a game feed broadcast via WHIP. | [page](https://purpleume.com/examples/esports-casting/) |
+| [`parent-teacher-meetings`](parent-teacher-meetings/) | Next.js | Parent-teacher meeting scheduler with back-to-back 10-minute rooms. | [page](https://purpleume.com/examples/parent-teacher-meetings/) |
+| [`job-fair-booths`](job-fair-booths/) | Next.js | Virtual job fair: company booths with a queue and 1:1 talks. | [page](https://purpleume.com/examples/job-fair-booths/) |
+| [`virtual-event-booths`](virtual-event-booths/) | Next.js | Virtual event with sponsor booths and a main stage. | [page](https://purpleume.com/examples/virtual-event-booths/) |
+| [`online-salon`](online-salon/) | Next.js | Membership community with live sessions for members only. | [page](https://purpleume.com/examples/online-salon/) |
+| [`wedding-livestream`](wedding-livestream/) | Next.js | Private wedding livestream for invited guests with a guest book in chat. | [page](https://purpleume.com/examples/wedding-livestream/) |
+| [`tech-support-screen-share`](tech-support-screen-share/) | React | Remote IT support: the customer shares the screen (web), the agent guides by voice. | [page](https://purpleume.com/examples/tech-support-screen-share/) |
+
+### Frameworks, apps and recipes
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`quickstart`](quickstart/) | Node.js | Two browser tabs in a call: a Node.js token server and one web page. | [page](https://purpleume.com/examples/quickstart/) |
+| [`nextjs`](nextjs/) | Next.js | Video call in the Next.js App Router with a token Route Handler and a webhook receiver. | [page](https://purpleume.com/examples/nextjs/) |
+| [`react`](react/) | React | Video call with the hooks and components of @purpleume/react (Vite). | [page](https://purpleume.com/examples/react/) |
+| [`flutter`](flutter/) | Flutter | Video call in a Flutter app on Android and iOS with a local token server. | [page](https://purpleume.com/examples/flutter/) |
+| [`react-native`](react-native/) | React Native | Video call in a React Native app on Android and iOS with a local token server. | [page](https://purpleume.com/examples/react-native/) |
+| [`vanilla-cdn`](vanilla-cdn/) | JavaScript | A video call in one HTML file loaded from a CDN, no build step. | [page](https://purpleume.com/examples/vanilla-cdn/) |
+| [`vue`](vue/) | Vue | Video call in Vue 3 with composables. | [page](https://purpleume.com/examples/vue/) |
+| [`nuxt`](nuxt/) | Nuxt | Video call in Nuxt 3 with a server route that mints tokens. | [page](https://purpleume.com/examples/nuxt/) |
+| [`sveltekit`](sveltekit/) | SvelteKit | Video call in SvelteKit with a +server.ts token endpoint. | [page](https://purpleume.com/examples/sveltekit/) |
+| [`angular`](angular/) | Angular | Video call in Angular with a service wrapping the room. | [page](https://purpleume.com/examples/angular/) |
+| [`astro`](astro/) | Astro | Video call island in an Astro site with an API endpoint for tokens. | [page](https://purpleume.com/examples/astro/) |
+| [`remix`](remix/) | Remix | Video call in Remix (React Router) with a loader/action for tokens. | [page](https://purpleume.com/examples/remix/) |
+| [`solid`](solid/) | SolidJS | Video call in SolidJS with signals. | [page](https://purpleume.com/examples/solid/) |
+| [`preact`](preact/) | Preact | Small video call page in Preact. | [page](https://purpleume.com/examples/preact/) |
+| [`htmx`](htmx/) | htmx | Server-rendered pages with htmx; the call itself in a small script. | [page](https://purpleume.com/examples/htmx/) |
+| [`lit`](lit/) | Lit | A <video-room> web component built with Lit. | [page](https://purpleume.com/examples/lit/) |
+| [`vite-vanilla-ts`](vite-vanilla-ts/) | JavaScript | Video call in plain TypeScript with Vite. | [page](https://purpleume.com/examples/vite-vanilla-ts/) |
+| [`nextjs-pages-router`](nextjs-pages-router/) | Next.js | Video call in the Next.js Pages Router with an API route for tokens. | [page](https://purpleume.com/examples/nextjs-pages-router/) |
+| [`ionic-capacitor`](ionic-capacitor/) | Ionic (Capacitor) | Video call in an Ionic/Capacitor app using the Web SDK in the WebView. | [page](https://purpleume.com/examples/ionic-capacitor/) |
+| [`expo`](expo/) | Expo | Video call in Expo with a development build (the SDK has native code). | [page](https://purpleume.com/examples/expo/) |
+| [`swiftui`](swiftui/) | SwiftUI | Video call in SwiftUI with the iOS SDK. | [page](https://purpleume.com/examples/swiftui/) |
+| [`uikit`](uikit/) | UIKit | Video call in UIKit with the iOS SDK. | [page](https://purpleume.com/examples/uikit/) |
+| [`jetpack-compose`](jetpack-compose/) | Jetpack Compose | Video call in Jetpack Compose with the Android SDK. | [page](https://purpleume.com/examples/jetpack-compose/) |
+| [`android-views`](android-views/) | Android (Views) | Video call in an Android app with XML views. | [page](https://purpleume.com/examples/android-views/) |
+| [`electron`](electron/) | Electron | Desktop video call app in Electron. | [page](https://purpleume.com/examples/electron/) |
+| [`tauri`](tauri/) | Tauri | Desktop video call app in Tauri. | [page](https://purpleume.com/examples/tauri/) |
+| [`bun-server`](bun-server/) | Bun | Token server and page served by Bun. | [page](https://purpleume.com/examples/bun-server/) |
+| [`deno-fresh`](deno-fresh/) | Deno | Video call in Deno Fresh. | [page](https://purpleume.com/examples/deno-fresh/) |
+| [`random-chat-nuxt`](random-chat-nuxt/) | Nuxt | The random-chat use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/random-chat-nuxt/) |
+| [`random-chat-sveltekit`](random-chat-sveltekit/) | SvelteKit | The random-chat use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/random-chat-sveltekit/) |
+| [`random-chat-angular`](random-chat-angular/) | Angular | The random-chat use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/random-chat-angular/) |
+| [`random-chat-remix`](random-chat-remix/) | Remix | The random-chat use case built with Remix, written the way Remix apps are usually written. | [page](https://purpleume.com/examples/random-chat-remix/) |
+| [`random-chat-laravel`](random-chat-laravel/) | Laravel | The random-chat use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/random-chat-laravel/) |
+| [`random-chat-rails`](random-chat-rails/) | Ruby on Rails | The random-chat use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/random-chat-rails/) |
+| [`random-chat-django`](random-chat-django/) | Django | The random-chat use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/random-chat-django/) |
+| [`random-chat-express`](random-chat-express/) | Express | The random-chat use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/random-chat-express/) |
+| [`random-chat-expo`](random-chat-expo/) | Expo | The random-chat use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/random-chat-expo/) |
+| [`random-chat-swiftui`](random-chat-swiftui/) | SwiftUI | The random-chat use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/random-chat-swiftui/) |
+| [`random-chat-jetpack-compose`](random-chat-jetpack-compose/) | Jetpack Compose | The random-chat use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/random-chat-jetpack-compose/) |
+| [`dating-call-flutter`](dating-call-flutter/) | Flutter | The dating-call use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/dating-call-flutter/) |
+| [`dating-call-expo`](dating-call-expo/) | Expo | The dating-call use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/dating-call-expo/) |
+| [`dating-call-swiftui`](dating-call-swiftui/) | SwiftUI | The dating-call use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/dating-call-swiftui/) |
+| [`dating-call-jetpack-compose`](dating-call-jetpack-compose/) | Jetpack Compose | The dating-call use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/dating-call-jetpack-compose/) |
+| [`dating-call-laravel`](dating-call-laravel/) | Laravel | The dating-call use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/dating-call-laravel/) |
+| [`dating-call-rails`](dating-call-rails/) | Ruby on Rails | The dating-call use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/dating-call-rails/) |
+| [`dating-call-django`](dating-call-django/) | Django | The dating-call use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/dating-call-django/) |
+| [`dating-call-nuxt`](dating-call-nuxt/) | Nuxt | The dating-call use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/dating-call-nuxt/) |
+| [`live-stage-nuxt`](live-stage-nuxt/) | Nuxt | The live-stage use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/live-stage-nuxt/) |
+| [`live-stage-sveltekit`](live-stage-sveltekit/) | SvelteKit | The live-stage use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/live-stage-sveltekit/) |
+| [`live-stage-angular`](live-stage-angular/) | Angular | The live-stage use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/live-stage-angular/) |
+| [`live-stage-laravel`](live-stage-laravel/) | Laravel | The live-stage use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/live-stage-laravel/) |
+| [`live-stage-rails`](live-stage-rails/) | Ruby on Rails | The live-stage use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/live-stage-rails/) |
+| [`live-stage-django`](live-stage-django/) | Django | The live-stage use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/live-stage-django/) |
+| [`live-stage-express`](live-stage-express/) | Express | The live-stage use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/live-stage-express/) |
+| [`live-stage-flutter`](live-stage-flutter/) | Flutter | The live-stage use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/live-stage-flutter/) |
+| [`live-stage-react-native`](live-stage-react-native/) | React Native | The live-stage use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/live-stage-react-native/) |
+| [`online-class-nuxt`](online-class-nuxt/) | Nuxt | The online-class use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/online-class-nuxt/) |
+| [`online-class-sveltekit`](online-class-sveltekit/) | SvelteKit | The online-class use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/online-class-sveltekit/) |
+| [`online-class-angular`](online-class-angular/) | Angular | The online-class use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/online-class-angular/) |
+| [`online-class-laravel`](online-class-laravel/) | Laravel | The online-class use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/online-class-laravel/) |
+| [`online-class-rails`](online-class-rails/) | Ruby on Rails | The online-class use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/online-class-rails/) |
+| [`online-class-django`](online-class-django/) | Django | The online-class use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/online-class-django/) |
+| [`online-class-express`](online-class-express/) | Express | The online-class use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/online-class-express/) |
+| [`online-class-flutter`](online-class-flutter/) | Flutter | The online-class use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/online-class-flutter/) |
+| [`online-class-react-native`](online-class-react-native/) | React Native | The online-class use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/online-class-react-native/) |
+| [`paid-consultation-nuxt`](paid-consultation-nuxt/) | Nuxt | The paid-consultation use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-nuxt/) |
+| [`paid-consultation-sveltekit`](paid-consultation-sveltekit/) | SvelteKit | The paid-consultation use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-sveltekit/) |
+| [`paid-consultation-laravel`](paid-consultation-laravel/) | Laravel | The paid-consultation use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-laravel/) |
+| [`paid-consultation-rails`](paid-consultation-rails/) | Ruby on Rails | The paid-consultation use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-rails/) |
+| [`paid-consultation-django`](paid-consultation-django/) | Django | The paid-consultation use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-django/) |
+| [`paid-consultation-express`](paid-consultation-express/) | Express | The paid-consultation use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-express/) |
+| [`paid-consultation-flutter`](paid-consultation-flutter/) | Flutter | The paid-consultation use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-flutter/) |
+| [`paid-consultation-react-native`](paid-consultation-react-native/) | React Native | The paid-consultation use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/paid-consultation-react-native/) |
+| [`telehealth-nuxt`](telehealth-nuxt/) | Nuxt | The telehealth use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/telehealth-nuxt/) |
+| [`telehealth-sveltekit`](telehealth-sveltekit/) | SvelteKit | The telehealth use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/telehealth-sveltekit/) |
+| [`telehealth-angular`](telehealth-angular/) | Angular | The telehealth use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/telehealth-angular/) |
+| [`telehealth-laravel`](telehealth-laravel/) | Laravel | The telehealth use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/telehealth-laravel/) |
+| [`telehealth-rails`](telehealth-rails/) | Ruby on Rails | The telehealth use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/telehealth-rails/) |
+| [`telehealth-django`](telehealth-django/) | Django | The telehealth use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/telehealth-django/) |
+| [`telehealth-express`](telehealth-express/) | Express | The telehealth use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/telehealth-express/) |
+| [`telehealth-flutter`](telehealth-flutter/) | Flutter | The telehealth use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/telehealth-flutter/) |
+| [`telehealth-react-native`](telehealth-react-native/) | React Native | The telehealth use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/telehealth-react-native/) |
+| [`telehealth-expo`](telehealth-expo/) | Expo | The telehealth use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/telehealth-expo/) |
+| [`telehealth-swiftui`](telehealth-swiftui/) | SwiftUI | The telehealth use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/telehealth-swiftui/) |
+| [`telehealth-jetpack-compose`](telehealth-jetpack-compose/) | Jetpack Compose | The telehealth use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/telehealth-jetpack-compose/) |
+| [`fortune-telling-laravel`](fortune-telling-laravel/) | Laravel | The fortune-telling use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-laravel/) |
+| [`fortune-telling-rails`](fortune-telling-rails/) | Ruby on Rails | The fortune-telling use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-rails/) |
+| [`fortune-telling-django`](fortune-telling-django/) | Django | The fortune-telling use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-django/) |
+| [`fortune-telling-nuxt`](fortune-telling-nuxt/) | Nuxt | The fortune-telling use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-nuxt/) |
+| [`fortune-telling-flutter`](fortune-telling-flutter/) | Flutter | The fortune-telling use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-flutter/) |
+| [`fortune-telling-react-native`](fortune-telling-react-native/) | React Native | The fortune-telling use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/fortune-telling-react-native/) |
+| [`support-widget-laravel`](support-widget-laravel/) | Laravel | The support-widget use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/support-widget-laravel/) |
+| [`support-widget-rails`](support-widget-rails/) | Ruby on Rails | The support-widget use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/support-widget-rails/) |
+| [`support-widget-django`](support-widget-django/) | Django | The support-widget use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/support-widget-django/) |
+| [`support-widget-express`](support-widget-express/) | Express | The support-widget use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/support-widget-express/) |
+| [`audio-rooms-flutter`](audio-rooms-flutter/) | Flutter | The audio-rooms use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-flutter/) |
+| [`audio-rooms-expo`](audio-rooms-expo/) | Expo | The audio-rooms use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-expo/) |
+| [`audio-rooms-swiftui`](audio-rooms-swiftui/) | SwiftUI | The audio-rooms use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-swiftui/) |
+| [`audio-rooms-jetpack-compose`](audio-rooms-jetpack-compose/) | Jetpack Compose | The audio-rooms use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-jetpack-compose/) |
+| [`audio-rooms-nuxt`](audio-rooms-nuxt/) | Nuxt | The audio-rooms use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-nuxt/) |
+| [`audio-rooms-sveltekit`](audio-rooms-sveltekit/) | SvelteKit | The audio-rooms use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-sveltekit/) |
+| [`audio-rooms-nextjs`](audio-rooms-nextjs/) | Next.js | The audio-rooms use case built with Next.js, written the way Next.js apps are usually written. | [page](https://purpleume.com/examples/audio-rooms-nextjs/) |
+| [`webinar-nuxt`](webinar-nuxt/) | Nuxt | The webinar use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/webinar-nuxt/) |
+| [`webinar-sveltekit`](webinar-sveltekit/) | SvelteKit | The webinar use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/webinar-sveltekit/) |
+| [`webinar-angular`](webinar-angular/) | Angular | The webinar use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/webinar-angular/) |
+| [`webinar-laravel`](webinar-laravel/) | Laravel | The webinar use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/webinar-laravel/) |
+| [`webinar-rails`](webinar-rails/) | Ruby on Rails | The webinar use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/webinar-rails/) |
+| [`webinar-django`](webinar-django/) | Django | The webinar use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/webinar-django/) |
+| [`group-video-call-nuxt`](group-video-call-nuxt/) | Nuxt | The group-video-call use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/group-video-call-nuxt/) |
+| [`group-video-call-sveltekit`](group-video-call-sveltekit/) | SvelteKit | The group-video-call use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/group-video-call-sveltekit/) |
+| [`group-video-call-angular`](group-video-call-angular/) | Angular | The group-video-call use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/group-video-call-angular/) |
+| [`group-video-call-remix`](group-video-call-remix/) | Remix | The group-video-call use case built with Remix, written the way Remix apps are usually written. | [page](https://purpleume.com/examples/group-video-call-remix/) |
+| [`group-video-call-laravel`](group-video-call-laravel/) | Laravel | The group-video-call use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/group-video-call-laravel/) |
+| [`group-video-call-rails`](group-video-call-rails/) | Ruby on Rails | The group-video-call use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/group-video-call-rails/) |
+| [`group-video-call-django`](group-video-call-django/) | Django | The group-video-call use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/group-video-call-django/) |
+| [`group-video-call-express`](group-video-call-express/) | Express | The group-video-call use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/group-video-call-express/) |
+| [`group-video-call-flutter`](group-video-call-flutter/) | Flutter | The group-video-call use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/group-video-call-flutter/) |
+| [`group-video-call-react-native`](group-video-call-react-native/) | React Native | The group-video-call use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/group-video-call-react-native/) |
+| [`group-video-call-expo`](group-video-call-expo/) | Expo | The group-video-call use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/group-video-call-expo/) |
+| [`group-video-call-swiftui`](group-video-call-swiftui/) | SwiftUI | The group-video-call use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/group-video-call-swiftui/) |
+| [`group-video-call-jetpack-compose`](group-video-call-jetpack-compose/) | Jetpack Compose | The group-video-call use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/group-video-call-jetpack-compose/) |
+| [`group-video-call-electron`](group-video-call-electron/) | Electron | The group-video-call use case built with Electron, written the way Electron apps are usually written. | [page](https://purpleume.com/examples/group-video-call-electron/) |
+| [`live-commerce-nuxt`](live-commerce-nuxt/) | Nuxt | The live-commerce use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/live-commerce-nuxt/) |
+| [`live-commerce-sveltekit`](live-commerce-sveltekit/) | SvelteKit | The live-commerce use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/live-commerce-sveltekit/) |
+| [`live-commerce-laravel`](live-commerce-laravel/) | Laravel | The live-commerce use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/live-commerce-laravel/) |
+| [`live-commerce-react-native`](live-commerce-react-native/) | React Native | The live-commerce use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/live-commerce-react-native/) |
+| [`live-commerce-flutter`](live-commerce-flutter/) | Flutter | The live-commerce use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/live-commerce-flutter/) |
+| [`tutoring-whiteboard-nuxt`](tutoring-whiteboard-nuxt/) | Nuxt | The tutoring-whiteboard use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/tutoring-whiteboard-nuxt/) |
+| [`tutoring-whiteboard-sveltekit`](tutoring-whiteboard-sveltekit/) | SvelteKit | The tutoring-whiteboard use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/tutoring-whiteboard-sveltekit/) |
+| [`tutoring-whiteboard-angular`](tutoring-whiteboard-angular/) | Angular | The tutoring-whiteboard use case built with Angular, written the way Angular apps are usually written. | [page](https://purpleume.com/examples/tutoring-whiteboard-angular/) |
+| [`tutoring-whiteboard-laravel`](tutoring-whiteboard-laravel/) | Laravel | The tutoring-whiteboard use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/tutoring-whiteboard-laravel/) |
+| [`tutoring-whiteboard-django`](tutoring-whiteboard-django/) | Django | The tutoring-whiteboard use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/tutoring-whiteboard-django/) |
+| [`job-interview-nuxt`](job-interview-nuxt/) | Nuxt | The job-interview use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/job-interview-nuxt/) |
+| [`job-interview-laravel`](job-interview-laravel/) | Laravel | The job-interview use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/job-interview-laravel/) |
+| [`job-interview-rails`](job-interview-rails/) | Ruby on Rails | The job-interview use case built with Ruby on Rails, written the way Ruby on Rails apps are usually written. | [page](https://purpleume.com/examples/job-interview-rails/) |
+| [`job-interview-django`](job-interview-django/) | Django | The job-interview use case built with Django, written the way Django apps are usually written. | [page](https://purpleume.com/examples/job-interview-django/) |
+| [`job-interview-express`](job-interview-express/) | Express | The job-interview use case built with Express, written the way Express apps are usually written. | [page](https://purpleume.com/examples/job-interview-express/) |
+| [`fan-meeting-nuxt`](fan-meeting-nuxt/) | Nuxt | The fan-meeting use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/fan-meeting-nuxt/) |
+| [`fan-meeting-laravel`](fan-meeting-laravel/) | Laravel | The fan-meeting use case built with Laravel, written the way Laravel apps are usually written. | [page](https://purpleume.com/examples/fan-meeting-laravel/) |
+| [`fan-meeting-flutter`](fan-meeting-flutter/) | Flutter | The fan-meeting use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/fan-meeting-flutter/) |
+| [`fan-meeting-react-native`](fan-meeting-react-native/) | React Native | The fan-meeting use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/fan-meeting-react-native/) |
+| [`fan-meeting-expo`](fan-meeting-expo/) | Expo | The fan-meeting use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/fan-meeting-expo/) |
+| [`random-voice-chat-flutter`](random-voice-chat-flutter/) | Flutter | The random-voice-chat use case built with Flutter, written the way Flutter apps are usually written. | [page](https://purpleume.com/examples/random-voice-chat-flutter/) |
+| [`random-voice-chat-react-native`](random-voice-chat-react-native/) | React Native | The random-voice-chat use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/random-voice-chat-react-native/) |
+| [`random-voice-chat-expo`](random-voice-chat-expo/) | Expo | The random-voice-chat use case built with Expo, written the way Expo apps are usually written. | [page](https://purpleume.com/examples/random-voice-chat-expo/) |
+| [`random-voice-chat-swiftui`](random-voice-chat-swiftui/) | SwiftUI | The random-voice-chat use case built with SwiftUI, written the way SwiftUI apps are usually written. | [page](https://purpleume.com/examples/random-voice-chat-swiftui/) |
+| [`random-voice-chat-jetpack-compose`](random-voice-chat-jetpack-compose/) | Jetpack Compose | The random-voice-chat use case built with Jetpack Compose, written the way Jetpack Compose apps are usually written. | [page](https://purpleume.com/examples/random-voice-chat-jetpack-compose/) |
+| [`watch-party-nuxt`](watch-party-nuxt/) | Nuxt | The watch-party use case built with Nuxt, written the way Nuxt apps are usually written. | [page](https://purpleume.com/examples/watch-party-nuxt/) |
+| [`watch-party-sveltekit`](watch-party-sveltekit/) | SvelteKit | The watch-party use case built with SvelteKit, written the way SvelteKit apps are usually written. | [page](https://purpleume.com/examples/watch-party-sveltekit/) |
+| [`watch-party-react-native`](watch-party-react-native/) | React Native | The watch-party use case built with React Native, written the way React Native apps are usually written. | [page](https://purpleume.com/examples/watch-party-react-native/) |
+| [`recipe-camera-mic-permissions-vanilla`](recipe-camera-mic-permissions-vanilla/) | JavaScript | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-vanilla/) |
+| [`recipe-camera-mic-permissions-react`](recipe-camera-mic-permissions-react/) | React | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-react/) |
+| [`recipe-camera-mic-permissions-react-native`](recipe-camera-mic-permissions-react-native/) | React Native | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-react-native/) |
+| [`recipe-camera-mic-permissions-flutter`](recipe-camera-mic-permissions-flutter/) | Flutter | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-flutter/) |
+| [`recipe-camera-mic-permissions-swiftui`](recipe-camera-mic-permissions-swiftui/) | SwiftUI | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-swiftui/) |
+| [`recipe-camera-mic-permissions-jetpack-compose`](recipe-camera-mic-permissions-jetpack-compose/) | Jetpack Compose | Ask for camera and microphone and handle denial and missing devices. | [page](https://purpleume.com/examples/recipe-camera-mic-permissions-jetpack-compose/) |
+| [`recipe-device-switch-vanilla`](recipe-device-switch-vanilla/) | JavaScript | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-vanilla/) |
+| [`recipe-device-switch-react`](recipe-device-switch-react/) | React | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-react/) |
+| [`recipe-device-switch-react-native`](recipe-device-switch-react-native/) | React Native | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-react-native/) |
+| [`recipe-device-switch-flutter`](recipe-device-switch-flutter/) | Flutter | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-flutter/) |
+| [`recipe-device-switch-swiftui`](recipe-device-switch-swiftui/) | SwiftUI | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-swiftui/) |
+| [`recipe-device-switch-jetpack-compose`](recipe-device-switch-jetpack-compose/) | Jetpack Compose | Switch camera, microphone and speaker during a call. | [page](https://purpleume.com/examples/recipe-device-switch-jetpack-compose/) |
+| [`recipe-mute-unmute-vanilla`](recipe-mute-unmute-vanilla/) | JavaScript | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-vanilla/) |
+| [`recipe-mute-unmute-react`](recipe-mute-unmute-react/) | React | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-react/) |
+| [`recipe-mute-unmute-react-native`](recipe-mute-unmute-react-native/) | React Native | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-react-native/) |
+| [`recipe-mute-unmute-flutter`](recipe-mute-unmute-flutter/) | Flutter | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-flutter/) |
+| [`recipe-mute-unmute-swiftui`](recipe-mute-unmute-swiftui/) | SwiftUI | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-swiftui/) |
+| [`recipe-mute-unmute-jetpack-compose`](recipe-mute-unmute-jetpack-compose/) | Jetpack Compose | Mute and unmute camera and microphone and show the state of others. | [page](https://purpleume.com/examples/recipe-mute-unmute-jetpack-compose/) |
+| [`recipe-screen-share-vanilla`](recipe-screen-share-vanilla/) | JavaScript | Share the screen in the browser. | [page](https://purpleume.com/examples/recipe-screen-share-vanilla/) |
+| [`recipe-screen-share-react`](recipe-screen-share-react/) | React | Share the screen in the browser. | [page](https://purpleume.com/examples/recipe-screen-share-react/) |
+| [`recipe-screen-share-android`](recipe-screen-share-android/) | Jetpack Compose | Share the screen from an Android app. | [page](https://purpleume.com/examples/recipe-screen-share-android/) |
+| [`recipe-screen-share-ios-in-app`](recipe-screen-share-ios-in-app/) | SwiftUI | Share the app screen on iOS with ReplayKit in-app capture. | [page](https://purpleume.com/examples/recipe-screen-share-ios-in-app/) |
+| [`recipe-screen-share-with-camera`](recipe-screen-share-with-camera/) | JavaScript | Show camera and shared screen side by side. | [page](https://purpleume.com/examples/recipe-screen-share-with-camera/) |
+| [`recipe-simulcast-quality-vanilla`](recipe-simulcast-quality-vanilla/) | JavaScript | Pick the video layer each viewer receives (simulcast and bandwidth). | [page](https://purpleume.com/examples/recipe-simulcast-quality-vanilla/) |
+| [`recipe-simulcast-quality-react`](recipe-simulcast-quality-react/) | React | Pick the video layer each viewer receives (simulcast and bandwidth). | [page](https://purpleume.com/examples/recipe-simulcast-quality-react/) |
+| [`recipe-audio-only-room-vanilla`](recipe-audio-only-room-vanilla/) | JavaScript | Audio-only room with maxResolution audio. | [page](https://purpleume.com/examples/recipe-audio-only-room-vanilla/) |
+| [`recipe-audio-only-room-react-native`](recipe-audio-only-room-react-native/) | React Native | Audio-only room with maxResolution audio. | [page](https://purpleume.com/examples/recipe-audio-only-room-react-native/) |
+| [`recipe-audio-only-room-flutter`](recipe-audio-only-room-flutter/) | Flutter | Audio-only room with maxResolution audio. | [page](https://purpleume.com/examples/recipe-audio-only-room-flutter/) |
+| [`recipe-audio-only-room-swiftui`](recipe-audio-only-room-swiftui/) | SwiftUI | Audio-only room with maxResolution audio. | [page](https://purpleume.com/examples/recipe-audio-only-room-swiftui/) |
+| [`recipe-audio-only-room-jetpack-compose`](recipe-audio-only-room-jetpack-compose/) | Jetpack Compose | Audio-only room with maxResolution audio. | [page](https://purpleume.com/examples/recipe-audio-only-room-jetpack-compose/) |
+| [`recipe-active-speaker-vanilla`](recipe-active-speaker-vanilla/) | JavaScript | Highlight who is speaking. | [page](https://purpleume.com/examples/recipe-active-speaker-vanilla/) |
+| [`recipe-active-speaker-react`](recipe-active-speaker-react/) | React | Highlight who is speaking. | [page](https://purpleume.com/examples/recipe-active-speaker-react/) |
+| [`recipe-active-speaker-flutter`](recipe-active-speaker-flutter/) | Flutter | Highlight who is speaking. | [page](https://purpleume.com/examples/recipe-active-speaker-flutter/) |
+| [`recipe-connection-quality-vanilla`](recipe-connection-quality-vanilla/) | JavaScript | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-vanilla/) |
+| [`recipe-connection-quality-react`](recipe-connection-quality-react/) | React | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-react/) |
+| [`recipe-connection-quality-react-native`](recipe-connection-quality-react-native/) | React Native | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-react-native/) |
+| [`recipe-connection-quality-flutter`](recipe-connection-quality-flutter/) | Flutter | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-flutter/) |
+| [`recipe-connection-quality-swiftui`](recipe-connection-quality-swiftui/) | SwiftUI | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-swiftui/) |
+| [`recipe-connection-quality-jetpack-compose`](recipe-connection-quality-jetpack-compose/) | Jetpack Compose | Show each participant's connection quality. | [page](https://purpleume.com/examples/recipe-connection-quality-jetpack-compose/) |
+| [`recipe-call-stats-vanilla`](recipe-call-stats-vanilla/) | JavaScript | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-vanilla/) |
+| [`recipe-call-stats-react-native`](recipe-call-stats-react-native/) | React Native | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-react-native/) |
+| [`recipe-call-stats-flutter`](recipe-call-stats-flutter/) | Flutter | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-flutter/) |
+| [`recipe-call-stats-swiftui`](recipe-call-stats-swiftui/) | SwiftUI | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-swiftui/) |
+| [`recipe-call-stats-jetpack-compose`](recipe-call-stats-jetpack-compose/) | Jetpack Compose | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-jetpack-compose/) |
+| [`recipe-call-stats-go-rtc`](recipe-call-stats-go-rtc/) | Go (participant) | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-go-rtc/) |
+| [`recipe-call-stats-python-rtc`](recipe-call-stats-python-rtc/) | Python (participant) | Read RTT, packet loss and bitrates with getStats. | [page](https://purpleume.com/examples/recipe-call-stats-python-rtc/) |
+| [`recipe-reconnection-vanilla`](recipe-reconnection-vanilla/) | JavaScript | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-vanilla/) |
+| [`recipe-reconnection-react`](recipe-reconnection-react/) | React | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-react/) |
+| [`recipe-reconnection-react-native`](recipe-reconnection-react-native/) | React Native | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-react-native/) |
+| [`recipe-reconnection-flutter`](recipe-reconnection-flutter/) | Flutter | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-flutter/) |
+| [`recipe-reconnection-swiftui`](recipe-reconnection-swiftui/) | SwiftUI | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-swiftui/) |
+| [`recipe-reconnection-jetpack-compose`](recipe-reconnection-jetpack-compose/) | Jetpack Compose | Handle reconnecting and reconnected, with getToken for a fresh token. | [page](https://purpleume.com/examples/recipe-reconnection-jetpack-compose/) |
+| [`recipe-token-refresh-node`](recipe-token-refresh-node/) | Node.js | Mint short-lived tokens and refresh them before rejoining. | [page](https://purpleume.com/examples/recipe-token-refresh-node/) |
+| [`recipe-token-refresh-python`](recipe-token-refresh-python/) | Python | Mint short-lived tokens and refresh them before rejoining. | [page](https://purpleume.com/examples/recipe-token-refresh-python/) |
+| [`recipe-room-limits-errors`](recipe-room-limits-errors/) | JavaScript | Handle limitExceeded, rateLimited and room-full errors in the UI. | [page](https://purpleume.com/examples/recipe-room-limits-errors/) |
+| [`recipe-messages-chat-vanilla`](recipe-messages-chat-vanilla/) | JavaScript | Text chat with room messages. | [page](https://purpleume.com/examples/recipe-messages-chat-vanilla/) |
+| [`recipe-messages-chat-react`](recipe-messages-chat-react/) | React | Text chat with room messages. | [page](https://purpleume.com/examples/recipe-messages-chat-react/) |
+| [`recipe-messages-chat-react-native`](recipe-messages-chat-react-native/) | React Native | Text chat with room messages. | [page](https://purpleume.com/examples/recipe-messages-chat-react-native/) |
+| [`recipe-messages-chat-swiftui`](recipe-messages-chat-swiftui/) | SwiftUI | Text chat with room messages. | [page](https://purpleume.com/examples/recipe-messages-chat-swiftui/) |
+| [`recipe-messages-chat-jetpack-compose`](recipe-messages-chat-jetpack-compose/) | Jetpack Compose | Text chat with room messages. | [page](https://purpleume.com/examples/recipe-messages-chat-jetpack-compose/) |
+| [`recipe-raise-hand-vanilla`](recipe-raise-hand-vanilla/) | JavaScript | Raise a hand with a message topic. | [page](https://purpleume.com/examples/recipe-raise-hand-vanilla/) |
+| [`recipe-raise-hand-react`](recipe-raise-hand-react/) | React | Raise a hand with a message topic. | [page](https://purpleume.com/examples/recipe-raise-hand-react/) |
+| [`recipe-reactions-vanilla`](recipe-reactions-vanilla/) | JavaScript | Emoji reactions over messages. | [page](https://purpleume.com/examples/recipe-reactions-vanilla/) |
+| [`recipe-reactions-react`](recipe-reactions-react/) | React | Emoji reactions over messages. | [page](https://purpleume.com/examples/recipe-reactions-react/) |
+| [`recipe-server-messages-node`](recipe-server-messages-node/) | Node.js | Send messages to a room from your server. | [page](https://purpleume.com/examples/recipe-server-messages-node/) |
+| [`recipe-server-messages-python`](recipe-server-messages-python/) | Python | Send messages to a room from your server. | [page](https://purpleume.com/examples/recipe-server-messages-python/) |
+| [`recipe-participant-list-vanilla`](recipe-participant-list-vanilla/) | JavaScript | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-vanilla/) |
+| [`recipe-participant-list-react`](recipe-participant-list-react/) | React | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-react/) |
+| [`recipe-participant-list-react-native`](recipe-participant-list-react-native/) | React Native | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-react-native/) |
+| [`recipe-participant-list-flutter`](recipe-participant-list-flutter/) | Flutter | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-flutter/) |
+| [`recipe-participant-list-swiftui`](recipe-participant-list-swiftui/) | SwiftUI | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-swiftui/) |
+| [`recipe-participant-list-jetpack-compose`](recipe-participant-list-jetpack-compose/) | Jetpack Compose | Live participant list with join and leave. | [page](https://purpleume.com/examples/recipe-participant-list-jetpack-compose/) |
+| [`recipe-kick-participant-node`](recipe-kick-participant-node/) | Node.js | Remove a participant from your server. | [page](https://purpleume.com/examples/recipe-kick-participant-node/) |
+| [`recipe-kick-participant-python`](recipe-kick-participant-python/) | Python | Remove a participant from your server. | [page](https://purpleume.com/examples/recipe-kick-participant-python/) |
+| [`recipe-kick-participant-php`](recipe-kick-participant-php/) | PHP | Remove a participant from your server. | [page](https://purpleume.com/examples/recipe-kick-participant-php/) |
+| [`recipe-ban-participant-node`](recipe-ban-participant-node/) | Node.js | Remove and ban a participant. | [page](https://purpleume.com/examples/recipe-ban-participant-node/) |
+| [`recipe-ban-participant-python`](recipe-ban-participant-python/) | Python | Remove and ban a participant. | [page](https://purpleume.com/examples/recipe-ban-participant-python/) |
+| [`recipe-remote-mute-node`](recipe-remote-mute-node/) | Node.js | Mute a participant's track from your server. | [page](https://purpleume.com/examples/recipe-remote-mute-node/) |
+| [`recipe-remote-mute-python`](recipe-remote-mute-python/) | Python | Mute a participant's track from your server. | [page](https://purpleume.com/examples/recipe-remote-mute-python/) |
+| [`recipe-rooms-rest-node`](recipe-rooms-rest-node/) | Node.js | Create, list and close rooms with the REST API. | [page](https://purpleume.com/examples/recipe-rooms-rest-node/) |
+| [`recipe-rooms-rest-python`](recipe-rooms-rest-python/) | Python | Create, list and close rooms with the REST API. | [page](https://purpleume.com/examples/recipe-rooms-rest-python/) |
+| [`recipe-rooms-rest-go`](recipe-rooms-rest-go/) | Go | Create, list and close rooms with the REST API. | [page](https://purpleume.com/examples/recipe-rooms-rest-go/) |
+| [`recipe-viewer-token`](recipe-viewer-token/) | Node.js | Viewer tokens that cannot publish (publish false). | [page](https://purpleume.com/examples/recipe-viewer-token/) |
+| [`recipe-camera-only-token`](recipe-camera-only-token/) | Node.js | Tokens that allow only some sources (sources grant). | [page](https://purpleume.com/examples/recipe-camera-only-token/) |
+| [`recipe-max-resolution`](recipe-max-resolution/) | Node.js | Set maxResolution per room with the token. | [page](https://purpleume.com/examples/recipe-max-resolution/) |
+| [`recipe-invite-links`](recipe-invite-links/) | Next.js | Invite links that mint a token per guest. | [page](https://purpleume.com/examples/recipe-invite-links/) |
+| [`recipe-room-per-booking`](recipe-room-per-booking/) | Next.js | A room that opens at the booked time and closes at the end. | [page](https://purpleume.com/examples/recipe-room-per-booking/) |
+| [`recipe-moderation-events-ui-vanilla`](recipe-moderation-events-ui-vanilla/) | JavaScript | Show moderation state on video tiles from SDK moderation events. | [page](https://purpleume.com/examples/recipe-moderation-events-ui-vanilla/) |
+| [`recipe-moderation-events-ui-react`](recipe-moderation-events-ui-react/) | React | Show moderation state on video tiles from SDK moderation events. | [page](https://purpleume.com/examples/recipe-moderation-events-ui-react/) |
+| [`recipe-moderation-events-ui-swiftui`](recipe-moderation-events-ui-swiftui/) | SwiftUI | Show moderation state on video tiles from SDK moderation events. | [page](https://purpleume.com/examples/recipe-moderation-events-ui-swiftui/) |
+| [`recipe-moderation-events-ui-jetpack-compose`](recipe-moderation-events-ui-jetpack-compose/) | Jetpack Compose | Show moderation state on video tiles from SDK moderation events. | [page](https://purpleume.com/examples/recipe-moderation-events-ui-jetpack-compose/) |
+| [`recipe-moderation-settings-api-node`](recipe-moderation-settings-api-node/) | Node.js | Read and change moderation settings from your server. | [page](https://purpleume.com/examples/recipe-moderation-settings-api-node/) |
+| [`recipe-moderation-settings-api-python`](recipe-moderation-settings-api-python/) | Python | Read and change moderation settings from your server. | [page](https://purpleume.com/examples/recipe-moderation-settings-api-python/) |
+| [`recipe-moderation-incidents`](recipe-moderation-incidents/) | Node.js | List moderation incidents from the REST API. | [page](https://purpleume.com/examples/recipe-moderation-incidents/) |
+| [`recipe-webhook-dedupe`](recipe-webhook-dedupe/) | Node.js | Process each webhook once with the event id. | [page](https://purpleume.com/examples/recipe-webhook-dedupe/) |
+| [`recipe-events-catch-up`](recipe-events-catch-up/) | Node.js | Catch up on missed events with GET /v1/events. | [page](https://purpleume.com/examples/recipe-events-catch-up/) |
+| [`recipe-usage-api-node`](recipe-usage-api-node/) | Node.js | Read usage from the REST API for your own dashboard. | [page](https://purpleume.com/examples/recipe-usage-api-node/) |
+| [`recipe-usage-api-python`](recipe-usage-api-python/) | Python | Read usage from the REST API for your own dashboard. | [page](https://purpleume.com/examples/recipe-usage-api-python/) |
+| [`recipe-free-tier-alert`](recipe-free-tier-alert/) | Node.js | React to usage.free_tier_threshold webhooks. | [page](https://purpleume.com/examples/recipe-free-tier-alert/) |
+| [`recipe-regions-rtt`](recipe-regions-rtt/) | JavaScript | List regions and measure round trip time before joining. | [page](https://purpleume.com/examples/recipe-regions-rtt/) |
+| [`recipe-network-precheck-vanilla`](recipe-network-precheck-vanilla/) | JavaScript | Pre-call check: camera, microphone and network before joining. | [page](https://purpleume.com/examples/recipe-network-precheck-vanilla/) |
+| [`recipe-network-precheck-react`](recipe-network-precheck-react/) | React | Pre-call check: camera, microphone and network before joining. | [page](https://purpleume.com/examples/recipe-network-precheck-react/) |
+| [`recipe-picture-in-picture`](recipe-picture-in-picture/) | JavaScript | Keep the call visible in picture-in-picture. | [page](https://purpleume.com/examples/recipe-picture-in-picture/) |
+| [`recipe-grid-layout-vanilla`](recipe-grid-layout-vanilla/) | JavaScript | Responsive video grid for any number of participants. | [page](https://purpleume.com/examples/recipe-grid-layout-vanilla/) |
+| [`recipe-grid-layout-react`](recipe-grid-layout-react/) | React | Responsive video grid for any number of participants. | [page](https://purpleume.com/examples/recipe-grid-layout-react/) |
+| [`recipe-grid-layout-react-native`](recipe-grid-layout-react-native/) | React Native | Responsive video grid for any number of participants. | [page](https://purpleume.com/examples/recipe-grid-layout-react-native/) |
+| [`recipe-grid-layout-flutter`](recipe-grid-layout-flutter/) | Flutter | Responsive video grid for any number of participants. | [page](https://purpleume.com/examples/recipe-grid-layout-flutter/) |
+| [`recipe-spotlight-layout`](recipe-spotlight-layout/) | JavaScript | Pin one participant big and the rest small. | [page](https://purpleume.com/examples/recipe-spotlight-layout/) |
+| [`recipe-local-recording`](recipe-local-recording/) | JavaScript | Record your own view in the browser with MediaRecorder. | [page](https://purpleume.com/examples/recipe-local-recording/) |
+| [`recipe-audio-constraints`](recipe-audio-constraints/) | JavaScript | Noise suppression, echo cancellation and music mode with browser constraints. | [page](https://purpleume.com/examples/recipe-audio-constraints/) |
+| [`recipe-push-to-talk-vanilla`](recipe-push-to-talk-vanilla/) | JavaScript | Push-to-talk microphone. | [page](https://purpleume.com/examples/recipe-push-to-talk-vanilla/) |
+| [`recipe-push-to-talk-react-native`](recipe-push-to-talk-react-native/) | React Native | Push-to-talk microphone. | [page](https://purpleume.com/examples/recipe-push-to-talk-react-native/) |
+| [`recipe-autoplay-unlock`](recipe-autoplay-unlock/) | JavaScript | Handle autoplay blocking in browsers. | [page](https://purpleume.com/examples/recipe-autoplay-unlock/) |
+| [`recipe-background-android`](recipe-background-android/) | Jetpack Compose | Keep a call alive in the background on Android with the foreground service. | [page](https://purpleume.com/examples/recipe-background-android/) |
+| [`recipe-ios-audio-session`](recipe-ios-audio-session/) | SwiftUI | Manage the iOS audio session yourself (manageSession false). | [page](https://purpleume.com/examples/recipe-ios-audio-session/) |
+| [`recipe-captions-display`](recipe-captions-display/) | React | Show live captions sent as transcript messages. | [page](https://purpleume.com/examples/recipe-captions-display/) |
+| [`recipe-participant-metadata`](recipe-participant-metadata/) | Node.js | Show names and roles from the identity in the token. | [page](https://purpleume.com/examples/recipe-participant-metadata/) |
+| [`recipe-call-ended-reasons-vanilla`](recipe-call-ended-reasons-vanilla/) | JavaScript | Tell the user why the call ended: kicked, room closed, connection lost. | [page](https://purpleume.com/examples/recipe-call-ended-reasons-vanilla/) |
+| [`recipe-call-ended-reasons-react`](recipe-call-ended-reasons-react/) | React | Tell the user why the call ended: kicked, room closed, connection lost. | [page](https://purpleume.com/examples/recipe-call-ended-reasons-react/) |
+| [`recipe-private-rooms`](recipe-private-rooms/) | Next.js | Rooms only members can join: check membership before minting. | [page](https://purpleume.com/examples/recipe-private-rooms/) |
+
+### Server languages and APIs
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`python-fastapi`](python-fastapi/) | FastAPI | Quickstart call with a FastAPI token endpoint and webhook receiver. | [page](https://purpleume.com/examples/python-fastapi/) |
+| [`go`](go/) | Go | Quickstart call with a Go net/http token endpoint and webhook receiver in one binary. | [page](https://purpleume.com/examples/go/) |
+| [`php`](php/) | PHP | Quickstart call with plain PHP on the built-in server: token endpoint and webhook receiver. | [page](https://purpleume.com/examples/php/) |
+| [`webhooks`](webhooks/) | Node.js | Webhook receiver: signature check on the raw body, de-duplication, catch-up from GET /v1/events. | [page](https://purpleume.com/examples/webhooks/) |
+| [`token-node-express`](token-node-express/) | Express | A token endpoint in Express with a purpleUMe server SDK. | [page](https://purpleume.com/examples/token-node-express/) |
+| [`token-flask`](token-flask/) | Flask | A token endpoint in Flask with a purpleUMe server SDK. | [page](https://purpleume.com/examples/token-flask/) |
+| [`token-django`](token-django/) | Django | A token endpoint in Django with a purpleUMe server SDK. | [page](https://purpleume.com/examples/token-django/) |
+| [`token-ruby`](token-ruby/) | Ruby (Sinatra) | A token endpoint in Ruby (Sinatra) without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-ruby/) |
+| [`token-rails`](token-rails/) | Ruby on Rails | A token endpoint in Ruby on Rails without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-rails/) |
+| [`token-spring-boot`](token-spring-boot/) | Spring Boot | A token endpoint in Spring Boot without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-spring-boot/) |
+| [`token-kotlin-ktor`](token-kotlin-ktor/) | Kotlin (Ktor) | A token endpoint in Kotlin (Ktor) without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-kotlin-ktor/) |
+| [`token-aspnet-core`](token-aspnet-core/) | ASP.NET Core | A token endpoint in ASP.NET Core without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-aspnet-core/) |
+| [`token-rust-axum`](token-rust-axum/) | Rust (axum) | A token endpoint in Rust (axum) without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-rust-axum/) |
+| [`token-deno`](token-deno/) | Deno | A token endpoint in Deno without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-deno/) |
+| [`token-bun`](token-bun/) | Bun | A token endpoint in Bun without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-bun/) |
+| [`token-cloudflare-workers`](token-cloudflare-workers/) | Cloudflare Workers | A token endpoint in Cloudflare Workers without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-cloudflare-workers/) |
+| [`token-elixir-phoenix`](token-elixir-phoenix/) | Elixir (Phoenix) | A token endpoint in Elixir (Phoenix) without a purpleUMe SDK: POST /v1/tokens or local Ed25519 signing as described in the concepts docs. | [page](https://purpleume.com/examples/token-elixir-phoenix/) |
+| [`token-without-sdk`](token-without-sdk/) | curl | Mint a token with curl and POST /v1/tokens, and the local signing steps for any language. | [page](https://purpleume.com/examples/token-without-sdk/) |
+| [`webhook-ruby`](webhook-ruby/) | Ruby (Sinatra) | Verify and handle purpleUMe webhooks in Ruby (Sinatra): signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-ruby/) |
+| [`webhook-java`](webhook-java/) | Spring Boot | Verify and handle purpleUMe webhooks in Spring Boot: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-java/) |
+| [`webhook-csharp`](webhook-csharp/) | ASP.NET Core | Verify and handle purpleUMe webhooks in ASP.NET Core: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-csharp/) |
+| [`webhook-rust`](webhook-rust/) | Rust (axum) | Verify and handle purpleUMe webhooks in Rust (axum): signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-rust/) |
+| [`webhook-deno`](webhook-deno/) | Deno | Verify and handle purpleUMe webhooks in Deno: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-deno/) |
+| [`webhook-cloudflare-workers`](webhook-cloudflare-workers/) | Cloudflare Workers | Verify and handle purpleUMe webhooks in Cloudflare Workers: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-cloudflare-workers/) |
+| [`webhook-elixir`](webhook-elixir/) | Elixir (Phoenix) | Verify and handle purpleUMe webhooks in Elixir (Phoenix): signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-elixir/) |
+| [`webhook-laravel`](webhook-laravel/) | Laravel | Verify and handle purpleUMe webhooks in Laravel: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-laravel/) |
+| [`webhook-django`](webhook-django/) | Django | Verify and handle purpleUMe webhooks in Django: signature on the raw body, de-duplication, quick 2xx. | [page](https://purpleume.com/examples/webhook-django/) |
+| [`rest-node`](rest-node/) | Node.js | Manage rooms and participants with the REST API from Node.js. | [page](https://purpleume.com/examples/rest-node/) |
+| [`rest-python`](rest-python/) | Python | Manage rooms and participants with the REST API from Python. | [page](https://purpleume.com/examples/rest-python/) |
+| [`rest-go`](rest-go/) | Go | Manage rooms and participants with the REST API from Go. | [page](https://purpleume.com/examples/rest-go/) |
+| [`rest-php`](rest-php/) | PHP | Manage rooms and participants with the REST API from PHP. | [page](https://purpleume.com/examples/rest-php/) |
+| [`rest-ruby`](rest-ruby/) | Ruby (Sinatra) | Manage rooms and participants with the REST API from Ruby (Sinatra). | [page](https://purpleume.com/examples/rest-ruby/) |
+| [`rest-java`](rest-java/) | Spring Boot | Manage rooms and participants with the REST API from Spring Boot. | [page](https://purpleume.com/examples/rest-java/) |
+| [`rest-csharp`](rest-csharp/) | ASP.NET Core | Manage rooms and participants with the REST API from ASP.NET Core. | [page](https://purpleume.com/examples/rest-csharp/) |
+| [`moderation-api-node`](moderation-api-node/) | Node.js | Moderation settings and incidents from Node.js. | [page](https://purpleume.com/examples/moderation-api-node/) |
+| [`moderation-api-python`](moderation-api-python/) | Python | Moderation settings and incidents from Python. | [page](https://purpleume.com/examples/moderation-api-python/) |
+| [`moderation-api-go`](moderation-api-go/) | Go | Moderation settings and incidents from Go. | [page](https://purpleume.com/examples/moderation-api-go/) |
+| [`moderation-api-php`](moderation-api-php/) | PHP | Moderation settings and incidents from PHP. | [page](https://purpleume.com/examples/moderation-api-php/) |
+| [`events-catchup-python`](events-catchup-python/) | Python | Catch up on missed webhook events with GET /v1/events in Python. | [page](https://purpleume.com/examples/events-catchup-python/) |
+| [`events-catchup-go`](events-catchup-go/) | Go | Catch up on missed webhook events with GET /v1/events in Go. | [page](https://purpleume.com/examples/events-catchup-go/) |
+
+### AI
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`python-voice-agent`](python-voice-agent/) | Python (participant) | AI voice agent that joins a room from the server and talks back (echo or an OpenAI-style API). | [page](https://purpleume.com/examples/python-voice-agent/) |
+| [`mcp-server`](mcp-server/) | Node.js | An MCP server that lets Claude or Cursor create rooms and mint tokens with your API key (sample, run it yourself). | [page](https://purpleume.com/examples/mcp-server/) |
+| [`openai-realtime`](openai-realtime/) | Python (participant) | OpenAI Realtime API joins a call as a participant through a Python program. | [page](https://purpleume.com/examples/openai-realtime/) |
+| [`pipecat`](pipecat/) | Python (participant) | purpleUMe as the transport of a Pipecat voice pipeline. | [page](https://purpleume.com/examples/pipecat/) |
+| [`live-captions`](live-captions/) | Python (participant) | Live captions: a Python participant transcribes with Whisper and sends transcript messages. | [page](https://purpleume.com/examples/live-captions/) |
+| [`meeting-summary`](meeting-summary/) | Python (participant) | Transcribe a meeting and write minutes with an LLM. | [page](https://purpleume.com/examples/meeting-summary/) |
+| [`ai-english-partner`](ai-english-partner/) | Python (participant) | AI English conversation partner for speaking practice. | [page](https://purpleume.com/examples/ai-english-partner/) |
+| [`ollama-voice-agent`](ollama-voice-agent/) | Python (participant) | Voice agent with a local LLM through Ollama. | [page](https://purpleume.com/examples/ollama-voice-agent/) |
+| [`go-voice-agent`](go-voice-agent/) | Go (participant) | AI voice agent in Go. | [page](https://purpleume.com/examples/go-voice-agent/) |
+| [`gemini-live-vision`](gemini-live-vision/) | Python (participant) | An AI that watches the camera and answers with Gemini Live. | [page](https://purpleume.com/examples/gemini-live-vision/) |
+| [`ai-interpreter`](ai-interpreter/) | Python (participant) | AI interpreter: speech in one language becomes captions or speech in another. | [page](https://purpleume.com/examples/ai-interpreter/) |
+| [`ai-support-handoff`](ai-support-handoff/) | Python (participant) | AI answers first, then hands over to a human agent in the same room. | [page](https://purpleume.com/examples/ai-support-handoff/) |
+| [`agent-deepgram-elevenlabs`](agent-deepgram-elevenlabs/) | Python (participant) | Voice agent with Deepgram speech-to-text and ElevenLabs speech. | [page](https://purpleume.com/examples/agent-deepgram-elevenlabs/) |
+| [`ai-mock-interview`](ai-mock-interview/) | Python (participant) | AI mock interviewer that asks and follows up. | [page](https://purpleume.com/examples/ai-mock-interview/) |
+| [`captions-faster-whisper`](captions-faster-whisper/) | Python (participant) | Live captions with faster-whisper on your own GPU or CPU, sent as transcript messages. | [page](https://purpleume.com/examples/captions-faster-whisper/) |
+| [`captions-deepgram`](captions-deepgram/) | Python (participant) | Live captions with Deepgram streaming, sent as transcript messages. | [page](https://purpleume.com/examples/captions-deepgram/) |
+| [`captions-assemblyai`](captions-assemblyai/) | Python (participant) | Live captions with AssemblyAI streaming, sent as transcript messages. | [page](https://purpleume.com/examples/captions-assemblyai/) |
+| [`agent-claude`](agent-claude/) | Python (participant) | Voice agent whose replies come from Claude (Anthropic API). | [page](https://purpleume.com/examples/agent-claude/) |
+| [`agent-gemini`](agent-gemini/) | Python (participant) | Voice agent whose replies come from Gemini API. | [page](https://purpleume.com/examples/agent-gemini/) |
+| [`agent-groq`](agent-groq/) | Python (participant) | Voice agent whose replies come from Groq. | [page](https://purpleume.com/examples/agent-groq/) |
+| [`agent-qwen`](agent-qwen/) | Python (participant) | Voice agent whose replies come from a Qwen model behind an OpenAI-compatible endpoint. | [page](https://purpleume.com/examples/agent-qwen/) |
+| [`agent-mistral`](agent-mistral/) | Python (participant) | Voice agent whose replies come from Mistral. | [page](https://purpleume.com/examples/agent-mistral/) |
+| [`agent-openai-agents-sdk`](agent-openai-agents-sdk/) | Python (participant) | Voice agent whose replies come from the OpenAI Agents SDK. | [page](https://purpleume.com/examples/agent-openai-agents-sdk/) |
+| [`voice-cartesia`](voice-cartesia/) | Python (participant) | Give an agent a voice with Cartesia. | [page](https://purpleume.com/examples/voice-cartesia/) |
+| [`voice-openai-tts`](voice-openai-tts/) | Python (participant) | Give an agent a voice with OpenAI text-to-speech. | [page](https://purpleume.com/examples/voice-openai-tts/) |
+| [`voice-elevenlabs`](voice-elevenlabs/) | Python (participant) | Give an agent a voice with ElevenLabs. | [page](https://purpleume.com/examples/voice-elevenlabs/) |
+| [`meeting-action-items`](meeting-action-items/) | Python (participant) | Pull action items from a meeting transcript. | [page](https://purpleume.com/examples/meeting-action-items/) |
+| [`call-sentiment`](call-sentiment/) | Python (participant) | Track the tone of a support call from its transcript. | [page](https://purpleume.com/examples/call-sentiment/) |
+| [`sales-call-coach`](sales-call-coach/) | Python (participant) | Private hints for a salesperson during a call, sent as messages only to them. | [page](https://purpleume.com/examples/sales-call-coach/) |
+| [`ai-notetaker-go`](ai-notetaker-go/) | Go (participant) | Notetaker participant in Go that records audio and writes notes. | [page](https://purpleume.com/examples/ai-notetaker-go/) |
+| [`translate-captions`](translate-captions/) | Python (participant) | Translate live captions into the viewer's language. | [page](https://purpleume.com/examples/translate-captions/) |
+| [`ai-receptionist`](ai-receptionist/) | Python (participant) | AI receptionist that greets callers and routes them to the right room. | [page](https://purpleume.com/examples/ai-receptionist/) |
+| [`vision-describe`](vision-describe/) | Python (participant) | Describe what the camera sees for accessibility. | [page](https://purpleume.com/examples/vision-describe/) |
+| [`ai-game-master`](ai-game-master/) | Python (participant) | Voice game master for a tabletop game. | [page](https://purpleume.com/examples/ai-game-master/) |
+| [`ai-japanese-tutor`](ai-japanese-tutor/) | Python (participant) | AI Japanese conversation tutor. | [page](https://purpleume.com/examples/ai-japanese-tutor/) |
+| [`ai-interview-screener`](ai-interview-screener/) | Python (participant) | First-round screening interview by an AI with a summary for the recruiter. | [page](https://purpleume.com/examples/ai-interview-screener/) |
+| [`voice-survey`](voice-survey/) | Python (participant) | Voice survey that asks questions and stores answers. | [page](https://purpleume.com/examples/voice-survey/) |
+| [`ai-icebreaker`](ai-icebreaker/) | Python (participant) | Icebreaker prompts sent to a random chat pair as messages. | [page](https://purpleume.com/examples/ai-icebreaker/) |
+| [`ai-quiz-host`](ai-quiz-host/) | Python (participant) | AI quiz host for a live show. | [page](https://purpleume.com/examples/ai-quiz-host/) |
+| [`rag-voice-agent`](rag-voice-agent/) | Python (participant) | Voice agent that answers from your documents. | [page](https://purpleume.com/examples/rag-voice-agent/) |
+| [`function-calling-agent`](function-calling-agent/) | Python (participant) | Voice agent that calls your functions (look up an order, book a slot). | [page](https://purpleume.com/examples/function-calling-agent/) |
+| [`langchain-agent`](langchain-agent/) | Python (participant) | LangChain agent behind a voice participant. | [page](https://purpleume.com/examples/langchain-agent/) |
+| [`vercel-ai-sdk-chat`](vercel-ai-sdk-chat/) | Next.js | Chat assistant built with the Vercel AI SDK that posts into the room as messages. | [page](https://purpleume.com/examples/vercel-ai-sdk-chat/) |
+| [`summarize-to-slack`](summarize-to-slack/) | Python (participant) | Post a meeting summary to Slack when the room finishes. | [page](https://purpleume.com/examples/summarize-to-slack/) |
+| [`highlights-from-recording`](highlights-from-recording/) | Python (participant) | Find highlights in recorded tracks and cut clips. | [page](https://purpleume.com/examples/highlights-from-recording/) |
+
+### Media, IoT and broadcast
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`obs-broadcast`](obs-broadcast/) | OBS Studio | Broadcast from OBS over WHIP and watch in the browser with a viewer token. | [page](https://purpleume.com/examples/obs-broadcast/) |
+| [`whep-viewer`](whep-viewer/) | JavaScript | Watch a room with plain RTCPeerConnection over WHEP, no SDK. | [page](https://purpleume.com/examples/whep-viewer/) |
+| [`go-recorder`](go-recorder/) | Go (participant) | Records each track to its own file on your server with a Go participant. | [page](https://purpleume.com/examples/go-recorder/) |
+| [`rtsp-to-browser`](rtsp-to-browser/) | FFmpeg | IP camera RTSP into a room with FFmpeg over WHIP (H.264 Constrained Baseline), watched in the browser. | [page](https://purpleume.com/examples/rtsp-to-browser/) |
+| [`webrtc-to-hls`](webrtc-to-hls/) | Go (participant) | Convert a room to HLS with a Go participant for large audiences on your CDN. | [page](https://purpleume.com/examples/webrtc-to-hls/) |
+| [`raspberry-pi-camera`](raspberry-pi-camera/) | Raspberry Pi / Jetson | Raspberry Pi camera into a room with GStreamer whipsink. | [page](https://purpleume.com/examples/raspberry-pi-camera/) |
+| [`file-to-room`](file-to-room/) | FFmpeg | Play a video file into a room with FFmpeg over WHIP. | [page](https://purpleume.com/examples/file-to-room/) |
+| [`robot-teleop`](robot-teleop/) | Go (participant) | Robot teleoperation: camera over WHIP or a Go participant, commands over messages. | [page](https://purpleume.com/examples/robot-teleop/) |
+| [`s3-recording`](s3-recording/) | Go (participant) | Record tracks with a Go participant and upload them to S3 or R2. | [page](https://purpleume.com/examples/s3-recording/) |
+| [`gstreamer-whep`](gstreamer-whep/) | GStreamer | Play a room on an embedded device with GStreamer over WHEP. | [page](https://purpleume.com/examples/gstreamer-whep/) |
+| [`baby-monitor`](baby-monitor/) | Raspberry Pi / Jetson | Baby monitor: Raspberry Pi camera, phone viewer. | [page](https://purpleume.com/examples/baby-monitor/) |
+| [`jetson-camera`](jetson-camera/) | Raspberry Pi / Jetson | NVIDIA Jetson camera with hardware encoding over WHIP. | [page](https://purpleume.com/examples/jetson-camera/) |
+| [`drone-video-whip`](drone-video-whip/) | FFmpeg | Drone video feed relayed into a room with FFmpeg. | [page](https://purpleume.com/examples/drone-video-whip/) |
+| [`obs-multi-camera`](obs-multi-camera/) | OBS Studio | Several OBS instances as cameras in one room. | [page](https://purpleume.com/examples/obs-multi-camera/) |
+| [`ffmpeg-screen-whip`](ffmpeg-screen-whip/) | FFmpeg | Capture a desktop with FFmpeg and send it over WHIP. | [page](https://purpleume.com/examples/ffmpeg-screen-whip/) |
+| [`gstreamer-whip`](gstreamer-whip/) | GStreamer | Send a camera or test source with GStreamer whipsink. | [page](https://purpleume.com/examples/gstreamer-whip/) |
+| [`hls-to-r2`](hls-to-r2/) | Go (participant) | Write HLS from a room to Cloudflare R2 and play it anywhere. | [page](https://purpleume.com/examples/hls-to-r2/) |
+| [`recording-composite`](recording-composite/) | FFmpeg | Combine per-track recordings into one video with FFmpeg. | [page](https://purpleume.com/examples/recording-composite/) |
+| [`audio-recording`](audio-recording/) | Go (participant) | Record only the audio of a room, per speaker. | [page](https://purpleume.com/examples/audio-recording/) |
+| [`recording-to-mp4`](recording-to-mp4/) | FFmpeg | Turn recorded tracks into MP4 files. | [page](https://purpleume.com/examples/recording-to-mp4/) |
+| [`track-thumbnails`](track-thumbnails/) | Go (participant) | Grab thumbnails from video tracks for a room list. | [page](https://purpleume.com/examples/track-thumbnails/) |
+| [`wildlife-camera`](wildlife-camera/) | Raspberry Pi / Jetson | Outdoor wildlife camera that streams when visitors watch. | [page](https://purpleume.com/examples/wildlife-camera/) |
+| [`construction-camera`](construction-camera/) | FFmpeg | Construction site cameras for remote inspection. | [page](https://purpleume.com/examples/construction-camera/) |
+| [`classroom-camera`](classroom-camera/) | FFmpeg | A fixed classroom camera streamed to remote students. | [page](https://purpleume.com/examples/classroom-camera/) |
+| [`multi-camera-sports`](multi-camera-sports/) | OBS Studio | Amateur sports with several cameras and a viewer switch. | [page](https://purpleume.com/examples/multi-camera-sports/) |
+| [`whep-web-component`](whep-web-component/) | JavaScript | A <whep-player> web component for any page. | [page](https://purpleume.com/examples/whep-web-component/) |
+| [`room-relay`](room-relay/) | Go (participant) | Relay tracks from one room to another with a Go participant. | [page](https://purpleume.com/examples/room-relay/) |
+| [`room-to-rtmp`](room-to-rtmp/) | Go (participant) | Send a room to YouTube or another RTMP service through FFmpeg. | [page](https://purpleume.com/examples/room-to-rtmp/) |
+| [`v4l2-webcam`](v4l2-webcam/) | FFmpeg | A Linux USB webcam (v4l2) into a room with FFmpeg. | [page](https://purpleume.com/examples/v4l2-webcam/) |
+| [`audio-only-radio`](audio-only-radio/) | FFmpeg | Internet radio: a mixer sends audio over WHIP, listeners join audio-only. | [page](https://purpleume.com/examples/audio-only-radio/) |
+
+### Integrations and migration
+
+| Example | Stack | What it shows | On the site |
+| --- | --- | --- | --- |
+| [`wordpress-plugin`](wordpress-plugin/) | WordPress | WordPress plugin: a block and a shortcode that put a purpleUMe room on a page, with a REST token endpoint and a webhook receiver. | [page](https://purpleume.com/examples/wordpress-plugin/) |
+| [`stripe-metered`](stripe-metered/) | Node.js | Bill per minute with Stripe usage-based billing from participant webhooks. | [page](https://purpleume.com/examples/stripe-metered/) |
+| [`webflow-embed`](webflow-embed/) | JavaScript | Embed a video room in Webflow, Framer or STUDIO. | [page](https://purpleume.com/examples/webflow-embed/) |
+| [`authjs`](authjs/) | Next.js | Auth.js (NextAuth) session check in the token route. | [page](https://purpleume.com/examples/authjs/) |
+| [`stripe-subscriptions`](stripe-subscriptions/) | Next.js | Subscription members get access to live rooms. | [page](https://purpleume.com/examples/stripe-subscriptions/) |
+| [`email-invites`](email-invites/) | Node.js | Invite participants by email with a join link. | [page](https://purpleume.com/examples/email-invites/) |
+| [`aws-lambda`](aws-lambda/) | AWS Lambda | Token endpoint on AWS Lambda. | [page](https://purpleume.com/examples/aws-lambda/) |
+| [`cloud-run`](cloud-run/) | Google Cloud Run | Token and webhook service on Google Cloud Run. | [page](https://purpleume.com/examples/cloud-run/) |
+| [`durable-objects`](durable-objects/) | Cloudflare Workers | Matching queue for random chat in Cloudflare Durable Objects. | [page](https://purpleume.com/examples/durable-objects/) |
+| [`from-p2p`](from-p2p/) | React | Move from PeerJS or simple-peer (peer-to-peer and your own signaling server) to an SFU. | [page](https://purpleume.com/examples/from-p2p/) |
+| [`from-agora`](from-agora/) | React | Move an app from Agora: concepts and code side by side. | [page](https://purpleume.com/examples/from-agora/) |
+| [`from-livekit`](from-livekit/) | React | Move an app from LiveKit: concepts and code side by side. | [page](https://purpleume.com/examples/from-livekit/) |
+| [`from-vonage`](from-vonage/) | React | Move from the Vonage Video API. | [page](https://purpleume.com/examples/from-vonage/) |
+| [`from-twilio-video`](from-twilio-video/) | React | Move from Twilio Video. | [page](https://purpleume.com/examples/from-twilio-video/) |
+| [`from-zoom-sdk`](from-zoom-sdk/) | React | Move from the Zoom Video SDK. | [page](https://purpleume.com/examples/from-zoom-sdk/) |
+| [`from-daily`](from-daily/) | React | Move from Daily. | [page](https://purpleume.com/examples/from-daily/) |
+| [`from-chime`](from-chime/) | React | Move from the Amazon Chime SDK. | [page](https://purpleume.com/examples/from-chime/) |
+| [`from-jitsi`](from-jitsi/) | React | Move from a self-hosted Jitsi. | [page](https://purpleume.com/examples/from-jitsi/) |
+| [`from-mediasoup`](from-mediasoup/) | React | Move from your own mediasoup SFU. | [page](https://purpleume.com/examples/from-mediasoup/) |
+
+<!-- index:end -->
 
 Documentation: https://purpleume.com/docs/
 
