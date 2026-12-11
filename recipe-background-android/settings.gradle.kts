@@ -17,9 +17,10 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         // The purpleUMe Android SDK (com.purpleume:rtc).
-        maven {
-            url = uri("https://purpleume.com/maven")
-            content { includeGroup("com.purpleume") }
+        // Only here: Gradle never asks the other repositories for com.purpleume.
+        exclusiveContent {
+            forRepository { maven { url = uri("https://purpleume.com/maven") } }
+            filter { includeGroup("com.purpleume") }
         }
     }
 }
