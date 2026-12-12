@@ -7,7 +7,8 @@ import { randomBytes } from 'node:crypto';
 import { mac, same } from './secret';
 
 export const ID_RE = /^([a-z0-9]{10})-([\w-]{12})$/;
-export const ROOM_PREFIX = 'talk-';
+/** The start of every room name. The front page and the recap show these rooms only. */
+export const ROOM_PREFIX = process.env.ROOM_PREFIX || 'talk-';
 /** A listener has this long to accept an invitation to the stage. */
 export const INVITE_SECONDS = 120;
 
