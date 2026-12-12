@@ -208,6 +208,10 @@ async function checkout(req, res, h, token) {
   const s = live.get(key);
   const p = payments.find(token, key);
   if (!s?.ip || !p) return page(res, 410, 'ended');
+  // The sample does not know which of the two people pays; the page they come from does.
+  if (h.side === 'a' && String(req.headers.referer || '').startsWith(`https://${key}-b.${DOMAIN}/`)) {
+    return res.writeHead(302, { location: `https://${key}-b.${DOMAIN}${req.url}` }).end();
+  }
   if (req.method === 'POST') {
     // The page comes back on the host the visitor paid from, where their cookies are.
     const to = new URL(await payments.pay(p, s, apps[h.app].stripe));
