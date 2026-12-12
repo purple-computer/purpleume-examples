@@ -46,7 +46,7 @@ On your computer the stage is kept in memory, so it is empty again when the serv
 
 ## How it works
 
-1. **One room.** Everyone joins the room `live-stage`. The server decides the room, the identity and what each token allows; the browser never sends any of them.
+1. **One room.** Everyone joins the stage's room (`STAGE_ROOM`, `live-stage` by default). The server decides the room, the identity and what each token allows; the browser never sends any of them.
 2. **The host** signs in with the passcode at `/host`. The server checks it and sets a signed cookie for 12 hours; only with that cookie does it give out the host's token, which may publish a camera and a microphone.
 3. **Viewers** get a random id in a cookie, and a token with `grants: { publish: false, subscribe: true, sources: [] }`. They can watch, and nothing they send is accepted.
 4. **Raise hand.** The page tells `/api/hand`, and from then on asks `/api/me` every 2 seconds. A hand whose page stops asking for 20 seconds disappears from the host's list. The host's page reads the list every 2 seconds.

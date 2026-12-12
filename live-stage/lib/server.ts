@@ -11,8 +11,8 @@ import type { Store, Viewer } from './store';
 
 export class ConfigError extends Error {}
 
-/** The one room of this application. */
-export const ROOM = 'live-stage';
+/** The one room of this application. Set STAGE_ROOM to run several stages from one project. */
+export const stageRoom = () => process.env.STAGE_ROOM || 'live-stage';
 /** The host's identity when they go live from the browser. */
 export const HOST_IDENTITY = 'host';
 /** The identity of a broadcast from OBS over WHIP. */
@@ -181,7 +181,7 @@ export function viewerToken(v: Viewer): string {
   const name = v.name || 'Guest';
   if (v.state === 'stage') {
     return accessToken().mint({
-      room: ROOM,
+      room: stageRoom(),
       identity: v.stageIdentity,
       name,
       ttl: 600, // seconds to join; people already in the room stay connected
@@ -192,7 +192,7 @@ export function viewerToken(v: Viewer): string {
     });
   }
   return accessToken().mint({
-    room: ROOM,
+    room: stageRoom(),
     identity: v.id,
     name,
     ttl: 600,
@@ -205,7 +205,7 @@ export function viewerToken(v: Viewer): string {
 /** The host's token for the browser: camera and microphone, moderated. */
 export function hostToken(): string {
   return accessToken().mint({
-    room: ROOM,
+    room: stageRoom(),
     identity: HOST_IDENTITY,
     name: 'Host',
     ttl: 600,
@@ -224,7 +224,7 @@ export const WHIP_HOURS = 4;
  */
 export function whipToken(): string {
   return accessToken().mint({
-    room: ROOM,
+    room: stageRoom(),
     identity: STUDIO_IDENTITY, // one encoder at a time: a second one replaces the first
     name: 'Host',
     ttl: WHIP_HOURS * 3600,
