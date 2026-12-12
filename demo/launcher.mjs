@@ -12,6 +12,7 @@ const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const DOMAIN = process.env.DEMO_DOMAIN || 'purpleume.com';
 const MAX = Number(process.env.DEMO_MAX_INSTANCES || 40);
 const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 420) * 1000;
+const MAX_AI = Number(process.env.DEMO_MAX_AI || 4);
 const apps = JSON.parse(readFileSync(new URL('./apps.json', import.meta.url), 'utf8'));
 const live = new Map(); // "<app>--<sid>" -> { app, sid, ip, endsAt }
 
@@ -32,7 +33,8 @@ async function start(app, sid) {
   const a = Object.hasOwn(apps, app) ? apps[app] : null;
   if (!a || a.off) throw Object.assign(new Error('unknown app'), { status: 404 });
   if (live.size >= MAX) throw Object.assign(new Error('busy'), { status: 503 });
-  const item = { app, sid, ip: '', endsAt: Date.now() + LIFE_MS };
+  if (a.ai && [...live.values()].filter((v) => apps[v.app].ai).length >= MAX_AI) throw Object.assign(new Error('busy'), { status: 503 });
+  const item = { app, sid, ip: '', endsAt: Date.now() + (a.seconds ? a.seconds * 1000 : LIFE_MS) };
   live.set(key, item);
   item.ready = (async () => {
     const host = `${app}-demo.${DOMAIN}`;
@@ -40,6 +42,14 @@ async function start(app, sid) {
     // Next.js takes its own address from HOSTNAME and PORT, and puts it in the
     // links it makes. The name points to every address inside the container.
     if (a.kind === 'next') Object.assign(env, { HOSTNAME: host, PORT: '443' });
+    if (a.ai) {
+      const key = process.env.DEMO_AI_KEY;
+      const url = process.env.DEMO_AI_URL;
+      Object.assign(env, {
+        OPENAI_BASE_URL: url, OPENAI_API_KEY: key, OPENAI_CHAT_MODEL: 'qwen4-35b-a3b', OPENAI_STT_MODEL: 'whisper-large-v3-turbo',
+        OPENAI_TTS_MODEL: 'kokoro', OPENAI_TTS_VOICE: 'af_heart', SPEECH_BASE_URL: url, SPEECH_API_KEY: key, ...fillEnv(a.env, { sid, origin: `https://${host}` }),
+      });
+    }
     if (a.stripe) Object.assign(env, { STRIPE_SECRET_KEY: 'sk_test_demo', STRIPE_API_BASE: `http://${process.env.STRIPE_LISTEN}:12111` });
     for (const s of ['PURPLEUME_API_SECRET', ...(a.secrets || [])]) {
       if (!process.env[s]) throw new Error('missing secret ' + s);
@@ -50,14 +60,16 @@ async function start(app, sid) {
     writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
     const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => ['--tmpfs', `${p}:rw,nosuid,nodev,size=64m,mode=1777`]);
     const extra = a.kind === 'next' ? ['--add-host', `${host}:0.0.0.0`, '--tmpfs', '/app/.next/cache:rw,nosuid,nodev,size=64m,mode=1777'] : [];
+    // demo-ai also reaches the media servers and the models.
+    const network = a.ai || a.joins ? 'demo-ai' : 'demo-app';
     try {
       await docker(
-        'run', '-d', '--name', name(key), '--label', 'demo=app', '--network', a.network || 'demo-app',
+        'run', '-d', '--name', name(key), '--label', 'demo=app', '--network', network,
         '--read-only', ...tmpfs, ...extra, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
         '--memory', a.memory || '256m', '--memory-swap', a.memory || '256m', '--cpus', a.cpus || '1', '--pids-limit', '200',
         '--log-driver', 'none', '--restart', 'no', '--env-file', file,
         // Nothing to look up: the only names a sample needs are added here.
-        ...(a.network ? [] : ['--dns', '127.0.0.1']),
+        ...(network === 'demo-ai' ? [] : ['--dns', '127.0.0.1']),
         '--add-host', 'api.purpleume.com:' + (process.env.DEMO_API_IP || '85.155.169.2'),
         'demo/' + app + ':current',
       );

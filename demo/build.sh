@@ -10,8 +10,8 @@ failed=0
 for n in "${names[@]}"; do
   read -r kind dir < <(APP="$n" node -p 'const a=require("./demo/apps.json")[process.env.APP]; `${a.kind||"docker"} ${a.dir||process.env.APP}`')
   log=$(mktemp)
-  if [ "$kind" = next ]; then
-    docker build -q -f demo/Dockerfile.next --build-arg APP="$dir" --label "commit=$commit" -t "demo/$n:next" . >"$log" 2>&1
+  if [ "$kind" != docker ]; then
+    docker build -q -f "demo/Dockerfile.$kind" --build-arg APP="$dir" --label "commit=$commit" -t "demo/$n:next" . >"$log" 2>&1
   else
     docker build -q --label "commit=$commit" -t "demo/$n:next" "$dir" >"$log" 2>&1
   fi
