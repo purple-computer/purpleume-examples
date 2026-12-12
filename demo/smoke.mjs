@@ -3,6 +3,7 @@
 // Needs the settings of the launcher in the environment.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apps, containerOf } from './run.mjs';
@@ -26,17 +27,17 @@ async function one(app) {
     for (let i = 0; i < 100; i++) {
       let r;
       try {
-        r = await fetch(`http://${ip}:${port}${a.a || '/'}`, { redirect: 'manual', headers: { host: env.HOSTNAME || `${app}-demo.purpleume.com`, 'x-forwarded-proto': 'https', 'x-forwarded-for': '192.0.2.1' }, signal: AbortSignal.timeout(5000) });
+        r = await get(ip, port, a.a || '/', env.HOSTNAME || `${app}-demo.purpleume.com`);
       } catch {
         if (docker('inspect', '-f', '{{.State.Running}}', box) !== 'true') break;
         await new Promise((ok) => setTimeout(ok, 200));
         continue;
       }
-      const html = await r.text();
+      const html = r.body;
       const ms = Date.now() - t;
       await new Promise((ok) => setTimeout(ok, 500));
       const mem = docker('stats', '--no-stream', '--format', '{{.MemUsage}}', box).split(' ')[0];
-      const type = r.headers.get('content-type') || '';
+      const type = r.headers['content-type'] || '';
       const page = r.status < 400 && (r.status >= 300 || /<(html|!doctype|div|body)/i.test(html));
       // Some samples are an API only: they run, and have nothing to show.
       return { app, ok: r.status < 500, page, status: r.status, type: type.split(';')[0], ms, mem, ...(page ? {} : { why: html.replace(/\s+/g, ' ').slice(0, 160), log: log(box) }) };
@@ -49,6 +50,20 @@ async function one(app) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+// Not fetch: it does not let the caller set Host.
+const get = (host, port, path, name) =>
+  new Promise((ok, fail) => {
+    const q = request({ host, port, path, timeout: 5000, headers: { host: name, 'x-forwarded-proto': 'https', 'x-forwarded-for': '192.0.2.1' } }, async (r) => {
+      let body = '';
+      try {
+        for await (const c of r) body += c;
+      } catch (e) {
+        return fail(e);
+      }
+      ok({ status: r.statusCode, headers: r.headers, body });
+    });
+    q.on('timeout', () => q.destroy(new Error('timeout'))).on('error', fail).end();
+  });
 function log(box) {
   const r = spawnSync('docker', ['logs', '--tail', '12', box], { encoding: 'utf8' });
   let s = r.stdout + r.stderr;
