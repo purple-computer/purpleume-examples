@@ -37,7 +37,7 @@
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
     fill = c.fill;
-    say({ type: 'ready', state: me?.dataset.state || 'running', endsAt: c.endsAt });
+    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt });
     const go = () => { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] }); setTimeout(scan, 400); };
     document.readyState === 'complete' ? go() : addEventListener('load', go);
   }).catch(() => {});

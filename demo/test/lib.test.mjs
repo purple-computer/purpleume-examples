@@ -2,15 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Limiter, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
+import { Limiter, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
 import { Payments, group, total } from '../stripe.mjs';
 
-const D = 'demo.example.com';
+const D = 'example.com';
 test('parseHost', () => {
-  assert.deepEqual(parseHost(`random-chat.${D}`, D), { app: 'random-chat', sid: '', side: 'a' });
-  assert.deepEqual(parseHost(`random-chat--abcdefgh1234.${D}:443`, D), { app: 'random-chat', sid: 'abcdefgh1234', side: 'a' });
-  assert.deepEqual(parseHost(`random-chat--abcdefgh1234-b.${D}`, D), { app: 'random-chat', sid: 'abcdefgh1234', side: 'b' });
-  for (const h of ['', D, `a.b.${D}`, `x--short.${D}`.replace('x', '-x'), 'random-chat.example.com', `../x.${D}`]) assert.equal(parseHost(h, D), null, h);
+  assert.deepEqual(parseHost(`random-chat-demo.${D}:443`, D), { app: 'random-chat', side: 'a' });
+  assert.deepEqual(parseHost(`random-chat-demo-b.${D}`, D), { app: 'random-chat', side: 'b' });
+  for (const h of ['', D, `random-chat.${D}`, `a.b-demo.${D}`, `-demo.${D}`, 'x-demo.other.com']) assert.equal(parseHost(h, D), null, h);
+});
+test('cookies belong to a session', () => {
+  const out = cookiesOut(['s=1; Path=/; HttpOnly; Domain=example.com; Max-Age=999999', 'old=; Max-Age=0; Path=/'], 'abcdefgh1234');
+  assert.deepEqual(out, ['demo.abcdefgh1234.s=1; Path=/; HttpOnly; Max-Age=3600', 'demo.abcdefgh1234.old=; Path=/; Max-Age=0']);
+  assert.equal(cookiesIn('site=x; demo.abcdefgh1234.s=1; demo.zzzzzzzz1234.s=2', 'abcdefgh1234'), 's=1');
+  assert.equal(cookie('a=1; b=2', 'b'), '2');
 });
 test('fillEnv', () => assert.deepEqual(fillEnv({ R: 'x-{sid}', O: '{origin}/a' }, { sid: 's', origin: 'https://o' }), { R: 'x-s', O: 'https://o/a' }));
 test('Limiter', () => {
@@ -58,7 +63,7 @@ test('apps.json', () => {
   for (const [n, a] of Object.entries(apps)) {
     assert.match(n, /^[a-z0-9][a-z0-9-]*$/);
     assert.ok(!n.includes('--'), n);
-    assert.ok(n.length + 17 <= 63, `${n} does not fit in a DNS label`);
+    assert.ok(n.length + 7 <= 63, `${n} does not fit in a DNS label`);
     if (a.b?.startsWith('^')) new RegExp(a.b);
   }
 });

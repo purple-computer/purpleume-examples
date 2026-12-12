@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { SID, fillEnv } from './lib.mjs';
 
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
-const DOMAIN = process.env.DEMO_DOMAIN || 'demo.purpleume.com';
+const DOMAIN = process.env.DEMO_DOMAIN || 'purpleume.com';
 const MAX = Number(process.env.DEMO_MAX_INSTANCES || 40);
 const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 420) * 1000;
 const apps = JSON.parse(readFileSync(new URL('./apps.json', import.meta.url), 'utf8'));
@@ -35,7 +35,7 @@ async function start(app, sid) {
   const item = { app, sid, ip: '', endsAt: Date.now() + LIFE_MS };
   live.set(key, item);
   item.ready = (async () => {
-    const host = `${key}.${DOMAIN}`;
+    const host = `${app}-demo.${DOMAIN}`;
     const env = fillEnv(a.env, { sid, origin: `https://${host}` });
     // Next.js takes its own address from HOSTNAME and PORT, and puts it in the
     // links it makes. The name points to every address inside the container.

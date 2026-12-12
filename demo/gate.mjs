@@ -2,18 +2,20 @@
 // here; the gate starts a visitor's own container on the first page request
 // and proxies to it until the session ends.
 //
-//   <app>.<domain>                redirects to a new session
-//   <app>--<sid>.<domain>         the session, first person
-//   <app>--<sid>-b.<domain>       the same session with its own cookies: the second person
-//   status.<domain>               what can be started now (read by the Example pages)
-//   hooks.<domain>                purpleUMe webhooks, passed on to the running sessions
+//   <app>-demo.<domain>      the sample, first person; a cookie holds the session
+//   <app>-demo-b.<domain>    the second person, with other cookies
+//   status-demo.<domain>     what can be started now (read by the Example pages)
+//   hooks-demo.<domain>      purpleUMe webhooks, passed on to the running sessions
+//
+//   /__demo/start            a new session
+//   /__demo/join?sid=&to=    into a running session (the second frame, another device)
 import http from 'node:http';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Limiter, parseHost, verifyWebhook } from './lib.mjs';
+import { Limiter, SID, SID_COOKIE, cookie, cookiesIn, cookiesOut, parseHost, verifyWebhook } from './lib.mjs';
 import { Payments } from './stripe.mjs';
 
-const DOMAIN = process.env.DEMO_DOMAIN || 'demo.purpleume.com';
+const DOMAIN = process.env.DEMO_DOMAIN || 'purpleume.com';
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const STATE = process.env.DEMO_STATE || '/run/demo-keeper/state.json';
 const SITES = (process.env.DEMO_SITES || 'https://purpleume.com').split(',');
@@ -65,7 +67,7 @@ function page(res, status, key) {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; ${ANCESTORS}`,
   });
-  res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style><h1>${t}</h1><p>${en}</p><p lang=ja>${ja}</p><script src="/__demo/bridge.js" data-state="${key}"></script>`);
+  res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style><h1>${t}</h1><p>${en}</p><p lang=ja>${ja}</p>${key === 'ended' ? '<p><a href="/__demo/start">Start again / もう一度始める</a></p>' : ''}<script src="/__demo/bridge.js" data-state="${key}"></script>`);
 }
 
 const client = (req) => String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '');
@@ -76,7 +78,7 @@ async function session(req, res, h) {
   const have = live.get(key);
   if (have) return have.starting ? have.starting : have;
   if (ended.has(key)) return page(res, 410, 'ended');
-  if (!isPage(req)) return void res.writeHead(404).end();
+  if (!isPage(req)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
   const st = state();
   if (st.closed) return page(res, 503, st.reason === 'limit' ? 'limit' : 'maintenance');
   const ip = client(req);
@@ -87,7 +89,7 @@ async function session(req, res, h) {
     finish(first.key, true);
   }
   if (!tester && !starts.take(ip)) return page(res, 429, 'many');
-  const item = { key, client: ip, since: Date.now(), endsAt: Infinity };
+  const item = { key, sid: h.sid, client: ip, since: Date.now(), endsAt: Infinity };
   live.set(key, item);
   item.starting = launcher('/start', { app: h.app, sid: h.sid }).then((r) => {
     Object.assign(item, r, { starting: null });
@@ -119,7 +121,8 @@ const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'te', 'tra
 function upstream(req, s) {
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k) && !k.startsWith('cf-') && !k.startsWith('x-forwarded') && k !== 'forwarded' && k !== 'cdn-loop') headers[k] = v;
-  if (headers.cookie) headers.cookie = headers.cookie.split('; ').filter((c) => c !== PREVIEW_COOKIE).join('; ');
+  headers.cookie = cookiesIn(req.headers.cookie, s.sid);
+  if (!headers.cookie) delete headers.cookie;
   headers['x-forwarded-for'] = client(req);
   headers['x-forwarded-proto'] = 'https';
   headers['x-forwarded-host'] = req.headers.host;
@@ -139,6 +142,8 @@ function proxy(req, res, s) {
     delete h['permissions-policy'];
     h['content-security-policy'] = ANCESTORS;
     h['x-robots-tag'] = 'noindex';
+    h['cache-control'] ||= 'no-store';
+    if (h['set-cookie']) h['set-cookie'] = cookiesOut(h['set-cookie'], s.sid);
     const inject = html && /text\/html/.test(h['content-type'] || '') && !h['content-encoding'];
     if (inject) delete h['content-length'];
     res.writeHead(r.statusCode, h);
@@ -191,14 +196,14 @@ function previewOk(req, res, app, url) {
   if (apps[app].public || hasPreview(req)) return true;
   if (!PREVIEW_KEY) return false;
   if (url.searchParams.get('demo-preview') !== PREVIEW_KEY) return false;
-  res.setHeader('set-cookie', `${PREVIEW_COOKIE}; Domain=${DOMAIN}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`);
+  res.setHeader('set-cookie', [`${PREVIEW_COOKIE}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`]);
   return true;
 }
 
 const payments = new Payments({
   secret: process.env.STRIPE_WEBHOOK_SECRET || '',
   sessionOf: (ip) => {
-    for (const [key, v] of live) if (v.ip === ip && apps[key.split('--')[0]].stripe) return { key, host: `${key}.${DOMAIN}` };
+    for (const [key, v] of live) if (v.ip === ip && apps[key.split('--')[0]].stripe) return { key, host: `${key.split('--')[0]}-demo.${DOMAIN}` };
     return null;
   },
 });
@@ -209,8 +214,8 @@ async function checkout(req, res, h, token) {
   const p = payments.find(token, key);
   if (!s?.ip || !p) return page(res, 410, 'ended');
   // The sample does not know which of the two people pays; the page they come from does.
-  if (h.side === 'a' && String(req.headers.referer || '').startsWith(`https://${key}-b.${DOMAIN}/`)) {
-    return res.writeHead(302, { location: `https://${key}-b.${DOMAIN}${req.url}` }).end();
+  if (h.side === 'a' && String(req.headers.referer || '').startsWith(`https://${h.app}-demo-b.${DOMAIN}/`)) {
+    return res.writeHead(302, { location: `https://${h.app}-demo-b.${DOMAIN}${req.url}` }).end();
   }
   if (req.method === 'POST') {
     // The page comes back on the host the visitor paid from, where their cookies are.
@@ -238,16 +243,28 @@ const server = http.createServer(async (req, res) => {
         .end(JSON.stringify({ open: !st.closed, reason: st.closed ? st.reason : undefined, apps: Object.fromEntries(Object.entries(apps).filter(([, a]) => a.public && !a.off).map(([n, a]) => [n, { b: a.b || null }])) }));
     }
     if (!Object.hasOwn(apps, h.app) || !previewOk(req, res, h.app, url)) return page(res, 404, 'missing');
-    if (!h.sid) {
-      if (!isPage(req)) return res.writeHead(404).end();
+    const enter = (id, to) => {
+      const old = res.getHeader('set-cookie') || [];
+      res.setHeader('set-cookie', [].concat(old, `${SID_COOKIE}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600`));
+      res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end();
+    };
+    const first = apps[h.app].a || '/';
+    if (url.pathname === '/__demo/start') return enter(sid(), first);
+    if (url.pathname === '/__demo/join') {
+      const to = url.searchParams.get('to') || '/';
+      if (!SID.test(url.searchParams.get('sid') || '') || !/^\/(?![/\\])/.test(to)) return page(res, 404, 'missing');
+      return enter(url.searchParams.get('sid'), to);
+    }
+    h.sid = cookie(req.headers.cookie, SID_COOKIE);
+    if (!SID.test(h.sid)) {
+      if (!isPage(req)) return res.writeHead(404, { 'cache-control': 'no-store' }).end();
       url.searchParams.delete('demo-preview');
-      const to = url.pathname === '/' ? apps[h.app].a || '/' : url.pathname + url.search;
-      return res.writeHead(302, { location: `https://${h.app}--${sid()}.${DOMAIN}${to}`, 'cache-control': 'no-store' }).end();
+      return enter(sid(), url.pathname === '/' ? first : url.pathname + url.search);
     }
     if (url.pathname === '/__demo/config.json') {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, sites: SITES }));
+        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, sites: SITES }));
     }
     if (url.pathname.startsWith('/__demo/pay/')) return await checkout(req, res, h, url.pathname.slice(12));
     const s = await session(req, res, h);
@@ -260,7 +277,7 @@ const server = http.createServer(async (req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   const h = parseHost(req.headers.host, DOMAIN);
-  const s = h && live.get(`${h.app}--${h.sid}`);
+  const s = h && live.get(`${h.app}--${cookie(req.headers.cookie, SID_COOKIE)}`);
   if (!s?.ip || !requests.take(client(req))) return socket.destroy();
   const o = upstream(req, s);
   o.headers.connection = 'Upgrade';
