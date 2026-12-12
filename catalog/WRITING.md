@@ -77,7 +77,7 @@ Rooms and tokens
   /docs/concepts/. Server SDKs exist for Node, Python, Go and PHP only.
 - Room size by plan: Free 10 participants per room (100 at a time per project), Pro 25,
   Business 100. The page states the free allowance; do not write amounts.
-- The region is Fremont, California (never write San Jose).
+- The region is Fremont, California.
 
 Client SDKs
 - Web `@purpleume/rtc`: `Room.connect(token, { getToken })`, `room.localParticipant.publishCamera()`,
@@ -144,6 +144,6 @@ Not in the product (never say purpleUMe has these; when a sample needs one, the 
 
 Words never to write
 - HIPAA (in any sentence), SOC 2, "GDPR compliant", "safe for kids", "best", "fastest",
-  "guaranteed", "unlimited", "100%", "lowest latency", "industry-leading", "world-class",
-  "San Jose", "Vultr". Medical, legal and children's use cases: describe the call flow only;
+  "guaranteed", "unlimited", "100%", "lowest latency", "industry-leading", "world-class".
+  Medical, legal and children's use cases: describe the call flow only;
   compliance is the builder's job and is not discussed.

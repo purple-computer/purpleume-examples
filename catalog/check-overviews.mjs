@@ -27,8 +27,8 @@ export const DOCS = [
 
 // The banned words of the site (scripts/site/site.config.mjs check) plus the
 // rules of the example pages.
-const BANNED_EN = ['fastest', 'best', 'guaranteed', 'guarantee', 'unlimited', 'SOC 2', 'SOC2', 'HIPAA', 'GDPR compliant', 'GDPR-compliant', 'detects CSAM', 'end-to-end encrypted', 'world-class', 'industry-leading', 'lowest latency', 'military-grade', 'bank-grade', '100%', 'zero downtime', 'never goes down', 'seamless', 'seamlessly', 'powerful', 'San Jose', 'Vultr', 'safe for kids', 'kid-safe', 'child-safe', 'coming soon', 'simply', 'easy', 'easily', 'honest', 'honestly'];
-const BANNED_JA = ['最速', '最高の', '最高水準', '業界最高', '業界トップ', '業界をリード', '世界最高', '世界トップ', '保証します', '保証され', '無制限', '100%', '100％', 'ゼロダウンタイム', '決して止まらない', '絶対に止まらない', 'エンドツーエンド暗号化されています', 'エンドツーエンドで暗号化されています', 'CSAMを検出', '軍事レベル', '銀行レベル', '最低遅延', 'SOC 2', 'SOC2', 'HIPAA', 'GDPR準拠', 'サンノゼ', 'Vultr', '子どもでも安全', '子ども向けに安全', '準備中', '近日公開', 'シームレス', '簡単に', '手軽に', '正直'];
+const BANNED_EN = ['fastest', 'best', 'guaranteed', 'guarantee', 'unlimited', 'SOC 2', 'SOC2', 'HIPAA', 'GDPR compliant', 'GDPR-compliant', 'detects CSAM', 'end-to-end encrypted', 'world-class', 'industry-leading', 'lowest latency', 'military-grade', 'bank-grade', '100%', 'zero downtime', 'never goes down', 'seamless', 'seamlessly', 'powerful', 'safe for kids', 'kid-safe', 'child-safe', 'coming soon', 'simply', 'easy', 'easily', 'honest', 'honestly'];
+const BANNED_JA = ['最速', '最高の', '最高水準', '業界最高', '業界トップ', '業界をリード', '世界最高', '世界トップ', '保証します', '保証され', '無制限', '100%', '100％', 'ゼロダウンタイム', '決して止まらない', '絶対に止まらない', 'エンドツーエンド暗号化されています', 'エンドツーエンドで暗号化されています', 'CSAMを検出', '軍事レベル', '銀行レベル', '最低遅延', 'SOC 2', 'SOC2', 'HIPAA', 'GDPR準拠', '子どもでも安全', '子ども向けに安全', '準備中', '近日公開', 'シームレス', '簡単に', '手軽に', '正直'];
 // Things the product does not have; an overview must not say it has them.
 const CLAIMS_EN = [/\bCallKit\b(?![^.]*\b(?:not|no|own|yourself|app)\b)/i, /background blur/i, /virtual background/i, /\bUnity\b/, /server-side recording/i, /recording on the server/i, /end-to-end encryption/i];
 
@@ -78,7 +78,7 @@ export function checkOverview(name, ov) {
       const hit = l === 'en' ? new RegExp(`(^|[^A-Za-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9])`, 'i').test(text) : text.includes(w);
       if (hit) e(`${l}: banned phrase "${w}"`);
     }
-    if (l === 'ja' && /HIPAA|San Jose/i.test(text)) e('ja: banned phrase');
+    if (l === 'ja' && /HIPAA/i.test(text)) e('ja: banned phrase');
     if (l === 'en') for (const re of CLAIMS_EN) if (re.test(text)) e(`en: mentions a feature the product does not have (${re})`);
     if (/\{\{|\}\}/.test(text)) e(`${l}: placeholders are not allowed`);
     if (/https?:\/\/(?!github\.com|purpleume\.com)/.test(text) && /\]\(https?:/.test(text)) e(`${l}: links to other sites are not allowed in the text`);
