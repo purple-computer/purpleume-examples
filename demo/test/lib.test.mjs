@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { Limiter, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
+import { Payments, group, total } from '../stripe.mjs';
+
+const D = 'demo.example.com';
+test('parseHost', () => {
+  assert.deepEqual(parseHost(`random-chat.${D}`, D), { app: 'random-chat', sid: '', side: 'a' });
+  assert.deepEqual(parseHost(`random-chat--abcdefgh1234.${D}:443`, D), { app: 'random-chat', sid: 'abcdefgh1234', side: 'a' });
+  assert.deepEqual(parseHost(`random-chat--abcdefgh1234-b.${D}`, D), { app: 'random-chat', sid: 'abcdefgh1234', side: 'b' });
+  for (const h of ['', D, `a.b.${D}`, `x--short.${D}`.replace('x', '-x'), 'random-chat.example.com', `../x.${D}`]) assert.equal(parseHost(h, D), null, h);
+});
+test('fillEnv', () => assert.deepEqual(fillEnv({ R: 'x-{sid}', O: '{origin}/a' }, { sid: 's', origin: 'https://o' }), { R: 'x-s', O: 'https://o/a' }));
+test('Limiter', () => {
+  let t = 0;
+  const l = new Limiter(1, 2, () => t);
+  assert.deepEqual([l.take('a'), l.take('a'), l.take('a'), l.take('b')], [true, true, false, true]);
+  t = 1000;
+  assert.equal(l.take('a'), true);
+});
+test('verifyWebhook', () => {
+  const body = Buffer.from('{"a":1}');
+  const t = 1000;
+  const v = createHmac('sha256', 'whsec_x').update(`${t}.`).update(body).digest('hex');
+  assert.equal(verifyWebhook(body, `t=${t},v1=${'0'.repeat(64)},v1=${v}`, 'whsec_x', t * 1000), true);
+  assert.equal(verifyWebhook(body, `t=${t},v1=${v}`, 'whsec_y', t * 1000), false);
+  assert.equal(verifyWebhook(body, `t=${t},v1=${v}`, 'whsec_x', (t + 301) * 1000), false);
+  assert.equal(verifyWebhook(body, '', 'whsec_x'), false);
+});
+test('review closes old rooms and counts minutes', () => {
+  const now = Date.parse('2026-12-12T00:05:00Z');
+  const r = review([{ name: 'old', createdAt: '2026-12-12T00:00:00Z', participantCount: 2 }, { name: 'new', createdAt: '2026-12-12T00:04:00Z', participantCount: 4 }], { now, maxAgeMs: 300000, elapsedMs: 10000 });
+  assert.equal(r.minutes, 1);
+  assert.deepEqual(r.close.map((x) => x.name), ['old']);
+});
+test('the Stripe stand-in', async () => {
+  const form = new URLSearchParams({ 'line_items[0][quantity]': '10', 'line_items[0][price_data][unit_amount]': '150', 'line_items[0][price_data][currency]': 'usd', 'payment_intent_data[capture_method]': 'manual', 'payment_intent_data[metadata][readingId]': 'r1', 'metadata[readingId]': 'r1', success_url: 'https://k.demo/reading/r1' });
+  assert.equal(total(form), 1500);
+  assert.deepEqual(group(form, 'payment_intent_data[metadata]'), { readingId: 'r1' });
+  const p = new Payments({ secret: 'whsec_s', sessionOf: () => ({ key: 'k', host: 'k.demo' }) });
+  const srv = p.api().listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const s = await (await fetch(`${base}/v1/checkout/sessions`, { method: 'POST', body: form })).json();
+  assert.match(s.url, /^https:\/\/k\.demo\/__demo\/pay\/[0-9a-f]{24}$/);
+  const pay = p.find(s.url.split('/').pop(), 'k');
+  assert.equal(p.find(s.url.split('/').pop(), 'other'), null);
+  await p.pay(pay, { ip: '127.0.0.1', port: 9 }, '/hook');
+  assert.equal(pay.intent.amount_capturable, 1500);
+  const c = await (await fetch(`${base}/v1/payment_intents/${pay.intent.id}/capture`, { method: 'POST', body: 'amount_to_capture=300' })).json();
+  assert.equal(c.amount_received, 300);
+  srv.close();
+});
+test('apps.json', () => {
+  const apps = JSON.parse(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
+  for (const [n, a] of Object.entries(apps)) {
+    assert.match(n, /^[a-z0-9][a-z0-9-]*$/);
+    assert.ok(!n.includes('--'), n);
+    assert.ok(n.length + 17 <= 63, `${n} does not fit in a DNS label`);
+    if (a.b?.startsWith('^')) new RegExp(a.b);
+  }
+});
