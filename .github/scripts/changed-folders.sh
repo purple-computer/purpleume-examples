@@ -9,7 +9,7 @@ set -euo pipefail
 all() {
   for d in */; do
     d=${d%/}
-    case "$d" in catalog|node_modules) continue ;; esac
+    case "$d" in catalog|demo|node_modules) continue ;; esac
     [ -f "$d/README.md" ] && echo "$d"
   done
 }
@@ -19,7 +19,7 @@ if [ "${EVENT:-}" = workflow_dispatch ] || [ "${EVENT:-}" = schedule ] || [ -z "
 else
   list=$(git diff --name-only "$BASE" HEAD | awk -F/ 'NF > 1 { print $1 }' | sort -u |
     while read -r d; do
-      case "$d" in .github|catalog) continue ;; esac
+      case "$d" in .github|catalog|demo) continue ;; esac
       [ -f "$d/README.md" ] && echo "$d"
     done)
 fi
