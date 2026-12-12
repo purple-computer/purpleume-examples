@@ -37,7 +37,10 @@ export function containerOf(app, a, sid) {
     if (!process.env[s]) throw new Error('missing secret ' + s);
     env[s] = process.env[s];
   }
-  const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => ['--tmpfs', `${p}:rw,nosuid,nodev,size=64m,mode=1777`]);
+  const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => {
+    const [path, exec] = p.split(':'); // "/path:exec" for a sample that unpacks a native library
+    return ['--tmpfs', `${path}:rw,nosuid,nodev,${exec ? 'exec,' : ''}size=64m,mode=1777`];
+  });
   const extra = a.kind === 'next' ? ['--add-host', `${host}:0.0.0.0`, '--tmpfs', '/app/.next/cache:rw,nosuid,nodev,size=64m,mode=1777'] : [];
   // demo-ai also reaches the media servers and the models.
   const network = a.ai || a.joins ? 'demo-ai' : 'demo-app';
