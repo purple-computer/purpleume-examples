@@ -22,7 +22,7 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 
 Opening another sample:
 
-1. Every visitor's container uses the same purpleUMe project. The room names must differ from visitor to visitor (`{sid}` in the environment), and the sample must not read the rooms, events or usage of the whole project. Otherwise one visitor sees another.
+1. Every visitor's container uses the same purpleUMe project. The room names must differ from visitor to visitor (`{sid}` in the environment), and the sample must not read the rooms, events or usage of the whole project. Otherwise one visitor sees another. A sample that names a new room for every call by itself says so with `"rooms": "per-call"`; the test refuses a public sample that has neither.
 2. Move its entry from `apps-more.json` to `apps.json`, with the pages of the two people (`a`, `b`) and the fields to fill in, and run `node demo/scan.mjs`.
 3. Try it with two browsers, then set `"public": true`.
 
