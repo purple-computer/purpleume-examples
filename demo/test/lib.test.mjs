@@ -72,6 +72,14 @@ test('public samples keep the visitors apart', () => {
   const apps = JSON.parse(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
   for (const [name, a] of Object.entries(apps)) {
     if (a.public) assert.ok(!a.hold && !a.off, name);
-    for (const [k, v] of Object.entries(a.env || {})) if (/_ROOM$|ROOM_PREFIX$/.test(k)) assert.match(v, /\{sid\}/, `${name} ${k}`);
+    const rooms = Object.entries(a.env || {}).filter(([k]) => /_ROOM$|ROOM_PREFIX$/.test(k));
+    for (const [k, v] of rooms) assert.match(v, /\{sid\}/, `${name} ${k}`);
+    // Every container uses the same purpleUMe project, so a public sample
+    // has to say how its rooms differ from visit to visit: a room variable
+    // with {sid}, or "rooms": "per-call" for a sample that names a new room
+    // for every call by itself. A sample with one fixed room and neither
+    // would put every visitor in the same room.
+    if (a.public) assert.ok(rooms.length > 0 || a.rooms === 'per-call', `${name}: no room variable with {sid} and no "rooms": "per-call"`);
+    if (a.rooms !== undefined) assert.equal(a.rooms, 'per-call', name);
   }
 });
