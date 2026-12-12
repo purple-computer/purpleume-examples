@@ -24,7 +24,8 @@ build() {
   if [ "$kind" != docker ]; then args=(-f "demo/Dockerfile.$kind" --build-arg "APP=$dir" .)
   else
     # http_proxy is for http:// addresses only, which is what apt asks for.
-    grep -q apt-get "$dir/Dockerfile" && args=(--build-arg "http_proxy=http://$APT_PROXY_LISTEN:12112")
+    # RubyGems would use it for https:// too, so its hosts are excepted.
+    grep -q apt-get "$dir/Dockerfile" && args=(--build-arg "http_proxy=http://$APT_PROXY_LISTEN:12112" --build-arg no_proxy=rubygems.org,index.rubygems.org)
     args+=("$dir")
   fi
   if timeout 1800 docker build -q --label "commit=$commit" -t "demo/$n:next" "${args[@]}" >"$log" 2>&1; then
