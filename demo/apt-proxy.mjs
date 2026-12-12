@@ -4,7 +4,7 @@
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 
-const MIRRORS = new Set(['deb.debian.org', 'security.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com']);
+const MIRRORS = new Set(['deb.debian.org', 'security.debian.org', 'snapshot.debian.org', 'archive.ubuntu.com', 'security.ubuntu.com']);
 
 createServer(async (req, res) => {
   let url;
