@@ -47,7 +47,7 @@ export function cookiesOut(list, sid) {
 /** Fills {sid} and {origin} in an app's environment. */
 export function fillEnv(env, vars) {
   return Object.fromEntries(
-    Object.entries(env || {}).map(([k, v]) => [k, String(v).replace(/\{(sid|origin)\}/g, (_, n) => vars[n])]),
+    Object.entries(env || {}).map(([k, v]) => [k, String(v).replace(/\{([a-z0-9]+)\}/g, (all, n) => vars[n] ?? all)]),
   );
 }
 
