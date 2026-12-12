@@ -22,6 +22,7 @@ const docker = (...args) =>
     );
   });
 
+const portOf = (a) => a.port || (a.kind === 'next' ? 443 : 8080);
 const name = (key) => 'demo-app-' + key;
 
 async function start(app, sid) {
@@ -34,7 +35,11 @@ async function start(app, sid) {
   const item = { app, sid, ip: '', endsAt: Date.now() + LIFE_MS };
   live.set(key, item);
   item.ready = (async () => {
-    const env = { ...fillEnv(a.env, { sid, origin: `https://${key}.${DOMAIN}` }) };
+    const host = `${key}.${DOMAIN}`;
+    const env = fillEnv(a.env, { sid, origin: `https://${host}` });
+    // Next.js takes its own address from HOSTNAME and PORT, and puts it in the
+    // links it makes. The name points to every address inside the container.
+    if (a.kind === 'next') Object.assign(env, { HOSTNAME: host, PORT: '443' });
     if (a.stripe) Object.assign(env, { STRIPE_SECRET_KEY: 'sk_test_demo', STRIPE_API_BASE: `http://${process.env.STRIPE_LISTEN}:12111` });
     for (const s of ['PURPLEUME_API_SECRET', ...(a.secrets || [])]) {
       if (!process.env[s]) throw new Error('missing secret ' + s);
@@ -44,7 +49,7 @@ async function start(app, sid) {
     const file = join(dir, 'env');
     writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
     const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => ['--tmpfs', `${p}:rw,nosuid,nodev,size=64m,mode=1777`]);
-    const extra = a.kind === 'next' ? ['--tmpfs', '/app/.next/cache:rw,nosuid,nodev,size=64m,mode=1777'] : [];
+    const extra = a.kind === 'next' ? ['--add-host', `${host}:0.0.0.0`, '--tmpfs', '/app/.next/cache:rw,nosuid,nodev,size=64m,mode=1777'] : [];
     try {
       await docker(
         'run', '-d', '--name', name(key), '--label', 'demo=app', '--network', a.network || 'demo-app',
@@ -60,7 +65,7 @@ async function start(app, sid) {
       rmSync(dir, { recursive: true, force: true });
     }
     item.ip = await docker('inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name(key));
-    const port = a.port || 8080;
+    const port = portOf(a);
     for (let i = 0; i < 150; i++) {
       try {
         await fetch(`http://${item.ip}:${port}${a.health || '/'}`, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
@@ -94,7 +99,7 @@ const server = createServer(async (req, res) => {
   const send = (status, v) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   try {
     if (req.method === 'GET' && req.url === '/list') {
-      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt }) => ({ app, sid, ip, port: apps[app].port || 8080, endsAt })));
+      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt }) => ({ app, sid, ip, port: portOf(apps[app]), endsAt })));
     }
     const { app, sid } = await body(req);
     if (!/^[a-z0-9-]{1,60}$/.test(app || '') || !SID.test(sid || '')) return send(400, { error: 'bad request' });
