@@ -9,6 +9,7 @@
 //
 //   /__demo/start            a new session
 //   /__demo/join?sid=&to=    into a running session (the second frame, another device)
+import { apps } from './run.mjs';
 import http from 'node:http';
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -20,7 +21,6 @@ const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const STATE = process.env.DEMO_STATE || '/run/demo-keeper/state.json';
 const SITES = (process.env.DEMO_SITES || 'https://purpleume.com').split(',');
 const PREVIEW_KEY = process.env.DEMO_PREVIEW_KEY || '';
-const apps = JSON.parse(readFileSync(new URL('./apps.json', import.meta.url), 'utf8'));
 const bridge = readFileSync(new URL('./bridge.js', import.meta.url));
 const live = new Map(); // "<app>--<sid>" -> { ip, port, endsAt, client, starting }
 const ended = new Map(); // session -> when it ended

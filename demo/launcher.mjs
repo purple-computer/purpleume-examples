@@ -3,17 +3,16 @@
 // commands with a checked app name and session id, nothing else.
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SID, fillEnv } from './lib.mjs';
+import { SID } from './lib.mjs';
+import { apps, containerOf, portOf } from './run.mjs';
 
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
-const DOMAIN = process.env.DEMO_DOMAIN || 'purpleume.com';
 const MAX = Number(process.env.DEMO_MAX_INSTANCES || 40);
 const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 420) * 1000;
 const MAX_AI = Number(process.env.DEMO_MAX_AI || 4);
-const apps = JSON.parse(readFileSync(new URL('./apps.json', import.meta.url), 'utf8'));
 const live = new Map(); // "<app>--<sid>" -> { app, sid, ip, endsAt }
 
 const docker = (...args) =>
@@ -23,7 +22,6 @@ const docker = (...args) =>
     );
   });
 
-const portOf = (a) => a.port || (a.kind === 'next' ? 443 : 8080);
 const name = (key) => 'demo-app-' + key;
 
 async function start(app, sid) {
@@ -37,47 +35,16 @@ async function start(app, sid) {
   const item = { app, sid, ip: '', endsAt: Date.now() + (a.seconds ? a.seconds * 1000 : LIFE_MS) };
   live.set(key, item);
   item.ready = (async () => {
-    const host = `${app}-demo.${DOMAIN}`;
-    const env = fillEnv(a.env, { sid, origin: `https://${host}` });
-    // Next.js takes its own address from HOSTNAME and PORT, and puts it in the
-    // links it makes. The name points to every address inside the container.
-    if (a.kind === 'next') Object.assign(env, { HOSTNAME: host, PORT: '443' });
-    if (a.ai) {
-      const key = process.env.DEMO_AI_KEY;
-      const url = process.env.DEMO_AI_URL;
-      Object.assign(env, {
-        OPENAI_BASE_URL: url, OPENAI_API_KEY: key, OPENAI_CHAT_MODEL: 'qwen4-35b-a3b', OPENAI_STT_MODEL: 'whisper-large-v3-turbo',
-        OPENAI_TTS_MODEL: 'kokoro', OPENAI_TTS_VOICE: 'af_heart', SPEECH_BASE_URL: url, SPEECH_API_KEY: key, ...fillEnv(a.env, { sid, origin: `https://${host}` }),
-      });
-    }
-    if (a.stripe) Object.assign(env, { STRIPE_SECRET_KEY: 'sk_test_demo', STRIPE_API_BASE: `http://${process.env.STRIPE_LISTEN}:12111` });
-    for (const s of ['PURPLEUME_API_SECRET', ...(a.secrets || [])]) {
-      if (!process.env[s]) throw new Error('missing secret ' + s);
-      env[s] = process.env[s];
-    }
+    const { env, args, port } = containerOf(app, a, sid);
     const dir = mkdtempSync(join(tmpdir(), 'demo-'));
     const file = join(dir, 'env');
     writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
-    const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => ['--tmpfs', `${p}:rw,nosuid,nodev,size=64m,mode=1777`]);
-    const extra = a.kind === 'next' ? ['--add-host', `${host}:0.0.0.0`, '--tmpfs', '/app/.next/cache:rw,nosuid,nodev,size=64m,mode=1777'] : [];
-    // demo-ai also reaches the media servers and the models.
-    const network = a.ai || a.joins ? 'demo-ai' : 'demo-app';
     try {
-      await docker(
-        'run', '-d', '--name', name(key), '--label', 'demo=app', '--network', network,
-        '--read-only', ...tmpfs, ...extra, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-        '--memory', a.memory || '256m', '--memory-swap', a.memory || '256m', '--cpus', a.cpus || '1', '--pids-limit', '200',
-        '--log-driver', 'none', '--restart', 'no', '--env-file', file,
-        // Nothing to look up: the only names a sample needs are added here.
-        ...(network === 'demo-ai' ? [] : ['--dns', '127.0.0.1']),
-        '--add-host', 'api.purpleume.com:' + (process.env.DEMO_API_IP || '85.155.169.2'),
-        'demo/' + app + ':current',
-      );
+      await docker('run', '-d', '--name', name(key), '--label', 'demo=app', '--log-driver', 'none', '--env-file', file, ...args);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
     item.ip = await docker('inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name(key));
-    const port = portOf(a);
     for (let i = 0; i < 150; i++) {
       try {
         await fetch(`http://${item.ip}:${port}${a.health || '/'}`, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
