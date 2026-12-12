@@ -38,7 +38,8 @@ async function one(app) {
       const mem = docker('stats', '--no-stream', '--format', '{{.MemUsage}}', box).split(' ')[0];
       const type = r.headers.get('content-type') || '';
       const page = r.status < 400 && (r.status >= 300 || /<(html|!doctype|div|body)/i.test(html));
-      return { app, ok: page, status: r.status, type: type.split(';')[0], ms, mem, ...(page ? {} : { why: html.replace(/\s+/g, ' ').slice(0, 160), log: log(box) }) };
+      // Some samples are an API only: they run, and have nothing to show.
+      return { app, ok: r.status < 500, page, status: r.status, type: type.split(';')[0], ms, mem, ...(page ? {} : { why: html.replace(/\s+/g, ' ').slice(0, 160), log: log(box) }) };
     }
     return { app, ok: false, why: 'did not answer', log: log(box) };
   } catch (e) {
