@@ -20,6 +20,7 @@
   let fill = null;
   const filled = new WeakSet();
   function scan() {
+    link(location.href);
     for (const a of document.querySelectorAll('a[href]')) link(a.href);
     for (const i of document.querySelectorAll('input[readonly],input[type=url],textarea[readonly]')) if (/^https?:/.test(i.value)) link(i.value);
     const t = document.body ? document.body.innerText.match(/https?:\/\/[^\s"'<>]+/g) : null;

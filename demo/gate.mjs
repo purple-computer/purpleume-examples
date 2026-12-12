@@ -23,7 +23,7 @@ const bridge = readFileSync(new URL('./bridge.js', import.meta.url));
 const live = new Map(); // "<app>--<sid>" -> { ip, port, endsAt, client, starting }
 const ended = new Map(); // session -> when it ended
 const requests = new Limiter(40, 400);
-const starts = new Limiter(12 / 3600, 12); // sessions per address
+const starts = new Limiter(20 / 3600, 20); // sessions per address
 const PER_CLIENT = 3;
 
 const sid = () => Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[randomInt(36)]).join('');
@@ -63,7 +63,7 @@ function page(res, status, key) {
   const [t, en, ja] = TEXT[key];
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; ${ANCESTORS}`,
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; ${ANCESTORS}`,
   });
   res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style><h1>${t}</h1><p>${en}</p><p lang=ja>${ja}</p><script src="/__demo/bridge.js" data-state="${key}"></script>`);
 }
@@ -80,12 +80,13 @@ async function session(req, res, h) {
   const st = state();
   if (st.closed) return page(res, 503, st.reason === 'limit' ? 'limit' : 'maintenance');
   const ip = client(req);
+  const tester = hasPreview(req);
   const mine = [...live.values()].filter((v) => v.client === ip);
-  if (mine.length >= PER_CLIENT) {
+  if (!tester && mine.length >= PER_CLIENT) {
     const first = mine.sort((a, b) => a.since - b.since)[0];
     finish(first.key, true);
   }
-  if (!starts.take(ip)) return page(res, 429, 'many');
+  if (!tester && !starts.take(ip)) return page(res, 429, 'many');
   const item = { key, client: ip, since: Date.now(), endsAt: Infinity };
   live.set(key, item);
   item.starting = launcher('/start', { app: h.app, sid: h.sid }).then((r) => {
@@ -118,6 +119,7 @@ const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'te', 'tra
 function upstream(req, s) {
   const headers = {};
   for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k) && !k.startsWith('cf-') && !k.startsWith('x-forwarded') && k !== 'forwarded' && k !== 'cdn-loop') headers[k] = v;
+  if (headers.cookie) headers.cookie = headers.cookie.split('; ').filter((c) => c !== PREVIEW_COOKIE).join('; ');
   headers['x-forwarded-for'] = client(req);
   headers['x-forwarded-proto'] = 'https';
   headers['x-forwarded-host'] = req.headers.host;
@@ -180,13 +182,16 @@ async function hook(req, res) {
   res.writeHead(200).end();
 }
 
+// Our own tests hold the preview key: they may open the demos that are not
+// public and are not counted.
+const PREVIEW_COOKIE = `__Secure-demo-preview=${PREVIEW_KEY}`;
+const hasPreview = (req) => PREVIEW_KEY !== '' && (req.headers.cookie || '').split('; ').includes(PREVIEW_COOKIE);
+
 function previewOk(req, res, app, url) {
-  if (apps[app].public) return true;
+  if (apps[app].public || hasPreview(req)) return true;
   if (!PREVIEW_KEY) return false;
-  const set = `__Secure-demo-preview=${PREVIEW_KEY}`;
-  if ((req.headers.cookie || '').includes(set)) return true;
   if (url.searchParams.get('demo-preview') !== PREVIEW_KEY) return false;
-  res.setHeader('set-cookie', `${set}; Domain=${DOMAIN}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`);
+  res.setHeader('set-cookie', `${PREVIEW_COOKIE}; Domain=${DOMAIN}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`);
   return true;
 }
 
