@@ -12,6 +12,7 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 | `keeper.mjs` | Closes every room after five minutes with the REST API, and stops the demos when the day's participant minutes are used |
 | `stripe.mjs` | A stand-in for Stripe, so that paid samples can be tried without a card |
 | `bridge.js` | Tells the Example page which links the sample has made, so that the second frame can open them |
-| `Dockerfile.next`, `build.sh` | Build the images from this checkout |
+| `local_only.py` | Lets the gate reach the samples that answer their own computer only |
+| `Dockerfile.*`, `build.sh` | Build the images from this checkout |
 
 Tests: `node --test "demo/test/*.test.mjs"`
