@@ -17,7 +17,7 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 | `bridge.js` | Tells the Example page which links the sample has made, so that the second frame can open them |
 | `local_only.py` | Lets the gate reach the samples that answer their own computer only |
 | `Dockerfile.*`, `build.sh`, `apt-proxy.mjs` | Build the images from this checkout (`build.sh --rest`: those of `apps-more.json`) |
-| `smoke.mjs` | Starts every sample once and asks for its first page |
+| `smoke.mjs`, `tried.json` | Starts every sample once and asks for its first page; the result of 2026-12-12 |
 | `bench.mjs` | Times a spoken turn of the voice agents |
 
 Opening another sample:
