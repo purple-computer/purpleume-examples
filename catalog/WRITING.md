@@ -144,6 +144,6 @@ Not in the product (never say purpleUMe has these; when a sample needs one, the 
 
 Words never to write
 - HIPAA (in any sentence), SOC 2, "GDPR compliant", "safe for kids", "best", "fastest",
-  "guaranteed", "unlimited", "100%", "lowest latency", "industry-leading", "world-class",
+  "guaranteed", "unlimited", "100%", "lowest latency", "industry-leading", "world-class".
   Medical, legal and children's use cases: describe the call flow only;
   compliance is the builder's job and is not discussed.
