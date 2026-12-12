@@ -45,17 +45,18 @@ function look(dir) {
     const m = /^([A-Z][A-Z0-9_]+)=(.*)$/.exec(line.trim());
     if (!m) continue;
     const [, k, v] = m;
-    const value = v.replace(/\s+#.*$/, '').trim();
+    const value = v.replace(/\s+#.*$/, '').trim().replace(/^("|')(.*)\1$/, '$2');
     if (ACCOUNT.test(k) && !value) return { off: `Needs an account of another company (${k})` };
     const group = OWN[k.split('_')[0]];
     if (group === 'ai') a.ai = true;
     if (group === 'stripe') a.stripe ??= true;
     if (k === 'STRIPE_WEBHOOK_SECRET' || k === 'PURPLEUME_WEBHOOK_SECRET') secrets.add(k);
-    if (group || /^(PORT|HOST|HOSTNAME|PURPLEUME_(API|WEBHOOK)_SECRET)$/.test(k) || /^UPSTASH_/.test(k)) continue;
+    if (group || /^(PORT|HOST|HOSTNAME|PURPLEUME_(API|WEBHOOK)_SECRET)$/.test(k) || /^(UPSTASH_|APP_ENV$|LOG_LEVEL$|.*_DEBUG$)/.test(k)) continue;
     if (/PASSCODE|_PASSWORD$/.test(k) && !/^REDIS/.test(k)) env[k] = 'demo-passcode';
     else if (k === 'APP_KEY') env[k] = 'base64:{secret64}';
     else if (k === 'DJANGO_ALLOWED_HOSTS') env[k] = '{host},localhost';
     else if (/^(APP_URL|SERVER_URL|ORIGIN|SITE_URL|PUBLIC_URL)$/.test(k)) env[k] = '{origin}';
+    else if (k === 'AGENT_MODE') env[k] = 'llm';
     else if (k === 'CACHE_STORE') env[k] = 'file';
     else if (/^REDIS_/.test(k)) continue;
     else if (/(SECRET|KEY|KEY_BASE)$/.test(k) && !value) env[k] = '{secret}';
@@ -79,6 +80,17 @@ function look(dir) {
     if (secrets.has('PURPLEUME_WEBHOOK_SECRET') && u.length) a.webhook = u.sort((x, y) => x.length - y.length)[0];
     if (a.stripe && s.length) a.stripe = s[0];
   }
+  // What the sample writes: its file system is read-only apart from these.
+  const docker = next ? '' : text(`${dir}/Dockerfile`);
+  const tmpfs = [];
+  if (/frankenphp/.test(docker)) {
+    a.caps = ['NET_BIND_SERVICE']; // the program asks for it, and does not start without
+    tmpfs.push(...['storage/framework/views', 'storage/framework/cache', 'storage/logs', 'bootstrap/cache'].map((p) => '/app/' + p), '/config/caddy', '/data/caddy');
+  }
+  if (existsSync(`${dir}/Gemfile`)) tmpfs.push(...['tmp', 'log'].map((p) => /^WORKDIR (\S+)/m.exec(docker)[1] + '/' + p));
+  for (const m of docker.matchAll(/mkdir -p ([\w/. -]+)/g)) if (!/storage\/framework/.test(m[1])) for (const p of m[1].trim().split(/\s+/)) if (/(^|\/)(data|recordings|notes|media|clips|out|var)$/.test(p)) tmpfs.push(p.startsWith('/') ? p : '/app/' + p);
+  if (tmpfs.length) a.tmpfs = [...new Set(tmpfs)];
+  for (const m of text(`${dir}/${example}`).matchAll(/^#? ?([A-Z_]+_DB|DATABASE_PATH|[A-Z_]+_DIR|(?:TICKETS|STATE|SEEN_EVENTS|[A-Z_]+_VOTES|[A-Z_]+_RESULTS)_FILE)=(.*)$/gm)) if (!/^(DOCS|HELP)/.test(m[1]) && !/REDIS/.test(m[1])) env[m[1]] = '/tmp/' + (m[2].trim().split('/').pop() || m[1].toLowerCase());
   if (Object.keys(env).length) a.env = env;
   a.a = a.b = '/';
   return a;

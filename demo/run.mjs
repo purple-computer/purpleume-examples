@@ -43,7 +43,7 @@ export function containerOf(app, a, sid) {
   const network = a.ai || a.joins ? 'demo-ai' : 'demo-app';
   const memory = a.memory || '256m';
   const args = [
-    '--network', network, '--read-only', ...tmpfs, ...extra, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+    '--network', network, '--read-only', ...tmpfs, ...extra, '--cap-drop', 'ALL', ...(a.caps || []).flatMap((c) => ['--cap-add', c]), '--security-opt', 'no-new-privileges',
     '--memory', memory, '--memory-swap', memory, '--cpus', a.cpus || '1', '--pids-limit', '200', '--restart', 'no',
     // Nothing to look up: the only names a sample needs are added here.
     ...(network === 'demo-ai' ? [] : ['--dns', '127.0.0.1']),
