@@ -6,13 +6,24 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 
 | File | What it does |
 | --- | --- |
-| `apps.json` | The samples that run here, with their environment |
+| `apps.json` | The samples written by hand, with their environment. Only these can be `public` |
+| `apps-more.json` | All the others, written by `scan.mjs` from their own files. `off`: why a sample cannot run here. `hold`: why it must not be opened yet |
+| `fixes.json` | Corrections `scan.mjs` adds |
+| `run.mjs` | The settings and limits of one container |
 | `gate.mjs` | The only entrance: picks the container from the host name, starts it on the first page request, limits requests and sessions per address |
 | `launcher.mjs` | Starts and removes the containers (read-only, no capabilities, limited memory and CPU). The only process that talks to Docker |
 | `keeper.mjs` | Closes every room after five minutes with the REST API, and stops the demos when the day's participant minutes are used |
 | `stripe.mjs` | A stand-in for Stripe, so that paid samples can be tried without a card |
 | `bridge.js` | Tells the Example page which links the sample has made, so that the second frame can open them |
 | `local_only.py` | Lets the gate reach the samples that answer their own computer only |
-| `Dockerfile.*`, `build.sh` | Build the images from this checkout |
+| `Dockerfile.*`, `build.sh`, `apt-proxy.mjs` | Build the images from this checkout (`build.sh --rest`: those of `apps-more.json`) |
+| `smoke.mjs` | Starts every sample once and asks for its first page |
+| `bench.mjs` | Times a spoken turn of the voice agents |
+
+Opening another sample:
+
+1. Every visitor's container uses the same purpleUMe project. The room names must differ from visitor to visitor (`{sid}` in the environment), and the sample must not read the rooms, events or usage of the whole project. Otherwise one visitor sees another.
+2. Move its entry from `apps-more.json` to `apps.json`, with the pages of the two people (`a`, `b`) and the fields to fill in, and run `node demo/scan.mjs`.
+3. Try it with two browsers, then set `"public": true`.
 
 Tests: `node --test "demo/test/*.test.mjs"`

@@ -67,3 +67,11 @@ test('apps.json', () => {
     if (a.b?.startsWith('^')) new RegExp(a.b);
   }
 });
+
+test('public samples keep the visitors apart', () => {
+  const apps = JSON.parse(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
+  for (const [name, a] of Object.entries(apps)) {
+    if (a.public) assert.ok(!a.hold && !a.off, name);
+    for (const [k, v] of Object.entries(a.env || {})) if (/_ROOM$|ROOM_PREFIX$/.test(k)) assert.match(v, /\{sid\}/, `${name} ${k}`);
+  }
+});

@@ -60,6 +60,7 @@ function look(dir) {
     else if (k === 'CACHE_STORE') env[k] = 'file';
     else if (/^REDIS_/.test(k)) continue;
     else if (/(SECRET|KEY|KEY_BASE)$/.test(k) && !value) env[k] = '{secret}';
+    else if (/ROOM_PREFIX$/.test(k)) env[k] = value.replace(/-?$/, '-{sid}-').replace(/^-/, '');
     else if (k === 'ROOM' || k === 'ROOMS' || /_ROOM$/.test(k)) env[k] = (value.split(',')[0] || 'demo') + '-{sid}';
     else if (value) env[k] = value;
   }
@@ -93,6 +94,11 @@ function look(dir) {
   for (const m of text(`${dir}/${example}`).matchAll(/^#? ?([A-Z_]+_DB|DATABASE_PATH|[A-Z_]+_DIR|(?:TICKETS|STATE|SEEN_EVENTS|[A-Z_]+_VOTES|[A-Z_]+_RESULTS)_FILE)=(.*)$/gm)) if (!/^(DOCS|HELP)/.test(m[1]) && !/REDIS/.test(m[1])) env[m[1]] = '/tmp/' + (m[2].trim().split('/').pop() || m[1].toLowerCase());
   if (Object.keys(env).length) a.env = env;
   a.a = a.b = '/';
+  // Every visitor's container uses the same project. A sample that reads the
+  // rooms, events or usage of the project would show one visitor the others,
+  // so it stays closed until it is told apart by ROOM_PREFIX or the like.
+  const code = [...files(dir)].map(text).join('\n');
+  if (/rooms\W{0,3}\.?(list|List)\w*\(|events\W{0,3}\.?(list|List)\w*\(|\/v1\/(events|usage|rooms)\b(?!\/)|usage\W{0,3}\.?(get|Get)\w*\(/.test(code)) a.hold = 'Reads the rooms, events or usage of the whole project';
   return a;
 }
 
