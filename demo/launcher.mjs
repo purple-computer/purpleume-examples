@@ -7,7 +7,7 @@ import { chmodSync, existsSync, rmSync, writeFileSync, mkdtempSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SID } from './lib.mjs';
-import { Pool } from './pool.mjs';
+import { Pool, call } from './pool.mjs';
 import { apps, containerOf, portOf } from './run.mjs';
 
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
@@ -70,6 +70,15 @@ async function stop(key) {
   if (item?.slot) pool.release(item.slot);
 }
 
+/** A token for guest.html: who is in the sample's room besides the visitor. */
+async function guest(key) {
+  const item = live.get(key);
+  const g = apps[item?.app]?.guest;
+  if (!g || !item.ip) throw Object.assign(new Error('no guest'), { status: 404 });
+  const { token } = await call(item.slot, 'POST', '/v1/tokens', { room: g.room, identity: g.identity || 'guest-bob', name: g.name || 'Bob', ttl: 600 });
+  return token;
+}
+
 setInterval(() => {
   for (const [key, v] of live) if (Date.now() > v.endsAt) stop(key);
 }, 2000);
@@ -90,6 +99,7 @@ const server = createServer(async (req, res) => {
     if (!/^[a-z0-9-]{1,60}$/.test(app || '') || !SID.test(sid || '')) return send(400, { error: 'bad request' });
     if (req.method === 'POST' && req.url === '/start') return send(200, await start(app, sid));
     if (req.method === 'POST' && req.url === '/stop') return await stop(`${app}--${sid}`), send(200, {});
+    if (req.method === 'POST' && req.url === '/guest') return send(200, { token: await guest(`${app}--${sid}`) });
     send(404, {});
   } catch (e) {
     console.error(String(e));

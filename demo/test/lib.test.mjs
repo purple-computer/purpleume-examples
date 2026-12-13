@@ -72,7 +72,7 @@ test('public samples keep the visitors apart', () => {
   for (const [name, a] of Object.entries(apps)) {
     if (a.public) assert.ok(!a.hold && !a.off, name);
     const rooms = Object.entries(a.env || {}).filter(([k]) => /_ROOM$|ROOM_PREFIX$/.test(k));
-    for (const [k, v] of rooms) assert.match(v, /\{sid\}/, `${name} ${k}`);
+    if (!a.pool) for (const [k, v] of rooms) assert.match(v, /\{sid\}/, `${name} ${k}`);
     // Without a lent project ("pool") a container uses the common one, so a public sample
     // has to say how its rooms differ from visit to visit: a room variable
     // with {sid}, or "rooms": "per-call" for a sample that names a new room

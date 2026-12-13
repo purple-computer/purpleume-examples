@@ -28,7 +28,7 @@ export const isShared = (name) => new RegExp(`^play[1-${SHARED}]$`).test(name);
 export function containerOf(app, a, sid, project = {}) {
   const host = `${hostOf(app)}-demo.${DOMAIN}`;
   const random = randomBytes(32);
-  const vars = { sid, host, origin: `https://${host}`, secret: random.toString('hex'), secret64: random.toString('base64') };
+  const vars = { sid, host, hostb: `${hostOf(app)}-demo-b.${DOMAIN}`, origin: `https://${host}`, secret: random.toString('hex'), secret64: random.toString('base64') };
   const env = {};
   // Next.js takes its own address from HOSTNAME and PORT, and puts it in the
   // links it makes. The name points to every address inside the container.

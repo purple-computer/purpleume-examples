@@ -10,6 +10,8 @@
 //
 //   /__demo/start            a new session
 //   /__demo/join?sid=&to=    into a running session (the second frame, another device)
+//   /__demo/guest            a plain page for the second frame: it plays the camera or the
+//                            other person that the sample expects in its room ("guest")
 //   /__demo/end              POST: the session is over
 import { apps, hostOf, isShared } from './run.mjs';
 import http from 'node:http';
@@ -26,6 +28,7 @@ const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const STATE = process.env.DEMO_STATE || '/run/demo-keeper/state.json';
 const SITES = (process.env.DEMO_SITES || 'https://purpleume.com').split(',');
 const PREVIEW_KEY = process.env.DEMO_PREVIEW_KEY || '';
+const guestPage = readFileSync(new URL('./guest.html', import.meta.url));
 const bridge = readFileSync(new URL('./bridge.js', import.meta.url));
 const live = new Map(); // "<app>--<sid>" -> { ip, port, endsAt, client, starting }
 const ended = new Map(); // session -> when it ended
@@ -243,6 +246,18 @@ function sessionIn(h, held, url) {
   return { name: h.app, app: asked || held.slice(0, Math.max(i, 0)), sid: held.slice(i + 1) };
 }
 
+// A short film for the samples that play one together. Browsers ask for ranges.
+const FILM = (() => { try { return readFileSync(new URL('./film.mp4', import.meta.url)); } catch { return null; } })();
+function film(req, res) {
+  if (!FILM) return res.writeHead(404).end();
+  const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+  const from = m ? Number(m[1]) : 0;
+  const to = Math.min(m?.[2] ? Number(m[2]) : FILM.length - 1, FILM.length - 1);
+  if (from > to) return res.writeHead(416, { 'content-range': `bytes */${FILM.length}` }).end();
+  res.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': to - from + 1, 'cache-control': 'public, max-age=86400', ...(m ? { 'content-range': `bytes ${from}-${to}/${FILM.length}` } : {}) });
+  res.end(FILM.subarray(from, to + 1));
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     if (!requests.take(client(req))) return res.writeHead(429, { 'retry-after': '5' }).end();
@@ -250,6 +265,7 @@ const server = http.createServer(async (req, res) => {
     if (!h) return res.writeHead(404).end();
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/__demo/bridge.js') return res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=300' }).end(bridge);
+    if (url.pathname === '/__demo/film.mp4') return film(req, res);
     if (h.app === 'hooks') return await hook(req, res);
     if (h.app === 'status') {
       const st = state();
@@ -287,6 +303,13 @@ const server = http.createServer(async (req, res) => {
       const key = `${h.app}--${h.sid}`;
       if (req.method === 'POST' && live.get(key)?.ip) finish(key, true);
       return res.writeHead(204, { 'cache-control': 'no-store' }).end();
+    }
+    if (url.pathname === '/__demo/guest' && apps[h.app].guest) {
+      return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'content-security-policy': ANCESTORS }).end(guestPage);
+    }
+    if (url.pathname === '/__demo/guest-token' && req.method === 'POST' && live.get(`${h.app}--${h.sid}`)?.ip) {
+      const { token } = await launcher('/guest', { app: h.app, sid: h.sid });
+      return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ token, camera: !!apps[h.app].guest.camera }));
     }
     if (url.pathname.startsWith('/__demo/pay/')) return await checkout(req, res, h, url.pathname.slice(12));
     const s = await session(req, res, h);

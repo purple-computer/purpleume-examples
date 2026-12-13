@@ -40,7 +40,7 @@
   });
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
-    fill = c.fill;
+    if (c.fill) fill = Object.fromEntries(Object.entries(c.fill).map(([k, v]) => [k, v.replace('{origin}', location.origin)]));
     say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt });
     const go = () => { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] }); setTimeout(scan, 400); };
     document.readyState === 'complete' ? go() : addEventListener('load', go);

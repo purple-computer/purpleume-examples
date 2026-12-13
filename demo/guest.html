@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The other side</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "@purpleume/rtc": "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js"
+    },
+    "integrity": {
+      "https://cdn.jsdelivr.net/npm/@purpleume/rtc@0.1.0-beta.4/dist/index.js": "sha384-iUj7iGne1+59zrch1QfygPqfFI6rhvPur6XgSIjxeWrcfCBFVBhsT8YRj7+oiR/8"
+    }
+  }
+  </script>
+  <script src="/__demo/bridge.js" async></script>
+  <style>
+    body { margin: 0; padding: 1.25rem; font: 16px/1.5 system-ui, sans-serif; color: #1c1f2e; }
+    button { padding: .55rem 1.1rem; border: 0; border-radius: 6px; background: #1c1f2e; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    #grid { display: grid; gap: .75rem; margin-top: 1rem; }
+    video { width: 100%; border-radius: 8px; background: #000; }
+    p { margin: 0 0 .75rem; color: #4a4f63; }
+  </style>
+</head>
+<body>
+  <p id="about"></p>
+  <button id="join" disabled>Start / 開始</button> <button id="leave" hidden>Stop / 停止</button>
+  <p id="status" role="status"></p>
+  <div id="grid"></div>
+  <script type="module">
+    // Stands in for what the sample expects besides its own pages: a camera,
+    // or another app whose people are in the same room.
+    import { Room } from '@purpleume/rtc';
+    const $ = (id) => document.getElementById(id);
+    const getToken = async () => {
+      const r = await fetch('/__demo/guest-token', { method: 'POST' });
+      if (!r.ok) throw new Error('Not ready yet / まだ始められません');
+      const j = await r.json();
+      return j.token;
+    };
+    $('about').textContent = 'This side plays the camera, or the other person in the room. / こちらはカメラ役、または部屋にいる相手役です。';
+    $('join').disabled = false;
+    let room;
+    $('join').onclick = async () => {
+      $('join').disabled = true;
+      try {
+        room = await Room.connect(await getToken(), { getToken });
+        room.on('trackSubscribed', ({ track }) => { const el = track.attach(); el.hidden = track.kind !== 'video'; $('grid').append(el); });
+        room.on('trackUnsubscribed', ({ track }) => track.detach().forEach((el) => el.remove()));
+        room.on('disconnected', ({ reason }) => { $('grid').replaceChildren(); $('join').disabled = false; $('leave').hidden = true; $('status').textContent = `Left: ${reason}`; });
+        const camera = await room.localParticipant.publishCamera();
+        const own = camera.track.attach();
+        own.muted = true;
+        $('grid').prepend(own);
+        await room.localParticipant.publishMicrophone();
+        $('leave').hidden = false;
+        $('status').textContent = 'Live / 配信中';
+      } catch (e) { $('join').disabled = false; $('status').textContent = e.message; }
+    };
+    $('leave').onclick = () => room?.disconnect();
+  </script>
+</body>
+</html>

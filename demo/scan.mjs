@@ -54,7 +54,7 @@ function look(dir) {
     if (group || /^(PORT|HOST|HOSTNAME|PURPLEUME_(API|WEBHOOK)_SECRET)$/.test(k) || /^(UPSTASH_|APP_ENV$|LOG_LEVEL$|.*_DEBUG$)/.test(k)) continue;
     if (/PASSCODE|_PASSWORD$/.test(k) && !/^REDIS/.test(k)) env[k] = 'demo-passcode';
     else if (k === 'APP_KEY') env[k] = 'base64:{secret64}';
-    else if (k === 'DJANGO_ALLOWED_HOSTS') env[k] = '{host},localhost';
+    else if (k === 'DJANGO_ALLOWED_HOSTS') env[k] = '{host},{hostb},localhost';
     else if (/^(APP_URL|SERVER_URL|ORIGIN|SITE_URL|PUBLIC_URL)$/.test(k)) env[k] = '{origin}';
     else if (k === 'AGENT_MODE') env[k] = 'llm';
     else if (k === 'CACHE_STORE') env[k] = 'file';

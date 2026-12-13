@@ -9,10 +9,10 @@ const SETTINGS = { enabled: process.env.DEMO_POOL_MODERATION !== 'off', mode: 'a
 /** @returns {{ project: string, api_secret: string, webhook_secret: string }[]} */
 export const readPool = () => JSON.parse(process.env.DEMO_POOL || '[]');
 
-const call = async (slot, method, path, body) => {
+export const call = async (slot, method, path, body) => {
   const r = await fetch(API + path, { method, headers: { authorization: 'Bearer ' + slot.api_secret, 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) });
   if (!r.ok && r.status !== 404) throw new Error(`${method} ${path.split('?')[0]} ${r.status}`);
-  return r.status === 200 ? r.json() : null;
+  return r.status === 200 || r.status === 201 ? r.json() : null;
 };
 
 export async function clean(slot) {
