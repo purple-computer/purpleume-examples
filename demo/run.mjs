@@ -13,6 +13,8 @@ const SHARED = 8;
 
 // apps.json is written by hand and wins; apps-more.json comes from scan.mjs.
 export const apps = { ...read('./apps-more.json'), ...read('./apps.json') };
+// The demos that borrow a project stay closed until those projects are ready for visitors.
+if (process.env.DEMO_POOL_PUBLIC !== 'on') for (const a of Object.values(apps)) if (a.pool) a.public = false;
 export const portOf = (a) => a.port || (a.kind === 'next' ? 443 : 8080);
 
 /** Samples without a name of their own share a few (the DNS of the domain has a limit). */
