@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 # What the model may call. Strict schemas, and no customer id anywhere.
@@ -57,18 +58,28 @@ class FunctionError(Exception):
 
 @dataclass
 class Shop:
-    """Made-up orders and slots. Shared by every conversation of the process."""
+    """Made-up orders and slots. Shared by every conversation of the process.
 
-    orders: Dict[str, Dict[str, str]] = field(default_factory=lambda: {
-        "A-1001": {"customer": "cus_1001", "status": "shipped", "delivery": "2026-12-11", "item": "Walnut desk"},
-        "A-1002": {"customer": "cus_1001", "status": "preparing", "delivery": "2026-12-15", "item": "Desk lamp"},
-        "A-2001": {"customer": "cus_2002", "status": "delivered", "delivery": "2026-12-01", "item": "Office chair"},
-    })
-    slots: Dict[str, Optional[str]] = field(default_factory=lambda: {  # slot id -> customer who booked it
-        "2026-12-10T10:00": None, "2026-12-10T14:00": None, "2026-12-11T09:30": None,
-        "2026-12-11T16:00": "cus_2002", "2026-12-14T11:00": None,
-    })
+    The dates count from today, so that there is always something to book:
+    slots at 10:00 and 14:00 on each of the next 14 days.
+    """
+
+    today: date = field(default_factory=date.today)
+    orders: Dict[str, Dict[str, str]] = field(init=False)
+    slots: Dict[str, Optional[str]] = field(init=False)  # slot id -> customer who booked it
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def __post_init__(self) -> None:
+        def day(n: int) -> str:
+            return (self.today + timedelta(days=n)).isoformat()
+
+        self.orders = {
+            "A-1001": {"customer": "cus_1001", "status": "shipped", "delivery": day(2), "item": "Walnut desk"},
+            "A-1002": {"customer": "cus_1001", "status": "preparing", "delivery": day(6), "item": "Desk lamp"},
+            "A-2001": {"customer": "cus_2002", "status": "delivered", "delivery": day(-8), "item": "Office chair"},
+        }
+        self.slots = {"%sT%s" % (day(n), time): None for n in range(1, 15) for time in ("10:00", "14:00")}
+        self.slots[day(2) + "T14:00"] = "cus_2002"
 
 
 class Functions:

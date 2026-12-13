@@ -13,6 +13,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from datetime import date, timedelta
 from http.server import ThreadingHTTPServer
 
 import httpx
@@ -26,6 +27,8 @@ from shop import TOOLS, FunctionError, Functions, Shop
 # A made-up secret of the right shape. Tokens are signed locally, so no network is used.
 SECRET = "_".join(["pum", "sk", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "a" * 43])
 PASSCODE = "correct horse battery"
+TODAY = date(2026, 12, 9)
+
 ENV = {
     "PURPLEUME_API_SECRET": SECRET,
     "OPENAI_BASE_URL": "http://127.0.0.1:8000/v1",
@@ -73,7 +76,7 @@ class ConfigTest(unittest.TestCase):
 
 class ShopTest(unittest.TestCase):
     def setUp(self):
-        self.f = Functions(Shop(), "cus_1001")
+        self.f = Functions(Shop(TODAY), "cus_1001")
         self.f.turn = 1
 
     def test_tools_never_take_a_customer(self):
@@ -91,7 +94,12 @@ class ShopTest(unittest.TestCase):
 
     def test_slots(self):
         self.assertEqual(self.f.call("list_slots", {})["slots"][0], "2026-12-10T10:00")
-        self.assertNotIn("2026-12-11T16:00", self.f.call("list_slots", {"day": "2026-12-11"})["slots"])  # taken
+        self.assertNotIn("2026-12-11T14:00", self.f.call("list_slots", {"day": "2026-12-11"})["slots"])  # taken
+
+    def test_the_dates_count_from_today(self):
+        slots = Functions(Shop(), "cus_1001").call("list_slots", {})["slots"]
+        self.assertEqual(len(slots), 5)
+        self.assertEqual(slots[0][:10], (date.today() + timedelta(days=1)).isoformat())
 
     def test_booking_needs_a_yes_in_a_later_turn(self):
         self.assertEqual(self.f.call("book_slot", {"slot_id": "2026-12-10T14:00"})["status"], "needs_confirmation")
@@ -106,7 +114,7 @@ class ShopTest(unittest.TestCase):
             self.f.call("confirm_booking", {})  # nothing proposed any more
 
     def test_taken_and_unknown(self):
-        for slot, code in (("2026-12-11T16:00", "slot_taken"), ("2026-12-12T08:00", "unknown_slot")):
+        for slot, code in (("2026-12-11T14:00", "slot_taken"), ("2026-12-12T08:00", "unknown_slot")):
             with self.assertRaises(FunctionError) as e:
                 self.f.call("book_slot", {"slot_id": slot})
             self.assertEqual(e.exception.code, code)
@@ -166,7 +174,7 @@ class RespondTest(unittest.TestCase):
         room = FakeRoom()
         room.name = "support-1"
         llm = OpenAICompatible(config.llm, transport=httpx.MockTransport(script))
-        return agent.Agent(room, FakeVoice(), config, Functions(Shop(), "cus_1001"), llm=llm), room  # type: ignore[arg-type]
+        return agent.Agent(room, FakeVoice(), config, Functions(Shop(TODAY), "cus_1001"), llm=llm), room  # type: ignore[arg-type]
 
     def test_order_lookup(self):
         script = Script(tool_call("lookup_order", {"order_id": "A-1001"}),
@@ -181,6 +189,7 @@ class RespondTest(unittest.TestCase):
         first, second = script.requests
         self.assertEqual(first["tools"], TOOLS)
         self.assertEqual(first["messages"][0]["role"], "system")
+        self.assertIn(date.today().isoformat(), first["messages"][0]["content"])
         self.assertEqual(second["messages"][-1]["role"], "tool")
         self.assertEqual(json.loads(second["messages"][-1]["content"])["status"], "shipped")
         cards = [body for topic, body in room.sent if topic == "result"]
