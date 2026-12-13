@@ -7,13 +7,15 @@ import { chmodSync, existsSync, rmSync, writeFileSync, mkdtempSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SID } from './lib.mjs';
+import { Pool } from './pool.mjs';
 import { apps, containerOf, portOf } from './run.mjs';
 
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const MAX = Number(process.env.DEMO_MAX_INSTANCES || 40);
 const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 420) * 1000;
 const MAX_AI = Number(process.env.DEMO_MAX_AI || 4);
-const live = new Map(); // "<app>--<sid>" -> { app, sid, ip, endsAt }
+const live = new Map(); // "<app>--<sid>" -> { app, sid, ip, endsAt, slot }
+const pool = new Pool();
 
 const docker = (...args) =>
   new Promise((ok, fail) => {
@@ -32,10 +34,12 @@ async function start(app, sid) {
   if (!a || a.off) throw Object.assign(new Error('unknown app'), { status: 404 });
   if (live.size >= MAX) throw Object.assign(new Error('busy'), { status: 503 });
   if (a.ai && [...live.values()].filter((v) => apps[v.app].ai).length >= MAX_AI) throw Object.assign(new Error('busy'), { status: 503 });
-  const item = { app, sid, ip: '', endsAt: Date.now() + (a.seconds ? a.seconds * 1000 : LIFE_MS) };
+  const slot = a.pool ? pool.take() : null;
+  if (a.pool && !slot) throw Object.assign(new Error('busy'), { status: 503 });
+  const item = { app, sid, slot, ip: '', endsAt: Date.now() + (a.seconds ? a.seconds * 1000 : LIFE_MS) };
   live.set(key, item);
   item.ready = (async () => {
-    const { env, args, port } = containerOf(app, a, sid);
+    const { env, args, port } = containerOf(app, a, sid, slot ? { PURPLEUME_API_SECRET: slot.api_secret, PURPLEUME_WEBHOOK_SECRET: slot.webhook_secret } : {});
     const dir = mkdtempSync(join(tmpdir(), 'demo-'));
     const file = join(dir, 'env');
     writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n') + '\n', { mode: 0o600 });
@@ -48,7 +52,7 @@ async function start(app, sid) {
     for (let i = 0; i < 150; i++) {
       try {
         await fetch(`http://${item.ip}:${port}${a.health || '/'}`, { redirect: 'manual', signal: AbortSignal.timeout(2000) });
-        return { ip: item.ip, port, endsAt: item.endsAt };
+        return { ip: item.ip, port, endsAt: item.endsAt, project: slot?.project };
       } catch {
         await new Promise((r) => setTimeout(r, 200));
       }
@@ -60,8 +64,10 @@ async function start(app, sid) {
 }
 
 async function stop(key) {
+  const item = live.get(key);
   live.delete(key);
   await docker('rm', '-f', name(key)).catch(() => {});
+  if (item?.slot) pool.release(item.slot);
 }
 
 setInterval(() => {
@@ -78,7 +84,7 @@ const server = createServer(async (req, res) => {
   const send = (status, v) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   try {
     if (req.method === 'GET' && req.url === '/list') {
-      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt }) => ({ app, sid, ip, port: portOf(apps[app]), endsAt })));
+      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt, slot }) => ({ app, sid, ip, port: portOf(apps[app]), endsAt, project: slot?.project })));
     }
     const { app, sid } = await body(req);
     if (!/^[a-z0-9-]{1,60}$/.test(app || '') || !SID.test(sid || '')) return send(400, { error: 'bad request' });

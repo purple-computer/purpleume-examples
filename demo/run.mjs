@@ -9,14 +9,24 @@ const read = (f) => {
   return existsSync(u) ? JSON.parse(readFileSync(u, 'utf8')) : {};
 };
 const DOMAIN = process.env.DEMO_DOMAIN || 'purpleume.com';
+const SHARED = 8;
 
 // apps.json is written by hand and wins; apps-more.json comes from scan.mjs.
 export const apps = { ...read('./apps-more.json'), ...read('./apps.json') };
 export const portOf = (a) => a.port || (a.kind === 'next' ? 443 : 8080);
 
+/** Samples without a name of their own share a few (the DNS of the domain has a limit). */
+export const hostOf = (app) => {
+  if (!apps[app]?.shared) return app;
+  let h = 0;
+  for (const c of app) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `play${(h % SHARED) + 1}`;
+};
+export const isShared = (name) => new RegExp(`^play[1-${SHARED}]$`).test(name);
+
 /** @returns {{ env: Record<string, string>, args: string[], port: number }} */
-export function containerOf(app, a, sid) {
-  const host = `${app}-demo.${DOMAIN}`;
+export function containerOf(app, a, sid, project = {}) {
+  const host = `${hostOf(app)}-demo.${DOMAIN}`;
   const random = randomBytes(32);
   const vars = { sid, host, origin: `https://${host}`, secret: random.toString('hex'), secret64: random.toString('base64') };
   const env = {};
@@ -34,8 +44,9 @@ export function containerOf(app, a, sid) {
   if (a.stripe) Object.assign(env, { STRIPE_SECRET_KEY: 'sk_test_demo', STRIPE_API_BASE: `http://${process.env.STRIPE_LISTEN}:12111` });
   Object.assign(env, fillEnv(a.env, vars));
   for (const s of ['PURPLEUME_API_SECRET', ...(a.secrets || [])]) {
-    if (!process.env[s]) throw new Error('missing secret ' + s);
-    env[s] = process.env[s];
+    const v = project[s] || process.env[s];
+    if (!v) throw new Error('missing secret ' + s);
+    env[s] = v;
   }
   const tmpfs = ['/tmp', ...(a.tmpfs || [])].flatMap((p) => {
     const [path, exec] = p.split(':'); // "/path:exec" for a sample that unpacks a native library
