@@ -54,6 +54,7 @@ function look(dir) {
     if (k === 'STRIPE_WEBHOOK_SECRET' || k === 'PURPLEUME_WEBHOOK_SECRET') secrets.add(k);
     if (group || /^(PORT|HOST|HOSTNAME|PURPLEUME_(API|WEBHOOK)_SECRET)$/.test(k) || /^(UPSTASH_|APP_ENV$|LOG_LEVEL$|.*_DEBUG$)/.test(k)) continue;
     if (/PASSCODE|_PASSWORD$/.test(k) && !/^REDIS/.test(k)) env[k] = 'demo-passcode';
+    else if (k === 'DJANGO_SUPERUSER_USERNAME') env[k] = 'demo';
     else if (k === 'APP_KEY') env[k] = 'base64:{secret64}';
     // The gate has checked the name already; webhooks come to the address.
     else if (k === 'DJANGO_ALLOWED_HOSTS') Object.assign(env, { [k]: '*', RENDER_EXTERNAL_HOSTNAME: '{host}' });
@@ -101,6 +102,10 @@ function look(dir) {
   // fixed room names and lists of rooms are no problem. The history of the
   // project stays, so a sample that shows it stays closed.
   a.pool = a.shared = true;
+  // Laravel and Rails write the routes under /api without it.
+  if (existsSync(join(dir, 'routes/api.php')) || /^ {4}post "webhooks\//m.test(text(join(dir, 'config/routes.rb')))) {
+    for (const k of ['webhook', 'stripe']) if (typeof a[k] === 'string' && !a[k].startsWith('/api/')) a[k] = '/api' + a[k];
+  }
   const code = [...files(dir)].map(text).join('\n');
   if (/(events|incidents)\W{0,3}\.?(list|List)\w*\(|\/v1\/(events|moderation\/incidents)\b/.test(code)) a.hold = 'Shows what happened earlier in the project';
   return a;
@@ -110,6 +115,11 @@ const all = {};
 for (const e of readdirSync('.', { withFileTypes: true })) {
   if (!e.isDirectory() || /^(\.|catalog$|demo$|node_modules$)/.test(e.name) || Object.hasOwn(byHand, e.name)) continue;
   const a = look(e.name);
+  // The same application with another framework has the same entrances.
+  const base = byHand[e.name.replace(/-(angular|django|express|laravel|nuxt|rails|remix|sveltekit)$/, '')];
+  if (base && !a.off) {
+    Object.assign(a, { a: base.a, b: base.b, fill: { ...base.fill, ...(a.env?.DJANGO_SUPERUSER_USERNAME ? { '#id_username': 'demo', '#id_password': 'demo-passcode' } : {}) }, fillB: { ...base.fillB } });
+  }
   const f = fixes[e.name];
   all[e.name] = f ? { ...a, ...f, ...(a.env || f.env ? { env: { ...a.env, ...f.env } } : {}) } : a;
   if (all[e.name].off) all[e.name] = { off: all[e.name].off };
