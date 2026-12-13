@@ -54,7 +54,14 @@ export function purpleume(): PurpleumeClient {
 
 export function stripe(): Stripe {
   if (!env.STRIPE_SECRET_KEY) throw new ConfigError('Set STRIPE_SECRET_KEY (see .env.example).');
-  return (stripeClient ??= new Stripe(env.STRIPE_SECRET_KEY));
+  if (stripeClient) return stripeClient;
+  // STRIPE_API_BASE is for tests against a stand-in for Stripe only.
+  const base = env.STRIPE_API_BASE ? new URL(env.STRIPE_API_BASE) : null;
+  stripeClient = new Stripe(
+    env.STRIPE_SECRET_KEY,
+    base ? { host: base.hostname, port: Number(base.port || (base.protocol === 'http:' ? 80 : 443)), protocol: base.protocol === 'http:' ? 'http' : 'https' } : {},
+  );
+  return stripeClient;
 }
 
 export function currency(): string {

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { Limiter, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
+import { Pool } from '../pool.mjs';
+import { apps, hostOf, isShared } from '../run.mjs';
 import { Payments, group, total } from '../stripe.mjs';
 
 const D = 'example.com';
@@ -59,7 +60,6 @@ test('the Stripe stand-in', async () => {
   srv.close();
 });
 test('apps.json', () => {
-  const apps = JSON.parse(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
   for (const [n, a] of Object.entries(apps)) {
     assert.match(n, /^[a-z0-9][a-z0-9-]*$/);
     assert.ok(!n.includes('--'), n);
@@ -69,17 +69,36 @@ test('apps.json', () => {
 });
 
 test('public samples keep the visitors apart', () => {
-  const apps = JSON.parse(readFileSync(new URL('../apps.json', import.meta.url), 'utf8'));
   for (const [name, a] of Object.entries(apps)) {
     if (a.public) assert.ok(!a.hold && !a.off, name);
     const rooms = Object.entries(a.env || {}).filter(([k]) => /_ROOM$|ROOM_PREFIX$/.test(k));
-    for (const [k, v] of rooms) assert.match(v, /\{sid\}/, `${name} ${k}`);
-    // Every container uses the same purpleUMe project, so a public sample
+    if (!a.pool) for (const [k, v] of rooms) assert.match(v, /\{sid\}/, `${name} ${k}`);
+    // Without a lent project ("pool") a container uses the common one, so a public sample
     // has to say how its rooms differ from visit to visit: a room variable
     // with {sid}, or "rooms": "per-call" for a sample that names a new room
     // for every call by itself. A sample with one fixed room and neither
     // would put every visitor in the same room.
-    if (a.public) assert.ok(rooms.length > 0 || a.rooms === 'per-call', `${name}: no room variable with {sid} and no "rooms": "per-call"`);
+    if (a.public) assert.ok(a.pool || rooms.length > 0 || a.rooms === 'per-call', `${name}: no room variable with {sid} and no "rooms": "per-call"`);
     if (a.rooms !== undefined) assert.equal(a.rooms, 'per-call', name);
   }
+});
+
+test('samples on a shared name', () => {
+  assert.equal(hostOf('random-chat'), 'random-chat');
+  for (const [name, a] of Object.entries(apps)) if (a.shared) assert.ok(isShared(hostOf(name)), name);
+  assert.ok(!Object.keys(apps).some(isShared));
+});
+
+test('a lent project is cleaned before it is lent, and again before the next visitor', async () => {
+  const log = [];
+  const pool = new Pool([{ project: 'p1' }, { project: 'p2' }], async (s) => void log.push(s.project));
+  assert.equal(pool.take(), null);
+  await new Promise(setImmediate);
+  const first = pool.take();
+  assert.equal(first.project, 'p1');
+  await pool.release(first);
+  assert.deepEqual(log, ['p1', 'p2', 'p1']);
+  assert.equal(pool.take().project, 'p2');
+  assert.equal(pool.take().project, 'p1');
+  assert.equal(pool.take(), null);
 });

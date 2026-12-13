@@ -45,7 +45,7 @@ export default function Home({ name }: Props) {
     return (
       <>
         <h1>purpleUMe with the Pages Router</h1>
-        <form onSubmit={signIn}>
+        <form key="sign-in" onSubmit={signIn}>
           <label>
             Your name <input id="name" name="name" required maxLength={40} autoComplete="nickname" />
           </label>
@@ -59,10 +59,11 @@ export default function Home({ name }: Props) {
     );
   }
 
+  // The key: without it React keeps the input of the sign-in form, with the name in it.
   return (
     <>
       <h1>Hello, {name}</h1>
-      <form onSubmit={open}>
+      <form key="open" onSubmit={open}>
         <label>
           Room <input id="room" name="room" required pattern="[a-z0-9][a-z0-9\-]{2,39}" defaultValue="lobby" autoComplete="off" />
         </label>

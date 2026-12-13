@@ -18,7 +18,8 @@ The button copies this folder to your GitHub account and asks for one value: you
 | [`app/call.tsx`](app/call.tsx) | The call: connects with `@purpleume/rtc` in an effect, shows tiles and a participant list, shares the screen, leaves on unmount |
 | [`app/session.server.ts`](app/session.server.ts), [`app/rooms.server.ts`](app/rooms.server.ts) | The cookie session, in place of your sign-in, and who may enter which room and with which grants |
 | [`app/routes/healthz.ts`](app/routes/healthz.ts) | `GET /healthz` for the platform's health check |
-| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The `react-router-serve` server in a container, and the Render Blueprint |
+| [`server.mjs`](server.mjs) | The production server: the static files and React Router, behind a proxy that ends HTTPS |
+| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The server in a container, and the Render Blueprint |
 
 ## Run it
 

@@ -21,7 +21,8 @@ The button copies this folder to your GitHub account and asks for two values: yo
 | [`app/lib/active-speaker.ts`](app/lib/active-speaker.ts), [`app/lib/speaker.ts`](app/lib/speaker.ts) | The active speaker: Web Audio levels of every microphone, smoothed, with a short delay before the highlight moves |
 | [`app/lib/layout.ts`](app/lib/layout.ts) | Columns and pages of the grid |
 | [`app/routes/healthz.ts`](app/routes/healthz.ts) | `GET /healthz` for the platform's health check |
-| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The `react-router-serve` server in a container, and the Render Blueprint |
+| [`server.mjs`](server.mjs) | The production server: the static files and React Router, behind a proxy that ends HTTPS |
+| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The server in a container, and the Render Blueprint |
 
 ## Run it
 

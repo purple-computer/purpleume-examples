@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 def client() -> stripe.StripeClient:
     if not settings.STRIPE_SECRET_KEY:
         raise ConfigError("Set STRIPE_SECRET_KEY (see .env.example).")
+    if settings.STRIPE_API_BASE:
+        return stripe.StripeClient(settings.STRIPE_SECRET_KEY, base_addresses={"api": settings.STRIPE_API_BASE})
     return stripe.StripeClient(settings.STRIPE_SECRET_KEY)
 
 

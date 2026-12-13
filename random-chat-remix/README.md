@@ -20,7 +20,8 @@ The button copies this folder to your GitHub account, adds an Upstash Redis data
 | [`app/lib/chat.server.ts`](app/lib/chat.server.ts) | The token, the visitor's identity, the store and the request limits, on the server only |
 | [`app/lib/memory-store.ts`](app/lib/memory-store.ts), [`app/lib/redis-store.ts`](app/lib/redis-store.ts) | The queue: in memory in one server process, in Redis on Vercel |
 | [`app/routes/healthz.ts`](app/routes/healthz.ts) | `GET /healthz` for the platform's health check |
-| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The `react-router-serve` server in a container, and the Render Blueprint |
+| [`server.mjs`](server.mjs) | The production server: the static files and React Router, behind a proxy that ends HTTPS |
+| [`Dockerfile`](Dockerfile), [`render.yaml`](render.yaml) | The server in a container, and the Render Blueprint |
 
 ## Run it
 
