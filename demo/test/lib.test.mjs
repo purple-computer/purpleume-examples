@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { Limiter, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
-import { Pool } from '../pool.mjs';
+import { Pool, clean } from '../pool.mjs';
 import { apps, hostOf, isShared } from '../run.mjs';
 import { Payments, group, total } from '../stripe.mjs';
 
@@ -101,4 +101,16 @@ test('a lent project is cleaned before it is lent, and again before the next vis
   assert.equal(pool.take().project, 'p2');
   assert.equal(pool.take().project, 'p1');
   assert.equal(pool.take(), null);
+});
+
+test('cleaning puts every moderation field back by name', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    if (o.method === 'PATCH') sent.push(JSON.parse(o.body));
+    return new Response(JSON.stringify({ data: [] }), { status: 200 });
+  });
+  await clean({ project: 'p1', api_secret: 'x' });
+  for (const k of ['actions', 'thresholds']) assert.deepEqual(Object.keys(sent[0][k]).sort(), ['dangerous', 'sexual', 'violence']);
+  assert.equal(sent[0].failMode, 'open');
+  assert.equal(sent[0].allowExternalProcessing, false);
 });
