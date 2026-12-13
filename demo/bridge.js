@@ -34,6 +34,10 @@
   }
   let timer = 0;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = 0; scan(); }, 300); };
+  // The Example page says when the visitor ends the demo: the seat is free again.
+  addEventListener('message', (e) => {
+    if (e.source === parent && sites.includes(e.origin) && e.data?.demo === 1 && e.data.type === 'end') fetch('/__demo/end', { method: 'POST', keepalive: true }).catch(() => {});
+  });
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
     fill = c.fill;
