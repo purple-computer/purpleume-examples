@@ -10,6 +10,7 @@
 //
 //   /__demo/start            a new session
 //   /__demo/join?sid=&to=    into a running session (the second frame, another device)
+//   /__demo/end              POST: the session is over
 import { apps, hostOf, isShared } from './run.mjs';
 import http from 'node:http';
 import { randomInt } from 'node:crypto';
@@ -280,6 +281,12 @@ const server = http.createServer(async (req, res) => {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, sites: SITES }));
+    }
+    if (url.pathname === '/__demo/end') {
+      // The page around the frames was left: the seat is free for someone else.
+      const key = `${h.app}--${h.sid}`;
+      if (req.method === 'POST' && live.get(key)?.ip) finish(key, true);
+      return res.writeHead(204, { 'cache-control': 'no-store' }).end();
     }
     if (url.pathname.startsWith('/__demo/pay/')) return await checkout(req, res, h, url.pathname.slice(12));
     const s = await session(req, res, h);
