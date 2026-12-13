@@ -23,6 +23,7 @@ export const CLOSE_EVERY_MS = 30_000;
  * @param {string} config.apiSecret            PURPLEUME_API_SECRET
  * @param {string} config.consultantPasscode   CONSULTANT_PASSCODE, at least 12 characters
  * @param {string} [config.stripeSecretKey]    STRIPE_SECRET_KEY
+ * @param {string} [config.stripeApiBase]      STRIPE_API_BASE, for tests against a stand-in for Stripe only
  * @param {string} [config.stripeWebhookSecret] STRIPE_WEBHOOK_SECRET
  * @param {string} [config.currency]           CURRENCY, default usd
  * @param {boolean} [config.trustProxy]        TRUST_PROXY=1 behind Render's or Railway's proxy
@@ -37,7 +38,9 @@ export function createApp(config) {
   // Tokens are signed locally, without a request to purpleUMe.
   const signer = config.apiSecret ? new AccessToken({ apiSecret: config.apiSecret }) : null;
   const rest = config.rest ?? (config.apiSecret ? new PurpleumeClient({ apiSecret: config.apiSecret }) : null);
-  const stripe = config.stripe ?? (config.stripeSecretKey ? new Stripe(config.stripeSecretKey) : null);
+  const base = config.stripeApiBase ? new URL(config.stripeApiBase) : null;
+  const stripeOptions = base ? { host: base.hostname, port: Number(base.port || (base.protocol === 'http:' ? 80 : 443)), protocol: base.protocol === 'http:' ? 'http' : 'https' } : {};
+  const stripe = config.stripe ?? (config.stripeSecretKey ? new Stripe(config.stripeSecretKey, stripeOptions) : null);
 
   // The server runs all the time, so it closes ended rooms on a timer.
   if (rest) {

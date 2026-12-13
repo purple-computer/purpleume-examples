@@ -5,6 +5,7 @@ const config = {
   apiSecret: process.env.PURPLEUME_API_SECRET ?? '',
   consultantPasscode: process.env.CONSULTANT_PASSCODE ?? '',
   stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? '',
+  stripeApiBase: process.env.STRIPE_API_BASE ?? '',
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
   currency: process.env.CURRENCY ?? '',
   trustProxy: process.env.TRUST_PROXY === '1',

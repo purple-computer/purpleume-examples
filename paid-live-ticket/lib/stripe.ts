@@ -14,7 +14,14 @@ let client: Stripe | undefined;
 export function stripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new ConfigError('Set STRIPE_SECRET_KEY (see .env.example).');
-  return (client ??= new Stripe(key));
+  if (client) return client;
+  // STRIPE_API_BASE is for tests against a stand-in for Stripe only.
+  const base = process.env.STRIPE_API_BASE ? new URL(process.env.STRIPE_API_BASE) : null;
+  client = new Stripe(
+    key,
+    base ? { host: base.hostname, port: Number(base.port || (base.protocol === 'http:' ? 80 : 443)), protocol: base.protocol === 'http:' ? 'http' : 'https' } : {},
+  );
+  return client;
 }
 
 /** The part of the Stripe client that createCheckout uses: tests pass a stand-in. */

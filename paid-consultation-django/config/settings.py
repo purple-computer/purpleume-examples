@@ -19,6 +19,8 @@ PURPLEUME_API_SECRET = os.environ.get("PURPLEUME_API_SECRET", "")
 CONSULTANT_PASSCODE = os.environ.get("CONSULTANT_PASSCODE", "")
 # Stripe: the API key for Checkout, and the signing secret of the webhook endpoint.
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
+# For tests against a stand-in for Stripe only.
+STRIPE_API_BASE = os.environ.get("STRIPE_API_BASE", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 CURRENCY = (os.environ.get("CURRENCY") or "usd").lower()
 # Optional: the bearer token a scheduler sends to /api/cron/close-rooms.

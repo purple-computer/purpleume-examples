@@ -54,7 +54,7 @@ function look(dir) {
     if (group || /^(PORT|HOST|HOSTNAME|PURPLEUME_(API|WEBHOOK)_SECRET)$/.test(k) || /^(UPSTASH_|APP_ENV$|LOG_LEVEL$|.*_DEBUG$)/.test(k)) continue;
     if (/PASSCODE|_PASSWORD$/.test(k) && !/^REDIS/.test(k)) env[k] = 'demo-passcode';
     else if (k === 'APP_KEY') env[k] = 'base64:{secret64}';
-    else if (k === 'DJANGO_ALLOWED_HOSTS') env[k] = '{host},{hostb},localhost';
+    else if (k === 'DJANGO_ALLOWED_HOSTS') Object.assign(env, { [k]: '{host},{hostb},localhost', RENDER_EXTERNAL_HOSTNAME: '{host}' });
     else if (/^(APP_URL|SERVER_URL|ORIGIN|SITE_URL|PUBLIC_URL)$/.test(k)) env[k] = '{origin}';
     else if (k === 'AGENT_MODE') env[k] = 'llm';
     else if (k === 'CACHE_STORE') env[k] = 'file';
@@ -94,6 +94,7 @@ function look(dir) {
   for (const m of text(`${dir}/${example}`).matchAll(/^#? ?([A-Z_]+_DB|DATABASE_PATH|[A-Z_]+_DIR|(?:TICKETS|STATE|SEEN_EVENTS|[A-Z_]+_VOTES|[A-Z_]+_RESULTS)_FILE)=(.*)$/gm)) if (!/^(DOCS|HELP)/.test(m[1]) && !/REDIS/.test(m[1])) env[m[1]] = '/tmp/' + (m[2].trim().split('/').pop() || m[1].toLowerCase());
   if (Object.keys(env).length) a.env = env;
   a.a = a.b = '/';
+  if (Object.values(env).includes('demo-passcode')) a.fill = a.fillB = { 'input[type=password]': 'demo-passcode', 'input[id*=passcode i]': 'demo-passcode' };
   // These samples get a project of their own for the session (pool.mjs), so
   // fixed room names and lists of rooms are no problem. The history of the
   // project stays, so a sample that shows it stays closed.

@@ -8,6 +8,7 @@ const env = vi.hoisted(() => ({
   PURPLEUME_API_SECRET: 'pum_sk_01JCM4T8Z2Q0V7N3K5R9XB6DYE_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8' as string | undefined,
   CONSULTANT_PASSCODE: 'test-passcode-for-the-consultant',
   STRIPE_SECRET_KEY: undefined as string | undefined,
+  STRIPE_API_BASE: undefined as string | undefined,
   STRIPE_WEBHOOK_SECRET: 'whsec_' + 'test'.repeat(8),
   CURRENCY: undefined,
   CRON_SECRET: 'test-cron-secret-0123456789',

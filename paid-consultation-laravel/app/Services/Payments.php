@@ -30,7 +30,13 @@ class Payments
             throw new MissingSetting('Set STRIPE_SECRET_KEY in .env (see .env.example).');
         }
 
-        return $this->client ??= new StripeClient($key);
+        $options = ['api_key' => $key];
+        // STRIPE_API_BASE is for tests against a stand-in for Stripe only.
+        if (($base = (string) config('services.stripe.api_base')) !== '') {
+            $options['api_base'] = $base;
+        }
+
+        return $this->client ??= new StripeClient($options);
     }
 
     /**

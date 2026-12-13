@@ -24,6 +24,7 @@ return [
 
     'stripe' => [
         'secret' => env('STRIPE_SECRET_KEY'),
+        'api_base' => env('STRIPE_API_BASE'),
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
         'currency' => env('CURRENCY', 'usd'),
     ],
