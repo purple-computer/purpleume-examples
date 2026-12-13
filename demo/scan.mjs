@@ -102,6 +102,8 @@ function look(dir) {
   // fixed room names and lists of rooms are no problem. The history of the
   // project stays, so a sample that shows it stays closed.
   a.pool = a.shared = true;
+  // Django's addresses may end in a slash, and a POST to the other form is not redirected.
+  if (a.webhook && existsSync(`${dir}/manage.py`)) for (const f of files(dir)) if (/urls\.py$/.test(f) && text(f).includes(`"${a.webhook.slice(1)}/"`)) a.webhook += '/';
   // Laravel and Rails write the routes under /api without it.
   if (existsSync(join(dir, 'routes/api.php')) || /^ {4}post "webhooks\//m.test(text(join(dir, 'config/routes.rb')))) {
     for (const k of ['webhook', 'stripe']) if (typeof a[k] === 'string' && !a[k].startsWith('/api/')) a[k] = '/api' + a[k];
