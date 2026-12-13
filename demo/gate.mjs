@@ -212,7 +212,7 @@ function previewOk(req, res, app, url) {
 const payments = new Payments({
   secret: process.env.STRIPE_WEBHOOK_SECRET || '',
   sessionOf: (ip) => {
-    for (const [key, v] of live) if (v.ip === ip && apps[key.split('--')[0]].stripe) return { key, host: `${hostOf(key.split('--')[0])}-demo.${DOMAIN}` };
+    for (const [key, v] of live) if (v.ip === ip && apps[key.split('--')[0]].stripe) return { key, host: `${hostOf(key.split('--')[0])}-demo${v.poster === 'b' ? '-b' : ''}.${DOMAIN}` };
     return null;
   },
 });
@@ -313,7 +313,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/__demo/pay/')) return await checkout(req, res, h, url.pathname.slice(12));
     const s = await session(req, res, h);
-    if (s && s.ip) proxy(req, res, s);
+    if (!s?.ip) return;
+    if (req.method === 'POST') s.poster = h.side; // the side that asks for a payment is the side that pays
+    proxy(req, res, s);
   } catch (e) {
     console.error(String(e));
     res.headersSent ? res.destroy() : res.writeHead(500).end();
