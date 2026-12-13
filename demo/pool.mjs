@@ -4,7 +4,12 @@
 
 const API = process.env.PURPLEUME_API_URL || 'https://api.purpleume.com';
 const HOOK = process.env.DEMO_HOOK || 'https://hooks-demo.purpleume.com/';
-const SETTINGS = { enabled: process.env.DEMO_POOL_MODERATION !== 'off', mode: 'auto', actions: {}, thresholds: {}, allowExternalProcessing: false };
+// Every field by name: the API merges actions and thresholds, so an empty object would keep what the last visitor set.
+const SETTINGS = {
+  enabled: process.env.DEMO_POOL_MODERATION !== 'off', mode: 'auto', failMode: 'open', sources: ['camera', 'screen'],
+  actions: { sexual: 'notify', violence: 'notify', dangerous: 'notify' }, thresholds: { sexual: 0.8, violence: 0.8, dangerous: 0.8 },
+  allowTokenOverride: false, allowRemoteProcessing: true, allowDistillation: false, allowExternalProcessing: false,
+};
 
 /** @returns {{ project: string, api_secret: string, webhook_secret: string }[]} */
 export const readPool = () => JSON.parse(process.env.DEMO_POOL || '[]');
