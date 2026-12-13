@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const byHand = JSON.parse(readFileSync('demo/apps.json', 'utf8'));
+// settings found by trying the samples
 const fixes = JSON.parse(readFileSync('demo/fixes.json', 'utf8'));
 const OUT = 'demo/apps-more.json';
 
