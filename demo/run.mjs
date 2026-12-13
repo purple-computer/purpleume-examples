@@ -37,7 +37,7 @@ export function containerOf(app, a, sid, project = {}) {
     const key = process.env.DEMO_AI_KEY;
     const url = process.env.DEMO_AI_URL;
     Object.assign(env, {
-      OPENAI_BASE_URL: url, OPENAI_API_KEY: key, OPENAI_CHAT_MODEL: 'qwen4-35b-a3b', OPENAI_STT_MODEL: 'whisper-large-v3-turbo',
+      OPENAI_BASE_URL: url, OPENAI_API_KEY: key, OPENAI_CHAT_MODEL: 'qwen4-35b-a3b', OPENAI_VISION_MODEL: 'qwen4-35b-a3b', OPENAI_STT_MODEL: 'whisper-large-v3-turbo',
       OPENAI_TTS_MODEL: 'kokoro', OPENAI_TTS_VOICE: 'af_heart', SPEECH_BASE_URL: url, SPEECH_API_KEY: key,
     });
   }
