@@ -45,7 +45,7 @@ You need Python 3.11 or later, a purpleUMe account, and a server with the OpenAI
    python server.py
    ```
 
-4. Open http://localhost:3000, type the passcode and click **Call**. Ask "Where is my order A-1001?", then "Can you book a delivery appointment on December tenth?". The agent proposes a slot and waits; say yes, and the card changes from **Proposed** to **Booked**. Use headphones, so that the agent does not hear itself.
+4. Open http://localhost:3000, type the passcode and click **Call**. Ask "Where is my order A-1001?", then "Can you book a delivery appointment for tomorrow?". The agent proposes a slot and waits; say yes, and the card changes from **Proposed** to **Booked**. Use headphones, so that the agent does not hear itself.
 
 | Variable | Default | |
 | --- | --- | --- |

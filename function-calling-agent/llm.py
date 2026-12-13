@@ -12,6 +12,7 @@ import asyncio
 import io
 import wave
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 import av
@@ -102,9 +103,11 @@ class OpenAICompatible:
 
     async def chat(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]) -> Dict[str, Any]:
         """The assistant's message: content, or tool_calls to run."""
+        # Without the date, the model cannot place "tomorrow" or guess the year.
+        today = " Today is %s." % date.today().strftime("%A, %Y-%m-%d")
         res = await self._http.post("chat/completions", json={
             "model": self.config.chat_model,
-            "messages": [{"role": "system", "content": self.config.prompt}] + messages,
+            "messages": [{"role": "system", "content": self.config.prompt + today}] + messages,
             "tools": tools,
             "tool_choice": "auto",
             "parallel_tool_calls": False,  # one function at a time, in order
