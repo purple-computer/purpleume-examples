@@ -6,7 +6,7 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 
 | File | What it does |
 | --- | --- |
-| `apps.json` | The samples written by hand, with their environment |
+| `apps.json` | The samples written by hand, with their environment. `css` adds style rules inside the frame, for a sample that is too tall for it |
 | `apps-more.json` | All the others, written by `scan.mjs` from their own files. `off`: why a sample cannot run here. `hold`: why it must not be opened. `public`, `joins` and other marks come from `fixes.json`. They borrow a project per session (`pool`) and open only with `DEMO_POOL_PUBLIC=on` |
 | `fixes.json` | Corrections `scan.mjs` adds |
 | `run.mjs` | The settings and limits of one container |
