@@ -1,11 +1,59 @@
 // Added to every page of a demo session by the gate. It tells the Example page
 // around the frame which links the sample has made (so the second frame can
-// open them) and fills the demo passcode in.
+// open them), when the call is connected, and what keeps a camera or microphone
+// from starting. It also fills the demo passcode in.
 (() => {
   'use strict';
   const me = document.currentScript;
   let sites = [];
-  const say = (m) => { if (parent !== window) for (const s of sites) parent.postMessage({ demo: 1, ...m }, s); };
+  const early = [];
+  const say = (m) => {
+    if (parent === window) return;
+    if (!sites.length) return void early.push(m);
+    for (const s of sites) parent.postMessage({ demo: 1, ...m }, s);
+  };
+
+  // The minutes of the demo count from the first connection of a call.
+  let live = false;
+  const connected = () => {
+    if (live) return;
+    live = true;
+    fetch('/__demo/live', { method: 'POST' }).then((r) => r.json()).then((j) => say({ type: 'live', endsAt: j.endsAt })).catch(() => { live = false; });
+  };
+  const Peer = window.RTCPeerConnection;
+  if (Peer) window.RTCPeerConnection = class RTCPeerConnection extends Peer {
+    constructor(...a) {
+      super(...a);
+      this.addEventListener('connectionstatechange', () => { if (this.connectionState === 'connected') connected(); });
+    }
+  };
+
+  // Only the kind of failure is told, never anything of the picture or sound.
+  const media = navigator.mediaDevices;
+  const ask = media?.getUserMedia?.bind(media);
+  if (ask) media.getUserMedia = async (c) => {
+    const wait = setTimeout(() => say({ type: 'media', state: 'waiting' }), 3000);
+    try {
+      const s = await ask(c);
+      say({ type: 'media', state: 'ok' });
+      return s;
+    } catch (e) {
+      const state = { NotAllowedError: 'denied', NotFoundError: 'missing', NotReadableError: 'busy' }[e?.name];
+      if (state) say({ type: 'media', state });
+      throw e;
+    } finally {
+      clearTimeout(wait);
+    }
+  };
+
+  // The frame is lower than the window the samples are made for. A rule of the
+  // sample itself wins over this one.
+  if (parent !== window) {
+    const css = document.createElement('style');
+    css.textContent = ':where(video:not(:fullscreen)){max-height:45vh}';
+    (document.head || document.documentElement).append(css);
+  }
+
   const sent = new Set();
   const own = location.hostname.replace(/-b(?=\.)/, '');
   const link = (v) => {
@@ -41,7 +89,8 @@
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
     if (c.fill) fill = Object.fromEntries(Object.entries(c.fill).map(([k, v]) => [k, v.replace('{origin}', location.origin)]));
-    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt });
+    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, live: !!c.live, calls: true });
+    for (const m of early.splice(0)) say(m);
     const go = () => { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] }); setTimeout(scan, 400); };
     document.readyState === 'complete' ? go() : addEventListener('load', go);
   }).catch(() => {});

@@ -10,15 +10,27 @@ Every visitor gets their own container of the sample, in a room of its own, for 
 | `apps-more.json` | All the others, written by `scan.mjs` from their own files. `off`: why a sample cannot run here. `hold`: why it must not be opened. `public`, `joins` and other marks come from `fixes.json`. They borrow a project per session (`pool`) and open only with `DEMO_POOL_PUBLIC=on` |
 | `fixes.json` | Corrections `scan.mjs` adds |
 | `run.mjs` | The settings and limits of one container |
-| `gate.mjs` | The only entrance: picks the container from the host name, starts it on the first page request, limits requests and sessions per address |
+| `gate.mjs` | The only entrance: picks the container from the host name, starts it after the check below, limits requests and sessions |
+| `start.js`, `solve.js` | The check before a demo starts: the visitor's browser calculates for about a second, and the gate verifies the answer (`Work` in `lib.mjs`). No cookie, no other company |
 | `launcher.mjs` | Starts and removes the containers (read-only, no capabilities, limited memory and CPU). The only process that talks to Docker |
 | `keeper.mjs` | Closes every room after five minutes with the REST API, and stops the demos when the day's participant minutes are used |
 | `stripe.mjs` | A stand-in for Stripe, so that paid samples can be tried without a card |
-| `bridge.js` | Tells the Example page which links the sample has made, so that the second frame can open them |
+| `bridge.js` | Tells the Example page which links the sample has made, so that the second frame can open them, when the call is connected and why a camera does not start |
 | `local_only.py` | Lets the gate reach the samples that answer their own computer only |
 | `Dockerfile.*`, `build.sh`, `apt-proxy.mjs` | Build the images from this checkout (`build.sh --rest`: those of `apps-more.json`) |
 | `smoke.mjs`, `tried.json` | Starts every sample once and asks for its first page; the result of 2026-12-12 |
 | `bench.mjs` | Times a spoken turn of the voice agents |
+
+Limits (an IPv6 /64 counts as one address):
+
+| What | Limit |
+| --- | --- |
+| Sessions per address | 20 an hour, 40 a day, 3 at a time; with an AI 8 an hour, 1 at a time |
+| Sessions together | 30 a minute, 40 at a time, 4 of them with an AI, 12 with a lent project |
+| Length | 5 minutes (4 with an AI) to connect the call in, and 5 (4) minutes from then on |
+| Everything | The participant minutes of a day (`DEMO_DAILY_MINUTES`) |
+
+The check makes automatic starts expensive, but a real browser under a script passes it. The limits are there for that.
 
 Opening another sample:
 
