@@ -38,7 +38,7 @@
       say({ type: 'media', state: 'ok' });
       return s;
     } catch (e) {
-      const state = { NotAllowedError: 'denied', NotFoundError: 'missing', NotReadableError: 'busy' }[e?.name];
+      const state = { NotAllowedError: 'denied', NotFoundError: 'missing', OverconstrainedError: 'missing', NotReadableError: 'busy' }[e?.name];
       if (state) say({ type: 'media', state });
       throw e;
     } finally {
