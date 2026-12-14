@@ -1,5 +1,5 @@
 // Starts and stops one container per visitor. The only part of the demo host
-// that may talk to Docker. It listens on a unix socket and accepts three
+// that may talk to Docker. It listens on a unix socket and accepts a few
 // commands with a checked app name and session id, nothing else.
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
@@ -12,7 +12,7 @@ import { apps, containerOf, portOf } from './run.mjs';
 
 const SOCKET = process.env.LAUNCHER_SOCKET || '/run/demo/launcher.sock';
 const MAX = Number(process.env.DEMO_MAX_INSTANCES || 40);
-const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 420) * 1000;
+const LIFE_MS = Number(process.env.DEMO_SESSION_SECONDS || 300) * 1000;
 const MAX_AI = Number(process.env.DEMO_MAX_AI || 4);
 const live = new Map(); // "<app>--<sid>" -> { app, sid, ip, endsAt, slot }
 const pool = new Pool();
@@ -26,6 +26,8 @@ const docker = (...args) =>
 
 const name = (key) => 'demo-app-' + key;
 
+const lifeOf = (a) => (a.seconds ? a.seconds * 1000 : a.ai ? Math.min(240000, LIFE_MS) : LIFE_MS);
+
 async function start(app, sid) {
   const key = `${app}--${sid}`;
   const have = live.get(key);
@@ -36,7 +38,7 @@ async function start(app, sid) {
   if (a.ai && [...live.values()].filter((v) => apps[v.app].ai).length >= MAX_AI) throw Object.assign(new Error('busy'), { status: 503 });
   const slot = a.pool ? pool.take() : null;
   if (a.pool && !slot) throw Object.assign(new Error('busy'), { status: 503 });
-  const item = { app, sid, slot, ip: '', endsAt: Date.now() + (a.seconds ? a.seconds * 1000 : LIFE_MS) };
+  const item = { app, sid, slot, ip: '', endsAt: Date.now() + lifeOf(a), called: false };
   live.set(key, item);
   item.ready = (async () => {
     const { env, args, port } = containerOf(app, a, sid, slot ? { PURPLEUME_API_SECRET: slot.api_secret, PURPLEUME_WEBHOOK_SECRET: slot.webhook_secret } : {});
@@ -70,6 +72,17 @@ async function stop(key) {
   if (item?.slot) pool.release(item.slot);
 }
 
+/**
+ * The call of a session is connected. A session gets its minutes at the start,
+ * to find the buttons in, and once more from here, for the call.
+ */
+function callStarted(key) {
+  const item = live.get(key);
+  if (!item?.ip) throw Object.assign(new Error('no session'), { status: 404 });
+  if (!item.called) Object.assign(item, { called: true, endsAt: Date.now() + lifeOf(apps[item.app]) });
+  return { endsAt: item.endsAt };
+}
+
 /** A token for guest.html: who is in the sample's room besides the visitor. */
 async function guest(key) {
   const item = live.get(key);
@@ -93,12 +106,13 @@ const server = createServer(async (req, res) => {
   const send = (status, v) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v));
   try {
     if (req.method === 'GET' && req.url === '/list') {
-      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt, slot }) => ({ app, sid, ip, port: portOf(apps[app]), endsAt, project: slot?.project })));
+      return send(200, [...live.values()].filter((v) => v.ip).map(({ app, sid, ip, endsAt, called, slot }) => ({ app, sid, ip, port: portOf(apps[app]), endsAt, called, project: slot?.project })));
     }
     const { app, sid } = await body(req);
     if (!/^[a-z0-9-]{1,60}$/.test(app || '') || !SID.test(sid || '')) return send(400, { error: 'bad request' });
     if (req.method === 'POST' && req.url === '/start') return send(200, await start(app, sid));
     if (req.method === 'POST' && req.url === '/stop') return await stop(`${app}--${sid}`), send(200, {});
+    if (req.method === 'POST' && req.url === '/live') return send(200, callStarted(`${app}--${sid}`));
     if (req.method === 'POST' && req.url === '/guest') return send(200, { token: await guest(`${app}--${sid}`) });
     send(404, {});
   } catch (e) {

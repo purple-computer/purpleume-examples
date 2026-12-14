@@ -1,5 +1,5 @@
 // Pure helpers of the demo host (tested in test/).
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const SID = /^[a-z0-9]{12}$/;
 const HOST = /^([a-z0-9][a-z0-9-]*?)-demo(-b)?$/;
@@ -90,4 +90,73 @@ export function review(rooms, { now, maxAgeMs, elapsedMs }) {
     if (now - Date.parse(r.createdAt) >= maxAgeMs) close.push(r);
   }
   return { minutes, close };
+}
+
+/** One address for the limits: an IPv6 subscriber has a whole /64. */
+export function addressKey(ip) {
+  const s = String(ip || '').toLowerCase().replace(/%.*$/, '');
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (v4) return v4[1];
+  if (!s.includes(':')) return s;
+  const [a, b] = s.split('::');
+  const head = a ? a.split(':') : [];
+  const tail = b ? b.split(':') : [];
+  const all = s.includes('::') ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+/*
+ * The check before a demo starts. The page gets a signed question, its
+ * browser calculates for about a second (solve.js), and the gate checks the
+ * answer with a few hashes. A question is good for two minutes, for one start,
+ * one sample and one address. Nothing is kept but the questions already used.
+ */
+export const WORK = { parts: 16, bits: 17 };
+export class Work {
+  constructor(secret, { parts, bits } = WORK, now = () => Date.now()) {
+    Object.assign(this, { secret, parts, bits, now, used: new Map() });
+  }
+  sign(text, who) {
+    return createHmac('sha256', this.secret).update(`${text}|${who}`).digest('hex');
+  }
+  ask(who) {
+    const text = `${this.now() + 120000}.${randomBytes(12).toString('hex')}`;
+    const question = `${text}.${this.sign(text, who)}`;
+    return { question, seed: createHash('sha256').update(question).digest('hex'), parts: this.parts, bits: this.bits };
+  }
+  check(question, answer, who) {
+    const m = /^(\d{13}\.[0-9a-f]{24})\.([0-9a-f]{64})$/.exec(question || '');
+    if (!m) return false;
+    const now = this.now();
+    const until = Number(m[1].slice(0, 13));
+    if (until < now || until > now + 120000) return false;
+    if (!timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(this.sign(m[1], who), 'hex'))) return false;
+    const n = String(answer || '').split('.').map(Number);
+    if (n.length !== this.parts || !n.every((x) => Number.isInteger(x) && x >= 0 && x < 2 ** 32)) return false;
+    const b = Buffer.alloc(40);
+    createHash('sha256').update(question).digest().copy(b);
+    for (let i = 0; i < n.length; i++) {
+      b.writeUInt32BE(i, 32);
+      b.writeUInt32BE(n[i], 36);
+      if (createHash('sha256').update(b).digest().readUInt32BE(0) >= 2 ** (32 - this.bits)) return false;
+    }
+    if (this.used.has(question)) return false;
+    for (const [q, t] of this.used) if (t < now) this.used.delete(q);
+    this.used.set(question, until);
+    return true;
+  }
+}
+
+/**
+ * Which demos are full, and for how many seconds at least.
+ * live: the running sessions { app, endsAt }; max: { all, ai, pool }.
+ */
+export function waits(live, apps, max, now = Date.now()) {
+  // A session that is still starting has no end yet.
+  const left = (list, n) => (list.length < n ? 0 : Math.max(1, Math.round((Math.min(now + 300000, ...list.map((v) => v.endsAt)) - now) / 1000)));
+  const of = (k) => live.filter((v) => apps[v.app]?.[k]);
+  const all = left(live, max.all);
+  const ai = left(of('ai'), max.ai);
+  const pool = left(of('pool'), max.pool);
+  return (a) => Math.max(all, a.ai ? ai : 0, a.pool ? pool : 0);
 }

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { Limiter, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook } from '../lib.mjs';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { Limiter, Work, addressKey, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook, waits } from '../lib.mjs';
 import { Pool, clean } from '../pool.mjs';
 import { apps, hostOf, isShared } from '../run.mjs';
 import { Payments, group, total } from '../stripe.mjs';
@@ -25,6 +27,41 @@ test('Limiter', () => {
   assert.deepEqual([l.take('a'), l.take('a'), l.take('a'), l.take('b')], [true, true, false, true]);
   t = 1000;
   assert.equal(l.take('a'), true);
+});
+test('an IPv6 subscriber is one address', () => {
+  assert.equal(addressKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(addressKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(addressKey('2001:db8:0:1:2:3:4:5'), addressKey('2001:0DB8::1:ffff:0:0:9'));
+  assert.notEqual(addressKey('2001:db8:0:1::5'), addressKey('2001:db8:0:2::5'));
+});
+test('the check before a demo', () => {
+  // solve.js is a worker of the page; here its function is called directly.
+  const solve = vm.runInThisContext(readFileSync(new URL('../solve.js', import.meta.url), 'utf8') + ';solve');
+  let t = 1797000000000;
+  const w = new Work('secret', { parts: 3, bits: 8 }, () => t);
+  const round = (who) => { const q = w.ask(who); return [q.question, solve(q.seed, q.parts, q.bits).join('.')]; };
+  const [q, n] = round('random-chat|203.0.113.7');
+  assert.equal(w.check(q, n, 'random-chat|203.0.113.8'), false, 'another address');
+  assert.equal(w.check(q, n, 'live-stage|203.0.113.7'), false, 'another sample');
+  assert.equal(w.check(q, n.split('.').slice(1).join('.'), 'random-chat|203.0.113.7'), false, 'a part is missing');
+  assert.equal(w.check(q.replace(/^\d/, '2'), n, 'random-chat|203.0.113.7'), false, 'a changed time');
+  assert.equal(w.check(q, n, 'random-chat|203.0.113.7'), true);
+  assert.equal(w.check(q, n, 'random-chat|203.0.113.7'), false, 'used twice');
+  const [q2, n2] = round('a|b');
+  const wrong = n2.split('.').map((x) => Number(x) + 1).join('.');
+  assert.equal(w.check(q2, wrong, 'a|b'), false, 'a wrong answer');
+  t += 120001;
+  assert.equal(w.check(q2, n2, 'a|b'), false, 'too late');
+  for (const x of ['', null, 'x.y.z', '1'.repeat(500)]) assert.equal(w.check(x, n, 'a|b'), false);
+});
+test('when a seat is free again', () => {
+  const list = { web: {}, talk: { ai: true }, lent: { pool: true } };
+  const max = { all: 3, ai: 1, pool: 1 };
+  const one = waits([{ app: 'talk', endsAt: 61000 }], list, max, 1000);
+  assert.deepEqual([one(list.web), one(list.talk), one(list.lent)], [0, 60, 0]);
+  const full = waits([{ app: 'web', endsAt: 31000 }, { app: 'web', endsAt: Infinity }, { app: 'talk', endsAt: 61000 }], list, max, 1000);
+  assert.deepEqual([full(list.web), full(list.talk)], [30, 60]);
+  assert.equal(waits([], list, max)(list.web), 0);
 });
 test('verifyWebhook', () => {
   const body = Buffer.from('{"a":1}');

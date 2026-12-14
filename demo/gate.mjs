@@ -8,16 +8,17 @@
 //   status-demo.<domain>     what can be started now (read by the Example pages)
 //   hooks-demo.<domain>      purpleUMe webhooks, passed on to the running sessions
 //
-//   /__demo/start            a new session
+//   /__demo/start            a new session, after a small calculation of the browser (start.js)
 //   /__demo/join?sid=&to=    into a running session (the second frame, another device)
 //   /__demo/guest            a plain page for the second frame: it plays the camera or the
 //                            other person that the sample expects in its room ("guest")
+//   /__demo/live             POST: the call is connected, the minutes count from here
 //   /__demo/end              POST: the session is over
 import { apps, hostOf, isShared } from './run.mjs';
 import http from 'node:http';
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Limiter, SID, SID_COOKIE, cookie, cookiesIn, cookiesOut, parseHost, verifyWebhook } from './lib.mjs';
+import { Limiter, SID, SID_COOKIE, Work, addressKey, cookie, cookiesIn, cookiesOut, parseHost, verifyWebhook, waits } from './lib.mjs';
 import { Payments } from './stripe.mjs';
 
 // The webhook secret of every project, and the project it belongs to.
@@ -29,12 +30,20 @@ const STATE = process.env.DEMO_STATE || '/run/demo-keeper/state.json';
 const SITES = (process.env.DEMO_SITES || 'https://purpleume.com').split(',');
 const PREVIEW_KEY = process.env.DEMO_PREVIEW_KEY || '';
 const guestPage = readFileSync(new URL('./guest.html', import.meta.url));
-const bridge = readFileSync(new URL('./bridge.js', import.meta.url));
+const scripts = Object.fromEntries(['bridge.js', 'start.js', 'solve.js'].map((f) => [`/__demo/${f}`, readFileSync(new URL(`./${f}`, import.meta.url))]));
 const live = new Map(); // "<app>--<sid>" -> { ip, port, endsAt, client, starting }
 const ended = new Map(); // session -> when it ended
 const requests = new Limiter(40, 400);
-const starts = new Limiter(20 / 3600, 20); // sessions per address
+// Sessions per address (an IPv6 /64 counts as one), and of everyone together.
+const starts = new Limiter(20 / 3600, 20);
+const startsDay = new Limiter(40 / 86400, 40);
+const startsAi = new Limiter(8 / 3600, 8);
+const startsAll = new Limiter(30 / 60, 30);
 const PER_CLIENT = 3;
+const PER_CLIENT_AI = 1;
+const MAX = { all: Number(process.env.DEMO_MAX_INSTANCES || 40), ai: Number(process.env.DEMO_MAX_AI || 4), pool: POOL.length };
+const work = new Work(randomBytes(32));
+const granted = new Map(); // session -> when its visitor passed the check
 
 const sid = () => Array.from({ length: 12 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[randomInt(36)]).join('');
 const state = () => {
@@ -78,7 +87,8 @@ function page(res, status, key) {
   res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style><h1>${t}</h1><p>${en}</p><p lang=ja>${ja}</p>${key === 'ended' ? '<p><a href="/__demo/start">Start again / もう一度始める</a></p>' : ''}<script src="/__demo/bridge.js" data-state="${key}"></script>`);
 }
 
-const client = (req) => String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '');
+const address = (req) => String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '');
+const client = (req) => addressKey(address(req));
 const isPage = (req) => req.method === 'GET' && /text\/html/.test(req.headers.accept || '');
 
 async function session(req, res, h) {
@@ -87,17 +97,24 @@ async function session(req, res, h) {
   if (have) return have.starting ? have.starting : have;
   if (ended.has(key)) return page(res, 410, 'ended');
   if (!isPage(req)) return void res.writeHead(404, { 'cache-control': 'no-store' }).end();
+  // Only someone who passed the check opens a session; a link to a session
+  // that is not running opens none.
+  if (!granted.has(key)) return h.side === 'b' ? page(res, 410, 'ended') : void res.writeHead(302, { location: `/__demo/start?app=${h.app}`, 'cache-control': 'no-store' }).end();
   const st = state();
   if (st.closed) return page(res, 503, st.reason === 'limit' ? 'limit' : 'maintenance');
   const ip = client(req);
   const tester = hasPreview(req);
-  const mine = [...live.values()].filter((v) => v.client === ip);
-  if (!tester && mine.length >= PER_CLIENT) {
-    const first = mine.sort((a, b) => a.since - b.since)[0];
-    finish(first.key, true);
-  }
-  if (!tester && !starts.take(ip)) return page(res, 429, 'many');
-  const item = { key, sid: h.sid, client: ip, since: Date.now(), endsAt: Infinity };
+  const ai = !!apps[h.app].ai;
+  // Someone who starts again has left the last one: it makes room.
+  const leave = (list, n) => { if (!tester && list.length >= n) finish(list.sort((a, b) => a.since - b.since)[0].key, true); };
+  const mine = () => [...live.values()].filter((v) => v.client === ip);
+  if (ai) leave(mine().filter((v) => apps[v.app].ai), PER_CLIENT_AI);
+  leave(mine(), PER_CLIENT);
+  if (waitOf(h.app)) return page(res, 503, 'busy');
+  if (!tester && !(startsDay.take(ip) && starts.take(ip) && (!ai || startsAi.take(ip)))) return page(res, 429, 'many');
+  if (!tester && !startsAll.take('all')) return page(res, 503, 'busy');
+  granted.delete(key);
+  const item = { key, app: h.app, sid: h.sid, client: ip, since: Date.now(), endsAt: Infinity };
   live.set(key, item);
   item.starting = launcher('/start', { app: h.app, sid: h.sid }).then((r) => {
     Object.assign(item, r, { starting: null });
@@ -113,6 +130,14 @@ async function session(req, res, h) {
   }
 }
 
+const waitOf = (app) => waits([...live.values()], apps, MAX)(apps[app]);
+
+/** The call of a session is connected: its minutes count from now, once. */
+function called(s) {
+  s.called ||= launcher('/live', { app: s.app, sid: s.sid }).then((r) => void (s.endsAt = r.endsAt));
+  return s.called;
+}
+
 function finish(key, stop) {
   live.delete(key);
   ended.set(key, Date.now());
@@ -123,6 +148,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [k, v] of live) if (now > v.endsAt) finish(k, false);
   for (const [k, t] of ended) if (now - t > 3600000) ended.delete(k);
+  for (const [k, t] of granted) if (now - t > 60000) granted.delete(k);
 }, 1000).unref();
 
 const HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'te', 'trailer', 'proxy-authorization', 'proxy-authenticate']);
@@ -131,12 +157,14 @@ function upstream(req, s) {
   for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k) && !k.startsWith('cf-') && !k.startsWith('x-forwarded') && k !== 'forwarded' && k !== 'cdn-loop') headers[k] = v;
   headers.cookie = cookiesIn(req.headers.cookie, s.sid);
   if (!headers.cookie) delete headers.cookie;
-  headers['x-forwarded-for'] = client(req);
+  headers['x-forwarded-for'] = address(req);
   headers['x-forwarded-proto'] = 'https';
   headers['x-forwarded-host'] = req.headers.host;
   return { host: s.ip, port: s.port, method: req.method, path: req.url, headers };
 }
 
+// Not async: it has to be there before the sample opens a camera or a call.
+const BRIDGE = '<script src="/__demo/bridge.js"></script>';
 function proxy(req, res, s) {
   const o = upstream(req, s);
   const html = isPage(req);
@@ -166,9 +194,9 @@ function proxy(req, res, s) {
       if (i < 0 && head.length < 262144) return;
       done = true;
       const at = i < 0 ? head.length : i;
-      res.write(head.slice(0, at) + '<script src="/__demo/bridge.js" async></script>' + head.slice(at));
+      res.write(head.slice(0, at) + BRIDGE + head.slice(at));
     });
-    r.on('end', () => res.end(done ? '' : head + '<script src="/__demo/bridge.js" async></script>'));
+    r.on('end', () => res.end(done ? '' : head + BRIDGE));
   });
   up.on('error', () => (res.headersSent ? res.destroy() : res.writeHead(502).end()));
   let size = 0;
@@ -196,15 +224,29 @@ async function hook(req, res) {
   res.writeHead(200).end();
 }
 
+// The page between the button and the sample.
+function startPage(req, res, app) {
+  const st = state();
+  if (st.closed) return page(res, 503, st.reason === 'limit' ? 'limit' : 'maintenance');
+  if (waitOf(app)) return page(res, 503, 'busy');
+  const w = work.ask(`${app}|${client(req)}`);
+  res.writeHead(200, {
+    'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; worker-src 'self'; ${ANCESTORS}`,
+  });
+  // The answer of the visitor was refused: the button, not another round.
+  const auto = new URL(req.url, 'http://x').searchParams.has('q') ? 0 : 1;
+  res.end(`<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Start the demo</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}button{font:inherit;padding:.7rem 1.5rem;border:0;border-radius:.5rem;background:#5b2bd9;color:#fff;cursor:pointer}p{margin:.25rem 0;color:#4a4f63}[hidden]{display:none}</style><button id=go>Start the demo / デモを始める</button><div id=status role=status hidden><p>Preparing your demo...</p><p lang=ja>デモを準備しています…</p></div><script src="/__demo/start.js" data-app="${app}" data-question="${w.question}" data-seed="${w.seed}" data-parts="${w.parts}" data-bits="${w.bits}" data-auto="${auto}"></script>`);
+}
+
 // Our own tests hold the preview key: they may open the demos that are not
 // public and are not counted.
 const PREVIEW_COOKIE = `__Secure-demo-preview=${PREVIEW_KEY}`;
 const hasPreview = (req) => PREVIEW_KEY !== '' && (req.headers.cookie || '').split('; ').includes(PREVIEW_COOKIE);
 
 function previewOk(req, res, app, url) {
-  if (apps[app].public || hasPreview(req)) return true;
-  if (!PREVIEW_KEY) return false;
-  if (url.searchParams.get('demo-preview') !== PREVIEW_KEY) return false;
+  if (hasPreview(req)) return true;
+  if (!PREVIEW_KEY || url.searchParams.get('demo-preview') !== PREVIEW_KEY) return !!apps[app].public;
   res.setHeader('set-cookie', [`${PREVIEW_COOKIE}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400`]);
   return true;
 }
@@ -264,14 +306,16 @@ const server = http.createServer(async (req, res) => {
     const h = parseHost(req.headers.host, DOMAIN);
     if (!h) return res.writeHead(404).end();
     const url = new URL(req.url, 'http://x');
-    if (url.pathname === '/__demo/bridge.js') return res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=300' }).end(bridge);
+    if (Object.hasOwn(scripts, url.pathname)) return res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=300' }).end(scripts[url.pathname]);
     if (url.pathname === '/__demo/film.mp4') return film(req, res);
     if (h.app === 'hooks') return await hook(req, res);
     if (h.app === 'status') {
       const st = state();
       const origin = SITES.includes(req.headers.origin) ? req.headers.origin : SITES[0];
+      const wait = waits([...live.values()], apps, MAX);
+      // wait: every seat is taken, and the next one is free in so many seconds at the earliest.
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': origin, vary: 'origin' })
-        .end(JSON.stringify({ open: !st.closed, reason: st.closed ? st.reason : undefined, apps: Object.fromEntries(Object.entries(apps).filter(([, a]) => a.public && !a.off).map(([n, a]) => [n, { b: a.b || null, host: hostOf(n) }])) }));
+        .end(JSON.stringify({ open: !st.closed, reason: st.closed ? st.reason : undefined, apps: Object.fromEntries(Object.entries(apps).filter(([, a]) => a.public && !a.off).map(([n, a]) => [n, { b: a.b || null, host: hostOf(n), wait: wait(a) || undefined }])) }));
     }
     const held = cookie(req.headers.cookie, SID_COOKIE);
     Object.assign(h, sessionIn(h, held, url));
@@ -282,7 +326,16 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { location: to, 'cache-control': 'no-store' }).end();
     };
     const first = apps[h.app].a || '/';
-    if (url.pathname === '/__demo/start') return enter(sid(), first);
+    const tester = hasPreview(req) || !!res.getHeader('set-cookie');
+    const open = (to) => {
+      const id = sid();
+      granted.set(`${h.app}--${id}`, Date.now());
+      return enter(id, to);
+    };
+    if (url.pathname === '/__demo/start') {
+      const ok = tester || work.check(url.searchParams.get('q'), url.searchParams.get('n'), `${h.app}|${client(req)}`);
+      return ok ? open(first) : startPage(req, res, h.app);
+    }
     if (url.pathname === '/__demo/join') {
       const to = url.searchParams.get('to') || '/';
       if (!SID.test(url.searchParams.get('sid') || '') || !/^\/(?![/\\])/.test(to)) return page(res, 404, 'missing');
@@ -291,12 +344,19 @@ const server = http.createServer(async (req, res) => {
     if (!SID.test(h.sid)) {
       if (!isPage(req)) return res.writeHead(404, { 'cache-control': 'no-store' }).end();
       url.searchParams.delete('demo-preview');
-      return enter(sid(), url.pathname === '/' ? first : url.pathname + url.search);
+      if (!tester) return h.side === 'b' ? page(res, 410, 'ended') : startPage(req, res, h.app);
+      return open(url.pathname === '/' ? first : url.pathname + url.search);
     }
     if (url.pathname === '/__demo/config.json') {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, sites: SITES }));
+        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, css: apps[h.app].css, sites: SITES }));
+    }
+    if (url.pathname === '/__demo/live') {
+      const s = live.get(`${h.app}--${h.sid}`);
+      if (req.method !== 'POST' || !s?.ip) return res.writeHead(404, { 'cache-control': 'no-store' }).end();
+      await called(s);
+      return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ endsAt: s.endsAt, left: s.endsAt - Date.now() }));
     }
     if (url.pathname === '/__demo/end') {
       // The page around the frames was left: the seat is free for someone else.
@@ -344,6 +404,6 @@ server.on('upgrade', (req, socket, head) => {
   up.end();
 });
 
-for (const v of await launcher('/list').catch(() => [])) live.set(`${v.app}--${v.sid}`, { ...v, key: `${v.app}--${v.sid}`, client: '', since: Date.now() });
+for (const v of await launcher('/list').catch(() => [])) live.set(`${v.app}--${v.sid}`, { ...v, called: v.called ? Promise.resolve() : undefined, key: `${v.app}--${v.sid}`, client: '', since: Date.now() });
 server.listen(Number(process.env.PORT || 8090), '127.0.0.1');
 if (process.env.STRIPE_LISTEN) payments.api().listen(12111, process.env.STRIPE_LISTEN);
