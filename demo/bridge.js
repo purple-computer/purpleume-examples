@@ -48,8 +48,8 @@
 
   // The frame is lower than the window the samples are made for. A rule of the
   // sample itself wins over this one.
+  const css = document.createElement('style');
   if (parent !== window) {
-    const css = document.createElement('style');
     css.textContent = ':where(video:not(:fullscreen)){max-height:45vh}';
     (document.head || document.documentElement).append(css);
   }
@@ -88,6 +88,7 @@
   });
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
+    css.textContent += c.css || '';
     if (c.fill) fill = Object.fromEntries(Object.entries(c.fill).map(([k, v]) => [k, v.replace('{origin}', location.origin)]));
     say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, left: c.left, live: !!c.live, calls: true });
     for (const m of early.splice(0)) say(m);

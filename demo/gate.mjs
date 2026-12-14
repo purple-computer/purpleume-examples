@@ -350,7 +350,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__demo/config.json') {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, sites: SITES }));
+        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, css: apps[h.app].css, sites: SITES }));
     }
     if (url.pathname === '/__demo/live') {
       const s = live.get(`${h.app}--${h.sid}`);
