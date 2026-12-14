@@ -18,7 +18,7 @@
   const connected = () => {
     if (live) return;
     live = true;
-    fetch('/__demo/live', { method: 'POST' }).then((r) => r.json()).then((j) => say({ type: 'live', endsAt: j.endsAt })).catch(() => { live = false; });
+    fetch('/__demo/live', { method: 'POST' }).then((r) => r.json()).then((j) => say({ type: 'live', endsAt: j.endsAt, left: j.left })).catch(() => { live = false; });
   };
   const Peer = window.RTCPeerConnection;
   if (Peer) window.RTCPeerConnection = class RTCPeerConnection extends Peer {
@@ -89,7 +89,7 @@
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
     if (c.fill) fill = Object.fromEntries(Object.entries(c.fill).map(([k, v]) => [k, v.replace('{origin}', location.origin)]));
-    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, live: !!c.live, calls: true });
+    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, left: c.left, live: !!c.live, calls: true });
     for (const m of early.splice(0)) say(m);
     const go = () => { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] }); setTimeout(scan, 400); };
     document.readyState === 'complete' ? go() : addEventListener('load', go);

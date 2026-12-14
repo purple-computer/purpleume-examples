@@ -350,13 +350,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__demo/config.json') {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, live: !!s?.called, sites: SITES }));
+        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, sites: SITES }));
     }
     if (url.pathname === '/__demo/live') {
       const s = live.get(`${h.app}--${h.sid}`);
       if (req.method !== 'POST' || !s?.ip) return res.writeHead(404, { 'cache-control': 'no-store' }).end();
       await called(s);
-      return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ endsAt: s.endsAt }));
+      return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify({ endsAt: s.endsAt, left: s.endsAt - Date.now() }));
     }
     if (url.pathname === '/__demo/end') {
       // The page around the frames was left: the seat is free for someone else.
