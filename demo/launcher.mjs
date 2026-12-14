@@ -26,7 +26,7 @@ const docker = (...args) =>
 
 const name = (key) => 'demo-app-' + key;
 
-const lifeOf = (a) => (a.seconds ? a.seconds * 1000 : LIFE_MS);
+const lifeOf = (a) => (a.seconds ? a.seconds * 1000 : a.ai ? Math.min(240000, LIFE_MS) : LIFE_MS);
 
 async function start(app, sid) {
   const key = `${app}--${sid}`;
