@@ -50,7 +50,7 @@
   // sample itself wins over this one.
   const css = document.createElement('style');
   if (parent !== window) {
-    css.textContent = ':where(video:not(:fullscreen)){max-height:45vh}';
+    css.textContent = ':where(video:not(:fullscreen)){max-height:40vh}';
     (document.head || document.documentElement).append(css);
   }
 
