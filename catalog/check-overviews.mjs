@@ -89,6 +89,16 @@ export function checkOverview(name, ov) {
     const ja = textOf(ov.ja);
     if (ja.length < 700) e(`ja has ${ja.length} characters (want 700 or more)`);
   }
+  // A finished product made from the example (a plugin in a directory): the
+  // one place an overview links to another site, so only directories we list.
+  if (ov.published !== undefined) {
+    const p = ov.published;
+    if (!p || typeof p !== 'object') e('"published" must be an object');
+    else {
+      if (typeof p.url !== 'string' || !/^https:\/\/wordpress\.org\/plugins\/[a-z0-9-]+\/$/.test(p.url)) e(`published.url ${JSON.stringify(p.url)} is not a WordPress.org plugin page`);
+      for (const l of ['en', 'ja']) if (typeof p[l] !== 'string' || !p[l].trim() || /https?:|\]\(/.test(p[l])) e(`published.${l} must be plain text`);
+    }
+  }
   if (Array.isArray(ov.related)) for (const r of ov.related) if (!NAMES.has(r)) e(`related ${r} is not in the catalog`);
   return errs;
 }

@@ -2,6 +2,8 @@
 
 A WordPress plugin that puts a purpleUMe video room on any page, with a block or a shortcode. Logged-in users join; the roles you choose publish their camera and microphone, the others watch. Visitors who are not logged in see a link to log in. It signs tokens with the [PHP SDK](https://github.com/purple-computer/purpleume-php-sdk) and runs the call with [`@purpleume/rtc`](https://purpleume.com/docs/web-sdk/), both bundled in the plugin zip.
 
+To use the plugin rather than build it, install **purpleUMe** from the WordPress.org plugin directory: [wordpress.org/plugins/purpleume](https://wordpress.org/plugins/purpleume/), or search for "purpleUMe" under **Plugins → Add New Plugin**. It is this example made ready for the directory, and its source is [purpleume-wordpress](https://github.com/purple-computer/purpleume-wordpress). This folder stays the example to read and change.
+
 | File | What it does |
 | --- | --- |
 | [`purpleume-video-rooms/includes/class-room.php`](purpleume-video-rooms/includes/class-room.php) | The `[purpleume_room]` shortcode and the block's output: the call UI, or a message for people who cannot join |
