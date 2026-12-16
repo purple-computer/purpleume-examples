@@ -77,7 +77,9 @@ Rooms and tokens
   /docs/concepts/. Server SDKs exist for Node, Python, Go and PHP only.
 - Room size by plan: Free 10 participants per room (100 at a time per project), Pro 25,
   Business 100. The page states the free allowance; do not write amounts.
-- The region is Fremont, California.
+- During the beta there is one region, global. Rooms are hosted on the cores in Fremont,
+  California and Amsterdam (one room on one core), and participants join through connection
+  points around the world. Do not write that rooms run only in Fremont.
 
 Client SDKs
 - Web `@purpleume/rtc`: `Room.connect(token, { getToken })`, `room.localParticipant.publishCamera()`,
