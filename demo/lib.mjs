@@ -12,6 +12,12 @@ export function parseHost(host, domain) {
   return m ? { app: m[1], side: m[2] ? 'b' : 'a' } : null;
 }
 
+/** The language of the host's own pages: ?lang= of the Example page, or the browser's first. */
+export function langOf(req) {
+  const asked = new URL(req.url, 'http://x').searchParams.get('lang') || String(req.headers['accept-language'] || '');
+  return /^ja\b/i.test(asked) ? 'ja' : 'en';
+}
+
 export const SID_COOKIE = '__Host-demo-sid';
 
 /** The value of a cookie in a Cookie header. */

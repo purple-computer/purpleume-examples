@@ -10,7 +10,7 @@
     button.hidden = true;
     status.hidden = false;
     const w = new Worker('/__demo/solve.js');
-    w.onmessage = (e) => location.replace(`/__demo/start?app=${encodeURIComponent(me.app)}&q=${me.question}&n=${e.data.join('.')}`);
+    w.onmessage = (e) => location.replace(`/__demo/start?app=${encodeURIComponent(me.app)}&lang=${document.documentElement.lang}&q=${me.question}&n=${e.data.join('.')}`);
     w.onerror = () => { status.hidden = true; button.hidden = false; };
     w.postMessage({ seed: me.seed, parts: Number(me.parts), bits: Number(me.bits) });
   };

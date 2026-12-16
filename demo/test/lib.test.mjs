@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
-import { Limiter, Work, addressKey, cookie, cookiesIn, cookiesOut, fillEnv, parseHost, review, verifyWebhook, waits } from '../lib.mjs';
+import { Limiter, Work, addressKey, cookie, cookiesIn, cookiesOut, fillEnv, langOf, parseHost, review, verifyWebhook, waits } from '../lib.mjs';
 import { Pool, clean } from '../pool.mjs';
 import { apps, hostOf, isShared } from '../run.mjs';
 import { Payments, group, total } from '../stripe.mjs';
@@ -13,6 +13,19 @@ test('parseHost', () => {
   assert.deepEqual(parseHost(`random-chat-demo.${D}:443`, D), { app: 'random-chat', side: 'a' });
   assert.deepEqual(parseHost(`random-chat-demo-b.${D}`, D), { app: 'random-chat', side: 'b' });
   for (const h of ['', D, `random-chat.${D}`, `a.b-demo.${D}`, `-demo.${D}`, 'x-demo.other.com']) assert.equal(parseHost(h, D), null, h);
+});
+test('one language per page', () => {
+  const of = (url, al) => langOf({ url, headers: { 'accept-language': al } });
+  assert.deepEqual([of('/__demo/start?lang=ja', 'en-US'), of('/__demo/start?lang=en', 'ja'), of('/', 'ja,en;q=0.8'), of('/', 'en,ja;q=0.8'), of('/')], ['ja', 'en', 'ja', 'en', 'en']);
+});
+test('the buttons that begin a call are in the sample', () => {
+  for (const [name, a] of Object.entries(apps)) {
+    if (!a.auto) continue;
+    assert.ok(a.auto.press.length && a.auto.media.audio, name);
+    const dir = new URL(`../../${name}/`, import.meta.url);
+    const text = readdirSync(dir, { recursive: true }).filter((f) => !/node_modules|\.next/.test(f) && /\.(tsx|html)$/.test(f)).map((f) => readFileSync(new URL(String(f).replaceAll('\\', '/'), dir), 'utf8')).join('\n');
+    for (const b of a.auto.press) assert.ok(text.includes(`>${b}</button>`), `${name}: ${b}`);
+  }
 });
 test('cookies belong to a session', () => {
   const out = cookiesOut(['s=1; Path=/; HttpOnly; Domain=example.com; Max-Age=999999', 'old=; Max-Age=0; Path=/'], 'abcdefgh1234');

@@ -1,7 +1,9 @@
 // Added to every page of a demo session by the gate. It tells the Example page
 // around the frame which links the sample has made (so the second frame can
 // open them), when the call is connected, and what keeps a camera or microphone
-// from starting. It also fills the demo passcode in.
+// from starting. It also fills the demo passcode in. For a sample with "auto"
+// the Example page may ask it to press the buttons that begin the call: the
+// visitor has agreed to the rules next to the button of that page.
 (() => {
   'use strict';
   const me = document.currentScript;
@@ -30,6 +32,7 @@
 
   // Only the kind of failure is told, never anything of the picture or sound.
   const media = navigator.mediaDevices;
+  const stateOf = (e) => ({ NotAllowedError: 'denied', NotFoundError: 'missing', OverconstrainedError: 'missing', NotReadableError: 'busy' })[e?.name];
   const ask = media?.getUserMedia?.bind(media);
   if (ask) media.getUserMedia = async (c) => {
     const wait = setTimeout(() => say({ type: 'media', state: 'waiting' }), 3000);
@@ -38,13 +41,56 @@
       say({ type: 'media', state: 'ok' });
       return s;
     } catch (e) {
-      const state = { NotAllowedError: 'denied', NotFoundError: 'missing', OverconstrainedError: 'missing', NotReadableError: 'busy' }[e?.name];
+      const state = stateOf(e);
       if (state) say({ type: 'media', state });
       throw e;
     } finally {
       clearTimeout(wait);
     }
   };
+
+  // Asks for the camera and the microphone in one prompt, before the sample
+  // does, and then presses its buttons one after the other. The wrapper above
+  // tells the Example page when they are blocked, missing or in use; then
+  // nothing is pressed, so the sample does not show its own error.
+  let auto = null;
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const button = (text) => [...document.querySelectorAll('button')].find((b) => !b.disabled && b.offsetParent && b.textContent.trim() === text);
+  async function begin() {
+    if (!auto) return;
+    const { media: kinds, press } = auto;
+    auto = null; // once per page
+    // Another frame of the page may be opening the same camera at this moment:
+    // a missing or busy device is asked for again before the page is told.
+    for (let i = 0; ; i++) {
+      try {
+        for (const t of (await ask(kinds)).getTracks()) t.stop();
+        say({ type: 'media', state: 'ok' });
+        break;
+      } catch (e) {
+        const state = stateOf(e);
+        if (i < 3 && (state === 'missing' || state === 'busy')) {
+          await pause(1000);
+          continue;
+        }
+        if (state) return say({ type: 'media', state });
+        break; // not one of those: the sample shows it
+      }
+    }
+    for (const text of press) {
+      // A page that is not ready yet ignores the press: again, until the button is gone.
+      let presses = 0;
+      for (let i = 0; i < 40 && presses < 10; i++) {
+        const b = button(text);
+        if (b) {
+          b.click();
+          presses++;
+        } else if (presses) break;
+        await pause(300);
+      }
+      if (!presses) return; // the visitor presses what is there
+    }
+  }
 
   // The frame is lower than the window the samples are made for. A rule of the
   // sample itself wins over this one.
@@ -82,15 +128,19 @@
   }
   let timer = 0;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = 0; scan(); }, 300); };
-  // The Example page says when the visitor ends the demo: the seat is free again.
+  // The Example page says when the call may begin by itself, and when the
+  // visitor ends the demo: the seat is free again.
   addEventListener('message', (e) => {
-    if (e.source === parent && sites.includes(e.origin) && e.data?.demo === 1 && e.data.type === 'end') fetch('/__demo/end', { method: 'POST', keepalive: true }).catch(() => {});
+    if (parent === window || e.source !== parent || !sites.includes(e.origin) || e.data?.demo !== 1) return;
+    if (e.data.type === 'auto') begin();
+    if (e.data.type === 'end') fetch('/__demo/end', { method: 'POST', keepalive: true }).catch(() => {});
   });
   fetch('/__demo/config.json').then((r) => r.json()).then((c) => {
     sites = c.sites || [];
     css.textContent += c.css || '';
+    auto = (media && c.auto) || null;
     if (c.fill) fill = Object.fromEntries(Object.entries(c.fill).map(([k, v]) => [k, v.replace('{origin}', location.origin)]));
-    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, left: c.left, live: !!c.live, calls: true });
+    say({ type: 'ready', state: me?.dataset.state || 'running', sid: c.sid, endsAt: c.endsAt, left: c.left, live: !!c.live, calls: true, auto: !!auto });
     for (const m of early.splice(0)) say(m);
     const go = () => { new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] }); setTimeout(scan, 400); };
     document.readyState === 'complete' ? go() : addEventListener('load', go);
