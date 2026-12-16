@@ -18,7 +18,7 @@ import { apps, hostOf, isShared } from './run.mjs';
 import http from 'node:http';
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { Limiter, SID, SID_COOKIE, Work, addressKey, cookie, cookiesIn, cookiesOut, parseHost, verifyWebhook, waits } from './lib.mjs';
+import { Limiter, SID, SID_COOKIE, Work, addressKey, cookie, cookiesIn, cookiesOut, langOf, parseHost, verifyWebhook, waits } from './lib.mjs';
 import { Payments } from './stripe.mjs';
 
 // The webhook secret of every project, and the project it belongs to.
@@ -78,13 +78,15 @@ const TEXT = {
   many: ['Too many demo sessions', 'Please wait a little before you start another one.', '続けて始められる回数を超えました。しばらく待ってからお試しください。'],
   missing: ['No demo here', 'This address has no demo.', 'このアドレスにデモはありません。'],
 };
+// One language: the one of the Example page (?lang=), or the browser's.
 function page(res, status, key) {
+  const lang = langOf(res.req);
   const [t, en, ja] = TEXT[key];
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; ${ANCESTORS}`,
   });
-  res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style><h1>${t}</h1><p>${en}</p><p lang=ja>${ja}</p>${key === 'ended' ? '<p><a href="/__demo/start">Start again / もう一度始める</a></p>' : ''}<script src="/__demo/bridge.js" data-state="${key}"></script>`);
+  res.end(`<!doctype html><html lang=${lang}><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${lang === 'ja' ? ja : t}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.25rem 0;color:#4a4f63}</style>${lang === 'ja' ? `<h1>${ja}</h1>` : `<h1>${t}</h1><p>${en}</p>`}${key === 'ended' ? `<p><a href="/__demo/start?lang=${lang}">${lang === 'ja' ? 'もう一度始める' : 'Start again'}</a></p>` : ''}<script src="/__demo/bridge.js" data-state="${key}"></script>`);
 }
 
 const address = (req) => String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '');
@@ -134,7 +136,10 @@ const waitOf = (app) => waits([...live.values()], apps, MAX)(apps[app]);
 
 /** The call of a session is connected: its minutes count from now, once. */
 function called(s) {
-  s.called ||= launcher('/live', { app: s.app, sid: s.sid }).then((r) => void (s.endsAt = r.endsAt));
+  s.called ||= launcher('/live', { app: s.app, sid: s.sid }).then((r) => {
+    s.endsAt = r.endsAt;
+    console.log(JSON.stringify({ at: new Date().toISOString(), call: s.app }));
+  });
   return s.called;
 }
 
@@ -230,13 +235,15 @@ function startPage(req, res, app) {
   if (st.closed) return page(res, 503, st.reason === 'limit' ? 'limit' : 'maintenance');
   if (waitOf(app)) return page(res, 503, 'busy');
   const w = work.ask(`${app}|${client(req)}`);
+  const lang = langOf(req);
+  const [title, wait] = lang === 'ja' ? ['デモを始める', 'デモを準備しています…'] : ['Start the demo', 'Preparing your demo...'];
   res.writeHead(200, {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex',
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; worker-src 'self'; ${ANCESTORS}`,
   });
   // The answer of the visitor was refused: the button, not another round.
   const auto = new URL(req.url, 'http://x').searchParams.has('q') ? 0 : 1;
-  res.end(`<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Start the demo</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}button{font:inherit;padding:.7rem 1.5rem;border:0;border-radius:.5rem;background:#5b2bd9;color:#fff;cursor:pointer}p{margin:.25rem 0;color:#4a4f63}[hidden]{display:none}</style><button id=go>Start the demo / デモを始める</button><div id=status role=status hidden><p>Preparing your demo...</p><p lang=ja>デモを準備しています…</p></div><script src="/__demo/start.js" data-app="${app}" data-question="${w.question}" data-seed="${w.seed}" data-parts="${w.parts}" data-bits="${w.bits}" data-auto="${auto}"></script>`);
+  res.end(`<!doctype html><html lang=${lang}><meta charset=utf-8><meta name=viewport content="width=device-width"><title>${title}</title><style>body{font:16px/1.6 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:1.5rem;text-align:center;color:#1c1f2e}button{font:inherit;padding:.7rem 1.5rem;border:0;border-radius:.5rem;background:#5b2bd9;color:#fff;cursor:pointer}p{margin:.25rem 0;color:#4a4f63}[hidden]{display:none}</style><button id=go>${title}</button><div id=status role=status hidden><p>${wait}</p></div><script src="/__demo/start.js" data-app="${app}" data-question="${w.question}" data-seed="${w.seed}" data-parts="${w.parts}" data-bits="${w.bits}" data-auto="${auto}"></script>`);
 }
 
 // Our own tests hold the preview key: they may open the demos that are not
@@ -350,7 +357,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/__demo/config.json') {
       const s = live.get(`${h.app}--${h.sid}`);
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, css: apps[h.app].css, sites: SITES }));
+        .end(JSON.stringify({ sid: h.sid, fill: h.side === 'b' ? apps[h.app].fillB : apps[h.app].fill, endsAt: s && Number.isFinite(s.endsAt) ? s.endsAt : null, left: s && Number.isFinite(s.endsAt) ? s.endsAt - Date.now() : null, live: !!s?.called, css: apps[h.app].css, auto: apps[h.app].auto, sites: SITES }));
     }
     if (url.pathname === '/__demo/live') {
       const s = live.get(`${h.app}--${h.sid}`);
