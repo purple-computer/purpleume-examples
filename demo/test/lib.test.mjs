@@ -4,7 +4,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import { Limiter, Work, addressKey, cookie, cookiesIn, cookiesOut, fillEnv, langOf, parseHost, review, verifyWebhook, waits } from '../lib.mjs';
-import { Pool, clean } from '../pool.mjs';
+import { Pool, clean, revoke } from '../pool.mjs';
 import { apps, hostOf, isShared } from '../run.mjs';
 import { Payments, group, total } from '../stripe.mjs';
 
@@ -153,14 +153,60 @@ test('a lent project is cleaned before it is lent, and again before the next vis
   assert.equal(pool.take(), null);
 });
 
+// What the API answers to POST /v1/tokens/revoke-all at `at` (ms): the start of the next second.
+const revoked = (at) => new Response(JSON.stringify({ tokensValidFrom: new Date(Math.floor(at / 1000) * 1000 + 1000).toISOString() }), { status: 200 });
+
 test('cleaning puts every moderation field back by name', async (t) => {
   const sent = [];
   t.mock.method(globalThis, 'fetch', async (url, o) => {
     if (o.method === 'PATCH') sent.push(JSON.parse(o.body));
+    if (String(url).endsWith('/v1/tokens/revoke-all')) return revoked(Date.now());
     return new Response(JSON.stringify({ data: [] }), { status: 200 });
   });
-  await clean({ project: 'p1', api_secret: 'x' });
+  await clean({ project: 'p1', api_secret: 'x' }, Date.now, async () => {});
   for (const k of ['actions', 'thresholds']) assert.deepEqual(Object.keys(sent[0][k]).sort(), ['dangerous', 'sexual', 'violence']);
   assert.equal(sent[0].failMode, 'open');
   assert.equal(sent[0].allowExternalProcessing, false);
+});
+
+test('cleaning revokes the tokens of the last visitor first, and a project that cannot is not lent', async (t) => {
+  const calls = [];
+  let api = 1_800_000_000_000; // the API's clock; this machine's is `local`
+  let local = api;
+  let answer = () => revoked(api);
+  t.mock.method(globalThis, 'fetch', async (url, o) => {
+    const path = new URL(url).pathname;
+    calls.push(`${o.method} ${path}`);
+    if (path === '/v1/tokens/revoke-all') return answer();
+    return new Response(JSON.stringify({ data: [] }), { status: 200 });
+  });
+  const waited = [];
+  const wait = async (ms) => { waited.push(ms); local += ms; api += ms; };
+  const slot = { project: 'p1', api_secret: 'x' };
+
+  // The revocation comes before the rooms are closed, and the project rests until its instant.
+  await clean(slot, () => local, wait);
+  assert.equal(calls[0], 'POST /v1/tokens/revoke-all');
+  assert.equal(calls.filter((c) => c.endsWith('revoke-all')).length, 1);
+  assert.deepEqual(waited, [1000]);
+
+  // This machine's clock is 5 s ahead of the API's: a sample may have signed a token up to
+  // 5 s "after" the first instant. It revokes again until the instant has passed that.
+  calls.length = waited.length = 0;
+  local = api + 5000;
+  await clean(slot, () => local, wait);
+  assert.ok(calls.filter((c) => c.endsWith('revoke-all')).length > 1);
+  assert.ok(await revoke(slot) > local - waited.reduce((a, b) => a + b, 0));
+
+  // An API without the call (404), or one that answers without the instant: no cleaning, no lending.
+  local = api;
+  for (const bad of [() => new Response('{}', { status: 404 }), () => new Response('{}', { status: 200 })]) {
+    answer = bad;
+    await assert.rejects(clean(slot, () => local, wait), /tokensValidFrom/);
+  }
+  answer = () => new Response('{}', { status: 500 });
+  await assert.rejects(clean(slot, () => local, wait), /revoke-all 500/);
+  const pool = new Pool([slot], () => Promise.reject(new Error('no')));
+  await new Promise(setImmediate);
+  assert.equal(pool.take(), null);
 });
