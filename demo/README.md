@@ -34,7 +34,7 @@ The check makes automatic starts expensive, but a real browser under a script pa
 
 Opening another sample:
 
-1. Find its entry in `apps-more.json`. An entry with `pool` gets a purpleUMe project of its own for the session, so it may read the rooms and events of "the whole project". A sample in `apps.json` shares one project with the others: its room names must differ from visitor to visitor (`{sid}` in the environment, or `"rooms": "per-call"` if it makes a new name for every call), and it must not read the rooms, events or usage of the project. The test refuses a public one that says neither.
+1. Find its entry in `apps-more.json`. An entry with `pool` gets a purpleUMe project of its own for the session, so it may read the rooms and events of "the whole project". The projects are lent again and again: before the next session `pool.mjs` revokes every token issued so far (`POST /v1/tokens/revoke-all`), closes the rooms and puts the settings back. A project whose tokens cannot be revoked is not lent, because many of these samples use the same room name for every visitor. A sample in `apps.json` shares one project with the others: its room names must differ from visitor to visitor (`{sid}` in the environment, or `"rooms": "per-call"` if it makes a new name for every call), and it must not read the rooms, events or usage of the project. The test refuses a public one that says neither.
 2. Correct its pages (`a`, `b`) and the fields to fill in through `fixes.json`, and run `node demo/scan.mjs`.
 3. Try it with two browsers, then set `"public": true` in `fixes.json`.
 
