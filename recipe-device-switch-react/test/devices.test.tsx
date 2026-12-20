@@ -10,10 +10,17 @@ vi.mock('@purpleume/react', () => ({
   useCamera: () => room.camera,
   useMicrophone: () => room.microphone,
   useMediaDevices: (kind: string) => ({ devices: room.devices[kind] ?? [], error: undefined, refresh: () => {} }),
+  useRoom: () => ({ state: 'connected', disconnect: async () => {} }),
+  useParticipants: () => [],
+  usePlaybackBlocked: () => ({ blocked: false, resume: () => {} }),
+  VideoTrack: () => null,
 }));
 
 const { DeviceSettings } = await import('../src/DeviceSettings');
-const { capturedDeviceId, deviceLabel, loadChoices, pickDevice, saveChoices } = await import('../src/preferences');
+const { Call } = await import('../src/Call');
+const { capturedDeviceId, deviceLabel, loadChoices, pickDevice, saveChoices, startOn } = await import('../src/preferences');
+
+const gone = () => Object.assign(new Error('no camera matches the request'), { code: 'device_not_found' });
 
 const live = (deviceId: string) => ({ track: { mediaStreamTrack: { getSettings: () => ({ deviceId }) } } });
 
@@ -55,6 +62,57 @@ describe('preferences', () => {
     expect(deviceLabel({ deviceId: 'default', label: '' }, 0, 'Speaker')).toBe('Default');
     expect(capturedDeviceId({ getSettings: () => ({ deviceId: 'cam-1' }) } as unknown as MediaStreamTrack)).toBe('cam-1');
     expect(capturedDeviceId(undefined)).toBeUndefined();
+  });
+
+  test('a saved device that is gone is forgotten, and the default is started once', async () => {
+    const start = vi.fn(async (o?: { deviceId: string }) => (o ? Promise.reject(gone()) : 'default'));
+    const forget = vi.fn();
+    await expect(startOn(start, 'cam-9', forget)).resolves.toBe('default');
+    expect(start.mock.calls).toEqual([[{ deviceId: 'cam-9' }], [undefined]]);
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  test('no saved device, another failure, or a second failure: no retry, no forgetting', async () => {
+    const forget = vi.fn();
+    const ok = vi.fn(async () => 'default');
+    await startOn(ok, undefined, forget);
+    expect(ok.mock.calls).toEqual([[undefined]]);
+    const busy = vi.fn(async () => Promise.reject(Object.assign(new Error('in use'), { code: 'device_in_use' })));
+    await expect(startOn(busy, 'cam-1', forget)).rejects.toMatchObject({ code: 'device_in_use' });
+    expect(busy).toHaveBeenCalledOnce();
+    expect(forget).not.toHaveBeenCalled();
+    // No camera at all: the retry fails too, and that error is the one thrown.
+    const none = vi.fn(async () => Promise.reject(gone()));
+    await expect(startOn(none, 'cam-9', forget)).rejects.toMatchObject({ code: 'device_not_found' });
+    expect(none).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Call', () => {
+  const session = { room: 'r', name: 'n' } as Parameters<typeof Call>[0]['session'];
+  const list = (devices: { kind: string; deviceId: string; label: string }[]) =>
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { enumerateDevices: async () => devices } });
+
+  test('a saved camera unplugged after the list was read: the default camera, and the choice is forgotten', async () => {
+    saveChoices({ camera: { id: 'cam-2', label: 'USB camera' }, microphone: { id: 'mic-2', label: 'Headset' } });
+    list([
+      { kind: 'videoinput', deviceId: 'cam-2', label: 'USB camera' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'Headset' },
+    ]);
+    room.camera.start = vi.fn(async (o?: { deviceId: string }) => (o ? Promise.reject(gone()) : {}));
+    render(<Call session={session} speaker={undefined} onSpeaker={() => {}} />);
+    await waitFor(() => expect(room.camera.start).toHaveBeenLastCalledWith(undefined));
+    expect(room.camera.start).toHaveBeenCalledWith({ deviceId: 'cam-2' });
+    expect(room.microphone.start).toHaveBeenCalledWith({ deviceId: 'mic-2' });
+    expect(loadChoices()).toMatchObject({ camera: undefined, microphone: { id: 'mic-2' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a camera that cannot start at all is shown, not swallowed', async () => {
+    list([]);
+    room.camera.start = vi.fn(async () => Promise.reject(gone()));
+    render(<Call session={session} speaker={undefined} onSpeaker={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Camera: no camera matches the request');
   });
 });
 
