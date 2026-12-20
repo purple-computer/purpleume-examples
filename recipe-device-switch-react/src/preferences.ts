@@ -67,3 +67,24 @@ export function canChooseSpeaker(): boolean {
 export function deviceLabel(d: Pick<MediaDeviceInfo, 'deviceId' | 'label'>, i: number, kind: string): string {
   return d.label || (d.deviceId === 'default' ? 'Default' : `${kind} ${i + 1}`);
 }
+
+/**
+ * Start a camera or microphone on a saved device. The SDK asks the browser
+ * for exactly that device, so one unplugged after the list was read fails
+ * with `device_not_found`: then forget it and start once on the browser's
+ * default. Any other failure, or a second one, is thrown.
+ */
+export async function startOn<T>(
+  start: (options?: { deviceId: string }) => Promise<T>,
+  deviceId: string | undefined,
+  forget: () => void,
+): Promise<T> {
+  if (!deviceId) return start(undefined);
+  try {
+    return await start({ deviceId });
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== 'device_not_found') throw err;
+    forget();
+    return start(undefined);
+  }
+}

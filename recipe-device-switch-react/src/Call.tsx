@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type ParticipantState, useCamera, useMicrophone, useParticipants, usePlaybackBlocked, useRoom, VideoTrack } from '@purpleume/react';
 
 import { DeviceSettings } from './DeviceSettings';
-import { loadChoices, pickDevice } from './preferences';
+import { loadChoices, pickDevice, saveChoices, startOn } from './preferences';
 import type { Session } from './session';
 
 export function Call({ session, speaker, onSpeaker }: { session: Session; speaker: string | undefined; onSpeaker: (id: string) => void }) {
@@ -11,9 +11,12 @@ export function Call({ session, speaker, onSpeaker }: { session: Session; speake
   const camera = useCamera();
   const microphone = useMicrophone();
   const playback = usePlaybackBlocked();
+  const [problems, setProblems] = useState<string[]>([]);
 
   // Publish once, on the devices chosen in an earlier call when they are
-  // still plugged in, otherwise on the browser's defaults.
+  // still plugged in, otherwise on the browser's defaults. A saved device
+  // unplugged between the list and the start is forgotten, and the default
+  // is used instead.
   const started = useRef(false);
   useEffect(() => {
     if (state !== 'connected' || started.current) return;
@@ -25,8 +28,10 @@ export function Call({ session, speaker, onSpeaker }: { session: Session; speake
       const mic = pickDevice(saved.microphone, all.filter((d) => d.kind === 'audioinput'));
       const spk = pickDevice(saved.speaker, all.filter((d) => d.kind === 'audiooutput'));
       if (spk) onSpeaker(spk);
-      camera.start(cam ? { deviceId: cam } : undefined).catch(() => {});
-      microphone.start(mic ? { deviceId: mic } : undefined).catch(() => {});
+      const forget = (device: 'camera' | 'microphone') => () => saveChoices({ ...loadChoices(), [device]: undefined });
+      const shown = (what: string) => (err: Error) => setProblems((p) => [...p, `${what}: ${err.message}`]);
+      startOn((o) => camera.start(o), cam, forget('camera')).catch(shown('Camera'));
+      startOn((o) => microphone.start(o), mic, forget('microphone')).catch(shown('Microphone'));
     })();
   }, [state, camera, microphone, onSpeaker]);
 
@@ -43,6 +48,11 @@ export function Call({ session, speaker, onSpeaker }: { session: Session; speake
           {playback.blocked && <button onClick={() => playback.resume()}>Play sound</button>}
           <span role="status">{state === 'reconnecting' ? 'Reconnecting...' : `In ${session.room} as ${session.name}`}</span>
         </p>
+        {problems.map((p) => (
+          <p key={p} role="alert">
+            {p}
+          </p>
+        ))}
         <div className="tiles">
           {participants.map((p) => (
             <Tile key={p.identity} participant={p} />
