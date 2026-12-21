@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useCamera, useMediaDevices, useMicrophone } from '@purpleume/react';
+import { useRef, useState } from 'react';
+import { useCamera, useMediaDevices, useMicrophone, useRoomEvent } from '@purpleume/react';
 
 import { canChooseSpeaker, capturedDeviceId, deviceLabel, loadChoices, saveChoices, toSaved } from './preferences';
 
@@ -16,6 +16,20 @@ export function DeviceSettings({ speaker, onSpeaker }: { speaker: string | undef
   const microphones = useMediaDevices('audioinput').devices;
   const speakers = useMediaDevices('audiooutput').devices;
   const [error, setError] = useState<string>();
+  // What stopped by itself during the call, until a device is picked again.
+  const [lost, setLost] = useState<{ camera?: string; microphone?: string }>({});
+  // The mute of a microphone that is gone: without a track, `muted` is false.
+  const lastMuted = useRef(false);
+
+  // The device was unplugged, or access to it was revoked. The SDK has
+  // unpublished the track and starts no other device: say so, and let the
+  // person choose, since another camera may show what they did not mean to.
+  useRoomEvent('trackEnded', ({ publication, reason }) => {
+    const device = publication.source === 'camera' ? 'camera' : 'microphone';
+    if (device === 'microphone') lastMuted.current = publication.muted;
+    const what = reason === 'device_lost' ? 'was disconnected' : 'could not be started again';
+    setLost((l) => ({ ...l, [device]: `Your ${device} ${what}. Pick a ${device} to turn it back on.` }));
+  });
 
   const remember = (patch: Parameters<typeof saveChoices>[0]) => saveChoices({ ...loadChoices(), ...patch });
 
@@ -25,6 +39,7 @@ export function DeviceSettings({ speaker, onSpeaker }: { speaker: string | undef
   // the new track; nobody leaves the call.
   async function switchCamera(deviceId: string) {
     setError(undefined);
+    setLost((l) => ({ ...l, camera: undefined }));
     try {
       await camera.start({ deviceId });
       remember({ camera: toSaved(deviceId, cameras) });
@@ -35,7 +50,10 @@ export function DeviceSettings({ speaker, onSpeaker }: { speaker: string | undef
 
   async function switchMicrophone(deviceId: string) {
     setError(undefined);
-    const wasMuted = microphone.muted;
+    setLost((l) => ({ ...l, microphone: undefined }));
+    // Without a track (unplugged, or the last switch failed): the mute it had.
+    const wasMuted = microphone.track ? microphone.muted : lastMuted.current;
+    lastMuted.current = wasMuted;
     try {
       await microphone.start({ deviceId });
       // The new track starts unmuted: keep the mute the person had.
@@ -95,6 +113,8 @@ export function DeviceSettings({ speaker, onSpeaker }: { speaker: string | undef
         {!speakerSupported && <small>This browser plays on the system's speaker.</small>}
       </label>
       {(camera.pending || microphone.pending) && <p role="status">Switching...</p>}
+      {lost.camera && !camera.track && <p role="alert">{lost.camera}</p>}
+      {lost.microphone && !microphone.track && <p role="alert">{lost.microphone}</p>}
       {error && <p role="alert">{error}</p>}
     </fieldset>
   );

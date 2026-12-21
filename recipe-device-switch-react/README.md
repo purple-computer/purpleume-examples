@@ -10,7 +10,7 @@ The button copies this folder to your GitHub account and asks for one value: you
 
 | File | What it does |
 | --- | --- |
-| [`src/DeviceSettings.tsx`](src/DeviceSettings.tsx) | The three menus from `useMediaDevices`; `switchCamera` and `switchMicrophone` call `start({ deviceId })`, `switchSpeaker` hands the id to `RoomAudio` |
+| [`src/DeviceSettings.tsx`](src/DeviceSettings.tsx) | The three menus from `useMediaDevices`; `switchCamera` and `switchMicrophone` call `start({ deviceId })`, `switchSpeaker` hands the id to `RoomAudio`; the notice when a device is unplugged |
 | [`src/preferences.ts`](src/preferences.ts) | Saves the choices in `localStorage` (id and label), finds a saved device again, reads the device of a live track, and tells whether the browser can choose a speaker |
 | [`src/Call.tsx`](src/Call.tsx) | Publishes on the saved devices when they are still plugged in (with `startOn`, the default when one went away), the mute button and the tiles |
 | [`src/App.tsx`](src/App.tsx) | The join form, `RoomProvider`, and `RoomAudio` with `outputDeviceId` |
@@ -53,6 +53,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 3. **Camera and microphone.** `camera.start({ deviceId })` on a published camera captures the new device, unpublishes the old track and publishes the new one under the same source. The others get `trackUnpublished` and `trackPublished`, and `@purpleume/react` gives their tile the new track; nobody leaves the room. A new microphone track starts unmuted, so `switchMicrophone` calls `setMuted(true)` again when it was muted. While a switch runs, `pending` is true and the menus are disabled, so a double click does not publish twice.
 4. **Speaker.** The chosen id goes to `<RoomAudio outputDeviceId={...} />`, which calls `setSinkId` on every remote audio element, including the ones of people who join later. Browsers without `setSinkId` (Safari on iOS, for example) play on the system's output; the menu is then disabled.
 5. **Next time.** Each choice is saved in `localStorage` with its id and its label. When the next call starts, `pickDevice` finds the device by id, then by label (browsers give devices new ids after site data is cleared and in private windows), and otherwise uses the browser's default. `start({ deviceId })` asks the browser for exactly that device, so a headset unplugged between the list and the start fails with `device_not_found`; `startOn` then forgets the saved device and starts once on the default. Any other failure is shown above the tiles.
+6. **Unplugged during the call.** The SDK unpublishes the track and fires `trackEnded` with the reason `device_lost` (also when access is revoked). No other device is started: the panel says that the camera or microphone was disconnected, and it stays off until the person picks one. A microphone that was muted comes back muted.
 
 ## Before you go live
 
@@ -72,6 +73,7 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 | `unauthorized` | Check that the secret is complete and that the key has not been revoked |
 | The menus say "Camera 1", "Microphone 1" | The page has not been allowed a camera or microphone yet; allow it and the labels appear |
 | `Camera: the camera could not be started (it may be in use)` | Another app or tab holds that camera; close it, or pick another one |
+| `Your camera was disconnected` | It was unplugged, or access was revoked; pick a camera in the **Devices** panel |
 | The speaker menu is disabled | The browser cannot choose an output for a page; change the output in the system settings |
 | `Camera: no camera matches the request` when the call starts | No camera is plugged in, or it went away; plug one in and pick it in the **Devices** panel |
 | The new device works but the next call starts on the default | The saved device was not found by id or label; pick it again |
@@ -83,6 +85,6 @@ In the Render dashboard, choose **New > Blueprint**, connect your copy of this r
 npm test
 ```
 
-runs the tests of the token function (grants, seats, the request limit), of the saved choices (id, then label, then the default), and of the panel (the selected device comes from the track, a camera switch calls `start` and is saved, a muted microphone stays muted, a failed switch is shown and not saved, the speaker goes to `RoomAudio`, menus are disabled while switching). No request goes to purpleUMe.
+runs the tests of the token function (grants, seats, the request limit), of the saved choices (id, then label, then the default), and of the panel (the selected device comes from the track, a camera switch calls `start` and is saved, a muted microphone stays muted, a failed switch is shown and not saved, an unplugged device is shown and a muted microphone comes back muted, the speaker goes to `RoomAudio`, menus are disabled while switching). No request goes to purpleUMe.
 
 More: [documentation](https://purpleume.com/docs/), [React SDK](https://purpleume.com/docs/react-sdk/), [browser SDK](https://purpleume.com/docs/web-sdk/).

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const room = vi.hoisted(() => ({
   camera: {} as Record<string, unknown>,
   microphone: {} as Record<string, unknown>,
   devices: {} as Record<string, { deviceId: string; label: string }[]>,
+  // The handlers given to useRoomEvent in the last render, by event name.
+  handlers: {} as Record<string, (event: unknown) => void>,
 }));
 vi.mock('@purpleume/react', () => ({
   useCamera: () => room.camera,
@@ -12,6 +14,7 @@ vi.mock('@purpleume/react', () => ({
   useMediaDevices: (kind: string) => ({ devices: room.devices[kind] ?? [], error: undefined, refresh: () => {} }),
   useRoom: () => ({ state: 'connected', disconnect: async () => {} }),
   useParticipants: () => [],
+  useRoomEvent: (name: string, handler: (event: unknown) => void) => void (room.handlers[name] = handler),
   usePlaybackBlocked: () => ({ blocked: false, resume: () => {} }),
   VideoTrack: () => null,
 }));
@@ -144,6 +147,53 @@ describe('DeviceSettings', () => {
     fireEvent.change(screen.getByLabelText('Camera'), { target: { value: 'cam-2' } });
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringMatching(/in use/));
     expect(loadChoices().camera).toBeUndefined();
+  });
+
+  // What the hooks and the event say when a device is unplugged during the call.
+  const unplug = (source: 'camera' | 'microphone', { muted = false, reason = 'device_lost' } = {}) => {
+    room[source].track = undefined;
+    room[source].muted = false;
+    act(() => room.handlers.trackEnded!({ publication: { source, muted }, reason }));
+  };
+
+  test('an unplugged camera is shown, no other one is started, and picking one clears the notice', async () => {
+    render(<DeviceSettings speaker={undefined} onSpeaker={() => {}} />);
+    unplug('camera');
+    expect(screen.getByRole('alert').textContent).toBe('Your camera was disconnected. Pick a camera to turn it back on.');
+    expect((screen.getByLabelText('Camera') as HTMLSelectElement).selectedOptions[0]!.textContent).toBe('Camera off');
+    expect(room.camera.start).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Camera'), { target: { value: 'cam-2' } });
+    await waitFor(() => expect(loadChoices().camera).toEqual({ id: 'cam-2', label: 'USB camera' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a camera and a microphone lost together are both shown', () => {
+    render(<DeviceSettings speaker={undefined} onSpeaker={() => {}} />);
+    unplug('camera', { reason: 'restart_failed' });
+    unplug('microphone');
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Your camera could not be started again. Pick a camera to turn it back on.',
+      'Your microphone was disconnected. Pick a microphone to turn it back on.',
+    ]);
+  });
+
+  test('a microphone unplugged while muted comes back muted, also after a failed try', async () => {
+    room.microphone.start = vi.fn(async () => ({})).mockRejectedValueOnce(new Error('in use'));
+    render(<DeviceSettings speaker={undefined} onSpeaker={() => {}} />);
+    unplug('microphone', { muted: true });
+    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic-2' } });
+    expect((await screen.findByRole('alert')).textContent).toBe('Microphone: in use');
+    expect(room.microphone.setMuted).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic-1' } });
+    await waitFor(() => expect(room.microphone.setMuted).toHaveBeenCalledWith(true));
+  });
+
+  test('a microphone unplugged while on comes back on', async () => {
+    render(<DeviceSettings speaker={undefined} onSpeaker={() => {}} />);
+    unplug('microphone');
+    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic-2' } });
+    await waitFor(() => expect(loadChoices().microphone).toEqual({ id: 'mic-2', label: 'Headset' }));
+    expect(room.microphone.setMuted).not.toHaveBeenCalled();
   });
 
   test('the speaker goes to the parent, where browsers can choose one', () => {
