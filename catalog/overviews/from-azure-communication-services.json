@@ -48,5 +48,54 @@
       "One room at a time: an ACS client and a purpleUMe client cannot see each other in a call. Store the service with each room or booking, send new rooms to purpleUMe first, and let the page load the client that the room needs. Rooms already booked can finish on ACS.",
       "Recordings and logs: ACS keeps a recording file for 24 hours, so check that every file has been copied to your own storage. Export the call logs you need from Azure Monitor before you delete the resource. purpleUMe does not record for you: a Go or Python program joins the room and writes the files on your server."
     ]
+  },
+  "ja": {
+    "title": "ReactアプリをAzure Communication ServicesからpurpleUMeへ移す方法",
+    "description": "2028年9月30日のACS Roomsの廃止に備えて、Reactの通話アプリをpurpleUMeへ移します。トークンサーバーはNode.jsとC#の両方があります。",
+    "keywords": [
+      "Azure Communication Services 代替",
+      "Azure Communication Services 廃止",
+      "ACS Calling SDK 移行 React",
+      "ACS Rooms 移行先",
+      "WebRTC トークン C# ASP.NET Core"
+    ],
+    "lede": "ACSのCalling SDKを使うReactアプリは、voipのトークンを取得し、CallAgentを作り、ルームに参加して、相手の映像ストリームを1本ずつ描画します。このサンプルは同じアプリを@purpleume/rtcで書いたもので、どの部分がACSのどの呼び出しの代わりかをコメントに書いています。トークンサーバーはNode.js版と、C#（ASP.NET Core）版があり、どちらも同じリクエストに答えます。",
+    "build": [
+      "サインインした利用者にだけトークンを渡すエンドポイント。Node.js版はサーバーSDK、C#版はHttpClientからREST APIへのリクエスト1回で作ります。",
+      "CallClient、createCallAgent、callAgent.joinの代わりに、Room.connectとgetTokenで参加するuseCallフック。",
+      "VideoStreamRendererとcreateViewの代わりに、ページのvideo要素とaudio要素へトラックを付ける参加者のタイル。",
+      "ミュート、映像の停止と再開、退出のボタンと、届いたイベントを対応するACSのイベントと並べて表示するログ。",
+      "通話と参加者のEvent Gridのサブスクリプションに代わる、署名つきWebhookの受け口（Node.js版のサーバー）。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー（Node.jsかC#）", "label": "サインインし、ルームを指定してPOST /api/token" },
+      { "from": "自社のサーバー（Node.jsかC#）", "to": "purpleUMe", "label": "C#：POST /v1/tokens（Node.jsは手元で署名）" },
+      { "from": "自社のサーバー（Node.jsかC#）", "to": "ブラウザー（Reactアプリ）", "label": "この利用者とこのルームのトークン" },
+      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connectで参加し、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "自社のサーバー（Node.jsかC#）", "label": "署名つきのWebhook（旧：Event Grid）" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "C#のサーバーの接続トークンを作ります。APIキーのシークレットをBearerトークンとして送ります。.NET用のpurpleUMe SDKはありません。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Node.jsで同じ種類のトークンに署名します。リクエストは送りません。CommunicationIdentityClientとvoipスコープの代わりです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンに書かれたルームに参加します。getTokenが、ACSの認証情報のtokenRefresherの役目を引き継ぎます。" },
+      { "name": "participantJoined and trackSubscribed", "doc": "/docs/web-sdk/", "use": "参加者全員に共通のルームのイベントです。remoteParticipantsUpdated、videoStreamsUpdated、isAvailableChangedの代わりです。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "映像トラックをページの要素に表示します。VideoStreamRendererとcreateViewの代わりです。" },
+      { "name": "verifyWebhookRequest", "doc": "/docs/webhooks/", "use": "ルームと参加者のイベントの署名を、処理の前に生の本文で確かめます。" }
+    ],
+    "steps": [
+      "ACSの接続文字列の代わりに、APIキーのシークレットをサーバーの環境変数PURPLEUME_API_SECRETに入れます。",
+      "トークンのエンドポイントを書き換えます。サインインの確認は前に残し、この利用者がルームに入ってよいかを調べてから、自社のユーザーIDをidentityにしてトークンを作ります。",
+      "Roomsの役割を権限（grant）に置き換えます。PresenterとCollaboratorはカメラ・マイク・画面、Attendeeはカメラとマイクを送信でき、Consumerはpublishをfalseにします。ルームを作るコードは消します。",
+      "CallClient、createCallAgent、callAgent.joinをRoom.connectに替え、接続したらカメラとマイクを送信（publish）します。",
+      "参加者と映像ストリームのリスナーをルームのイベントに、VideoStreamRendererをvideo要素へのtrack.attachに替えます。ACSのSDKは要素なしで音声を再生しましたが、ここでは音声トラックも要素に付けます。",
+      "操作の名前を替えます。call.muteはsetMuted、call.stopVideoはunpublish、call.hangUpはroom.disconnectです。",
+      "Event Gridで受けていたイベントのために、ダッシュボードでWebhookの送信先を追加し、生の本文で署名を確かめます。"
+    ],
+    "notesTitle": "移す前に",
+    "notes": [
+      "ユーザーID：ACSは利用者ごとにIDを作り、そのIDが自社のデータベースでユーザーIDと並んでいます。purpleUMeのidentityは自社のユーザーIDそのものです。新しいエンドポイントではそれを使い、ACSのIDの列は両方のサービスを動かしている間だけ残して、最後のルームを移した後に消します。",
+      "ルーム単位で移す：ACSのクライアントとpurpleUMeのクライアントは、同じ通話でお互いが見えません。ルームや予約ごとにどちらのサービスかを保存し、新しいルームからpurpleUMeにして、ページがルームに合うクライアントを読み込むようにします。予約済みのルームはACSで最後まで使えます。",
+      "録画とログ：ACSが録画ファイルを置いておくのは24時間なので、すべて自社のストレージに写してあるか確かめます。必要な通話ログは、リソースを消す前にAzure Monitorから書き出します。purpleUMeでは、GoかPythonのプログラムがルームに参加して、自社のサーバーにファイルを書き出します。"
+    ]
   }
 }
