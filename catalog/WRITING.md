@@ -48,6 +48,9 @@ Check every file with `node catalog/check-overviews.mjs <name>` until it passes.
 - The page adds the title, the free allowance sentence, the sign-up button, the related
   examples and the links to the docs by itself. Do not write about pricing amounts.
 
+- `notesTitle` (optional, in both languages) names the notes section, for example
+  "Before you move". Without it the section is "Before you build".
+
 ## Voice
 
 - Facts, not praise. No "seamless", "powerful", "best", "easy", "simply", "honest".
