@@ -508,6 +508,7 @@ mg('from-agora', 'Move an app from Agora: concepts and code side by side.');
 mg('from-livekit', 'Move an app from LiveKit: concepts and code side by side.');
 mg('from-vonage', 'Move from the Vonage Video API.');
 mg('from-twilio-video', 'Move from Twilio Video.');
+mg('from-azure-communication-services', 'Move from Azure Communication Services, with a token server in C#.');
 mg('from-zoom-sdk', 'Move from the Zoom Video SDK.');
 mg('from-daily', 'Move from Daily.');
 mg('from-chime', 'Move from the Amazon Chime SDK.');

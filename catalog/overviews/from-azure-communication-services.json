@@ -1,0 +1,101 @@
+{
+  "name": "from-azure-communication-services",
+  "en": {
+    "title": "How to move a React app from Azure Communication Services to purpleUMe",
+    "description": "Before the September 30, 2028 retirement of ACS Rooms: move a React calling app to purpleUMe, with token servers in Node.js and C#.",
+    "keywords": [
+      "azure communication services alternative",
+      "azure communication services retirement",
+      "migrate from acs calling sdk react",
+      "acs rooms replacement",
+      "webrtc token server c# asp.net core"
+    ],
+    "lede": "A React app on the ACS Calling SDK fetches a voip token, creates a call agent, joins a room and renders each remote video stream. This sample is that app on @purpleume/rtc, with comments that show the ACS call each part replaces. The token server comes in two versions that answer the same requests: Node.js, and C# with ASP.NET Core.",
+    "build": [
+      "A token endpoint for signed-in users only, in Node.js with the server SDK and in C# with one HttpClient request to the REST API.",
+      "A useCall hook that joins with Room.connect and getToken in place of CallClient, createCallAgent and callAgent.join.",
+      "Participant tiles that attach tracks to the page's own video and audio elements in place of VideoStreamRenderer and createView.",
+      "Mute, Stop video, Start video and Leave buttons, and an event log that shows each event next to the ACS event it replaces.",
+      "A signed webhook endpoint in the Node.js server that takes the place of an Event Grid subscription for calls and participants."
+    ],
+    "flow": [
+      { "from": "Browser (React app)", "to": "Your server (Node.js or C#)", "label": "sign in, then POST /api/token with the room" },
+      { "from": "Your server (Node.js or C#)", "to": "purpleUMe", "label": "C#: POST /v1/tokens (Node.js signs locally)" },
+      { "from": "Your server (Node.js or C#)", "to": "Browser (React app)", "label": "token for this user and this room" },
+      { "from": "Browser (React app)", "to": "purpleUMe", "label": "Room.connect, camera and microphone" },
+      { "from": "purpleUMe", "to": "Your server (Node.js or C#)", "label": "signed webhooks (was: Event Grid)" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "Mints the connection token for the C# server, with the API key secret as a Bearer token. There is no purpleUMe SDK for .NET." },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Signs the same kind of token in Node.js without a request, in place of CommunicationIdentityClient and its voip scope." },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "Joins the room named in the token; getToken does the work of the credential's token refresher." },
+      { "name": "participantJoined and trackSubscribed", "doc": "/docs/web-sdk/", "use": "Room events for everyone, in place of remoteParticipantsUpdated, videoStreamsUpdated and isAvailableChanged." },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "Shows a video track in your own element, in place of VideoStreamRenderer and createView." },
+      { "name": "verifyWebhookRequest", "doc": "/docs/webhooks/", "use": "Checks the signature of room and participant events on the raw body before your handler reads them." }
+    ],
+    "steps": [
+      "Put the API key secret in the server's environment as PURPLEUME_API_SECRET, in place of the ACS connection string.",
+      "Change the token endpoint. Keep your sign-in check in front of it, look up whether this user may enter the room, and ask for a token with your own user id as the identity.",
+      "Turn Rooms roles into grants: Presenter and Collaborator send camera, microphone and screen, Attendee sends camera and microphone, and Consumer gets publish set to false. Drop the code that creates rooms.",
+      "Replace CallClient, createCallAgent and callAgent.join with Room.connect, then publish the camera and the microphone.",
+      "Replace the listeners on participants and video streams with the room's own events, and VideoStreamRenderer with track.attach on a video element. Attach audio tracks too: the ACS SDK played them without an element.",
+      "Rename the controls: call.mute becomes setMuted, call.stopVideo becomes unpublish, and call.hangUp becomes room.disconnect.",
+      "Add a webhook endpoint in the dashboard for the events you took from Event Grid, and check the signature on the raw body."
+    ],
+    "notesTitle": "Before you move",
+    "notes": [
+      "Identities: ACS made an id for each user, and your database holds it next to your own user id. In purpleUMe the identity is your own user id. Use it in the new token endpoint, keep the ACS id column while both services run, and delete it after the last room has moved.",
+      "One room at a time: an ACS client and a purpleUMe client cannot see each other in a call. Store the service with each room or booking, send new rooms to purpleUMe first, and let the page load the client that the room needs. Rooms already booked can finish on ACS.",
+      "Recordings and logs: ACS keeps a recording file for 24 hours, so check that every file has been copied to your own storage. Export the call logs you need from Azure Monitor before you delete the resource. purpleUMe does not record for you: a Go or Python program joins the room and writes the files on your server."
+    ]
+  },
+  "ja": {
+    "title": "ReactアプリをAzure Communication ServicesからpurpleUMeへ移す方法",
+    "description": "2028年9月30日のACS Roomsの廃止に備えて、Reactの通話アプリをpurpleUMeへ移します。トークンサーバーはNode.jsとC#の両方があります。",
+    "keywords": [
+      "Azure Communication Services 代替",
+      "Azure Communication Services 廃止",
+      "ACS Calling SDK 移行 React",
+      "ACS Rooms 移行先",
+      "WebRTC トークン C# ASP.NET Core"
+    ],
+    "lede": "ACSのCalling SDKを使うReactアプリは、voipのトークンを取得し、CallAgentを作り、ルームに参加して、相手の映像ストリームを1本ずつ描画します。このサンプルは同じアプリを@purpleume/rtcで書いたもので、どの部分がACSのどの呼び出しの代わりかをコメントに書いています。トークンサーバーはNode.js版と、C#（ASP.NET Core）版があり、どちらも同じリクエストに答えます。",
+    "build": [
+      "サインインした利用者にだけトークンを渡すエンドポイント。Node.js版はサーバーSDK、C#版はHttpClientからREST APIへのリクエスト1回で作ります。",
+      "CallClient、createCallAgent、callAgent.joinの代わりに、Room.connectとgetTokenで参加するuseCallフック。",
+      "VideoStreamRendererとcreateViewの代わりに、ページのvideo要素とaudio要素へトラックを付ける参加者のタイル。",
+      "ミュート、映像の停止と再開、退出のボタンと、届いたイベントを対応するACSのイベントと並べて表示するログ。",
+      "通話と参加者のEvent Gridのサブスクリプションに代わる、署名つきWebhookの受け口（Node.js版のサーバー）。"
+    ],
+    "flow": [
+      { "from": "ブラウザー（Reactアプリ）", "to": "自社のサーバー（Node.jsかC#）", "label": "サインインし、ルームを指定してPOST /api/token" },
+      { "from": "自社のサーバー（Node.jsかC#）", "to": "purpleUMe", "label": "C#：POST /v1/tokens（Node.jsは手元で署名）" },
+      { "from": "自社のサーバー（Node.jsかC#）", "to": "ブラウザー（Reactアプリ）", "label": "この利用者とこのルームのトークン" },
+      { "from": "ブラウザー（Reactアプリ）", "to": "purpleUMe", "label": "Room.connectで参加し、カメラとマイクを送信" },
+      { "from": "purpleUMe", "to": "自社のサーバー（Node.jsかC#）", "label": "署名つきのWebhook（旧：Event Grid）" }
+    ],
+    "apis": [
+      { "name": "POST /v1/tokens", "doc": "/docs/api/", "use": "C#のサーバーの接続トークンを作ります。APIキーのシークレットをBearerトークンとして送ります。.NET用のpurpleUMe SDKはありません。" },
+      { "name": "AccessToken.mint", "doc": "/docs/server-sdks/", "use": "Node.jsで同じ種類のトークンに署名します。リクエストは送りません。CommunicationIdentityClientとvoipスコープの代わりです。" },
+      { "name": "Room.connect", "doc": "/docs/web-sdk/", "use": "トークンに書かれたルームに参加します。getTokenが、ACSの認証情報のtokenRefresherの役目を引き継ぎます。" },
+      { "name": "participantJoined and trackSubscribed", "doc": "/docs/web-sdk/", "use": "参加者全員に共通のルームのイベントです。remoteParticipantsUpdated、videoStreamsUpdated、isAvailableChangedの代わりです。" },
+      { "name": "track.attach", "doc": "/docs/web-sdk/", "use": "映像トラックをページの要素に表示します。VideoStreamRendererとcreateViewの代わりです。" },
+      { "name": "verifyWebhookRequest", "doc": "/docs/webhooks/", "use": "ルームと参加者のイベントの署名を、処理の前に生の本文で確かめます。" }
+    ],
+    "steps": [
+      "ACSの接続文字列の代わりに、APIキーのシークレットをサーバーの環境変数PURPLEUME_API_SECRETに入れます。",
+      "トークンのエンドポイントを書き換えます。サインインの確認は前に残し、この利用者がルームに入ってよいかを調べてから、自社のユーザーIDをidentityにしてトークンを作ります。",
+      "Roomsの役割を権限（grant）に置き換えます。PresenterとCollaboratorはカメラ・マイク・画面、Attendeeはカメラとマイクを送信でき、Consumerはpublishをfalseにします。ルームを作るコードは消します。",
+      "CallClient、createCallAgent、callAgent.joinをRoom.connectに替え、接続したらカメラとマイクを送信（publish）します。",
+      "参加者と映像ストリームのリスナーをルームのイベントに、VideoStreamRendererをvideo要素へのtrack.attachに替えます。ACSのSDKは要素なしで音声を再生しましたが、ここでは音声トラックも要素に付けます。",
+      "操作の名前を替えます。call.muteはsetMuted、call.stopVideoはunpublish、call.hangUpはroom.disconnectです。",
+      "Event Gridで受けていたイベントのために、ダッシュボードでWebhookの送信先を追加し、生の本文で署名を確かめます。"
+    ],
+    "notesTitle": "移す前に",
+    "notes": [
+      "ユーザーID：ACSは利用者ごとにIDを作り、そのIDが自社のデータベースでユーザーIDと並んでいます。purpleUMeのidentityは自社のユーザーIDそのものです。新しいエンドポイントではそれを使い、ACSのIDの列は両方のサービスを動かしている間だけ残して、最後のルームを移した後に消します。",
+      "ルーム単位で移す：ACSのクライアントとpurpleUMeのクライアントは、同じ通話でお互いが見えません。ルームや予約ごとにどちらのサービスかを保存し、新しいルームからpurpleUMeにして、ページがルームに合うクライアントを読み込むようにします。予約済みのルームは、2028年9月30日まではACSのまま使えます。",
+      "録画とログ：ACSが録画ファイルを置いておくのは24時間なので、すべて自社のストレージに写してあるか確かめます。必要な通話ログは、リソースを消す前にAzure Monitorから書き出します。purpleUMeでは、GoかPythonのプログラムがルームに参加して、自社のサーバーにファイルを書き出します。"
+    ]
+  }
+}

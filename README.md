@@ -513,6 +513,7 @@ Jump to: [Use cases](#use-cases) · [Frameworks, apps and recipes](#frameworks-a
 | [`from-livekit`](from-livekit/) | React | Move an app from LiveKit: concepts and code side by side. | [page](https://purpleume.com/examples/from-livekit/) |
 | [`from-vonage`](from-vonage/) | React | Move from the Vonage Video API. | [page](https://purpleume.com/examples/from-vonage/) |
 | [`from-twilio-video`](from-twilio-video/) | React | Move from Twilio Video. | [page](https://purpleume.com/examples/from-twilio-video/) |
+| [`from-azure-communication-services`](from-azure-communication-services/) | React | Move from Azure Communication Services, with a token server in C#. | [page](https://purpleume.com/examples/from-azure-communication-services/) |
 | [`from-zoom-sdk`](from-zoom-sdk/) | React | Move from the Zoom Video SDK. | [page](https://purpleume.com/examples/from-zoom-sdk/) |
 | [`from-daily`](from-daily/) | React | Move from Daily. | [page](https://purpleume.com/examples/from-daily/) |
 | [`from-chime`](from-chime/) | React | Move from the Amazon Chime SDK. | [page](https://purpleume.com/examples/from-chime/) |
