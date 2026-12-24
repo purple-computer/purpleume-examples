@@ -151,4 +151,7 @@ Words never to write
 - HIPAA (in any sentence), SOC 2, "GDPR compliant", "safe for kids", "best", "fastest",
   "guaranteed", "unlimited", "100%", "lowest latency", "industry-leading", "world-class".
   Medical, legal and children's use cases: describe the call flow only;
-  compliance is the builder's job and is not discussed.
+  compliance is the builder's job and is not discussed. The one exception is the
+  notice on the telehealth examples: its text is in catalog/notices.json, and
+  `node catalog/readme.mjs` writes it into their README.md files. A new telehealth
+  example is added to its list there, and nothing about it is written by hand.
