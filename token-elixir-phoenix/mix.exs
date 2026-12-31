@@ -22,7 +22,7 @@ defmodule TokenPhoenix.MixProject do
   # Exact versions: mix.lock holds them and their dependencies.
   defp deps do
     [
-      {:phoenix, "1.8.17"},
+      {:phoenix, "1.8.18"},
       {:bandit, "1.15.0"},
       {:jason, "1.4.5"}
     ]
