@@ -16,7 +16,7 @@ Webhooks cost nothing. See [pricing](https://purpleume.com/pricing/) for the min
 
 ## Run it
 
-You need Rust 1.85 or later ([rustup](https://rustup.rs/)), a purpleUMe account, and a tunnel that gives your computer a public `https://` address, for example [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). SQLite is compiled into the binary, so a C compiler must be installed (it is on most systems that have Rust).
+You need Rust 1.89 or later ([rustup](https://rustup.rs/)), a purpleUMe account, and a tunnel that gives your computer a public `https://` address, for example [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). SQLite is compiled into the binary, so a C compiler must be installed (it is on most systems that have Rust).
 
 1. Check the receiver without purpleUMe. The tests sign deliveries themselves:
 
